@@ -5,7 +5,10 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { of } from 'rxjs';
 import * as schema from '@iptvnator/shared/database/schema';
-import { SqliteActivityServerStore } from '@iptvnator/shared/database/activity-sync';
+import {
+    SqliteActivityLocalStore,
+    SqliteActivityServerStore,
+} from '@iptvnator/shared/database/activity-sync';
 import { parseActivityOperation } from '@iptvnator/shared/interfaces/activity-sync';
 import type {
     PlaybackPositionData,
@@ -13,7 +16,6 @@ import type {
     StalkerPlaylistBackupEntry,
 } from '@iptvnator/shared/interfaces';
 import { ActivitySyncClient } from './activity-sync-client';
-import { MemoryActivityStore } from './memory-activity-store.test-helpers';
 import { createPlaylistBackupService } from '../playlist-backup.service.test-helpers';
 
 function fixture() {
@@ -26,8 +28,6 @@ function fixture() {
             'utf8'
         )
     );
-    // What the app adds when it opens such a base (connection.ts).
-    sqlite.exec('ALTER TABLE playback_positions ADD COLUMN audio_codec TEXT');
     sqlite.exec(`INSERT INTO playlists (id, name, type) VALUES ('synthetic-source', 'Synthetic source', 'stalker');
         INSERT INTO playback_positions (playlist_id, content_xtream_id, content_type, position_seconds) VALUES ('synthetic-source', 42, 'vod', 45);
         INSERT INTO playback_positions (playlist_id, content_xtream_id, content_type, series_xtream_id, season_number, episode_number, position_seconds, duration_seconds)
@@ -57,7 +57,10 @@ describe('nullable positions from historical SQLite', () => {
                     sourceIncarnation: 'synthetic-incarnation',
                     provider: 'xtream' as const,
                 };
-                const local = new MemoryActivityStore();
+                const local = new SqliteActivityLocalStore(
+                    f.sqlite,
+                    'synthetic-nas'
+                );
                 const server = new SqliteActivityServerStore(
                     f.sqlite,
                     () => undefined
@@ -165,9 +168,6 @@ describe('nullable positions from historical SQLite', () => {
                 .playlists[0] as StalkerPlaylistBackupEntry;
             expect(
                 exported.userState.playbackPositions?.[0].durationSeconds
-            ).toBeUndefined();
-            expect(
-                exported.userState.playbackPositions?.[0].audioCodec
             ).toBeUndefined();
             expect(
                 exported.userState.playbackPositions?.[2].durationSeconds

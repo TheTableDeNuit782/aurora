@@ -33,22 +33,6 @@ const UPDATE_IN_PLACE_ACTIONS = [
     'get_series',
 ] as const;
 
-/**
- * The update in place lasts about a second on the 100k catalog (real smoke
- * m3 of 30 Nov 2026: 1 005 ms from the click to « … is up to date. »), too
- * short for the background actions. In the background scenario the mock
- * holds the update's last list, its series, until the actions are done
- * (R5-e2e-banc-fond, 30 Nov 2026): that request alone passes « blocked »
- * between its arrival and its answer.
- */
-export const XTREAM_BACKGROUND_HELD_ACTION = 'get_series';
-
-function heldAction(scenarioId: XtreamScenarioId): string | null {
-    return scenarioId === XTREAM_SCENARIO_ID.BACKGROUND_UI
-        ? XTREAM_BACKGROUND_HELD_ACTION
-        : null;
-}
-
 function updatesInPlace(scenarioId: XtreamScenarioId): boolean {
     return (
         scenarioId === XTREAM_SCENARIO_ID.REFRESH_LARGE ||
@@ -71,12 +55,10 @@ export function assertXtreamScenarioObservations(
     state: XtreamControlState
 ): void {
     const expected = expectedActions(scenarioId);
-    const held = heldAction(scenarioId);
     if (
         state.occurrences.length !== expected.length ||
         state.ledger.length !==
-            expected.reduce((total, entry) => total + entry.count * 2, 0) +
-                (held === null ? 0 : 1)
+            expected.reduce((total, entry) => total + entry.count * 2, 0)
     ) {
         throw new Error('action cardinality');
     }
@@ -89,19 +71,17 @@ export function assertXtreamScenarioObservations(
         const entries = state.ledger.filter(
             (entry) => entry.action === expectedAction.action
         );
-        const isHeld = expectedAction.action === held;
         if (
             occurrences.length !== 1 ||
             !isExpectedOccurrence(occurrences[0], expectedAction.count) ||
-            entries.length !== expectedAction.count * 2 + (isHeld ? 1 : 0)
+            entries.length !== expectedAction.count * 2
         ) {
             throw new Error('action occurrence');
         }
 
         const requests = Array.from(
             { length: expectedAction.count },
-            (_, index) =>
-                requestLifecycle(entries, state.epoch, index + 1, isHeld)
+            (_, index) => requestLifecycle(entries, state.epoch, index + 1)
         );
         assertOccurrenceStartOrder(requests);
         lifecycle.set(expectedAction.action, requests);
@@ -131,13 +111,9 @@ function expectedActions(
             ? FULL_ACTIONS.slice(0, 5)
             : FULL_ACTIONS;
     // Aurora reads the account once more than IPTVnator on import (seen on a
-    // real smoke run on 30 Nov 2026), and a cancelled import starts the same
-    // way (real smoke s36: three reads before the cancellation).
+    // real smoke run on 30 Nov 2026).
     const accountReads =
-        scenarioId === XTREAM_SCENARIO_ID.INITIAL_IMPORT_LARGE ||
-        scenarioId === XTREAM_SCENARIO_ID.CANCEL_IMPORT
-            ? 3
-            : 2;
+        scenarioId === XTREAM_SCENARIO_ID.INITIAL_IMPORT_LARGE ? 3 : 2;
     return actions.map((action) => ({
         action,
         count: action === 'get_account_info' ? accountReads : 1,
@@ -147,28 +123,22 @@ function expectedActions(
 function requestLifecycle(
     entries: readonly XtreamLedgerEntry[],
     epoch: number,
-    occurrence: number,
-    held: boolean
+    occurrence: number
 ): RequestLifecycle {
     const requestEntries = entries.filter(
         (entry) => entry.occurrence === occurrence
     );
     const arrived = requestEntries.find((entry) => entry.status === 'arrived');
-    const blocked = requestEntries.find((entry) => entry.status === 'blocked');
     const responded = requestEntries.find(
         (entry) => entry.status === 'responded'
     );
     if (
-        requestEntries.length !== (held ? 3 : 2) ||
+        requestEntries.length !== 2 ||
         !isExpectedLedger(arrived, epoch, occurrence) ||
         !isExpectedLedger(responded, epoch, occurrence) ||
         arrived.status !== 'arrived' ||
         responded.status !== 'responded' ||
-        arrived.atMs > responded.atMs ||
-        (held &&
-            (!isExpectedLedger(blocked, epoch, occurrence) ||
-                blocked.atMs < arrived.atMs ||
-                blocked.atMs > responded.atMs))
+        arrived.atMs > responded.atMs
     ) {
         throw new Error('action lifecycle');
     }

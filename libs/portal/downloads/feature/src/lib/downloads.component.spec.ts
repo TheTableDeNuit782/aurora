@@ -11,13 +11,7 @@ import {
     type ParamMap,
     Router,
 } from '@angular/router';
-import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import {
-    selectAllPlaylistsMeta,
-    selectPlaylistsLoadFailed,
-    selectPlaylistsLoadingFlag,
-} from '@iptvnator/m3u-state';
 import {
     type DownloadItem,
     DownloadsService,
@@ -27,12 +21,9 @@ import {
     PORTAL_SHELL_ACTIONS,
     PortalCollectionContextService,
 } from '@iptvnator/portal/shared/util';
-import type {
-    PlaylistMeta,
-    XtreamCategory,
-} from '@iptvnator/shared/interfaces';
+import type { Playlist, XtreamCategory } from '@iptvnator/shared/interfaces';
 import { DialogService } from '@iptvnator/ui/components';
-import { BehaviorSubject, NEVER, type Observable, Subject } from 'rxjs';
+import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 import { DownloadLibraryNavigationService } from './download-library-navigation.service';
 import type { DownloadActionResult } from './download-actions';
 import { DownloadManagerActionsService } from './download-manager-actions.service';
@@ -52,6 +43,7 @@ interface ConfirmConfig {
 }
 
 interface ExpectedDownloadsComponent {
+    readonly activeCount: () => number;
     readonly categories: () => readonly XtreamCategory[];
     readonly model: () => {
         readonly active: readonly { readonly item: DownloadItem }[];
@@ -72,8 +64,8 @@ interface ExpectedDownloadsComponent {
     setFilter(filter: string): void;
 }
 
-function playlist(id: string, title: string): PlaylistMeta {
-    return { _id: id, title } as PlaylistMeta;
+function playlist(id: string, title: string): Playlist {
+    return { _id: id, title } as Playlist;
 }
 
 describe('DownloadsComponent', () => {
@@ -92,6 +84,7 @@ describe('DownloadsComponent', () => {
         };
     };
     let router: { url: string; navigate: jest.Mock };
+    let playlistItems: BehaviorSubject<Playlist[]>;
     let collectionContext: PortalCollectionContextService;
     let dialogConfigs: ConfirmConfig[];
     let dialogActionListener:
@@ -162,6 +155,10 @@ describe('DownloadsComponent', () => {
             url: '/workspace/downloads?q=signal',
             navigate: jest.fn(async () => true),
         };
+        playlistItems = new BehaviorSubject([
+            playlist('playlist-a', 'Alpha source'),
+            playlist('playlist-b', 'Beta source'),
+        ]);
         dialogConfigs = [];
         dialogClosed = new Subject<void>();
         dialogActionUnsubscribe = jest.fn();
@@ -246,25 +243,12 @@ describe('DownloadsComponent', () => {
                     provide: DownloadsService,
                     useValue: downloadsService,
                 },
-                // The accounts come from the app's store: asked, the database
-                // would never answer here.
                 {
                     provide: PlaylistsService,
-                    useValue: { getAllPlaylists: jest.fn(() => NEVER) },
+                    useValue: {
+                        getAllPlaylists: () => playlistItems.asObservable(),
+                    },
                 },
-                provideMockStore({
-                    selectors: [
-                        {
-                            selector: selectAllPlaylistsMeta,
-                            value: [
-                                playlist('playlist-a', 'Alpha source'),
-                                playlist('playlist-b', 'Beta source'),
-                            ],
-                        },
-                        { selector: selectPlaylistsLoadingFlag, value: true },
-                        { selector: selectPlaylistsLoadFailed, value: false },
-                    ],
-                }),
                 {
                     provide: DialogService,
                     useValue: {
@@ -306,6 +290,8 @@ describe('DownloadsComponent', () => {
                         'Recover any needed content at {{path}}, remove that recovery copy, then try again.',
                     COPY_PATH: 'Copy recovery path',
                 },
+                ACTIVE_COUNT: '{{count}} active',
+                TRACKED_DOWNLOADS: 'Tracked downloads',
                 CHANGE_FOLDER: 'Change folder',
                 CLEAR_FINISHED: 'Clear finished',
                 FILTER: {
@@ -435,7 +421,7 @@ describe('DownloadsComponent', () => {
         );
     });
 
-    it('keeps the folder tail visible while exposing the complete path, and changes it within the click', () => {
+    it('keeps the folder tail visible while exposing the complete path', () => {
         const folder = '/Users/viewer/Media/Very Long Folder/Downloads';
         downloadsService.downloadFolder.set(folder);
         fixture.detectChanges();
@@ -455,11 +441,6 @@ describe('DownloadsComponent', () => {
                 .querySelector('[data-test-id="downloads-folder"]')
                 ?.getAttribute('title')
         ).toBe(folder);
-
-        fixture.nativeElement
-            .querySelector('[data-test-id="downloads-change-folder"]')
-            .click();
-        expect(downloadsService.selectFolder).toHaveBeenCalledTimes(1);
     });
 
     it('shapes the loading state as both queue rows and poster cards', () => {
@@ -535,7 +516,7 @@ describe('DownloadsComponent', () => {
         // « En cours » lists 2 and 3; the finished 1 is « Sur le disque ».
         expect(chip('all')?.count).toBe(2);
         expect(chip('in-progress')?.count).toBe(1);
-        expect(component.model().activeCount).toBe(1);
+        expect(component.activeCount()).toBe(1);
         expect(
             (fixture.nativeElement as HTMLElement).querySelector(
                 '[data-test-id="downloads-filter-recording"]'
@@ -544,9 +525,7 @@ describe('DownloadsComponent', () => {
     });
 
     it('keeps retained offline downloads visible after the last source is removed', async () => {
-        const store = TestBed.inject(MockStore);
-        store.overrideSelector(selectAllPlaylistsMeta, []);
-        store.refreshState();
+        playlistItems.next([]);
         downloads.set([
             download(4, {
                 playlistId: 'removed-playlist',

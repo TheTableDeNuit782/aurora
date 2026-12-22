@@ -1,15 +1,13 @@
 import { Injectable, Signal, computed, inject, signal } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import {
-    type InlinePlaybackTime,
-    PORTAL_PLAYBACK_POSITIONS,
-} from '@iptvnator/portal/shared/util';
+import { PORTAL_PLAYBACK_POSITIONS } from '@iptvnator/portal/shared/util';
 import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
 import { SettingsStore } from '@iptvnator/services';
 import {
     PlaybackPositionData,
     PlayerContentInfo,
     playlistDisplayLabel,
+    reportsPlaybackFailures,
     type VodSourceCandidate,
     type VodSourceDescriptor,
 } from '@iptvnator/shared/interfaces';
@@ -78,19 +76,23 @@ export class VodDetailsMultiSourceUiService {
      * page opens — long before anything plays, and again after the player is
      * closed. Gating both on this keeps them from lying.
      */
-    readonly playbackLive = computed(
-        () =>
-            this.playback.inlinePlayback() !== null &&
-            !this.playbackFailed() &&
-            this.inlineTimeSeen()
-    );
+    readonly playbackLive = computed(() => {
+        if (this.playback.inlinePlayback()) {
+            return !this.playbackFailed() && this.inlineTimeSeen();
+        }
+
+        // The external player is a window of its own: once it is open the film
+        // is on screen, and only 'launching' means it is not there yet.
+        const status = this.playback.matchedExternalPlayback()?.status;
+        return status === 'opened' || status === 'playing';
+    });
 
     /**
      * The source playing when it is NOT the route's own.
      *
      * Both halves of the comparison matter: a pinned copy can live in the
      * route's OWN playlist, and matching on playlist alone would call it "the
-     * route source" — losing every position update for it.
+     * route source" — losing the Stop state and every position update for it.
      */
     readonly activeAlternativeSource = computed<PlayerContentInfo | null>(
         () => {
@@ -230,6 +232,16 @@ export class VodDetailsMultiSourceUiService {
         };
     });
 
+    /**
+     * Only the built-in web players raise a playback diagnostic, so on MPV,
+     * VLC or Embedded MPV nothing would ever call `onPlaybackFailed()`. The
+     * toggle is hidden there rather than left promising a switch that cannot
+     * happen.
+     */
+    readonly autoFailoverSupported = computed(() =>
+        reportsPlaybackFailures(this.settingsStore.player?.())
+    );
+
     /** A new stream is starting: nothing yet vouches for it. */
     beginPlayback(): void {
         this.playbackFailed.set(false);
@@ -317,7 +329,10 @@ export class VodDetailsMultiSourceUiService {
         }
     }
 
-    handleInlineTimeUpdate(event: InlinePlaybackTime): void {
+    handleInlineTimeUpdate(event: {
+        currentTime: number;
+        duration: number;
+    }): void {
         // The engine is producing time, so whatever failed before is over.
         this.playbackFailed.set(false);
         this.inlineTimeSeen.set(true);

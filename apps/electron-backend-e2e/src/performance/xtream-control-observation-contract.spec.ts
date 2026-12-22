@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import {
     XTREAM_SCENARIO_ID,
     type XtreamControlState,
-    type XtreamLedgerEntry,
     type XtreamPerformanceManifest,
 } from './xtream-benchmark-contract';
 import { assertXtreamControlStateForScenario } from './xtream-control-client';
@@ -54,8 +53,7 @@ const UPDATE_SCENARIOS = [
 
 describe('Xtream mock observation contract', () => {
     it('models exact account-info multiplicity for every measured window', () => {
-        // Aurora reads the account three times on import (30 Nov 2026), and
-        // as often before a cancellation (real smoke s36).
+        // Aurora reads the account three times on import (30 Nov 2026).
         assert.doesNotThrow(() =>
             validate(
                 XTREAM_SCENARIO_ID.INITIAL_IMPORT_LARGE,
@@ -65,15 +63,12 @@ describe('Xtream mock observation contract', () => {
         assert.doesNotThrow(() =>
             validate(
                 XTREAM_SCENARIO_ID.CANCEL_IMPORT,
-                controlState(FULL_ACTIONS.slice(0, 5), 3)
+                controlState(FULL_ACTIONS.slice(0, 5), 2)
             )
         );
         for (const scenarioId of UPDATE_SCENARIOS) {
             assert.doesNotThrow(() =>
-                validate(
-                    scenarioId,
-                    held(scenarioId, controlState(UPDATE_IN_PLACE_ACTIONS, 0))
-                )
+                validate(scenarioId, controlState(UPDATE_IN_PLACE_ACTIONS, 0))
             );
         }
         assert.doesNotThrow(() =>
@@ -89,7 +84,7 @@ describe('Xtream mock observation contract', () => {
             ],
             [
                 XTREAM_SCENARIO_ID.CANCEL_IMPORT,
-                controlState(FULL_ACTIONS.slice(0, 5), 2),
+                controlState(FULL_ACTIONS.slice(0, 5), 1),
             ],
         ] as const) {
             assert.throws(
@@ -110,7 +105,7 @@ describe('Xtream mock observation contract', () => {
                 controlState(UPDATE_IN_PLACE_ACTIONS.slice(0, 5), 0),
             ]) {
                 assert.throws(
-                    () => validate(scenarioId, held(scenarioId, state)),
+                    () => validate(scenarioId, state),
                     /invalid Xtream mock observations/
                 );
             }
@@ -147,64 +142,14 @@ describe('Xtream mock observation contract', () => {
             0
         );
         for (const scenarioId of UPDATE_SCENARIOS) {
-            assert.doesNotThrow(() =>
-                validate(scenarioId, held(scenarioId, exact))
-            );
+            assert.doesNotThrow(() => validate(scenarioId, exact));
             for (const invalid of [overlapping, seriesFirst]) {
                 assert.throws(
-                    () => validate(scenarioId, held(scenarioId, invalid)),
+                    () => validate(scenarioId, invalid),
                     /invalid Xtream mock observations: update order/
                 );
             }
         }
-    });
-
-    // R5-e2e-banc-fond: the background scenario's mock holds the update's
-    // series list until Aurora's actions are done, and that request alone
-    // passes « blocked » between its arrival and its answer.
-    it('requires the background update to hold its series list once, inside its request', () => {
-        const background = XTREAM_SCENARIO_ID.BACKGROUND_UI;
-        const plain = controlState(UPDATE_IN_PLACE_ACTIONS, 0);
-        const exact = held(background, plain);
-        const seriesArrival = plain.ledger.find(
-            (entry) =>
-                entry.action === 'get_series' && entry.status === 'arrived'
-        );
-        assert.ok(seriesArrival);
-        const moveBlocked = (patch: Partial<XtreamLedgerEntry>) => ({
-            ...exact,
-            ledger: exact.ledger.map((entry) =>
-                entry.status === 'blocked' ? { ...entry, ...patch } : entry
-            ),
-        });
-
-        assert.doesNotThrow(() => validate(background, exact));
-        assert.throws(
-            () => validate(background, plain),
-            /invalid Xtream mock observations: action cardinality/
-        );
-        // The plain update holds nothing.
-        assert.throws(
-            () => validate(XTREAM_SCENARIO_ID.REFRESH_LARGE, exact),
-            /invalid Xtream mock observations: action cardinality/
-        );
-        for (const invalid of [
-            moveBlocked({ atMs: seriesArrival.atMs - 0.5 }),
-            moveBlocked({ atMs: seriesArrival.atMs + 2 }),
-        ]) {
-            assert.throws(
-                () => validate(background, invalid),
-                /invalid Xtream mock observations: action lifecycle/
-            );
-        }
-        assert.throws(
-            () =>
-                validate(
-                    background,
-                    moveBlocked({ action: 'get_vod_streams' })
-                ),
-            /invalid Xtream mock observations: action occurrence/
-        );
     });
 
     it('allows account overlap but requires complete route-account causality', () => {
@@ -276,28 +221,6 @@ function validate(
     state: XtreamControlState
 ): void {
     assertXtreamControlStateForScenario(scenarioId, state, MANIFEST);
-}
-
-/**
- * The background scenario's hold, as the mock records it: its series list
- * « blocked » between its arrival and its answer. Other scenarios unchanged.
- */
-function held(
-    scenarioId: Parameters<typeof assertXtreamControlStateForScenario>[0],
-    state: XtreamControlState
-): XtreamControlState {
-    if (scenarioId !== XTREAM_SCENARIO_ID.BACKGROUND_UI) return state;
-    return {
-        ...state,
-        ledger: state.ledger.flatMap((entry) =>
-            entry.action === 'get_series' && entry.status === 'arrived'
-                ? [
-                      entry,
-                      { ...entry, status: 'blocked', atMs: entry.atMs + 0.5 },
-                  ]
-                : [entry]
-        ),
-    };
 }
 
 function controlState(

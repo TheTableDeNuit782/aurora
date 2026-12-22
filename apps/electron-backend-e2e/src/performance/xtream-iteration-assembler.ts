@@ -136,9 +136,6 @@ function assembleStrict(
             lateDatabaseRequestCount:
                 input.mainCapture.lateDatabaseRequestCount,
             playlistWorkerCount: input.mainCapture.playlistRefreshWorkerCount,
-            rendererClockLeadMs: input.mainCapture.rendererClock.leadMs,
-            rendererClockUncertaintyMs:
-                input.mainCapture.rendererClock.uncertaintyMs,
             rendererTargetCount: 1,
         },
     };

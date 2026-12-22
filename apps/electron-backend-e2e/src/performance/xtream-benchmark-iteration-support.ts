@@ -24,10 +24,7 @@ import {
     type XtreamMainCaptureResult,
     type XtreamMainCaptureStatus,
 } from './m3u-refresh-main-capture';
-import {
-    describeXtreamMainCaptureOutcomes,
-    isXtreamMainCaptureSettled,
-} from './xtream-main-settlement';
+import { isXtreamMainCaptureSettled } from './xtream-main-settlement';
 import type { XtreamRendererCaptureMetrics } from './xtream-renderer-capture';
 import {
     assertCompleteXtreamRendererProbe,
@@ -158,17 +155,8 @@ export const XTREAM_FOLLOW_UP_READS: Readonly<
     [XTREAM_SCENARIO_ID.REFRESH_LARGE]: Object.freeze([
         'DB_COUNT_CONTENT_BY_TYPE',
     ]),
-    // Under Aurora's gestures the window is on the search, not the accounts
-    // page: no recount, but the category column's total, read again once
-    // the update brings the categories (the real smoke s46 of 30 Nov 2026).
     [XTREAM_SCENARIO_ID.BACKGROUND_UI]: Object.freeze([
-        'DB_GET_ALL_CATEGORIES',
-    ]),
-    // A cancelled import: once its cache is cleared, Aurora reads the
-    // account's detail answers again, about half a second after the
-    // cancellation shows (real smokes s32 and s34 of 30 Nov 2026).
-    [XTREAM_SCENARIO_ID.CANCEL_IMPORT]: Object.freeze([
-        'DB_GET_XTREAM_DETAIL_ANSWERS',
+        'DB_COUNT_CONTENT_BY_TYPE',
     ]),
 });
 export const XTREAM_FOLLOW_UP_READ_TIMEOUT_MS = 10_000;
@@ -196,11 +184,7 @@ export async function assertXtreamSettlementAfterTerminal(
             !awaitsOnlyFollowUpReads(status, options.scenarioId) ||
             clock.nowMs() >= deadline
         ) {
-            // What the main process ran so far: a missing or late read is
-            // named (the real smoke s46 of 30 Nov 2026 needed it).
-            throw new Error(
-                `xtream-main-not-settled-after-terminal | seen ${describeXtreamMainCaptureOutcomes(status)}`
-            );
+            throw new Error('xtream-main-not-settled-after-terminal');
         }
         await clock.sleep(XTREAM_FOLLOW_UP_READ_POLL_MS);
     }

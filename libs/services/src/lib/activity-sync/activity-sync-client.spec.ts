@@ -1,19 +1,66 @@
 import { ActivitySyncClient } from './activity-sync-client';
-import { MemoryActivityStore } from './memory-activity-store.test-helpers';
 import {
     activityAddressKey,
     applyActivityOperation,
     emptyActivityState,
     type ActivityAddress,
     type ActivityApplyResult,
+    type ActivityLocalRecord,
     type ActivityLocalStore,
     type ActivityState,
+    type ActivityPendingOperation,
 } from '@iptvnator/shared/interfaces/activity-sync';
 import type {
     PlaybackPositionData,
     SourceServerRequest,
 } from '@iptvnator/shared/interfaces';
 
+class MemoryActivityStore implements ActivityLocalStore {
+    private rows = new Map<
+        string,
+        { address: ActivityAddress; record: ActivityLocalRecord }
+    >();
+    private tail = Promise.resolve();
+    async read(address: ActivityAddress) {
+        await this.tail;
+        return structuredClone(
+            this.rows.get(activityAddressKey(address))?.record ?? null
+        );
+    }
+    async entries(sourceId: string) {
+        await this.tail;
+        return structuredClone(
+            [...this.rows.values()].filter(
+                (row) => row.address.sourceId === sourceId
+            )
+        );
+    }
+    async pending() {
+        await this.tail;
+        return [...this.rows.values()].reduce<ActivityPendingOperation[]>(
+            (all, row) => all.concat(row.record.pending),
+            []
+        );
+    }
+    mutate(
+        address: ActivityAddress,
+        change: (current: ActivityLocalRecord | null) => ActivityLocalRecord
+    ): Promise<ActivityLocalRecord> {
+        const operation = this.tail.then(() => {
+            const key = activityAddressKey(address);
+            const next = change(
+                structuredClone(this.rows.get(key)?.record ?? null)
+            );
+            this.rows.set(key, structuredClone({ address, record: next }));
+            return structuredClone(next);
+        });
+        this.tail = operation.then(
+            () => undefined,
+            () => undefined
+        );
+        return operation;
+    }
+}
 const context = {
     sourceId: 'source',
     provider: 'xtream' as const,
@@ -551,17 +598,12 @@ describe('activity sync clients', () => {
         expect(
             (await b.value.positions('source'))[0].position.positionSeconds
         ).toBe(35);
-        await a.value.save('source', {
-            ...movie('a', 95),
-            audioCodec: 'ac3',
-        });
+        await a.value.save('source', movie('a', 95));
         await a.value.flush();
         await b.value.refresh('source');
-        expect((await b.value.positions('source'))[0].position).toMatchObject({
-            watched: true,
-            // 5-TEL-FILM-SON-RETENU: the sound the relay read, on every device.
-            audioCodec: 'ac3',
-        });
+        expect((await b.value.positions('source'))[0].position.watched).toBe(
+            true
+        );
         await b.value.reset('source', movie('b'));
         await b.value.flush();
         await a.value.refresh('source');

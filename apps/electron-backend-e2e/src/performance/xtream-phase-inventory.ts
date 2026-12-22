@@ -138,20 +138,6 @@ export function expectedXtreamPhases(
     scenarioId: XtreamScenarioId
 ): ReadonlyMap<string, XtreamInventoryExpectation> {
     const result = new Map<string, XtreamInventoryExpectation>();
-    if (scenarioId === 'xtream-background-ui') {
-        // Aurora's search, one of the gestures played under the update
-        // (R5-e2e-banc-fond, real smoke s48 of 30 Nov 2026): the worker's
-        // query and rank, then the store's results — once each; how many
-        // items depends on the results, so no count is required.
-        for (const phase of [
-            PHASE.SQLITE_SEARCH_QUERY,
-            PHASE.NORMALIZE_SEARCH_RANK,
-            PHASE.STORE_SEARCH_RESULTS,
-        ]) {
-            result.set(phase, { occurrences: 1 });
-        }
-        return result;
-    }
     if (xtreamUpdatesInPlace(scenarioId)) return result;
     const add: AddExpectation = (phase, occurrences, itemCounts) =>
         result.set(phase, {
@@ -159,13 +145,12 @@ export function expectedXtreamPhases(
             ...(itemCounts ? { itemCounts } : {}),
         });
     // Aurora's import reads the account once more (seen on a real smoke run
-    // on 30 Nov 2026): 9 provider requests instead of IPTVnator's 8, and a
-    // cancelled import 7 instead of 6 (real smoke s36).
+    // on 30 Nov 2026): 9 provider requests instead of IPTVnator's 8.
     const provider =
         scenarioId === 'xtream-delete-large'
             ? 0
             : scenarioId === 'xtream-cancel-import'
-              ? 7
+              ? 6
               : scenarioId === 'xtream-initial-import-large'
                 ? 9
                 : 8;
@@ -177,18 +162,23 @@ export function expectedXtreamPhases(
         add(phase, provider);
     }
     if (scenarioId === 'xtream-delete-large') {
-        // One worker invocation (IPTVnator #1593), real smoke s30.
-        add(PHASE.SQLITE_PLAYLIST_DELETE_COLLECT_IDS, 1, [100_100]);
-        add(PHASE.SQLITE_PLAYLIST_DELETE_WRITE_TRANSACTIONS, 1, [100_101]);
+        add(PHASE.SQLITE_PLAYLIST_DELETE_COLLECT_IDS, 2, [100_100, 0]);
+        add(PHASE.SQLITE_PLAYLIST_DELETE_WRITE_TRANSACTIONS, 2, [100_101, 1]);
         add(PHASE.STORE_DELETE_ROW, 1, [1]);
         return result;
     }
     add(PHASE.SERIALIZE_PLAYLIST, 1);
     add(PHASE.SQLITE_GENERIC_WRITE, 1);
-    const playlistReads = scenarioId === 'xtream-refresh-large' ? 1 : 0;
+    const playlistReads =
+        scenarioId === 'xtream-refresh-large' ||
+        scenarioId === 'xtream-background-ui'
+            ? 1
+            : 0;
     add(PHASE.SQLITE_GENERIC_READ, playlistReads);
     add(PHASE.DESERIALIZE_PLAYLIST, playlistReads);
-    const routeHydratesAfterImport = scenarioId === 'xtream-refresh-large';
+    const routeHydratesAfterImport =
+        scenarioId === 'xtream-refresh-large' ||
+        scenarioId === 'xtream-background-ui';
     addFullCategories(add, routeHydratesAfterImport);
     if (scenarioId === 'xtream-cancel-import') {
         add(PHASE.CANCEL_SESSION, 1);
@@ -201,7 +191,10 @@ export function expectedXtreamPhases(
         add(PHASE.STORE_IMPORT_TERMINAL, 1, [0]);
         return result;
     }
-    if (scenarioId === 'xtream-refresh-large') {
+    if (
+        scenarioId === 'xtream-refresh-large' ||
+        scenarioId === 'xtream-background-ui'
+    ) {
         add(PHASE.SQLITE_XTREAM_DELETE_COLLECT_USER_DATA, 1, [100_100]);
         add(PHASE.SQLITE_XTREAM_DELETE_WRITE_TRANSACTIONS, 1, [100_100]);
         add(PHASE.STORE_REFRESH_META, 1, [1]);
@@ -238,15 +231,10 @@ export function expectedXtreamPhases(
 export function expectedXtreamIpc(
     scenarioId: XtreamScenarioId
 ): ReadonlyMap<string, XtreamIpcOutcomeCounts> {
-    // The update itself calls no Xtream IPC; Aurora's search, one of the
-    // background gestures, calls it once (R5-e2e-banc-fond).
-    if (scenarioId === 'xtream-background-ui') {
-        return new Map([['dbSearchContent', { error: 0, success: 1 }]]);
-    }
     if (xtreamUpdatesInPlace(scenarioId)) return new Map();
     const counts =
         scenarioId === 'xtream-delete-large'
-            ? { dbDeletePlaylist: 1 }
+            ? { dbDeletePlaylist: 2 }
             : scenarioId === 'xtream-cancel-import'
               ? {
                     dbCancelOperation: 1,
@@ -256,10 +244,10 @@ export function expectedXtreamIpc(
                     dbSaveContent: -1,
                     dbUpsertAppPlaylist: 1,
                     xtreamCancelSession: 1,
-                    // Three account reads, as on import (real smoke s36).
-                    xtreamRequest: 7,
+                    xtreamRequest: 6,
                 }
-              : scenarioId === 'xtream-refresh-large'
+              : scenarioId === 'xtream-refresh-large' ||
+                  scenarioId === 'xtream-background-ui'
                 ? {
                       dbDeleteXtreamContent: 1,
                       dbGetAppPlaylist: 1,

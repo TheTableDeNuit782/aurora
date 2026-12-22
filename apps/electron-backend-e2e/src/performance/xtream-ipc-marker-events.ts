@@ -422,10 +422,6 @@ export function createXtreamIpcMarkerCapture(
             return Object.freeze({
                 invalidReasons: Object.freeze([...invalidReasons]),
                 quarantinedKeyCount: quarantinedKeys.size,
-                rendererClock: Object.freeze({
-                    leadMs: rendererClock.leadMs,
-                    uncertaintyMs: rendererClock.uncertaintyMs,
-                }),
                 timeline: Object.freeze([...timeline]),
             });
         },
