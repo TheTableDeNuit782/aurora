@@ -27,10 +27,8 @@ import {
     DetailTitleSuffixTemplateDirective,
     MetaChipComponent,
     PortalDetailShellComponent,
-    SheetPrefetchDirective,
     SimilarRailComponent,
     type SimilarRailItem,
-    VOD_SOURCE_AHEAD,
     VodDiskActionsService,
     VodMoreMenuComponent,
     scrollToCastCrewRow,
@@ -60,6 +58,7 @@ import {
     XtreamVodInfo,
     xtreamVodListTitle,
 } from '@iptvnator/shared/interfaces';
+import { askPlaceAhead } from '../account-full/ask-place-ahead';
 import { SheetCategoryLineComponent } from '../sheet-category-line.component';
 import { injectXtreamDetailNavigation } from '../xtream-detail-navigation';
 import { VodDetailsPlaybackService } from './vod-details-playback.service';
@@ -91,7 +90,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
         VodDetailsPlaybackService,
         VodDetailsTvCastService,
         VodMultiSourceHostService,
-        { provide: VOD_SOURCE_AHEAD, useExisting: VodMultiSourceHostService },
         VodDetailsMultiSourceUiService,
         VodDetailsSimilarService,
         VodDetailsSagaService,
@@ -120,7 +118,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
         DetailIconButtonComponent,
         MetaChipComponent,
         SheetCategoryLineComponent,
-        SheetPrefetchDirective,
         SimilarRailComponent,
         VodMoreMenuComponent,
     ],
@@ -325,6 +322,12 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
             activeSource: this.msUi.activeAlternativeSource,
             resetTarget: this.msUi.primaryTarget,
             sheetTitle: computed(() => this.sheetHeading()?.title),
+        });
+        askPlaceAhead({
+            playlist: this.xtreamStore.currentPlaylist,
+            startable: computed(
+                () => !!this.playableVodItem() && !this.isDownloaded()
+            ),
         });
 
         effect(() => {
