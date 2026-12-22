@@ -1,293 +1,706 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-index 73fe2bd9..daa3a6e7 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-@@ -246,26 +246,18 @@ describe('withPlaybackPositions', () => {
-         expect(store.hasSeriesProgress(7)).toBe(true);
-     });
- 
--    it('keeps the cached maps while they are read again, and when that read fails', async () => {
-+    it('keeps the cached maps when a refresh read fails', async () => {
-         getAllPlaybackPositions.mockResolvedValueOnce([
-             position(11, 'playlist-a'),
-         ]);
-         const store = createStore();
-         await store.loadAllPositions('playlist-a');
- 
--        // Twice at once (« Vu », then back to the grid): never « loading ».
--        getAllPlaybackPositions
--            .mockResolvedValueOnce([position(11, 'playlist-a')])
--            .mockRejectedValueOnce(new Error('ipc down'));
--        const first = store.loadAllPositions('playlist-a');
--        expect(store.positionsLoadState()).toBe('refreshing');
--        const second = store.loadAllPositions('playlist-a');
--        expect(store.positionsLoadState()).toBe('refreshing');
--        expect(store.playbackPositions().get('episode_11')).toBeDefined();
--        await expect(second).rejects.toThrow('ipc down');
--        await first;
-+        getAllPlaybackPositions.mockRejectedValueOnce(new Error('ipc down'));
-+        await expect(store.loadAllPositions('playlist-a')).rejects.toThrow(
-+            'ipc down'
-+        );
- 
--        expect(store.positionsLoadState()).toBe('error');
-         expect(store.playbackPositions().get('episode_11')).toBeDefined();
-         expect(store.hasSeriesProgress(7)).toBe(true);
-     });
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-index fa46d225..8af3faa6 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-@@ -17,19 +17,7 @@ import {
-     XTREAM_DATA_SOURCE,
- } from '../../data-sources/xtream-data-source.interface';
- 
--/**
-- * `loading`: no read of this account's rows has landed, or the last failed.
-- * `refreshing`: the last one landed, its rows stay shown while read again.
-- */
--export type PositionsLoadState =
--    | 'idle'
--    | 'loading'
--    | 'refreshing'
--    | 'ready'
--    | 'error';
--/** Whether the maps hold the account's rows, being read again or not. */
--export const positionsKnown = (state: PositionsLoadState): boolean =>
--    state === 'ready' || state === 'refreshing';
-+export type PositionsLoadState = 'idle' | 'loading' | 'ready' | 'error';
- export interface PlaybackPositionsState {
-     playbackPositions: Map<string, PlaybackPositionData>;
-     seriesPositions: Map<number, PlaybackPositionData[]>;
-@@ -123,13 +111,7 @@ export function withPlaybackPositions() {
-                     const generation = ++loadGeneration;
-                     const writes = new Map<string, PlaybackPositionData>();
-                     pendingWrites = writes;
--                    patchState(store, {
--                        positionsLoadState: positionsKnown(
--                            store.positionsLoadState()
--                        )
--                            ? 'refreshing'
--                            : 'loading',
--                    });
-+                    patchState(store, { positionsLoadState: 'loading' });
-                     try {
-                         const rows =
-                             await dataSource.getAllPlaybackPositions(
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-elsewhere.util.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-elsewhere.util.ts
-index b49f8685..0867a24c 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-elsewhere.util.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-elsewhere.util.ts
-@@ -1,14 +1,11 @@
--import { computed, type Signal } from '@angular/core';
-+import type { Signal } from '@angular/core';
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
+index 33affeba..4aa08393 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
+@@ -9,7 +9,6 @@ import {
  import type {
-     PortalCatalogSearchElsewhere,
-     PortalWatchStateFilter,
- } from '@iptvnator/portal/shared/util';
- import { ContentType } from '../../xtream-state';
- import { shownTitles } from './with-hidden-titles.feature';
--import {
--    type PlaybackPositionsState,
--    positionsKnown,
--} from './with-playback-positions.feature';
-+import type { PlaybackPositionsState } from './with-playback-positions.feature';
- import { filterBySearchTerm } from './with-selection-content.util';
- import type {
-     XtreamSelectionCategory,
-@@ -31,40 +28,30 @@ interface WatchStateStoreLike {
-     >;
+     ResolvedPortalPlayback,
+     VodSourceCandidate,
+-    XtreamVodDetails,
+ } from '@iptvnator/shared/interfaces';
+ import { createLogger } from '@iptvnator/portal/shared/util';
+ import {
+@@ -36,35 +35,6 @@ export interface ResolvedVodSource {
+     candidate: VodSourceCandidate;
  }
  
--type SearchStoreLike = Parameters<typeof shownTitles>[0] & {
--    readonly selectedContentType: Signal<ContentType>;
--    readonly selectedCategoryId: Signal<number | null>;
--    readonly categorySearchTerm: Signal<string>;
--};
-+type SearchStoreLike = WatchStateStoreLike &
-+    Parameters<typeof shownTitles>[0] & {
-+        readonly selectedCategoryId: Signal<number | null>;
-+        readonly categorySearchTerm: Signal<string>;
-+    };
- 
--type WatchStateKeeper = (
-+/** The films of the watch state chosen; every title without one. */
-+export function inWatchState(
-+    store: WatchStateStoreLike,
-     content: XtreamSelectionItem[]
--) => XtreamSelectionItem[];
+-/**
+- * 5-FICHES-AUTRE-VERSION-AVANT-LE-CLIC-F4: how long one answer of an account
+- * about one film serves — « check », then « Play here », ask it once.
+- */
+-export const VOD_SOURCE_ANSWER_FRESH_MS = 60_000;
 -
 -/**
-- * Keeps the films of the watch state chosen; every title without one. Whether
-- * the rows are there is asked through a computed: reading them again wakes
-- * nothing, so the grid stays and the account's films are not filtered anew.
+- * How long a version asked ahead waits for its click. Past it, the account's
+- * row is read again: he may have edited the account in between.
 - */
--export function createWatchStateKeeper(
--    store: WatchStateStoreLike
--): WatchStateKeeper {
--    const rowsThere = computed(
--        () =>
--            store.positionsPlaylistId() === store.currentPlaylist()?.id &&
--            positionsKnown(store.positionsLoadState())
-+): XtreamSelectionItem[] {
-+    const filter = store.watchStateFilter();
-+    if (store.selectedContentType() !== 'vod' || filter === null)
-+        return content;
-+    if (
-+        store.positionsPlaylistId() !== store.currentPlaylist()?.id ||
-+        store.positionsLoadState() !== 'ready'
-+    )
-+        return [];
-+    return filterXtreamVodByWatchState(
-+        content,
-+        filter,
-+        store.playbackPositions()
-     );
--    return (content) => {
--        const filter = store.watchStateFilter();
--        if (store.selectedContentType() !== 'vod' || filter === null)
--            return content;
--        if (!rowsThere()) return [];
--        return filterXtreamVodByWatchState(
--            content,
--            filter,
--            store.playbackPositions()
--        );
--    };
- }
+-export const VOD_SOURCE_AHEAD_FRESH_MS = 10_000;
+-
+-type SourcePlaylist = NonNullable<
+-    Awaited<ReturnType<IXtreamDataSource['getPlaylist']>>
+->;
+-
+-/** What a version needs to play: its account, and what the account says. */
+-interface PreparedSource {
+-    playlist: SourcePlaylist;
+-    credentials: XtreamCredentials;
+-    urlService: XtreamUrlService;
+-    vodDetails: XtreamVodDetails;
+-    metadata: ProviderVodMetadata;
+-}
+-
+-function sourceKey(candidate: VodSourceCandidate): string {
+-    return `${candidate.playlistId}:${candidate.contentId}`;
+-}
+-
+ @Injectable({ providedIn: 'root' })
+ export class VodSourceResolverService {
+     // Redacting: a failed `get_vod_info` carries the foreign playlist's
+@@ -79,8 +49,7 @@ export class VodSourceResolverService {
+      * `XtreamApiService` pulls in `DataService`). Injecting them eagerly would
+      * make merely *providing* multi-source throw outside a fully configured
+      * Xtream route. Resolution only ever happens on an explicit user action —
+-     * play, pin, or check, or the pointer resting on that play — so deferring
+-     * costs nothing and cannot explode.
++     * play, pin, or check — so deferring costs nothing and cannot explode.
+      */
+     private readonly injector = inject(Injector);
  
- /**
-@@ -73,7 +60,6 @@ export function createWatchStateKeeper(
-  */
- export function foundElsewhere(
-     store: SearchStoreLike,
--    inWatchState: WatchStateKeeper,
-     content: () => XtreamSelectionItem[],
-     categories: () => readonly XtreamSelectionCategory[]
- ): PortalCatalogSearchElsewhere[] | null {
-@@ -83,7 +69,7 @@ export function foundElsewhere(
-         return null;
-     const found = filterBySearchTerm(content(), term, type);
-     return countByCategory(
--        inWatchState(shownTitles(store, found)),
-+        inWatchState(store, shownTitles(store, found)),
-         categories()
-     );
- }
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-watch-filter.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-watch-filter.spec.ts
-index 2f157805..a7e3b51f 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-watch-filter.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-watch-filter.spec.ts
-@@ -118,20 +118,6 @@ describe('movie catalog watch filter', () => {
-         store.setWatchStateFilter('watched');
-         expect(store.watchStateFilter()).toBeNull();
-     });
--    it('keeps the films shown while their rows are read again', () => {
--        store.setWatchStateFilter('unwatched');
--        const shown = store.getPaginatedContent();
--        expect(shown).toHaveLength(50);
--        patchState(store, { positionsLoadState: 'refreshing' });
--        // The very same list: no grid built again, no film filtered anew.
--        expect(store.getPaginatedContent()).toBe(shown);
--        expect(store.isPaginatedContentLoading()).toBe(false);
--        patchState(store, {
--            playbackPositions: new Map([['vod_1', watched(1)]]),
--            positionsLoadState: 'ready',
+@@ -109,96 +78,10 @@ export class VodSourceResolverService {
+      */
+     private readonly containerCache = new Map<string, string>();
+ 
+-    /** What the accounts said this last minute, on its way or here. */
+-    private readonly answers = new Map<
+-        string,
+-        { at: number; answer: Promise<XtreamVodDetails> }
+-    >();
+-
+-    /** The version asked ahead: one, the one under the pointer. */
+-    private ahead: {
+-        key: string;
+-        at: number;
+-        prepared: Promise<PreparedSource | null>;
+-    } | null = null;
+-
+-    /**
+-     * A version asked before the click that plays it. The next `resolve` of
+-     * that version takes what was read, on its way or here; one that failed
+-     * before the click is asked again by it.
+-     */
+-    askAhead(candidate: VodSourceCandidate): void {
+-        const key = sourceKey(candidate);
+-        const at = Date.now();
+-        if (
+-            this.ahead?.key === key &&
+-            at - this.ahead.at < VOD_SOURCE_AHEAD_FRESH_MS
+-        ) {
+-            return;
+-        }
+-        const prepared = this.prepare(candidate).catch(() => null);
+-        const ahead = { key, at, prepared };
+-        this.ahead = ahead;
+-        void prepared.then((found) => {
+-            if (!found && this.ahead === ahead) this.ahead = null;
 -        });
--        expect(store.selectItemsFromSelectedCategory()).toHaveLength(119);
--    });
-     it('waits for the current owner to be ready and does not invent unwatched matches on errors', () => {
-         store.setWatchStateFilter('unwatched');
-         patchState(store, { positionsLoadState: 'loading' });
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
-index 2c6ec175..bd9ddf7d 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
-@@ -42,10 +42,7 @@ import {
-     catalogSelectionIdentity,
-     rememberCatalogScroll,
- } from './with-selection-scroll.util';
+-    }
+-
+-    private takeAhead(
+-        candidate: VodSourceCandidate
+-    ): Promise<PreparedSource | null> | null {
+-        const { ahead } = this;
+-        if (!ahead || ahead.key !== sourceKey(candidate)) return null;
+-        this.ahead = null;
+-        return Date.now() - ahead.at < VOD_SOURCE_AHEAD_FRESH_MS
+-            ? ahead.prepared
+-            : null;
+-    }
+-
+     async resolve(
+         candidate: VodSourceCandidate,
+         options: { startTime?: number } = {}
+     ): Promise<ResolvedVodSource | null> {
+-        const prepared = await (this.takeAhead(candidate) ??
+-            this.prepare(candidate));
+-        if (!prepared) {
+-            return null;
+-        }
+-
+-        const { playlist } = prepared;
+-        const streamUrl = prepared.urlService.constructVodUrl(
+-            prepared.credentials,
+-            prepared.vodDetails
+-        );
+-        if (!streamUrl) {
+-            return null;
+-        }
+-
+-        return {
+-            playback: {
+-                streamUrl,
+-                title: candidate.rawTitle,
+-                thumbnail: candidate.posterUrl ?? null,
+-                isLive: false,
+-                startTime: options.startTime,
+-                contentInfo: {
+-                    // The NEW source owns the position from here on — the
+-                    // position key is (playlistId, contentXtreamId, type).
+-                    playlistId: candidate.playlistId,
+-                    contentXtreamId: candidate.contentId,
+-                    contentType: 'vod',
+-                },
+-                userAgent: playlist.userAgent,
+-                referer: playlist.referrer,
+-                origin: playlist.origin,
+-            },
+-            candidate: applyApiMetadata(candidate, prepared.metadata),
+-        };
+-    }
+-
+-    private async prepare(
+-        candidate: VodSourceCandidate
+-    ): Promise<PreparedSource | null> {
+         if (candidate.portalType !== 'xtream') {
+             // v1 discovers Xtream only; the guard keeps a future Stalker
+             // candidate from silently resolving to a broken Xtream URL.
+@@ -235,48 +118,34 @@ export class VodSourceResolverService {
+             return null;
+         }
+ 
+-        return {
+-            playlist,
++        const streamUrl = deps.urlService.constructVodUrl(
+             credentials,
+-            urlService: deps.urlService,
+-            ...details,
+-        };
+-    }
+-
+-    /**
+-     * The account's answer about this film, asked once a minute at most. One
+-     * that failed, or that names no file, is forgotten: the next one asks.
+-     */
+-    private askVodInfo(
+-        api: XtreamApiService,
+-        credentials: XtreamCredentials,
+-        candidate: VodSourceCandidate
+-    ): Promise<XtreamVodDetails> {
+-        const now = Date.now();
+-        for (const [key, { at }] of this.answers) {
+-            if (now - at >= VOD_SOURCE_ANSWER_FRESH_MS)
+-                this.answers.delete(key);
++            details.vodDetails
++        );
++        if (!streamUrl) {
++            return null;
+         }
+-        // An account edited meanwhile is another one.
+-        const key = JSON.stringify([
+-            sourceKey(candidate),
+-            credentials.serverUrl,
+-            credentials.username,
+-            credentials.password,
+-        ]);
+-        const kept = this.answers.get(key);
+-        if (kept) return kept.answer;
+ 
+-        const answer = api.getVodInfo(credentials, candidate.contentId);
+-        const asked = { at: now, answer };
+-        this.answers.set(key, asked);
+-        const forget = () => {
+-            if (this.answers.get(key) === asked) this.answers.delete(key);
++        return {
++            playback: {
++                streamUrl,
++                title: candidate.rawTitle,
++                thumbnail: candidate.posterUrl ?? null,
++                isLive: false,
++                startTime: options.startTime,
++                contentInfo: {
++                    // The NEW source owns the position from here on — the
++                    // position key is (playlistId, contentXtreamId, type).
++                    playlistId: candidate.playlistId,
++                    contentXtreamId: candidate.contentId,
++                    contentType: 'vod',
++                },
++                userAgent: playlist.userAgent,
++                referer: playlist.referrer,
++                origin: playlist.origin,
++            },
++            candidate: applyApiMetadata(candidate, details.metadata),
+         };
+-        void answer.then((details) => {
+-            if (!details?.movie_data?.container_extension) forget();
+-        }, forget);
+-        return answer;
+     }
+ 
+     private async loadPlaylist(
+@@ -303,14 +172,13 @@ export class VodSourceResolverService {
+         credentials: XtreamCredentials,
+         candidate: VodSourceCandidate
+     ) {
+-        const cacheKey = sourceKey(candidate);
++        const cacheKey = `${candidate.playlistId}:${candidate.contentId}`;
+         const cachedContainer = this.containerCache.get(cacheKey);
+ 
+         try {
+-            const vodDetails = await this.askVodInfo(
+-                api,
++            const vodDetails = await api.getVodInfo(
+                 credentials,
+-                candidate
++                candidate.contentId
+             );
+ 
+             const container = vodDetails?.movie_data?.container_extension;
+@@ -373,7 +241,8 @@ export function providerVodMetadataOf(
+     const info = Array.isArray(vodDetails?.info)
+         ? undefined
+         : (vodDetails?.info as
+-              { video?: unknown; audio?: unknown } | undefined);
++              | { video?: unknown; audio?: unknown }
++              | undefined);
+     const video = readStreamInfo(info?.video);
+     const audio = readStreamInfo(info?.audio);
+ 
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-content.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-content.feature.spec.ts
+index e77225db..196847fd 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-content.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-content.feature.spec.ts
+@@ -977,10 +977,7 @@ describe('withContent import state', () => {
+         const initialization = store.initializeContent();
+         await waitForCondition(() => Boolean(store.activeImportSessionId()));
+ 
+-        // Said at the click, before the provider's requests are stopped.
+-        const cancelled = store.cancelImport();
+-        expect(store.isCancellingImport()).toBe(true);
+-        await cancelled;
++        await store.cancelImport();
+ 
+         expect(store.isCancellingImport()).toBe(true);
+         expect(store.contentInitBlockReason()).toBe('cancelled');
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
+index b83e6d5e..38f9e433 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
+@@ -30,10 +30,7 @@ import {
+     XtreamVodDetails,
+     XtreamVodStream,
+ } from '@iptvnator/shared/interfaces';
 -import {
--    createWatchStateKeeper,
--    foundElsewhere,
--} from './with-selection-elsewhere.util';
-+import { foundElsewhere, inWatchState } from './with-selection-elsewhere.util';
- import { shownTitles } from './with-hidden-titles.feature';
- import { sinkStreamingPlatformChannels } from '../../streaming-platforms.util';
- import { groupLiveTwins } from '../../live-twin-channels.util';
-@@ -253,24 +250,16 @@ export function withSelection() {
-                 shownTitles(store, filteredAndSortedContent())
-             );
- 
--            const inWatchState = createWatchStateKeeper(store);
-             const watchFilteredContent = computed(() =>
--                inWatchState(mergedContent())
-+                inWatchState(store, mergedContent())
-             );
- 
-             // The old D635: a category's search that finds nothing looks
-             // through the whole type, as « Tout » would show it.
-             const searchElsewhere = computed(() =>
-                 selectedTypeContentReady() && !watchFilteredContent().length
--                    ? foundElsewhere(
--                          store,
--                          inWatchState,
--                          searchedWholeType,
--                          () =>
--                              categoriesOfType(
--                                  parent,
--                                  store.selectedContentType()
--                              )
-+                    ? foundElsewhere(store, searchedWholeType, () =>
-+                          categoriesOfType(parent, store.selectedContentType())
-                       )
-                     : null
-             );
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
-index 8145e6cd..7f82bca9 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
-@@ -6,7 +6,6 @@ import {
-     PortalWatchStateFilter,
- } from '@iptvnator/portal/shared/util';
- import {
--    type PositionsLoadState,
-     XtreamPlaylistData,
-     XtreamSheetPrefetch,
-     XtreamStore,
-@@ -55,7 +54,9 @@ describe('XtreamCatalogFacadeService', () => {
-     const isPaginatedContentLoading = signal(false);
-     const contentSortMode = signal<PortalCatalogSortMode>('date-desc');
-     const watchStateFilter = signal<PortalWatchStateFilter>(null);
--    const positionsLoadState = signal<PositionsLoadState>('idle');
-+    const positionsLoadState = signal<'idle' | 'loading' | 'ready' | 'error'>(
-+        'idle'
-+    );
-     const positionsPlaylistId = signal<string | null>(null);
-     const currentPlaylist = signal<XtreamPlaylistData | null>(PLAYLIST_ONE);
-     const mergeDuplicatesState = signal({ vod: false, series: false });
-@@ -397,9 +398,6 @@ describe('XtreamCatalogFacadeService', () => {
-         positionsPlaylistId.set('playlist-1');
-         positionsLoadState.set('ready');
-         expect(service.watchFilterLoadState()).toBe('ready');
--        // Read again, the page is told nothing: its grid stays.
--        positionsLoadState.set('refreshing');
--        expect(service.watchFilterLoadState()).toBe('ready');
-         currentPlaylist.set(PLAYLIST_TWO);
-         expect(service.watchFilterLoadState()).toBe('idle');
-         positionsPlaylistId.set('playlist-2');
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
-index 17accebf..6fcb0838 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
-@@ -181,9 +181,7 @@ export class XtreamCatalogFacadeService implements PortalCatalogFacade<
-                 this.xtreamStore.currentPlaylist()?.id
-         )
-             return 'idle';
--        const state = this.xtreamStore.positionsLoadState();
--        // Read again, the rows stay: the page keeps its grid and its place.
--        return state === 'refreshing' ? 'ready' : state;
-+        return this.xtreamStore.positionsLoadState();
+-    CastCrewRowComponent,
+-    VOD_SOURCE_AHEAD,
+-} from '@iptvnator/ui/components';
++import { CastCrewRowComponent } from '@iptvnator/ui/components';
+ import { PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
+ import { BehaviorSubject, NEVER, of } from 'rxjs';
+ import { VodDetailsRouteComponent } from './vod-details-route.component';
+@@ -548,43 +545,6 @@ describe('VodDetailsRouteComponent fallback actions', () => {
+         expect(askPersonAhead.mock.calls).toEqual([[77]]);
      });
  
-     readonly playlist = computed<PortalCatalogPlaylistMeta | null>(() => {
+-    // 5-FICHES-AUTRE-VERSION-AVANT-LE-CLIC-F4: the rows of the versions, and
+-    // the button that would start a pinned one.
+-    it.each([
+-        ['vod-primary-action', false],
+-        ['vod-play-provider', true],
+-    ])(
+-        'asks the version « %s » would start before its click (downloaded: %s)',
+-        (testId, downloaded) => {
+-            selectedItem.set(sparseItem());
+-            downloadsAvailable.set(true);
+-            isDownloaded.mockReturnValue(downloaded);
+-            const { multiSource } = fixture.componentInstance;
+-            const ask = jest
+-                .spyOn(multiSource, 'askPinnedAhead')
+-                .mockReturnValue(undefined);
+-            fixture.detectChanges();
+-            expect(fixture.debugElement.injector.get(VOD_SOURCE_AHEAD)).toBe(
+-                multiSource
+-            );
+-
+-            const press = (id: string) =>
+-                (fixture.nativeElement as HTMLElement)
+-                    .querySelector(`[data-testid="${id}"]`)
+-                    ?.dispatchEvent(
+-                        Object.assign(
+-                            new Event('pointerdown', { bubbles: true }),
+-                            { button: 0, isPrimary: true }
+-                        )
+-                    );
+-            // A downloaded film plays its file: its main button asks nothing.
+-            if (downloaded) press('vod-primary-action');
+-            expect(ask).not.toHaveBeenCalled();
+-            press(testId);
+-            expect(ask).toHaveBeenCalledTimes(1);
+-        }
+-    );
+-
+     // Window 4's « Tu regardes » (idea 24, c938a8c80): the inline player
+     // gets the summary and the year the sheet reads, for its pause screen.
+     it('hands the inline player the summary and the year of the film', async () => {
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
+index e38317f1..da2e0e7e 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
+@@ -27,9 +27,6 @@
+                 (previewFailed && !isDownloaded())
+             "
+             testId="vod-primary-action"
+-            appSheetPrefetch
+-            [sheetPrefetchOff]="isDownloaded()"
+-            (sheetPrefetch)="multiSource.askPinnedAhead()"
+             (pressed)="
+                 previewing && !previewFailed
+                     ? playWhenDetailArrives()
+@@ -89,8 +86,6 @@
+                     icon="play_arrow"
+                     [disabled]="previewing || startBlocked()"
+                     testId="vod-play-provider"
+-                    appSheetPrefetch
+-                    (sheetPrefetch)="multiSource.askPinnedAhead()"
+                     (pressed)="playFromProviderSource(playableItem)"
+                 />
+             } @else if (isDownloading()) {
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
+index ddb03895..de7ba809 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
+@@ -27,10 +27,8 @@ import {
+     DetailTitleSuffixTemplateDirective,
+     MetaChipComponent,
+     PortalDetailShellComponent,
+-    SheetPrefetchDirective,
+     SimilarRailComponent,
+     type SimilarRailItem,
+-    VOD_SOURCE_AHEAD,
+     VodDiskActionsService,
+     VodMoreMenuComponent,
+     scrollToCastCrewRow,
+@@ -91,7 +89,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
+         VodDetailsPlaybackService,
+         VodDetailsTvCastService,
+         VodMultiSourceHostService,
+-        { provide: VOD_SOURCE_AHEAD, useExisting: VodMultiSourceHostService },
+         VodDetailsMultiSourceUiService,
+         VodDetailsSimilarService,
+         VodDetailsSagaService,
+@@ -120,7 +117,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
+         DetailIconButtonComponent,
+         MetaChipComponent,
+         SheetCategoryLineComponent,
+-        SheetPrefetchDirective,
+         SimilarRailComponent,
+         VodMoreMenuComponent,
+     ],
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
+index 3af7b6d5..e8d0f27f 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
+@@ -4,7 +4,6 @@ import {
+     ALT_TWO,
+     CURRENT_A_ID,
+     MOVIE_A,
+-    MOVIE_B,
+     createDeferred,
+     setupVodMultiSourceHost,
+ } from './vod-multi-source-host.fixtures';
+@@ -49,29 +48,6 @@ describe('VodMultiSourceHostService — pinning', () => {
+         expect(rowFor(ALT_TWO.id)?.isActive).toBe(true);
+     });
+ 
+-    it('asks the pinned copy of its account before « Play », nothing without a pin (5-FICHES-AUTRE-VERSION-AVANT-LE-CLIC-F4)', async () => {
+-        await loadMovie([ALT_TWO, ALT_THREE]);
+-        service.askPinnedAhead();
+-        expect(resolver.askAhead).not.toHaveBeenCalled();
+-
+-        pins.get.mockResolvedValue({
+-            matchKey: 'title:blade runner:1982',
+-            playlistId: ALT_TWO.playlistId,
+-            contentId: ALT_TWO.contentId,
+-            portalType: 'xtream',
+-        });
+-        await loadMovie([ALT_TWO, ALT_THREE], MOVIE_B);
+-        service.askPinnedAhead();
+-        service.askAhead(ALT_THREE.id);
+-        service.askAhead('a source gone since');
+-        expect(resolver.askAhead.mock.calls.map(([copy]) => copy.id)).toEqual([
+-            ALT_TWO.id,
+-            ALT_THREE.id,
+-        ]);
+-        expect(resolver.resolve).not.toHaveBeenCalled();
+-        expect(startPlayback).not.toHaveBeenCalled();
+-    });
+-
+     it('starts the pinned copy in the app player, with no MPV/VLC argument', async () => {
+         pins.get.mockResolvedValue({
+             matchKey: 'title:the matrix:1999',
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
+index 0f963e80..41d032d5 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
+@@ -126,7 +126,7 @@ export function setupVodMultiSourceHost() {
+     const vodAutoFailover = signal(false);
+     const startPlayback = jest.fn();
+     const discovery = { isAvailable: true, discover: jest.fn() };
+-    const resolver = { resolve: jest.fn(), askAhead: jest.fn() };
++    const resolver = { resolve: jest.fn() };
+     const pins = { get: jest.fn(), set: jest.fn(), clear: jest.fn() };
+     const probes = { probe: jest.fn() };
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
+index bca8156f..860259e6 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
+@@ -396,22 +396,6 @@ export class VodMultiSourceHostService {
+         });
+     }
+ 
+-    /**
+-     * 5-FICHES-AUTRE-VERSION-AVANT-LE-CLIC-F4 (`VOD_SOURCE_AHEAD`): « Play
+-     * here » reached, its account is asked before the click. Never at the
+-     * menu's opening: that would ask one account per row.
+-     */
+-    askAhead(sourceId: string): void {
+-        const candidate = this.controller.findSource(sourceId);
+-        if (candidate) this.resolver.askAhead(candidate);
+-    }
+-
+-    /** The sheet's « Play » reached: the pinned copy it would start. */
+-    askPinnedAhead(): void {
+-        const pinned = this.pendingPinnedSourceId();
+-        if (pinned) this.askAhead(pinned);
+-    }
+-
+     /** Play from a specific source once; does not change the pin. */
+     async play(sourceId: string): Promise<boolean> {
+         return (await this.runPlay(sourceId)) === 'played';
+diff --git a/libs/ui/components/src/index.ts b/libs/ui/components/src/index.ts
+index cbc3a7cc..2b63afac 100644
+--- a/libs/ui/components/src/index.ts
++++ b/libs/ui/components/src/index.ts
+@@ -35,7 +35,6 @@ export * from './lib/season-container/phone-upright';
+ export * from './lib/season-container/season-tabs.component';
+ export * from './lib/season-container/season-watch-presenter';
+ export * from './lib/season-container/season-watch-toggle.util';
+-export * from './lib/vod-sources/vod-source-ahead';
+ export * from './lib/vod-sources/vod-source-copy-row.component';
+ export * from './lib/vod-sources/vod-source-filtering.util';
+ export * from './lib/vod-sources/vod-source-row.component';
+diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.html b/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.html
+index 1e01be3b..f74e4539 100644
+--- a/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.html
++++ b/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.html
+@@ -44,8 +44,6 @@
+         <button
+             type="button"
+             class="copy-row__action copy-row__action--play"
+-            appSheetPrefetch
+-            (sheetPrefetch)="ahead?.askAhead(source().id)"
+             (click)="onPlay($event)"
+         >
+             {{ 'PORTALS.MULTI_SOURCE.PLAY_HERE' | translate }}
+diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.ts b/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.ts
+index f7524cda..65739c14 100644
+--- a/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.ts
++++ b/libs/ui/components/src/lib/vod-sources/vod-source-copy-row.component.ts
+@@ -2,15 +2,12 @@ import {
+     ChangeDetectionStrategy,
+     Component,
+     computed,
+-    inject,
+     input,
+     output,
+ } from '@angular/core';
+ import { MatTooltip } from '@angular/material/tooltip';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { VodSourceDescriptor } from '@iptvnator/shared/interfaces';
+-import { SheetPrefetchDirective } from '../sheet-prefetch/sheet-prefetch.directive';
+-import { VOD_SOURCE_AHEAD } from './vod-source-ahead';
+ import { vodSourceLanguage } from './vod-source-filtering.util';
+ import { VodSourceTagListComponent } from './vod-source-tag-list.component';
+ import { buildVodSourceCopyTags } from './vod-source-tags';
+@@ -29,12 +26,7 @@ import { buildVodSourceCopyTags } from './vod-source-tags';
+     templateUrl: './vod-source-copy-row.component.html',
+     styleUrls: ['./vod-source-copy-row.component.scss'],
+     changeDetection: ChangeDetectionStrategy.OnPush,
+-    imports: [
+-        MatTooltip,
+-        SheetPrefetchDirective,
+-        TranslatePipe,
+-        VodSourceTagListComponent,
+-    ],
++    imports: [MatTooltip, TranslatePipe, VodSourceTagListComponent],
+ })
+ export class VodSourceCopyRowComponent {
+     readonly source = input.required<VodSourceDescriptor>();
+@@ -43,9 +35,6 @@ export class VodSourceCopyRowComponent {
+     /** See `VodSourceRowComponent.playbackLive`. */
+     readonly playbackLive = input(false);
+ 
+-    /** « Play here » reached: its account is asked before the click. */
+-    protected readonly ahead = inject(VOD_SOURCE_AHEAD, { optional: true });
+-
+     readonly playRequested = output<string>();
+     readonly checkRequested = output<string>();
+ 
+diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-row.component.html b/libs/ui/components/src/lib/vod-sources/vod-source-row.component.html
+index 39652d9e..ed5e40c7 100644
+--- a/libs/ui/components/src/lib/vod-sources/vod-source-row.component.html
++++ b/libs/ui/components/src/lib/vod-sources/vod-source-row.component.html
+@@ -60,8 +60,6 @@
+         <button
+             type="button"
+             class="source-row__action source-row__action--play"
+-            appSheetPrefetch
+-            (sheetPrefetch)="ahead?.askAhead(source().id)"
+             (click)="onPlay($event)"
+         >
+             {{ 'PORTALS.MULTI_SOURCE.PLAY_HERE' | translate }}
+diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-row.component.ts b/libs/ui/components/src/lib/vod-sources/vod-source-row.component.ts
+index 069e35ba..21716b31 100644
+--- a/libs/ui/components/src/lib/vod-sources/vod-source-row.component.ts
++++ b/libs/ui/components/src/lib/vod-sources/vod-source-row.component.ts
+@@ -2,7 +2,6 @@ import {
+     ChangeDetectionStrategy,
+     Component,
+     computed,
+-    inject,
+     input,
+     output,
+ } from '@angular/core';
+@@ -10,8 +9,6 @@ import { MatIcon } from '@angular/material/icon';
+ import { MatTooltip } from '@angular/material/tooltip';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { VodSourceDescriptor } from '@iptvnator/shared/interfaces';
+-import { SheetPrefetchDirective } from '../sheet-prefetch/sheet-prefetch.directive';
+-import { VOD_SOURCE_AHEAD } from './vod-source-ahead';
+ import { buildVodSourceTags, sourceNeedsCheck } from './vod-source-tags';
+ import { VodSourceTagListComponent } from './vod-source-tag-list.component';
+ import { playlistDisplayLabel } from '@iptvnator/shared/interfaces';
+@@ -28,13 +25,7 @@ import { playlistDisplayLabel } from '@iptvnator/shared/interfaces';
+     templateUrl: './vod-source-row.component.html',
+     styleUrls: ['./vod-source-row.component.scss'],
+     changeDetection: ChangeDetectionStrategy.OnPush,
+-    imports: [
+-        MatIcon,
+-        MatTooltip,
+-        SheetPrefetchDirective,
+-        TranslatePipe,
+-        VodSourceTagListComponent,
+-    ],
++    imports: [MatIcon, MatTooltip, TranslatePipe, VodSourceTagListComponent],
+ })
+ export class VodSourceRowComponent {
+     readonly source = input.required<VodSourceDescriptor>();
+@@ -48,9 +39,6 @@ export class VodSourceRowComponent {
+      */
+     readonly playbackLive = input(false);
+ 
+-    /** « Play here » reached: its account is asked before the click. */
+-    protected readonly ahead = inject(VOD_SOURCE_AHEAD, { optional: true });
+-
+     readonly playRequested = output<string>();
+     readonly pinRequested = output<string>();
+     readonly checkRequested = output<string>();
+diff --git a/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts b/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
+index 46de1230..06b6af08 100644
+--- a/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
++++ b/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
+@@ -7,8 +7,6 @@ import {
+ } from '@ngx-translate/core';
+ import { Observable, of } from 'rxjs';
+ import { VodSourceDescriptor } from '@iptvnator/shared/interfaces';
+-import { SHEET_PREFETCH_DWELL_MS } from '../sheet-prefetch/sheet-prefetch.directive';
+-import { VOD_SOURCE_AHEAD } from './vod-source-ahead';
+ import { VodSourcesMenuComponent } from './vod-sources-menu.component';
+ 
+ class FakeTranslateLoader implements TranslateLoader {
+@@ -74,12 +72,9 @@ function createSource(
+ 
+ describe('VodSourcesMenuComponent', () => {
+     let fixture: ComponentFixture<VodSourcesMenuComponent>;
+-    const askAhead = jest.fn();
+ 
+     beforeEach(async () => {
+-        askAhead.mockClear();
+         await TestBed.configureTestingModule({
+-            providers: [{ provide: VOD_SOURCE_AHEAD, useValue: { askAhead } }],
+             imports: [
+                 VodSourcesMenuComponent,
+                 TranslateModule.forRoot({
+@@ -596,38 +591,6 @@ describe('VodSourcesMenuComponent', () => {
+             );
+         });
+ 
+-        it('asks the copy whose « Play here » is reached before the click, nothing when the menu opens (5-FICHES-AUTRE-VERSION-AVANT-LE-CLIC-F4)', () => {
+-            jest.useFakeTimers();
+-            try {
+-                render([primaryCopy, hdCopy]);
+-                expandFirstGroup();
+-                jest.advanceTimersByTime(1_000);
+-                expect(askAhead).not.toHaveBeenCalled();
+-
+-                const button = (css: string, index: number): HTMLElement =>
+-                    fixture.debugElement.queryAll(By.css(css))[index]
+-                        .nativeElement;
+-                const parent = button('.source-row__action--play', 0);
+-                parent.dispatchEvent(new Event('pointerenter'));
+-                jest.advanceTimersByTime(SHEET_PREFETCH_DWELL_MS);
+-                expect(askAhead.mock.calls).toEqual([['a:xtream:1']]);
+-                parent.dispatchEvent(new Event('pointerleave'));
+-
+-                button('.copy-row__action--play', 1).dispatchEvent(
+-                    Object.assign(new Event('pointerdown'), {
+-                        button: 0,
+-                        isPrimary: true,
+-                    })
+-                );
+-                expect(askAhead.mock.calls).toEqual([
+-                    ['a:xtream:1'],
+-                    ['a:xtream:2'],
+-                ]);
+-            } finally {
+-                jest.useRealTimers();
+-            }
+-        });
+-
+         it('plays the exact copy that was clicked', () => {
+             const played: string[] = [];
+             fixture.componentInstance.playRequested.subscribe((id: string) =>
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.html b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.html
+index 1092a32d..bec4cc3b 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.html
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.html
+@@ -131,7 +131,7 @@
+                             | translate
+                     }}
+                 </p>
+-                @if (canCancel() || cancelling()) {
++                @if (canCancel()) {
+                     <button
+                         class="aurora-loading__cancel"
+                         type="button"
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.spec.ts
+index ea2d2834..4c9c365d 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.spec.ts
+@@ -326,7 +326,7 @@ describe('AuroraLoadingScreenComponent', () => {
+         );
+     });
+ 
+-    it('offers to stop the sync only while it can be stopped, then says it is stopping', () => {
++    it('offers to stop the sync only while it can be stopped', () => {
+         render();
+         expect(el('.aurora-loading__cancel')).toBeNull();
+ 
+@@ -337,18 +337,6 @@ describe('AuroraLoadingScreenComponent', () => {
+         cancel.click();
+         expect(service.cancelXtreamImport).toHaveBeenCalledTimes(1);
+ 
+-        // The service's two answers to that click: no session to stop any
+-        // more, and one stopping (5-LANCEMENT-ARRET-DIT-AU-CLIC-F4: the row
+-        // went away without a word).
+-        service.canCancelXtreamImport.set(false);
+-        service.isCancellingXtreamImport.set(true);
+-        fixture.detectChanges();
+-        const stopping = el('.aurora-loading__cancel') as HTMLButtonElement;
+-        expect(stopping?.textContent?.trim()).toBe(
+-            'Arrêt de la synchronisation…'
+-        );
+-        expect(stopping?.disabled).toBe(true);
+-
+         service.isAuroraLoadingReady.set(true);
+         fixture.detectChanges();
+         expect(el('.aurora-loading__cancel')).toBeNull();
