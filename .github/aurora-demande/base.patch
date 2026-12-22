@@ -1,0 +1,295 @@
+diff --git a/apps/electron-backend/src/app/api/main.preload.spec-data.ts b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+index 2cb09fc7..e039f38b 100644
+--- a/apps/electron-backend/src/app/api/main.preload.spec-data.ts
++++ b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+@@ -229,12 +229,6 @@ export const dbPreloadCases: PreloadInvokeCase[] = [
+         channel: 'DB_GET_CONTENT',
+         forwardedArgs: [playlistId, 'movie'],
+     },
+-    {
+-        method: 'dbGetContent',
+-        args: [playlistId, 'movie', 'columns'],
+-        channel: 'DB_GET_CONTENT',
+-        forwardedArgs: [playlistId, 'movie', 'columns'],
+-    },
+     {
+         method: 'dbSaveContent',
+         args: [playlistId, streams, 'movie', operationId],
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index 47ae98cc..8c5c943e 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -837,13 +837,8 @@ const electronApi: ElectronBridgeApi = {
+         ipcRenderer.invoke('DB_COUNT_CONTENT_BY_TYPE', playlistId),
+     dbTitlesToldApartByCountry: (playlistId: string) =>
+         ipcRenderer.invoke('DB_TITLES_TOLD_APART_BY_COUNTRY', playlistId),
+-    dbGetContent: (playlistId: string, type: string, form?: 'columns') =>
+-        ipcRenderer.invoke(
+-            'DB_GET_CONTENT',
+-            playlistId,
+-            type,
+-            ...(form === undefined ? [] : [form])
+-        ),
++    dbGetContent: (playlistId: string, type: string) =>
++        ipcRenderer.invoke('DB_GET_CONTENT', playlistId, type),
+     dbSaveContent: (
+         playlistId: string,
+         streams: ElectronBridgeXtreamContentStream[],
+diff --git a/apps/electron-backend/src/app/events/database/content.events.ts b/apps/electron-backend/src/app/events/database/content.events.ts
+index 9f661699..c32653fb 100644
+--- a/apps/electron-backend/src/app/events/database/content.events.ts
++++ b/apps/electron-backend/src/app/events/database/content.events.ts
+@@ -46,14 +46,9 @@ handleWorkerRequest(
+ 
+ handleWorkerRequest(
+     'DB_GET_CONTENT',
+-    (
+-        playlistId: string,
+-        type: 'live' | 'movie' | 'series',
+-        form?: 'columns'
+-    ) => ({
++    (playlistId: string, type: 'live' | 'movie' | 'series') => ({
+         playlistId,
+         type,
+-        ...(form === undefined ? {} : { form }),
+     })
+ );
+ 
+diff --git a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+index 085fcf86..a32f74e2 100644
+--- a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
++++ b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+@@ -248,11 +248,6 @@ export const workerIpcContractCases: WorkerIpcContractCase[] = [
+         args: [playlistId, 'movie'],
+         payload: { playlistId, type: 'movie' },
+     },
+-    {
+-        operation: 'DB_GET_CONTENT',
+-        args: [playlistId, 'movie', 'columns'],
+-        payload: { playlistId, type: 'movie', form: 'columns' },
+-    },
+     {
+         operation: 'DB_GET_GLOBAL_RECENTLY_ADDED',
+         args: ['vod', 50, 'xtream'],
+diff --git a/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts b/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
+index 52621a4e..284cacb8 100644
+--- a/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
++++ b/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
+@@ -1,7 +1,6 @@
+ import { mkdtempSync, rmSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+-import { xtreamContentFromColumns } from '@iptvnator/shared/interfaces';
+ import type {
+     DbWorkerIncomingMessage,
+     DbWorkerMessage,
+@@ -318,44 +317,6 @@ describe('database worker French-only content', () => {
+         expect(phone).toHaveBeenCalledTimes(2);
+     });
+ 
+-    // 5-TRAJET-DES-LISTES-F3: the text carries every field the base reads for
+-    // a list; one added there and forgotten in the text fails here.
+-    it('answers a whole list as one text when the page asks so, else as its rows', async () => {
+-        const { selectContentFields } =
+-            await import('../database/operations/content-fields');
+-        const names = Object.keys(selectContentFields());
+-        const rows = [1, 2].map((row) =>
+-            Object.fromEntries(
+-                names.map((name, place) => [
+-                    name,
+-                    [row, `${name} é ${row}`, null][place % 3],
+-                ])
+-            )
+-        );
+-        jest.doMock('../database/operations/content.operations', () => ({
+-            ...jest.requireActual('../database/operations/content.operations'),
+-            getContent: async () => rows,
+-        }));
+-        const { handle, port } = await startWorker({});
+-        const ask = async (payload: object) => {
+-            await handle({
+-                type: 'request',
+-                requestId: 'list-1',
+-                operation: 'DB_GET_CONTENT',
+-                payload: { playlistId: 'pc-1', type: 'movie', ...payload },
+-            });
+-            const answer = port.postMessage.mock.calls.at(-1)?.[0];
+-            return (answer as { result?: unknown }).result;
+-        };
+-
+-        const text = await ask({ form: 'columns' });
+-        expect(text).toEqual(expect.any(String));
+-        const read = xtreamContentFromColumns<object>(String(text));
+-        expect(read).toEqual(rows);
+-        expect(Object.keys(read[0])).toEqual(names);
+-        expect(await ask({})).toEqual(rows);
+-    });
+-
+     // 5-CATALOGUE-TELEPHONE-BLOQUE-MOTEUR-F5: any other answer is copied, as
+     // before; this one, 43 MB of films, is handed over.
+     it('answers the phone its catalog as text, its memory handed over', async () => {
+diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
+index 506f2d35..225f5978 100644
+--- a/apps/electron-backend/src/app/workers/database.worker.ts
++++ b/apps/electron-backend/src/app/workers/database.worker.ts
+@@ -3,10 +3,6 @@ import {
+     isDatabaseCheckOperation,
+     runDatabaseCheckOperation,
+ } from './database-check.worker-ops';
+-import {
+-    XTREAM_CONTENT_AS_COLUMNS,
+-    xtreamContentToColumns,
+-} from '@iptvnator/shared/interfaces';
+ import type {
+     ElectronBridgeFavoriteReorderUpdate,
+     HeardFrenchEntry,
+@@ -603,19 +599,15 @@ async function executeRequest(
+             const payload = message.payload as {
+                 playlistId: string;
+                 type: 'live' | 'movie' | 'series';
+-                form?: typeof XTREAM_CONTENT_AS_COLUMNS;
+             };
+             const capturePhase =
+                 createWorkerPerformancePhaseAdapter(performanceCapture);
+-            const rows = await getContent(
++            return getContent(
+                 db,
+                 payload.playlistId,
+                 payload.type,
+                 capturePhase
+             );
+-            return payload.form === XTREAM_CONTENT_AS_COLUMNS
+-                ? xtreamContentToColumns(rows)
+-                : rows;
+         }
+ 
+         case 'DB_GET_GLOBAL_RECENTLY_ADDED': {
+diff --git a/libs/services/src/lib/database-electron.service.spec.ts b/libs/services/src/lib/database-electron.service.spec.ts
+index 32101aed..19c228f8 100644
+--- a/libs/services/src/lib/database-electron.service.spec.ts
++++ b/libs/services/src/lib/database-electron.service.spec.ts
+@@ -1,6 +1,5 @@
+ import { materializePendingXtreamFavorites } from './xtream-pending-favorites';
+ import { DatabaseService } from './database-electron.service';
+-import { xtreamContentToColumns } from '@iptvnator/shared/interfaces';
+ import { Injector, runInInjectionContext } from '@angular/core';
+ 
+ describe('DatabaseService browser guards', () => {
+@@ -68,41 +67,6 @@ describe('DatabaseService browser guards', () => {
+         });
+     });
+ 
+-    // 5-TRAJET-DES-LISTES-F3: one text instead of 9,484 objects copied thrice.
+-    it('reads a whole list from one text, or from the rows a bridge gives', async () => {
+-        const film = {
+-            id: 7,
+-            category_id: 3,
+-            title: 'FR - Synthétique',
+-            rating: '7.1',
+-            added: '1766400000',
+-            poster_url: '',
+-            epg_channel_id: null,
+-            tv_archive: null,
+-            tv_archive_duration: null,
+-            direct_source: null,
+-            xtream_id: 70,
+-            type: 'movie',
+-        };
+-        const dbGetContent = jest
+-            .fn()
+-            .mockResolvedValueOnce(xtreamContentToColumns([film]))
+-            .mockResolvedValueOnce([film]);
+-        Object.defineProperty(window, 'electron', {
+-            configurable: true,
+-            writable: true,
+-            value: { dbGetContent },
+-        });
+-
+-        await expect(service.getXtreamContent('p1', 'movie')).resolves.toEqual([
+-            film,
+-        ]);
+-        expect(dbGetContent).toHaveBeenCalledWith('p1', 'movie', 'columns');
+-        await expect(service.getXtreamContent('p1', 'movie')).resolves.toEqual([
+-            film,
+-        ]);
+-    });
+-
+     it('forwards a local category selector without fabricating metadata identity', async () => {
+         const lookup = jest.fn().mockResolvedValue({ id: 81, category_id: 8 });
+         Object.defineProperty(window, 'electron', {
+diff --git a/libs/services/src/lib/database-electron.service.ts b/libs/services/src/lib/database-electron.service.ts
+index 247bb692..d00eca5f 100644
+--- a/libs/services/src/lib/database-electron.service.ts
++++ b/libs/services/src/lib/database-electron.service.ts
+@@ -8,11 +8,7 @@ import type {
+  */
+ 
+ import { Injectable } from '@angular/core';
+-import {
+-    normalizeContentMetadataPatch,
+-    XTREAM_CONTENT_AS_COLUMNS,
+-    xtreamContentFromColumns,
+-} from '@iptvnator/shared/interfaces';
++import { normalizeContentMetadataPatch } from '@iptvnator/shared/interfaces';
+ import type {
+     ContentMetadataPatch,
+     PlaylistMeta,
+@@ -542,15 +538,7 @@ export class DatabaseService {
+         playlistId: string,
+         type: 'live' | 'movie' | 'series'
+     ): Promise<XtreamContent[]> {
+-        const answer = await window.electron.dbGetContent(
+-            playlistId,
+-            type,
+-            XTREAM_CONTENT_AS_COLUMNS
+-        );
+-        // Rows: from a bridge that does not know the text.
+-        return typeof answer === 'string'
+-            ? xtreamContentFromColumns<XtreamContent>(answer)
+-            : answer;
++        return await window.electron.dbGetContent(playlistId, type);
+     }
+ 
+     /**
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index fd562033..0751a6fc 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -83,7 +83,6 @@ export * from './lib/vod-source-language.util';
+ export * from './lib/vod-source-match-key.util';
+ export * from './lib/xtream-category.interface';
+ export * from './lib/xtream-code-actions';
+-export * from './lib/xtream-content-columns.util';
+ export * from './lib/xtream-detail-answers.interface';
+ export * from './lib/xtream-item.interface';
+ export * from './lib/xtream-live-stream.interface';
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index ce84fc26..453fde9d 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -1329,21 +1329,10 @@ export interface ElectronBridgeApi
+     dbTitlesToldApartByCountry?: (
+         playlistId: string
+     ) => Promise<{ movie: string[]; series: string[] }>;
+-    /**
+-     * A whole list. `'columns'`: as one text (`xtreamContentFromColumns`), not
+-     * copied row by row on its way (5-TRAJET-DES-LISTES-F3).
+-     */
+-    dbGetContent: {
+-        (
+-            playlistId: string,
+-            type: string
+-        ): Promise<ElectronBridgeXtreamContent[]>;
+-        (
+-            playlistId: string,
+-            type: string,
+-            form: 'columns'
+-        ): Promise<string | ElectronBridgeXtreamContent[]>;
+-    };
++    dbGetContent: (
++        playlistId: string,
++        type: string
++    ) => Promise<ElectronBridgeXtreamContent[]>;
+     dbSaveContent: (
+         playlistId: string,
+         streams: ElectronBridgeXtreamContentStream[],
