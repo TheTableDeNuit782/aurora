@@ -42,7 +42,6 @@ import {
     EpgMappingDialogComponent,
 } from '@iptvnator/ui/components';
 import {
-    ClickedStars,
     createLogger,
     getXtreamCatchupDays,
     isXtreamCatchupAvailable,
@@ -200,7 +199,6 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
     });
 
     favorites = new Map<string, boolean>();
-    private readonly clickedStars = new ClickedStars();
     epgPrograms = new Map<number, EpgProgram>();
     currentProgramsProgress = new Map<number, number>();
 
@@ -716,12 +714,8 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
 
         const favoriteKey = this.favoriteKeyFor(item);
         const contentType = this.getContentTypeForItem(item);
-        const over = this.clickedStars.click(
-            favoriteKey,
-            !this.isFavoriteShown(item)
-        );
 
-        void this.xtreamStore
+        this.xtreamStore
             .toggleFavorite(item.xtream_id, playlistId, contentType)
             .then((result: boolean) => {
                 if (result) {
@@ -735,15 +729,7 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
                     key: favoriteKey,
                     isFavorite: result,
                 });
-            })
-            .finally(over)
-            // Said by the store already.
-            .catch(() => undefined);
-    }
-
-    protected isFavoriteShown(item: XtreamChannelListItem): boolean {
-        const key = this.favoriteKeyFor(item);
-        return this.clickedStars.shown(key) ?? this.favorites.get(key) ?? false;
+            });
     }
 
     favoriteKeyFor(item: XtreamChannelListItem): string {
@@ -829,21 +815,17 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
         }
 
         const channelKey = buildXtreamEpgMappingKey(playlistId, xtreamId);
-        void this.openEpgMappingDialog(
-            channelKey,
-            channel,
-            xtreamId,
-            playlistId
-        );
+        this.openEpgMappingDialog(channelKey, channel, xtreamId, playlistId);
     }
 
-    private async openEpgMappingDialog(
+    private openEpgMappingDialog(
         channelKey: string,
         channel: XtreamChannelListItem,
         streamId: number,
         playlistId: string
-    ): Promise<void> {
-        const mappingBefore = await this.readEpgMapping(channelKey);
+    ): void {
+        // Awaited once the window is closed: it opens at the click.
+        const mappingBefore = this.readEpgMapping(channelKey);
 
         EpgMappingDialogComponent.open(this.dialog, {
             channelKey,
@@ -853,7 +835,7 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
             .afterClosed()
             .subscribe(async () => {
                 const mappingAfter = await this.readEpgMapping(channelKey);
-                if (mappingAfter === mappingBefore) {
+                if (mappingAfter === (await mappingBefore)) {
                     return;
                 }
                 // The mapping changed (saved or removed) — drop the cached

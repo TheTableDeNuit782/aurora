@@ -108,10 +108,7 @@ export class GlobalFavoritesListComponent {
                 this.runtime.supportsProviderEpg,
         };
     }
-    /** `null`: not read yet, each row keeps its star's place empty. */
-    readonly favoriteUids = input<ReadonlySet<string> | null>(
-        new Set<string>()
-    );
+    readonly favoriteUids = input<ReadonlySet<string>>(new Set<string>());
     readonly epgMap = input<Map<string, EpgProgram | null>>(new Map());
     readonly progressTick = input<number>(0);
     readonly activeUid = input<string | null>(null);
@@ -266,14 +263,15 @@ export class GlobalFavoritesListComponent {
             return;
         }
 
-        void this.openEpgMappingDialog(channelKey, item);
+        this.openEpgMappingDialog(channelKey, item);
     }
 
-    private async openEpgMappingDialog(
+    private openEpgMappingDialog(
         channelKey: string,
         item: UnifiedFavoriteChannel
-    ): Promise<void> {
-        const before = await this.epgBridge
+    ): void {
+        // Awaited once the window is closed: it opens at the click.
+        const before = this.epgBridge
             .getEpgMapping(channelKey)
             .catch(() => null);
 
@@ -289,7 +287,7 @@ export class GlobalFavoritesListComponent {
                     .catch(() => null);
                 if (
                     (after?.epgChannelId ?? null) !==
-                    (before?.epgChannelId ?? null)
+                    ((await before)?.epgChannelId ?? null)
                 ) {
                     this.epgMappingChanged.emit();
                 }
@@ -330,10 +328,9 @@ export class GlobalFavoritesListComponent {
         this.removeRequested.emit(channel);
     }
 
-    isChannelFavorite(channel: UnifiedFavoriteChannel): boolean | null {
+    isChannelFavorite(channel: UnifiedFavoriteChannel): boolean {
         return (
-            this.mode() === 'favorites' ||
-            (this.favoriteUids()?.has(channel.uid) ?? null)
+            this.mode() === 'favorites' || this.favoriteUids().has(channel.uid)
         );
     }
 
