@@ -1,75 +1,532 @@
-diff --git a/apps/electron-backend-e2e/src/material-motion.e2e.ts b/apps/electron-backend-e2e/src/material-motion.e2e.ts
-index 162866df..f9bc6e51 100644
---- a/apps/electron-backend-e2e/src/material-motion.e2e.ts
-+++ b/apps/electron-backend-e2e/src/material-motion.e2e.ts
-@@ -195,8 +195,7 @@ test.describe('Material motion without the animations module', () => {
-             await dialog.getByTestId('confirm-dialog-confirm').click();
-             await expect(dialog).toHaveCount(0);
-             // Closed, the box and its veil go together, with no fade
--            // (dialog-size.ts, styles.scss).
--            // read once: a retry would wait the fade of a veil out
-+            // (dialog-size.ts, styles.scss): not a try more for the veil.
-             expect(
-                 await page.locator('.cdk-overlay-dark-backdrop').count()
-             ).toBe(0);
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-index 7ccc0cfa..67599344 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-@@ -78,10 +78,6 @@ const categories = [
-         hidden: true,
-     },
- ];
--/** The row kept for a live channel marked as a favorite. */
--function favoriteOf({ id, xtream_id, category_id }: typeof two) {
--    return { content_id: id, xtream_id, category_id, type: 'live' as const };
--}
- function program(id: number, start = 100, stop = 200): EpgItem {
-     return {
-         id: `sample-${id}`,
-@@ -156,7 +152,12 @@ describe('XtreamEpgGuideSourceService', () => {
-                 category_id: one.category_id,
-                 type: 'movie',
-             },
--            favoriteOf(two),
-+            {
-+                content_id: two.id,
-+                xtream_id: two.xtream_id,
-+                category_id: two.category_id,
-+                type: 'live',
-+            },
-         ];
-         load.mockReset().mockResolvedValue([program(101)]);
-         answeredHere.mockReset().mockReturnValue(null);
-@@ -973,7 +974,14 @@ describe('XtreamEpgGuideSourceService', () => {
-             title: 'Synthetic Favorite Copy',
-         };
-         liveStreams.set([one, copy]);
--        favorites = [favoriteOf(one)];
-+        favorites = [
-+            {
-+                content_id: one.id,
-+                xtream_id: one.xtream_id,
-+                category_id: one.category_id,
-+                type: 'live',
-+            },
-+        ];
-         isFavorite.mockResolvedValue(true);
-         service.setScope('favorites');
-         await settleFavorites();
-@@ -1005,7 +1013,14 @@ describe('XtreamEpgGuideSourceService', () => {
-         expect(service.channels()).toEqual([]);
-         expect(getFavorites).toHaveBeenCalledWith(playlist.id, false);
+diff --git a/apps/electron-backend-e2e/src/aurora-home-star.e2e.ts b/apps/electron-backend-e2e/src/aurora-home-star.e2e.ts
+index 7d678c42..c24b66da 100644
+--- a/apps/electron-backend-e2e/src/aurora-home-star.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-home-star.e2e.ts
+@@ -76,11 +76,10 @@ test.describe('Aurora home: the old star on the posters, the ⋮ kept', () => {
+             const titles = await cards(FILMS)
+                 .locator('.rail__card-title')
+                 .allTextContents();
+-            const [name, other, third, fourth, newest] = titles
++            const [name, other] = titles
+                 .map((title) => title.trim())
+                 .filter((title) => title !== started);
+-            if (!name || !other || !third || !fourth || !newest)
+-                throw new Error('Five new films are missing');
++            if (!name || !other) throw new Error('Two new films are missing');
+             const target = card(FILMS, name);
+             const art = target.locator('.rail__art');
  
--        favorites = [favoriteOf(one)];
-+        favorites = [
-+            {
-+                content_id: one.id,
-+                xtream_id: one.xtream_id,
-+                category_id: one.category_id,
-+                type: 'live',
-+            },
-+        ];
-         window.dispatchEvent(new Event('iptvnator-favorites-changed'));
-         await settleFavorites();
-         expect(service.channels().map(({ id }) => id)).toEqual(['101']);
+@@ -152,73 +151,6 @@ test.describe('Aurora home: the old star on the posters, the ⋮ kept', () => {
+                 'true'
+             );
+ 
+-            // 5-ACCUEIL-RANGEE-DEBUT-1RE-IMAGE-F7: a favourite added comes
+-            // first. Its row, left at its end, shows it there from the first
+-            // image: it used to come in out of sight for two images, then the
+-            // row jumped. And the row stays at its start: it snaps to its
+-            // cards, never to the one that was first.
+-            const addFavorite = async (film: string) => {
+-                await card(FILMS, film).hover();
+-                await star(FILMS, film).click();
+-                await expect(card(FAVORITES, film)).toHaveCount(1, {
+-                    timeout: 20_000,
+-                });
+-            };
+-            await addFavorite(third);
+-            await addFavorite(fourth);
+-            const row = page.getByTestId(`${FAVORITES}-track`);
+-            const scrolled = () => row.evaluate((track) => track.scrollLeft);
+-            const setRowWidth = (width: string) =>
+-                page.getByTestId(FAVORITES).evaluate((rail, value) => {
+-                    rail.style.width = value;
+-                }, width);
+-            await setRowWidth('260px');
+-            await row.evaluate((track) => {
+-                track.scrollLeft = track.scrollWidth;
+-            });
+-            await expect.poll(scrolled).toBeGreaterThan(100);
+-            // Where a new card is in each image painted, from its first one.
+-            await row.evaluate((track) => {
+-                const places: number[] = [];
+-                const painted = new IntersectionObserver(
+-                    (entries) =>
+-                        entries.forEach(({ boundingClientRect, rootBounds }) =>
+-                            places.push(
+-                                boundingClientRect.left -
+-                                    (rootBounds?.left ?? Infinity)
+-                            )
+-                        ),
+-                    { root: track }
+-                );
+-                new MutationObserver((records) =>
+-                    records.forEach(({ addedNodes }) =>
+-                        addedNodes.forEach((node) => {
+-                            if (node instanceof Element) painted.observe(node);
+-                        })
+-                    )
+-                ).observe(track, { childList: true });
+-                Object.assign(window, { newCardPlaces: places });
+-            });
+-            const newCardPlaces = () =>
+-                page.evaluate(
+-                    () =>
+-                        (window as unknown as { newCardPlaces: number[] })
+-                            .newCardPlaces
+-                );
+-            // Favourites are dated to the second: this one has its own.
+-            await page.waitForTimeout(1_100);
+-            await addFavorite(newest);
+-            await expect(cards(FAVORITES).first()).toContainText(newest);
+-            await expect
+-                .poll(async () => (await newCardPlaces()).length)
+-                .toBeGreaterThan(0);
+-            expect(Math.min(...(await newCardPlaces()))).toBeGreaterThanOrEqual(
+-                0
+-            );
+-            await page.waitForTimeout(300);
+-            expect(await scrolled()).toBe(0);
+-            await setRowWidth('');
+-
+             // Continue watching keeps its ⋮ and gets no star.
+             const resume = cards(RESUME).first();
+             await expect(
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-list-place.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-list-place.ts
+index e92e3fdd..16bb8749 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-list-place.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-list-place.ts
+@@ -1,12 +1,4 @@
+-import {
+-    afterNextRender,
+-    DestroyRef,
+-    ElementRef,
+-    inject,
+-    Injectable,
+-    Injector,
+-    untracked,
+-} from '@angular/core';
++import { DestroyRef, ElementRef, inject, Injectable } from '@angular/core';
+ import type { GridListComponent } from '@iptvnator/portal/shared/ui';
+ import { newListScrollTop, scrollForNewList } from './catalog-new-list-scroll';
+ 
+@@ -16,7 +8,7 @@ const KEPT = 8;
+ /**
+  * 3R-FILMS-CATEGORIE-OUVERTE-AU-MILIEU-F5: a page left right after a pick (on
+  * Stalker, « Tout » and a category are two routes, the page built again
+- * between them) goes before the render that places the new list: its own
++ * between them) goes before the frame that places the new list: its own
+  * offset is saved in the new list's name, and the category opened as far down
+  * as « Tout » had gone. The lists a page left so are kept here, for the page
+  * that shows them to place them.
+@@ -63,7 +55,6 @@ export function createCatalogListPlace(
+     listKey: () => string
+ ): CatalogListPlace {
+     const unplaced = inject(CatalogUnplacedLists);
+-    const injector = inject(Injector);
+     const host: HTMLElement = inject(ElementRef).nativeElement;
+     const gridElement = () => host.querySelector<HTMLElement>('app-grid-list');
+     let shown: string | null = null;
+@@ -94,14 +85,10 @@ export function createCatalogListPlace(
+             } else if (shown !== key) {
+                 // 4-11: under the filters, not on the showcase. The offset is
+                 // kept at once: a grid already there fires no scroll event.
+-                scrollForNewList(
+-                    gridElement(),
+-                    (top) => {
+-                        if (top !== null) lastScrollTop = top;
+-                        placed = key;
+-                    },
+-                    (run) => untracked(() => afterNextRender(run, { injector }))
+-                );
++                scrollForNewList(gridElement(), (top) => {
++                    if (top !== null) lastScrollTop = top;
++                    placed = key;
++                });
+             }
+             shown = key;
+         },
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.spec.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.spec.ts
+index 20a86b0e..45266b63 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.spec.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.spec.ts
+@@ -108,12 +108,20 @@ describe('a new list under the filters (4-11, C123 1)', () => {
+     });
+ 
+     describe('scrollForNewList', () => {
+-        /** What waits for the new list to be drawn. */
+-        let renders: (() => void)[];
+-        const afterRender = (run: () => void) => void renders.push(run);
++        let frames: FrameRequestCallback[];
+ 
+         beforeEach(() => {
+-            renders = [];
++            frames = [];
++            jest.spyOn(window, 'requestAnimationFrame').mockImplementation(
++                (callback) => {
++                    frames.push(callback);
++                    return frames.length;
++                }
++            );
++        });
++
++        afterEach(() => {
++            jest.restoreAllMocks();
+         });
+ 
+         function watched(box: HTMLElement) {
+@@ -127,11 +135,11 @@ describe('a new list under the filters (4-11, C123 1)', () => {
+             const box = grid({ scrollTop: 900 });
+             const { scrollTo, placed } = watched(box);
+ 
+-            scrollForNewList(box, placed, afterRender);
++            scrollForNewList(box, placed);
+ 
+             expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+             expect(placed).toHaveBeenCalledWith(0);
+-            expect(renders).toHaveLength(0);
++            expect(frames).toHaveLength(0);
+         });
+ 
+         it('measures the lead once the new list is drawn: a search hides the showcase', () => {
+@@ -142,14 +150,14 @@ describe('a new list under the filters (4-11, C123 1)', () => {
+             });
+             const { scrollTo, placed } = watched(box);
+ 
+-            scrollForNewList(box, placed, afterRender);
++            scrollForNewList(box, placed);
+             expect(scrollTo).not.toHaveBeenCalled();
+-            // The page can still go before that render: not placed yet.
++            // The page can still go before that frame: not placed yet.
+             expect(placed).not.toHaveBeenCalled();
+ 
+             // Drawn: the showcase gone (D558), the title alone is 120 px.
+             leadEndsAt(box.querySelector(LEAD) as Element, 120, 2400);
+-            renders.forEach((run) => run());
++            frames.forEach((frame) => frame(0));
+ 
+             expect(scrollTo).toHaveBeenCalledWith({ top: 64 });
+             expect(placed).toHaveBeenCalledWith(64);
+@@ -163,8 +171,8 @@ describe('a new list under the filters (4-11, C123 1)', () => {
+             });
+             const { scrollTo, placed } = watched(box);
+ 
+-            scrollForNewList(box, placed, afterRender);
+-            renders.forEach((run) => run());
++            scrollForNewList(box, placed);
++            frames.forEach((frame) => frame(0));
+ 
+             expect(scrollTo).not.toHaveBeenCalled();
+             expect(placed).toHaveBeenCalledWith(null);
+@@ -172,7 +180,7 @@ describe('a new list under the filters (4-11, C123 1)', () => {
+ 
+         it('says the top without a grid', () => {
+             const placed = jest.fn<void, [number | null]>();
+-            scrollForNewList(null, placed, afterRender);
++            scrollForNewList(null, placed);
+             expect(placed).toHaveBeenCalledWith(0);
+         });
+     });
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.ts
+index be9174d6..780ed6f4 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-new-list-scroll.ts
+@@ -46,22 +46,20 @@ export function newListScrollTop(grid: HTMLElement): number | null {
+ /**
+  * Scrolls `grid` for a new list and tells `placed` the offset it set, or
+  * `null` when the page stays where it is. Without a lead, at once to the top,
+- * as before. With one, once the new list is drawn — a search hides the
+- * showcase (D558), and the lead measured before would be the old, taller one —
+- * but before it is painted: a frame later, it first showed as far down as the
+- * old one had gone (5-FILMS-LISTE-NEUVE-PLACE-1RE-IMAGE-F7).
++ * as before. With one, in the next frame: the new list is drawn by then — a
++ * search hides the showcase (D558), and the lead measured before would be the
++ * old, taller one.
+  */
+ export function scrollForNewList(
+     grid: HTMLElement | null,
+-    placed: (top: number | null) => void,
+-    afterRender: (run: () => void) => void
++    placed: (top: number | null) => void
+ ): void {
+     if (!grid?.querySelector(LEAD)) {
+         placed(0);
+         grid?.scrollTo?.({ top: 0 });
+         return;
+     }
+-    afterRender(() => {
++    requestAnimationFrame(() => {
+         const top = newListScrollTop(grid);
+         placed(top);
+         if (top !== null) grid.scrollTo?.({ top });
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-infinite-scroll.cases.ts b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-infinite-scroll.cases.ts
+index 03e8ea76..cbeb2471 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-infinite-scroll.cases.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-infinite-scroll.cases.ts
+@@ -234,12 +234,10 @@ export function registerInfiniteScrollCases({
+         // 3R-FILMS-CATEGORIE-OUVERTE-AU-MILIEU-F5: « Tout » and a category
+         // are routes of their own. The page is left 2400 px down, its offset
+         // saved in the name of the list just picked; the next page gives it
+-        // back, on the phone's boxes (the lead 559 px tall). No frame runs
+-        // before it is left: a list the page saw is placed as it is drawn.
+-        function nextPageAfter(picked: 'nothing' | 'unseen' | 'seen'): {
+-            leftAt: number;
+-            shownAt: number;
+-        } {
++        // back, on the phone's boxes (the lead 559 px tall).
++        function nextPageAfter(
++            picked: 'nothing' | 'unseen' | 'seen, its frame to come' | 'placed'
++        ): number {
+             const drawn = (page: ComponentFixture<unknown>, start: number) => {
+                 const grid = page.nativeElement.querySelector(
+                     'app-grid-list'
+@@ -267,6 +265,7 @@ export function registerInfiniteScrollCases({
+             drawn(left, 2400).dispatchEvent(new Event('scroll'));
+             if (picked !== 'nothing') contentSortMode.set('name-asc');
+             if (picked !== 'unseen') left.detectChanges();
++            if (picked === 'placed') flushAnimationFrames();
+             left.destroy();
+             const [saved] = catalog.saveScrollPosition.mock.lastCall as [
+                 number,
+@@ -280,29 +279,24 @@ export function registerInfiniteScrollCases({
+             flushAnimationFrames();
+             const shownAt = grid.scrollTop;
+             next.destroy();
+-            return { leftAt: saved, shownAt };
++            return shownAt;
+         }
+ 
+         it('starts under the filters a list picked as the page went, never as far down as the old one', () => {
+             createInfiniteFixture().destroy();
+ 
+-            // The route came before the page heard of the pick.
+-            expect(nextPageAfter('unseen')).toEqual({
+-                leftAt: 2400,
+-                shownAt: 559,
+-            });
++            // The route came before the page heard of the pick, or before
++            // the frame that would have placed the list.
++            expect(nextPageAfter('unseen')).toBe(559);
++            expect(nextPageAfter('seen, its frame to come')).toBe(559);
+         });
+ 
+-        it('gives a list back where it was: the same one, or one placed before any frame ran', () => {
++        it('gives a list back where it was: the same one, or one the page had placed', () => {
+             createInfiniteFixture().destroy();
+-            const same = { leftAt: 2400, shownAt: 2400 };
+ 
+-            expect(nextPageAfter('nothing')).toEqual(same);
+-            expect(nextPageAfter('seen')).toEqual({
+-                leftAt: 559,
+-                shownAt: 559,
+-            });
+-            expect(nextPageAfter('nothing')).toEqual(same);
++            expect(nextPageAfter('nothing')).toBe(2400);
++            expect(nextPageAfter('placed')).toBe(559);
++            expect(nextPageAfter('nothing')).toBe(2400);
+         });
+     });
+ }
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
+index 155be193..b179566e 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
+@@ -18,10 +18,6 @@ import {
+     DashboardRailCard,
+     DashboardRailComponent,
+ } from './dashboard-rail.component';
+-import {
+-    type FakeResizeObserver,
+-    fakeResizeObserver,
+-} from './dashboard-rail.spec-helpers';
+ 
+ describe('DashboardRailComponent', () => {
+     const createComponent = async (stripCountryPrefix: boolean) => {
+@@ -739,20 +735,18 @@ describe('DashboardRailComponent', () => {
+             observed: Element[];
+             disconnect: jest.Mock;
+         }[];
+-        let sizes: FakeResizeObserver;
+-
+-        afterEach(() => {
+-            jest.restoreAllMocks();
+-        });
+ 
+         const installObservers = (available: boolean) => {
+             observers = [];
+-            sizes = fakeResizeObserver();
+             const scope = globalThis as unknown as {
+                 IntersectionObserver?: unknown;
+                 ResizeObserver: unknown;
+             };
+-            scope.ResizeObserver = sizes.ResizeObserver;
++            scope.ResizeObserver = class {
++                observe = jest.fn();
++                unobserve = jest.fn();
++                disconnect = jest.fn();
++            };
+             if (!available) {
+                 delete scope.IntersectionObserver;
+                 return;
+@@ -915,18 +909,23 @@ describe('DashboardRailComponent', () => {
+             ).querySelector<HTMLElement>('.rail__track') as HTMLElement;
+             const scrollTo = jest.fn();
+             track.scrollTo = scrollTo;
+-            // 5-ACCUEIL-RANGEE-DEBUT-1RE-IMAGE-F7: no frame ever runs here.
+-            // Two frames late, the new cards first showed where the old ones
+-            // had been left.
+-            jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
++            // The rail goes to its start two frames after its cards.
++            const settle = async () => {
++                for (let frame = 0; frame < 3; frame++) {
++                    await new Promise((resolve) =>
++                        requestAnimationFrame(resolve)
++                    );
++                }
++            };
+             const rerender = async (items: DashboardRailCard[]) => {
+                 fixture.componentRef.setInput('items', items);
+                 fixture.detectChanges();
+                 await fixture.whenStable();
++                await settle();
+             };
+ 
+             // A new rail is at its start already, or where a Back put it.
+-            sizes.layOut();
++            await settle();
+             expect(scrollTo).not.toHaveBeenCalled();
+             const observedAfterFirstRender = observers[0].observed.length;
+ 
+@@ -935,7 +934,6 @@ describe('DashboardRailComponent', () => {
+                 card({ id: 'a', contentType: 'live', nowPlayingProgress: 11 }),
+                 card({ id: 'b', contentType: 'live', nowPlayingProgress: 21 }),
+             ]);
+-            sizes.layOut();
+             expect(scrollTo).not.toHaveBeenCalled();
+             expect(observers[0].observed).toHaveLength(
+                 observedAfterFirstRender
+@@ -946,9 +944,6 @@ describe('DashboardRailComponent', () => {
+                 card({ id: 'b', contentType: 'live' }),
+                 card({ id: 'a', contentType: 'live' }),
+             ]);
+-            // Before its layout, the track would snap to the old first card.
+-            expect(scrollTo).not.toHaveBeenCalled();
+-            sizes.layOut();
+             expect(scrollTo).toHaveBeenCalledTimes(1);
+             expect(scrollTo).toHaveBeenCalledWith({
+                 left: 0,
+@@ -957,9 +952,6 @@ describe('DashboardRailComponent', () => {
+             expect(observers[0].observed.length).toBeGreaterThan(
+                 observedAfterFirstRender
+             );
+-            // Once: another size later leaves the rail where it is.
+-            sizes.resize();
+-            expect(scrollTo).toHaveBeenCalledTimes(1);
+ 
+             // The film watched moves to the front too, once back on the page:
+             // the rail stays where the Back holds it, its arrows up to date.
+@@ -977,7 +969,6 @@ describe('DashboardRailComponent', () => {
+                 card({ id: 'a', contentType: 'live' }),
+                 card({ id: 'b', contentType: 'live' }),
+             ]);
+-            sizes.layOut();
+             expect(scrollTo).toHaveBeenCalledTimes(1);
+             expect(fixture.componentInstance.canScrollRight()).toBe(true);
+         });
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
+index 56e81270..4904d88a 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
+@@ -295,10 +295,10 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
+     private intersectionObserver?: IntersectionObserver;
+     private readonly visibleCardIds = new Set<string>();
+     private lastVisibleSignature: string | null = null;
+-    /** Its cards changed: the next notice of its size takes it to its start. */
+-    private startsOver = false;
++    private resetFrameId: number | null = null;
+     /** Last mouse, pen or touch press inside the track. */
+     private pointerPress: { timeStamp: number; touch: boolean } | null = null;
++    private settleFrameId: number | null = null;
+ 
+     /**
+      * Which cards the rail shows, in order. Hosts rebuild their card objects
+@@ -315,7 +315,7 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
+         effect(() => {
+             this.cardIds();
+             // A new rail is at its start already, or where a Back put it.
+-            if (this.hasShownCards) untracked(() => this.startOver());
++            if (this.hasShownCards) this.scheduleResetToStart();
+             this.hasShownCards = true;
+         });
+         // The rendered card set changed: watch the new elements. Reading the
+@@ -340,13 +340,16 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
+         // (4.67 of the Accueil's 29.4 ms, V, 18 Nov 2026). The observer's
+         // first notice reads the track once the browser has laid it out;
+         // the arrows stay hidden until a hover anyway.
+-        this.resizeObserver = new ResizeObserver(() => this.onTrackLaidOut());
++        this.resizeObserver = new ResizeObserver(() =>
++            this.updateScrollState()
++        );
+         this.resizeObserver.observe(track);
+     }
+ 
+     ngOnDestroy(): void {
+         this.resizeObserver?.disconnect();
+         this.intersectionObserver?.disconnect();
++        this.cancelPendingReset();
+     }
+ 
+     private observeCards(elements: readonly ElementRef<HTMLElement>[]): void {
+@@ -599,31 +602,31 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
+         );
+     }
+ 
+-    /**
+-     * New cards are shown from the rail's start. The observer, asked again,
+-     * answers once they are laid out and before they are painted: two frames
+-     * later, they first showed where the old ones had been left. Scrolled in
+-     * their own render, the track would stop at the card that used to be
+-     * first: until its next layout, Chromium snaps to the cards of the last.
+-     */
+-    private startOver(): void {
+-        const track = this.track().nativeElement;
+-        this.startsOver = true;
+-        // `observe` alone does nothing for an element already observed.
+-        this.resizeObserver?.unobserve(track);
+-        this.resizeObserver?.observe(track);
++    private scheduleResetToStart(): void {
++        this.cancelPendingReset();
++        this.resetFrameId = requestAnimationFrame(() => {
++            this.resetFrameId = null;
++            this.settleFrameId = requestAnimationFrame(() => {
++                this.settleFrameId = null;
++                if (!this.scrollMemory.holdsRail(this.testId())) {
++                    this.track().nativeElement.scrollTo({
++                        left: 0,
++                        behavior: 'auto',
++                    });
++                }
++                this.updateScrollState();
++            });
++        });
+     }
+ 
+-    private onTrackLaidOut(): void {
+-        if (this.startsOver) {
+-            this.startsOver = false;
+-            if (!this.scrollMemory.holdsRail(this.testId())) {
+-                this.track().nativeElement.scrollTo({
+-                    left: 0,
+-                    behavior: 'auto',
+-                });
+-            }
++    private cancelPendingReset(): void {
++        if (this.resetFrameId !== null) {
++            cancelAnimationFrame(this.resetFrameId);
++            this.resetFrameId = null;
++        }
++        if (this.settleFrameId !== null) {
++            cancelAnimationFrame(this.settleFrameId);
++            this.settleFrameId = null;
+         }
+-        this.updateScrollState();
+     }
+ }
