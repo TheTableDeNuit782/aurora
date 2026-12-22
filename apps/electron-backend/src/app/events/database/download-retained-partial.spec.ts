@@ -1,0 +1,374 @@
+import { PassThrough, Readable, Writable } from 'node:stream';
+import type { DownloadTask } from './download-task';
+import { createTask, waitForStatus } from './download.test-helpers';
+import {
+    setupResumeHarness,
+    waitForStatus as waitForResumeStatus,
+    type ResumeHarness,
+    type ResumeHarnessOptions,
+} from './download-resume.test-helpers';
+
+describe('retained completed partials', () => {
+    it('finalizes a retained completed partial without another HTTP request', async () => {
+        jest.resetModules();
+
+        const set = jest.fn(() => ({
+            where: jest.fn().mockResolvedValue(undefined),
+        }));
+        const db = {
+            update: jest.fn(() => ({ set })),
+        };
+        const requestWithValidatedRedirects = jest.fn();
+        const link = jest.fn(async () => undefined);
+        const unlink = jest.fn(async () => undefined);
+
+        jest.doMock('../../database/connection', () => ({
+            getDatabase: jest.fn().mockResolvedValue(db),
+        }));
+        jest.doMock('../../util/validated-axios', () => ({
+            requestWithValidatedRedirects,
+        }));
+        jest.doMock('node:fs', () => ({
+            ...jest.requireActual('node:fs'),
+            createWriteStream: jest.fn(() => new PassThrough()),
+            existsSync: jest.fn((filePath: string) =>
+                filePath.endsWith('.part')
+            ),
+        }));
+        jest.doMock('node:fs/promises', () => ({
+            copyFile: jest.fn(async () => undefined),
+            link,
+            stat: jest.fn(async () => ({ size: 4 })),
+            unlink,
+        }));
+        jest.doMock('./download-file-path', () => ({
+            getPartialDownloadPath: (filePath: string) => `${filePath}.part`,
+            getPartialDownloadSize: jest.fn(() => 4),
+            removePartialDownloadFile: jest.fn(),
+            reserveAvailablePartialDownloadFile: jest.fn(),
+        }));
+
+        const runtime = await import('./download-runtime');
+        runtime.setMainWindow({
+            isDestroyed: () => false,
+            webContents: { send: jest.fn() },
+        } as never);
+
+        runtime.enqueueDownload({
+            ...createTask(),
+            filePath: '/downloads/movie.mp4',
+            totalBytes: 4,
+        });
+        await waitForStatus(set, 'completed');
+
+        expect(requestWithValidatedRedirects).not.toHaveBeenCalled();
+        expect(link).toHaveBeenCalledWith(
+            '/downloads/movie.mp4.part',
+            '/downloads/movie.mp4'
+        );
+        expect(unlink).toHaveBeenCalledWith('/downloads/movie.mp4.part');
+        expect(set).toHaveBeenCalledWith(
+            expect.objectContaining({
+                bytesDownloaded: 4,
+                filePath: '/downloads/movie.mp4',
+                status: 'completed',
+                totalBytes: 4,
+            })
+        );
+    });
+
+    it('finalizes a retained completed partial beside an occupied destination without touching it', async () => {
+        jest.resetModules();
+
+        const set = jest.fn(() => ({
+            where: jest.fn().mockResolvedValue(undefined),
+        }));
+        const db = {
+            update: jest.fn(() => ({ set })),
+        };
+        const requestWithValidatedRedirects = jest.fn();
+        const link = jest.fn(async () => undefined);
+        const unlink = jest.fn(async () => undefined);
+        const occupied = new Set([
+            '/downloads/movie.mp4',
+            '/downloads/movie.mp4.part',
+        ]);
+        const rename = jest.fn(async (from: string, to: string) => {
+            occupied.delete(from);
+            occupied.add(to);
+        });
+
+        jest.doMock('../../database/connection', () => ({
+            getDatabase: jest.fn().mockResolvedValue(db),
+        }));
+        jest.doMock('../../util/validated-axios', () => ({
+            requestWithValidatedRedirects,
+        }));
+        jest.doMock('node:fs', () => ({
+            ...jest.requireActual('node:fs'),
+            createWriteStream: jest.fn(() => new PassThrough()),
+            existsSync: jest.fn((filePath: string) => occupied.has(filePath)),
+        }));
+        jest.doMock('node:fs/promises', () => ({
+            copyFile: jest.fn(async () => undefined),
+            link,
+            rename,
+            stat: jest.fn(async () => ({ size: 4 })),
+            unlink,
+        }));
+        jest.doMock('./download-file-path', () => ({
+            findAvailableFinalPath: jest.fn(() => ({
+                filename: 'movie (1).mp4',
+                path: '/downloads/movie (1).mp4',
+            })),
+            getPartialDownloadPath: (filePath: string) => `${filePath}.part`,
+            getPartialDownloadSize: jest.fn(() => 4),
+            removePartialDownloadFile: jest.fn(),
+            reserveAvailablePartialDownloadFile: jest.fn(),
+        }));
+
+        const runtime = await import('./download-runtime');
+        runtime.setMainWindow({
+            isDestroyed: () => false,
+            webContents: { send: jest.fn() },
+        } as never);
+
+        runtime.enqueueDownload({
+            ...createTask(),
+            filePath: '/downloads/movie.mp4',
+            totalBytes: 4,
+        });
+        await waitForStatus(set, 'completed');
+
+        // The occupied destination is never unlinked or overwritten; the
+        // retained partial moves aside and finalizes under a numbered name.
+        expect(requestWithValidatedRedirects).not.toHaveBeenCalled();
+        expect(unlink).not.toHaveBeenCalledWith('/downloads/movie.mp4');
+        expect(rename).toHaveBeenCalledWith(
+            '/downloads/movie.mp4.part',
+            '/downloads/movie (1).mp4.part'
+        );
+        expect(link).toHaveBeenCalledWith(
+            '/downloads/movie (1).mp4.part',
+            '/downloads/movie (1).mp4'
+        );
+        expect(set).toHaveBeenCalledWith(
+            expect.objectContaining({
+                bytesDownloaded: 4,
+                fileName: 'movie (1).mp4',
+                filePath: '/downloads/movie (1).mp4',
+                status: 'completed',
+                totalBytes: 4,
+            })
+        );
+    });
+});
+
+// 3R-TELECHARGEMENT-DISQUE-PLEIN-EFFACE-F2: a disk that fills up (or goes
+// away) mid-film used to delete everything already downloaded.
+describe('partials kept when the disk refuses the writing', () => {
+    let consoleError: jest.SpyInstance;
+
+    beforeEach(() => {
+        consoleError = jest
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined);
+    });
+    afterEach(() => consoleError.mockRestore());
+
+    /** A disk that takes `accepted` chunks, then refuses with `code`. */
+    function refusingDisk(code: string, accepted: number): Writable {
+        let taken = 0;
+        const disk = new Writable({
+            write(chunk: Buffer, _encoding, done) {
+                if (taken++ < accepted) {
+                    (
+                        disk as unknown as { bytesWritten: number }
+                    ).bytesWritten += chunk.length;
+                    done();
+                    return;
+                }
+                const refusal = new Error(
+                    `${code}: write`
+                ) as NodeJS.ErrnoException;
+                refusal.code = code;
+                refusal.syscall = 'write';
+                setTimeout(() => done(refusal), 5);
+            },
+        });
+        return Object.assign(disk, { bytesWritten: 0 });
+    }
+
+    /** Chunks of 10 bytes, then a clean end. */
+    const bytes = (chunks: number) =>
+        Readable.from(
+            Array.from({ length: chunks }, () => Buffer.alloc(10, 'r')),
+            { objectMode: false }
+        );
+    /** A film of 100 bytes begun earlier, and the answer that continues it. */
+    const begun: Partial<DownloadTask> = {
+        filePath: '/downloads/movie.mp4',
+        resumeValidator: '"etag-disk"',
+        totalBytes: 100,
+    };
+    const rest = () => ({
+        data: bytes(6),
+        headers: { 'content-range': 'bytes 40-99/100', etag: '"etag-disk"' },
+        status: 206,
+    });
+
+    async function downloadOnto(
+        disk: Writable,
+        options: Partial<ResumeHarnessOptions>,
+        task: Partial<DownloadTask> = {},
+        /** The disk was unplugged: what reading its file answers then. */
+        sizeOnceUnplugged?: () => number
+    ): Promise<{ failed: Record<string, unknown>; harness: ResumeHarness }> {
+        const harness = await setupResumeHarness({
+            finalSize: 'enoent',
+            partialSize: 0,
+            response: {
+                data: bytes(10),
+                headers: { 'content-length': '100', etag: '"etag-disk"' },
+                status: 200,
+            },
+            ...options,
+        });
+        harness.createWriteStream.mockReturnValue(disk);
+        const fs = await import('node:fs');
+        (fs.existsSync as jest.Mock).mockImplementation(
+            (path: string) => !sizeOnceUnplugged && path === '/downloads'
+        );
+        if (sizeOnceUnplugged) {
+            const paths = await import('./download-file-path');
+            (paths.getPartialDownloadSize as jest.Mock).mockImplementation(
+                sizeOnceUnplugged
+            );
+        }
+        harness.runtime.enqueueDownload({ ...createTask(), ...task });
+        await waitForResumeStatus(harness.set, 'failed');
+        const failed = harness.set.mock.calls
+            .map(([value]) => value)
+            .find((value) => value.status === 'failed');
+        return { failed, harness };
+    }
+
+    it.each([
+        ['ENOSPC', 'DOWNLOAD_DISK_FULL (ENOSPC)', '"etag-disk"'],
+        ['EDQUOT', 'DOWNLOAD_DISK_FULL (EDQUOT)', '"etag-disk"'],
+        // Any other refusal keeps the bytes too, but not the shortcut that
+        // would continue them unread: the tail is compared first.
+        ['EIO', 'DOWNLOAD_DISK_WRITE_FAILED (EIO)', null],
+        ['UNKNOWN', 'DOWNLOAD_DISK_WRITE_FAILED (UNKNOWN)', null],
+    ])(
+        'keeps what is already written when the disk answers %s',
+        async (code, message, resumeValidator) => {
+            const { failed, harness } = await downloadOnto(
+                refusingDisk(code, 2),
+                { partialSizeAfterTransferError: 20 }
+            );
+
+            expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+            expect(failed).toMatchObject({
+                bytesDownloaded: 20,
+                errorMessage: expect.stringContaining(message),
+                filePath: '/downloads/movie.mp4',
+                resumeValidator,
+                totalBytes: 100,
+            });
+            // The disk would refuse the next byte too: no reconnect.
+            expect(harness.requestWithValidatedRedirects).toHaveBeenCalledTimes(
+                1
+            );
+        }
+    );
+
+    it('keeps it when only the last bytes are refused, the response already ended', async () => {
+        const { failed, harness } = await downloadOnto(
+            refusingDisk('ENOSPC', 9),
+            { partialSizeAfterTransferError: 90 }
+        );
+
+        expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+        expect(failed).toMatchObject({
+            bytesDownloaded: 90,
+            errorMessage: expect.stringContaining('DOWNLOAD_DISK_FULL'),
+            filePath: '/downloads/movie.mp4',
+            totalBytes: 100,
+        });
+    });
+
+    it('keeps what an earlier attempt wrote when the disk takes nothing more', async () => {
+        const { failed, harness } = await downloadOnto(
+            refusingDisk('ENOSPC', 0),
+            { partialSize: 40, response: rest() },
+            begun
+        );
+
+        expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+        expect(failed).toMatchObject({
+            bytesDownloaded: 40,
+            filePath: '/downloads/movie.mp4',
+            resumeValidator: '"etag-disk"',
+            totalBytes: 100,
+        });
+    });
+
+    it.each([
+        ['is not found any more', () => 0],
+        [
+            'cannot be read any more',
+            () => {
+                throw new Error('EIO: lstat');
+            },
+        ],
+    ])(
+        'keeps the path of an unplugged disk, whose file %s',
+        async (_label, sizeAfter) => {
+            const { failed, harness } = await downloadOnto(
+                refusingDisk('EIO', 3),
+                { partialSize: 40, response: rest() },
+                begun,
+                sizeAfter
+            );
+
+            expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+            expect(failed).toMatchObject({
+                bytesDownloaded: 70,
+                errorMessage: expect.stringContaining(
+                    'DOWNLOAD_DISK_WRITE_FAILED'
+                ),
+                filePath: '/downloads/movie.mp4',
+                resumeValidator: null,
+                totalBytes: 100,
+            });
+        }
+    );
+
+    it('writes no total the bytes have reached: a retry would take the film as whole', async () => {
+        const { failed } = await downloadOnto(refusingDisk('EIO', 9), {
+            partialSizeAfterTransferError: 100,
+        });
+
+        expect(failed).toMatchObject({
+            bytesDownloaded: 100,
+            filePath: '/downloads/movie.mp4',
+            totalBytes: null,
+        });
+    });
+
+    it('leaves no empty file behind, and still says the disk is full', async () => {
+        const { failed, harness } = await downloadOnto(
+            refusingDisk('ENOSPC', 0),
+            {}
+        );
+
+        expect(harness.removePartialDownloadFile).toHaveBeenCalledWith(
+            '/downloads/movie.mp4'
+        );
+        expect(failed).toMatchObject({
+            errorMessage: expect.stringContaining('DOWNLOAD_DISK_FULL'),
+            filePath: null,
+        });
+    });
+});

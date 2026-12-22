@@ -1,0 +1,1000 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { configureMockProviderBackend } from './provider-target-route';
+import axe from 'axe-core';
+import {
+    expectNavigationFocus,
+    expectWholeRing,
+} from './navigation-focus.fixture';
+import { rasterTextContrast } from './ui-consistency.fixture';
+import {
+    expectActiveSource,
+    openActiveSourceDetails,
+} from './workspace-bar.helpers';
+import {
+    closeSeriesMenu,
+    pressTab,
+    seasonWatchedButton,
+    seriesMenuRow,
+    setInputValue,
+    surfaceContrast,
+    waitForScrollIdle,
+} from './e2e-helpers';
+import {
+    addXtreamPortal,
+    DEFAULT_PASSWORD,
+    DEFAULT_USERNAME,
+    interceptXtreamRequests,
+    MOCK_SERVER,
+    selectWebPlayer,
+} from './xtream-series-playback.fixture';
+import {
+    addCollisionFavorite,
+    collisionCollectionItem,
+    collisionItems,
+    expectCollectionDetailRoundTrip,
+    expectCollisionCollection,
+    interceptCollidingXtreamItems,
+    playCollisionItem,
+    removeCollisionFavorite,
+    routeCollisionMedia,
+    selectCollectionType,
+} from './xtream-collection-helpers';
+import { xtreamLiveChannel } from './xtream-live-channel.helpers';
+
+/**
+ * Xtream Codes E2E Tests
+ *
+ * These tests use the xtream-mock-server (apps/xtream-mock-server) to simulate
+ * a real Xtream Codes API portal. The mock server starts automatically alongside
+ * the Angular dev server when running e2e tests (see playwright.config.ts).
+ *
+ * Default scenario (user1:pass1) provides:
+ *   - 8 categories per content type (live / VOD / series)
+ *   - 40 items per category
+ *   - 3 seasons × 8 episodes per series item
+ *
+ * Tag: @xtream — run only Xtream tests with: nx e2e web-e2e --grep "@xtream"
+ */
+
+// Keep provider-target and proxy requests under the fixture's page.route mocks.
+test.use({ serviceWorkers: 'block' });
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+async function openPlaylistDetailsDialog(page: Page, title: string) {
+    const playlistSettingsButton = page.getByRole('button', {
+        name: 'Playlist Settings',
+    });
+
+    if (await playlistSettingsButton.isVisible()) {
+        await playlistSettingsButton.click();
+    } else {
+        // The open portal's details, by « Edit » on its poster (« Sources »),
+        // since R3 took the switcher (and its row menu) out of "More" and the
+        // command palette left the app; the title is checked in the dialog
+        // below.
+        await openActiveSourceDetails(page);
+    }
+
+    const dialog = page.locator('mat-dialog-container');
+    await expect(dialog).toBeVisible();
+    // A visible dialog can precede reactive-form setup/hydration. Filling
+    // its first input earlier lets the initial writeValue replace the edit.
+    await expect(dialog.locator('fieldset')).toHaveAttribute(
+        'aria-busy',
+        'false'
+    );
+    await expect(dialog.locator('input[formcontrolname="title"]')).toHaveValue(
+        title
+    );
+    // Material traps focus only once its open animation ends (a 150 ms
+    // timer, then the next render), and the CDK then focuses the first
+    // tabbable field — the title — wherever focus already is. Filling
+    // earlier let that late focus send a later field's text into the title
+    // ("Edited PWA Xtream Portalminimal", the b12 common e2e run).
+    await expect(dialog).toHaveClass(/(^|\s)mdc-dialog--open(\s|$)/);
+    await expect(dialog).not.toHaveClass(/mdc-dialog--opening/);
+    await expect
+        .poll(() =>
+            dialog.evaluate((el) => el.contains(document.activeElement))
+        )
+        .toBe(true);
+    return dialog;
+}
+
+// ---------------------------------------------------------------------------
+// Test setup
+// ---------------------------------------------------------------------------
+
+test.beforeEach(async ({ page, request }) => {
+    await request.post(`${MOCK_SERVER}/reset?username=user1&password=pass1`);
+
+    await configureMockProviderBackend(page);
+
+    // Playwright creates a fresh browser context per test, so extra
+    // IndexedDB cleanup here only risks racing with app-managed DB handles.
+    await page.goto('/');
+
+    await interceptXtreamRequests(page);
+});
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+// The mock portal's own player_api contract (accounts, categories, streams,
+// series and VOD details, the EPG fixture, reset, the minimal scenario) is
+// checked in jest: apps/xtream-mock-server/src/app/player-api-contract.spec.ts;
+// its health answer and the /xtream proxy wrapper in server.spec.ts.
+
+test('@xtream @collections PWA favorites keep colliding movie, series and live IDs independent after reload and removal', async ({
+    page,
+    request,
+}) => {
+    test.setTimeout(90_000);
+    const categories = await interceptCollidingXtreamItems(
+        page,
+        request,
+        MOCK_SERVER
+    );
+    await addXtreamPortal(page, {
+        name: 'Collision Favorites Portal',
+        username: 'minimal',
+        password: 'minimal',
+    });
+    const playlistPath = new URL(page.url()).pathname.replace(/\/vod.*$/, '');
+
+    for (const item of collisionItems) {
+        await addCollisionFavorite(page, item, categories[item.type]);
+    }
+
+    await page.goto(`${playlistPath}/favorites`);
+    await expectCollisionCollection(page, collisionItems);
+    await page.reload();
+    await expectCollisionCollection(page, collisionItems);
+    await expectCollectionDetailRoundTrip(page, collisionItems[0]);
+    await expectCollectionDetailRoundTrip(page, collisionItems[1]);
+
+    for (let index = 0; index < collisionItems.length; index++) {
+        const item = collisionItems[index];
+        await removeCollisionFavorite(
+            page,
+            item,
+            collisionItems.length - index
+        );
+        await expect(collisionCollectionItem(page, item)).toHaveCount(0);
+        await page.reload();
+        await expectCollisionCollection(page, collisionItems.slice(index + 1));
+    }
+});
+
+test('@xtream @collections PWA recent items require confirmed playback and retain colliding content IDs', async ({
+    page,
+    request,
+    browserName,
+}) => {
+    test.skip(
+        browserName !== 'chromium',
+        'Synthetic live media uses Chromium codecs'
+    );
+    test.setTimeout(90_000);
+    const categories = await interceptCollidingXtreamItems(
+        page,
+        request,
+        MOCK_SERVER
+    );
+    const allowPlayback = await routeCollisionMedia(page, MOCK_SERVER);
+    await selectWebPlayer(page, 'HTML5 video player');
+    await page.goto('/');
+    await addXtreamPortal(page, {
+        name: 'Collision Recent Portal',
+        username: 'minimal',
+        password: 'minimal',
+    });
+    const playlistPath = new URL(page.url()).pathname.replace(/\/vod.*$/, '');
+
+    for (const item of collisionItems) {
+        const failedMedia = page.waitForResponse(
+            (response) =>
+                response.url().startsWith(`${MOCK_SERVER}/${item.type}/`) &&
+                response.status() === 503
+        );
+        await playCollisionItem(page, item, categories[item.type], false);
+        await failedMedia;
+        await page.goto(`${playlistPath}/recent`);
+        await expectCollisionCollection(page, []);
+    }
+
+    allowPlayback();
+    for (let index = 0; index < collisionItems.length; index++) {
+        const item = collisionItems[index];
+        await playCollisionItem(page, item, categories[item.type]);
+        await page.goto(`${playlistPath}/recent`);
+        await expectCollisionCollection(
+            page,
+            collisionItems.slice(0, index + 1)
+        );
+    }
+    await page.reload();
+    await expectCollisionCollection(page, collisionItems);
+    await expectCollectionDetailRoundTrip(page, collisionItems[0]);
+    await expectCollectionDetailRoundTrip(page, collisionItems[1]);
+
+    await selectCollectionType(page, collisionItems[0]);
+    const movie = collisionCollectionItem(page, collisionItems[0]);
+    await movie.hover();
+    await movie.locator('.remove-button').click();
+    await expect(movie).toHaveCount(0);
+    await page.reload();
+    await expectCollisionCollection(page, collisionItems.slice(1));
+});
+
+test('@xtream an added portal is the active account, and its edited details are retained in the PWA browser context', async ({
+    page,
+}) => {
+    await addXtreamPortal(page, { name: 'Editable PWA Xtream Portal' });
+    await expectActiveSource(page, { name: 'Editable PWA Xtream Portal' });
+
+    let dialog = await openPlaylistDetailsDialog(
+        page,
+        'Editable PWA Xtream Portal'
+    );
+    await setInputValue(
+        dialog.locator('input[formcontrolname="title"]'),
+        'Edited PWA Xtream Portal'
+    );
+    await setInputValue(
+        dialog.locator('input[formcontrolname="serverUrl"]'),
+        MOCK_SERVER
+    );
+    await setInputValue(
+        dialog.locator('input[formcontrolname="username"]'),
+        'minimal'
+    );
+    await setInputValue(
+        dialog.locator('input[formcontrolname="password"]'),
+        'minimal'
+    );
+    await expect(dialog.locator('input[formcontrolname="title"]')).toHaveValue(
+        'Edited PWA Xtream Portal'
+    );
+    await dialog
+        .locator('mat-dialog-actions')
+        .getByRole('button', { name: 'Save', exact: true })
+        .click();
+    await expect(dialog).toBeHidden();
+
+    // Edited from its poster on « Sources » (openActiveSourceDetails), where
+    // the PWA stays after the save: the poster names the active account.
+    await expect(
+        page.locator('[data-test-id="account-poster"] .poster__name')
+    ).toHaveText('Edited PWA Xtream Portal');
+
+    dialog = await openPlaylistDetailsDialog(page, 'Edited PWA Xtream Portal');
+    await expect(dialog.locator('input[formcontrolname="title"]')).toHaveValue(
+        'Edited PWA Xtream Portal'
+    );
+    await expect(
+        dialog.locator('input[formcontrolname="serverUrl"]')
+    ).toHaveValue(MOCK_SERVER);
+    await expect(
+        dialog.locator('input[formcontrolname="username"]')
+    ).toHaveValue('minimal');
+    await expect(
+        dialog.locator('input[formcontrolname="password"]')
+    ).toHaveValue('minimal');
+});
+
+// ---------------------------------------------------------------------------
+// The player on the live route
+//
+// app-web-player-view follows the saved player setting, read asynchronously.
+// ---------------------------------------------------------------------------
+
+// C318 c (Hugo, 3 Dec 2026 at 14:18: « supprime les autres »): HTML5 is the
+// one inline player — the palette's switch to another engine went with them.
+test('@xtream the live player mounts once — never replaced after the settings read', async ({
+    page,
+}) => {
+    await page.goto('/');
+    await addXtreamPortal(page);
+    await page.goto(page.url().replace(/\/vod.*$/, '/live'));
+    const firstCategory = page.locator('.context-panel .category-item').first();
+    await expect(firstCategory).toBeVisible();
+    await firstCategory.click();
+
+    // Record every player element ever attached. A polling assertion cannot
+    // see the defect this guards: a player mounted, then replaced once the
+    // async settings read lands, leaves the same final DOM.
+    await page.evaluate(() => {
+        const seen = new Set<Element>();
+        (window as unknown as { __playersSeen: Set<Element> }).__playersSeen =
+            seen;
+        const record = () =>
+            document
+                .querySelectorAll('app-html-video-player')
+                .forEach((element) => seen.add(element));
+        record();
+        new MutationObserver(record).observe(document.body, {
+            childList: true,
+            subtree: true,
+        });
+    });
+
+    // C63 A: the category's first tile (the list comes with it).
+    const channel = xtreamLiveChannel(page).first();
+    await expect(channel).toBeVisible();
+    await channel.click();
+
+    await expect(
+        page.locator('app-web-player-view app-html-video-player')
+    ).toBeVisible({ timeout: 15_000 });
+    expect(
+        await page.evaluate(
+            () =>
+                (window as unknown as { __playersSeen: Set<Element> })
+                    .__playersSeen.size
+        )
+    ).toBe(1);
+});
+
+// ---------------------------------------------------------------------------
+// Season-level watched toggle on the serial details page
+//
+// The season header exposes a bulk toggle (note: data-test-id with a dash —
+// getByTestId only matches data-testid in this suite) that writes
+// full-progress playback positions for every unwatched episode of the
+// selected season and clears them again on the second click. The PWA
+// persists positions to localStorage, so the state must survive a reload.
+// ---------------------------------------------------------------------------
+
+test('@xtream series page — the season header, and the season and series watched toggles that survive a reload and clear again', async ({
+    page,
+    request,
+}) => {
+    test.setTimeout(90_000);
+    // Answered locally from the start: a slow or blocked CDN cannot fold the
+    // season header (the app hides a cover whose image failed).
+    const TRANSPARENT_PNG = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        'base64'
+    );
+    await page.route('**/picsum.photos/**', (route) =>
+        route.fulfill({ contentType: 'image/png', body: TRANSPARENT_PNG })
+    );
+
+    // Resolve a concrete series (category + name) from the mock so the card
+    // click below targets a known item of the default scenario.
+    const categories = (await (
+        await request.get(
+            `${MOCK_SERVER}/player_api.php?username=${DEFAULT_USERNAME}&password=${DEFAULT_PASSWORD}&action=get_series_categories`
+        )
+    ).json()) as Array<{ category_id: string; category_name: string }>;
+    const category = categories[0];
+
+    const seriesItems = (await (
+        await request.get(
+            `${MOCK_SERVER}/player_api.php?username=${DEFAULT_USERNAME}&password=${DEFAULT_PASSWORD}&action=get_series&category_id=${category.category_id}`
+        )
+    ).json()) as Array<{ name: string; series_id: number }>;
+    const targetSeries = seriesItems[0];
+
+    await addXtreamPortal(page);
+    await page.goto(page.url().replace(/\/vod.*$/, '/series'));
+
+    const categoryItem = page
+        .locator('.context-panel .category-item')
+        .filter({ hasText: category.category_name })
+        .first();
+    await expect(categoryItem).toBeVisible({ timeout: 10_000 });
+    await categoryItem.click();
+
+    const seriesCard = page
+        .locator('app-grid-list mat-card')
+        .filter({ hasText: targetSeries.name })
+        .first();
+    await expect(seriesCard).toBeVisible({ timeout: 10_000 });
+    await seriesCard.click();
+
+    await test.step('the season toggle marks a season, survives a reload, and clears it again', async () => {
+        // Serial details: default scenario has 3 seasons × 8 episodes and no
+        // playback positions yet, so season 1 is auto-selected fully unwatched.
+        // The season toggle is a row of the hero's "…" menu.
+        let seasonToggle = await seasonWatchedButton(page);
+        await expect(seasonToggle).toHaveAccessibleDescription(
+            'Mark season as watched (8)'
+        );
+        await closeSeriesMenu(page);
+
+        const episodeCards = page.locator('.episode-item');
+        await expect(episodeCards).toHaveCount(8, { timeout: 10_000 });
+        const watchedCards = page.locator('.episode-item--watched');
+        await expect(watchedCards).toHaveCount(0);
+
+        seasonToggle = await seasonWatchedButton(page);
+        await seasonToggle.click();
+
+        // Full-progress rows land for all 8 episodes: the row flips, every
+        // episode card gets the watched state, and the per-episode toggles show
+        // the filled check.
+        await expect(watchedCards).toHaveCount(8, { timeout: 15_000 });
+        seasonToggle = await seasonWatchedButton(page);
+        await expect(seasonToggle).toHaveAccessibleDescription(
+            'Mark season as unwatched'
+        );
+        await closeSeriesMenu(page);
+        await expect(
+            page.locator(
+                '[data-testid="episode-watched-toggle"].episode-item__watched-toggle--watched'
+            )
+        ).toHaveCount(8);
+
+        // The selected season's tab shows the completed check; the untouched
+        // seasons stay unmarked.
+        const seasonTabs = page.locator('.season-tabs__pill');
+        await expect(seasonTabs).toHaveCount(3);
+        await expect(
+            seasonTabs.first().locator('.season-tabs__done')
+        ).toBeVisible();
+        await expect(
+            seasonTabs.nth(1).locator('.season-tabs__done')
+        ).toHaveCount(0);
+
+        // PWA persistence: positions live in localStorage, so a reload of the
+        // detail route must come back fully watched. With season 1 completed the
+        // fresh mount auto-selects the earliest season with unwatched episodes
+        // (issue #1441), so season 2 opens while season 1's tab keeps the check.
+        await page.reload();
+        seasonToggle = await seasonWatchedButton(page);
+        await expect(seasonToggle).toHaveAccessibleDescription(
+            'Mark season as watched (8)'
+        );
+        await closeSeriesMenu(page);
+        await expect(watchedCards).toHaveCount(0, { timeout: 10_000 });
+        await expect(
+            seasonTabs.first().locator('.season-tabs__done')
+        ).toBeVisible();
+
+        // Season 1 itself still holds the 8 persisted rows. The row lives in
+        // the overlay, so it is reacquired after every close.
+        await seasonTabs.first().click();
+        await expect(watchedCards).toHaveCount(8, { timeout: 10_000 });
+        seasonToggle = await seasonWatchedButton(page);
+        await expect(seasonToggle).toHaveAccessibleDescription(
+            'Mark season as unwatched',
+            {
+                timeout: 15_000,
+            }
+        );
+
+        // Second click clears every episode's position again.
+        await seasonToggle.click();
+        await expect(watchedCards).toHaveCount(0, { timeout: 15_000 });
+        seasonToggle = await seasonWatchedButton(page);
+        await expect(seasonToggle).toHaveAccessibleDescription(
+            'Mark season as watched (8)',
+            {
+                timeout: 15_000,
+            }
+        );
+        await closeSeriesMenu(page);
+        await expect(page.locator('.season-tabs__done')).toHaveCount(0);
+    });
+
+    await test.step('the season header: chips, no season cover, the synopsis on the stills', async () => {
+        // The default scenario's get_series_info carries a distinct seasons[].cover
+        // per season, which differs from the show cover, so with TMDB enrichment off
+        // the serial details page shows that cover next to the tabs and swaps it on
+        // The mock seeds season art (`season-<id>-<n>`) and a synopsis per
+        // season. Three seasons → chips; the art is never shown in the header
+        // or beside the synopsis.
+        const description = page.getByTestId('season-description');
+        await expect(description).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator('.season-tabs__pill')).toHaveCount(3);
+        await expect(page.getByTestId('season-dropdown')).toHaveCount(0);
+        await expect(page.locator('[data-testid="season-cover"]')).toHaveCount(
+            0
+        );
+        await expect(
+            page.locator('app-season-container img[src*="/season-"]')
+        ).toHaveCount(0);
+
+        // Its text starts on the episodes' stills, 24px above the list — once
+        // the list is at rest: season 1, clicked in the step before, still
+        // fades in from 8px lower (260 ms, season-fade.state.ts).
+        const list = page.locator('app-season-container .content-container');
+        await expect
+            .poll(() => list.evaluate((el) => el.getAnimations().length))
+            .toBe(0);
+        const geometry = await description.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const list = element.parentElement?.querySelector('.episodes-list');
+            const still = list?.querySelector('.episode-item__thumb');
+            return {
+                textLeft:
+                    element.getBoundingClientRect().left +
+                    parseFloat(style.paddingLeft),
+                stillLeft: still ? still.getBoundingClientRect().left : null,
+                gapToList: list
+                    ? list.getBoundingClientRect().top -
+                      element.getBoundingClientRect().bottom
+                    : null,
+            };
+        });
+        expect(geometry.stillLeft).not.toBeNull();
+        expect(geometry.textLeft).toBeCloseTo(geometry.stillLeft as number, 0);
+        expect(geometry.gapToList).toBeCloseTo(24, 0);
+
+        await page.locator('.season-tabs__pill').nth(1).click();
+        await expect(description).toBeVisible();
+        await expect(
+            page.locator('app-season-container img[src*="/season-"]')
+        ).toHaveCount(0);
+    });
+
+    await test.step('the series toggle marks every season, survives a reload, and clears them again', async () => {
+        // Series-level watched toggle: the season header's ⋮ menu marks EVERY season
+        // in one action (default scenario: 3 seasons × 8 episodes = 24), flips to
+        // unwatch-all once the whole series is watched, and survives a reload.
+        // The series row sits in the hero's "…" menu (data-test-id with a dash —
+        // getByTestId only matches data-testid in this suite; the row renders
+        // into the CDK overlay).
+        const seasonTabs = page.locator('.season-tabs__pill');
+        await expect(seasonTabs).toHaveCount(3);
+
+        let seriesToggle = await seriesMenuRow(page, 'toggle-series-watched');
+        await expect(seriesToggle).toContainText('Mark series as watched (24)');
+        await seriesToggle.click();
+
+        // One batch marks all 24 episodes: every season tab gets the completed
+        // check and the visible season's episodes flip to watched.
+        await expect(page.locator('.season-tabs__done')).toHaveCount(3, {
+            timeout: 15_000,
+        });
+        await expect(page.locator('.episode-item--watched')).toHaveCount(8);
+
+        // The action now offers unwatch-all.
+        seriesToggle = await seriesMenuRow(page, 'toggle-series-watched');
+        await expect(seriesToggle).toContainText('Mark series as unwatched');
+        await closeSeriesMenu(page);
+
+        // PWA persistence: positions live in localStorage, so a reload must come
+        // back fully watched across all seasons.
+        await page.reload();
+        await expect(
+            page.locator('[data-testid="series-more-menu"]')
+        ).toBeVisible({
+            timeout: 20_000,
+        });
+        await expect(page.locator('.season-tabs__done')).toHaveCount(3, {
+            timeout: 10_000,
+        });
+
+        // Unwatch-all clears every season again.
+        seriesToggle = await seriesMenuRow(page, 'toggle-series-watched');
+        await expect(seriesToggle).toContainText('Mark series as unwatched');
+        await seriesToggle.click();
+        await expect(page.locator('.season-tabs__done')).toHaveCount(0, {
+            timeout: 15_000,
+        });
+        await expect(page.locator('.episode-item--watched')).toHaveCount(0);
+        seriesToggle = await seriesMenuRow(page, 'toggle-series-watched');
+        await expect(seriesToggle).toContainText('Mark series as watched (24)');
+    });
+});
+
+test('@xtream posters-only wall — hides VOD titles behind a hover caption after Save', async ({
+    page,
+}) => {
+    await expect(page).toHaveURL(/\/workspace\/dashboard$/);
+    await addXtreamPortal(page);
+    await page.locator('.context-panel .category-item').first().click();
+
+    const grid = page.locator('app-grid-list');
+    const firstCard = grid.locator('mat-card').first();
+    await expect(firstCard).toBeVisible({ timeout: 10_000 });
+    await expect(firstCard.locator('.title')).toBeVisible();
+    await expect(grid).not.toHaveClass(/grid-list--posters-only/);
+
+    const catalogUrl = page.url();
+    // Open Appearance the way a user does, inside the running app. A
+    // page.goto here reloaded the whole app: its startup status ("Preparing
+    // your library") stays until the settings route activates, which under
+    // load took longer than the 5 s of the expect below (3R-E2E-XTREAM-MUR-
+    // AFFICHES-INSTABLE-F4). The reload further down still proves the saved
+    // setting survives a restart.
+    await page.locator('a[href$="/workspace/settings"]').click();
+    await page.waitForURL(/\/workspace\/settings\/overview$/);
+    await page.locator('[data-test-id="settings-section-appearance"]').click();
+    await page.waitForURL(/\/workspace\/settings\/appearance$/);
+    const toggle = page.locator('[data-test-id="cover-titles-toggle"]');
+    await expect(toggle.getByRole('switch')).toBeChecked();
+    await toggle.click();
+    const saveButton = page.locator('[data-test-id="save-settings"]');
+    await saveButton.click();
+    await expect(saveButton).toBeHidden();
+
+    await page.goto(catalogUrl);
+    await page.locator('.context-panel .category-item').first().click();
+    await expect(firstCard).toBeVisible({ timeout: 10_000 });
+    await expect(grid).toHaveClass(/grid-list--posters-only/);
+    await expect(firstCard.locator('.title')).toHaveCount(0);
+
+    // The caption is a hover/focus reveal: hidden at rest, shown when the
+    // pointer or keyboard focus lands on the card.
+    const caption = firstCard.locator('.cover-title-overlay');
+    await expect(caption).toHaveCSS('opacity', '0');
+    await firstCard.hover();
+    await expect(caption).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    await expect(caption).toHaveCSS('opacity', '0');
+    await firstCard.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(firstCard).toBeFocused();
+    await expect(caption).toHaveCSS('opacity', '1');
+});
+
+test('@xtream detail surfaces stay visible in Aurora', async ({
+    page,
+}, testInfo) => {
+    await page.setViewportSize({ width: 1600, height: 1100 });
+    await addXtreamPortal(page, {
+        username: 'marketing',
+        password: 'marketing',
+    });
+    await page.getByRole('link', { name: 'Series', exact: true }).click();
+    await page.locator('app-grid-list mat-card').first().click();
+    const shell = page.locator('app-portal-detail-shell');
+    await expect(shell).toBeVisible();
+    const favorite = shell
+        .locator('[data-testid="series-favorite-toggle"]')
+        .first();
+    // List is the default view: borderless rows, and in Aurora unframed
+    // stills on the old sheet's #1a1a22 (fiche-serie.md § 2.10).
+    const row = shell.locator('.episode-list-item').first();
+    const rowArtwork = row.locator('.episode-item__thumb');
+    const toggle = shell.locator('mat-button-toggle-group');
+    await expect(row).toBeVisible();
+    await expect(shell.locator('.hero__content')).toHaveCSS('opacity', '1');
+    await page.mouse.move(0, 0);
+    // The favourite is the old Aurora's bare star (`.favBtn`: no border,
+    // no fill), so its glyph is what must survive on the actual hero
+    // surface in Aurora: 3:1, WCAG's floor for a control's glyph.
+    await expect
+        .poll(() => rasterTextContrast(favorite.locator('mat-icon')))
+        .toBeGreaterThanOrEqual(3);
+    await expect(rowArtwork).toHaveCSS('border-top-width', '0px');
+    await expect(rowArtwork).toHaveCSS('background-color', 'rgb(26, 26, 34)');
+    await expect
+        .poll(async () => (await surfaceContrast(toggle)).border)
+        .toBeGreaterThan(1.15);
+    const selected = toggle.locator('.mat-button-toggle-checked');
+    await expect
+        .poll(async () => (await surfaceContrast(selected)).fill)
+        .toBeGreaterThan(1.1);
+    await shell.screenshot({
+        path: testInfo.outputPath('series-list.png'),
+        animations: 'disabled',
+    });
+    // Hover reveals the reserved actions; like the old sheet's row
+    // (`ul.epList li:hover`, padding-left 18 → 22px), the content slides
+    // 4px right, and nothing else moves.
+    const title = row.locator('.episode-item__title');
+    const before = await title.boundingBox();
+    await row.hover();
+    await expect(row.locator('.episode-item__actions')).toHaveCSS(
+        'opacity',
+        '1'
+    );
+    const px = (value: number) => Math.round(value) || 0;
+    await expect
+        .poll(async () => {
+            const after = await title.boundingBox();
+            return after && before
+                ? {
+                      x: px(after.x - before.x),
+                      y: px(after.y - before.y),
+                      height: px(after.height - before.height),
+                  }
+                : null;
+        })
+        .toEqual({ x: 4, y: 0, height: 0 });
+    await row.screenshot({
+        path: testInfo.outputPath('series-row-hover.png'),
+        animations: 'disabled',
+    });
+    await page.getByRole('radio', { name: 'Grid view', exact: true }).click();
+    const card = shell.locator('.episode-card').first();
+    const artwork = card.locator('.episode-card__thumbnail');
+    await expect(card).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect
+        .poll(async () => (await surfaceContrast(artwork)).border)
+        .toBeGreaterThan(1.15);
+    await expect
+        .poll(async () => (await surfaceContrast(selected)).fill)
+        .toBeGreaterThan(1.1);
+    await shell.screenshot({
+        path: testInfo.outputPath('series-grid.png'),
+        animations: 'disabled',
+    });
+    await page.getByRole('radio', { name: 'Grid view', exact: true }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(
+        page.getByRole('radio', { name: 'List view', exact: true })
+    ).toBeChecked();
+    await expect(row).toBeVisible();
+
+    // Phone width: the text column keeps readable room and the actions
+    // move below it. A short title's intrinsic width is not that room.
+    await page.setViewportSize({ width: 360, height: 740 });
+    await row.hover();
+    const narrowText = await row.locator('.episode-item__text').boundingBox();
+    const narrowActions = await row
+        .locator('.episode-item__actions')
+        .boundingBox();
+    expect(narrowText?.width ?? 0).toBeGreaterThan(120);
+    expect(narrowActions?.y ?? 0).toBeGreaterThanOrEqual(
+        (narrowText?.y ?? 0) + (narrowText?.height ?? 0)
+    );
+    // A grid card at that width keeps its text under the artwork.
+    await page.getByRole('radio', { name: 'Grid view', exact: true }).click();
+    const narrowCard = shell.locator('.episode-card').first();
+    const cardArt = await narrowCard
+        .locator('.episode-item__thumb')
+        .boundingBox();
+    const cardTitle = await narrowCard
+        .locator('.episode-item__title')
+        .boundingBox();
+    expect(cardArt?.width ?? 0).toBeGreaterThan(200);
+    expect(cardTitle?.y ?? 0).toBeGreaterThanOrEqual(
+        (cardArt?.y ?? 0) + (cardArt?.height ?? 0)
+    );
+});
+
+test('@xtream navigation: channel focus and separate scrollbar', async ({
+    page,
+    browserName,
+}, testInfo) => {
+    await page.route('https://test-streams.mux.dev/**', (route) =>
+        route.abort()
+    );
+    await addXtreamPortal(page);
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    // The column turns to the live categories only once the navigation
+    // ends: clicked before, the first row was Movies' « Action », whose
+    // navigation replaced Live TV's (24 Nov 2026, under the load of the
+    // whole run; as ui-actions.e2e.ts on 20 Nov).
+    await expect(
+        page.getByRole('heading', { name: 'Live Categories', exact: true })
+    ).toBeVisible();
+    const category = page.locator('.context-panel .category-item').first();
+    await category.click();
+    // C63 A: the category shows tiles until a channel plays. ArrowRight
+    // on it lands on the first tile on screen, without playing; Enter
+    // plays it, and the list comes with it.
+    const firstTile = page
+        .locator('#live-channel-tiles mat-card.grid-card--tile')
+        .first();
+    await expect(firstTile).toBeVisible();
+    // The root already shows every channel as tiles, so a visible tile
+    // does not mean the click has landed: ArrowRight hands focus over
+    // only from the current category, painted a frame after the click
+    // (13 ms measured, 20 Nov 2026), as the user sees it highlighted.
+    await expect(category).toHaveAttribute('aria-current', 'true');
+    await category.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(firstTile).toBeFocused();
+    await expect(page.locator('app-web-player-view')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('app-web-player-view')).toBeVisible();
+    const viewport = page.locator('.scroll-viewport-portals');
+    await expect(viewport).toBeVisible();
+    const sidebar = page.locator('app-live-stream-layout .sidebar');
+    await expect(sidebar).toHaveCSS('border-right-width', '1px');
+    await expect(sidebar.locator('app-portal-channels-list')).toHaveCSS(
+        'border-right-width',
+        '0px'
+    );
+    const headerGap = await sidebar.evaluate((el) => {
+        const header = el.querySelector('.sidebar-header');
+        if (!header) throw new Error('Missing sidebar header');
+        return (
+            el.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(el).borderRightWidth) -
+            header.getBoundingClientRect().right
+        );
+    });
+    expect(Math.abs(headerGap)).toBeLessThanOrEqual(1);
+    // Taller than its column, the list had its last channel cut under it.
+    const listBox = () =>
+        viewport.evaluate((el) => {
+            const list = el.getBoundingClientRect();
+            const column = el.closest('.sidebar')!.getBoundingClientRect();
+            return { height: list.height, cut: list.bottom - column.bottom };
+        });
+    await expect
+        .poll(
+            async () => (await listBox()).cut,
+            'The list ends with its column'
+        )
+        .toBeLessThanOrEqual(0);
+    // axe judges a hovered row too, once its tint has settled: its count
+    // read at 3.86:1 there, the grey of a row at rest (20 Dec 2026).
+    const hovered = page.locator('.context-panel .category-item').nth(1);
+    await hovered.hover();
+    await expect(hovered.locator('.item-count')).toBeVisible();
+    await expect
+        .poll(() =>
+            hovered.evaluate((el) => el.getAnimations({ subtree: true }).length)
+        )
+        .toBe(0);
+    await category.focus();
+    await page.evaluate(axe.source);
+    const violations = await page.evaluate(async () => {
+        const engine = (
+            window as typeof window & { axe: typeof import('axe-core') }
+        ).axe;
+        return (await engine.run('app-workspace-context-category-view'))
+            .violations;
+    });
+    expect(violations).toEqual([]);
+    await page.keyboard.press('ArrowRight');
+    await expect(viewport).toBeFocused();
+    await pressTab(page, browserName);
+    const firstAction = viewport.locator('button.channel-content').first();
+    await expect(firstAction).toBeFocused();
+    await pressTab(page, browserName, 'backward');
+    await expect(viewport).toBeFocused();
+
+    const row = viewport.locator('.channel-name').first();
+    const firstName = await row.innerText();
+    await row.click();
+    await expect(viewport).toBeFocused();
+    await page.keyboard.press('PageDown');
+    await expect
+        .poll(() => viewport.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(100);
+    await waitForScrollIdle(viewport);
+    const position = await viewport.evaluate((el) => el.scrollTop);
+    await page.keyboard.press('PageDown');
+    await expect
+        .poll(() => viewport.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(position);
+    await waitForScrollIdle(viewport);
+    await expectWholeRing(viewport);
+    await page.keyboard.press('Home');
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBe(0);
+    // The scroll is back before its rows: until the next frame the list still
+    // holds the ones below, and the focus given to one leaves with it.
+    await expect(row).toHaveText(firstName);
+    await firstAction.focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('app-web-player-view')).toBeVisible();
+    await expect(firstAction).toBeFocused();
+    await pressTab(page, browserName);
+    await expect(viewport.locator('.favorite-button').first()).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(viewport.locator('.favorite-button').first()).toBeFocused();
+    await viewport.focus();
+    const overlap = await viewport.evaluate((el) => {
+        const handle = el.closest('.sidebar')!.querySelector('.resize-handle')!;
+        return (
+            el.getBoundingClientRect().right -
+            handle.getBoundingClientRect().left
+        );
+    });
+    expect(overlap).toBeLessThanOrEqual(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(category).toBeFocused();
+    await expect(category).toHaveAttribute('aria-current', 'true');
+    const contrast = await expectNavigationFocus(category);
+    await expect
+        .poll(() => rasterTextContrast(category.locator('.nav-item-label')))
+        .toBeGreaterThanOrEqual(4.5);
+    await pressTab(page, browserName);
+    await expectNavigationFocus(
+        page.locator('.context-panel .category-item').nth(1)
+    );
+    await pressTab(page, browserName, 'backward');
+    await testInfo.attach('category-focus-contrast', {
+        body: JSON.stringify({ contrast }),
+        contentType: 'application/json',
+    });
+    // Narrow, the column takes its height from the list: it keeps its rows.
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect
+        .poll(async () => (await listBox()).cut, 'The narrow list ends too')
+        .toBeLessThanOrEqual(0);
+    expect(
+        (await listBox()).height,
+        'The narrow list keeps its rows'
+    ).toBeGreaterThan(100);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.screenshot({
+        path: testInfo.outputPath('live-panels.png'),
+        animations: 'disabled',
+    });
+    await page.locator('.context-panel .category-item').nth(1).click();
+    await category.click();
+    expect(await category.evaluate((el) => el.matches(':focus-visible'))).toBe(
+        false
+    );
+});
+
+for (const section of ['Movies', 'Series']) {
+    test(`@xtream navigation: detail scroll and header Back ${section}`, async ({
+        page,
+    }, testInfo) => {
+        test.setTimeout(60_000);
+        await page.setViewportSize({ width: 1200, height: 540 });
+        await addXtreamPortal(page);
+        await page.getByRole('link', { name: section, exact: true }).click();
+        await page.locator('app-grid-list mat-card').first().click();
+        const shell = page.locator('app-portal-detail-shell');
+        // The loading skeleton is a scrollable shell of its own; a key
+        // sent to it is lost when the loaded shell replaces it.
+        await expect(shell.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(shell).toBeFocused();
+        await expect(shell).toHaveCSS('overscroll-behavior-y', 'auto');
+        await expect
+            .poll(() =>
+                shell.evaluate((el) => el.scrollHeight - el.clientHeight)
+            )
+            .toBeGreaterThan(0);
+        expect(
+            await shell.evaluate((el) => getComputedStyle(el).scrollbarWidth)
+        ).not.toBe('none');
+        await page.keyboard.press('PageDown');
+        await expect
+            .poll(() => shell.evaluate((el) => el.scrollTop))
+            .toBeGreaterThan(0);
+
+        // Back at the top, where the header is read before the way down.
+        await waitForScrollIdle(shell);
+        await page.keyboard.press('Home');
+        await expect.poll(() => shell.evaluate((el) => el.scrollTop)).toBe(0);
+        await waitForScrollIdle(shell);
+        await shell.focus();
+        // Back is the header's leading control, not a page overlay.
+        const back = page.locator(
+            'app-workspace-shell-header [data-test-id="workspace-header-back"]'
+        );
+        await expect(back).toBeVisible();
+        await expect(back).toHaveAccessibleName('Back');
+        await expect(
+            shell.getByRole('button', { name: 'Back', exact: true })
+        ).toHaveCount(0);
+        const backTop = () =>
+            back.evaluate((el) => el.getBoundingClientRect().top);
+        const initialTop = await backTop();
+        await page.keyboard.press('End');
+        await expect
+            .poll(() => shell.evaluate((el) => el.scrollTop))
+            .toBeGreaterThan(0);
+        await waitForScrollIdle(shell);
+        expect(await backTop()).toBe(initialTop);
+        await expect(back).toBeInViewport();
+        await page.screenshot({
+            path: testInfo.outputPath(`header-back-${section}.png`),
+        });
+        await back.click();
+        await expect(shell).toHaveCount(0);
+        await page.locator('app-grid-list mat-card').first().click();
+        await expect(shell.getByRole('heading', { level: 1 })).toBeVisible();
+        await shell.focus();
+        await page.keyboard.press('End');
+        // Hover/focus must not make a tooltip consume the advertised Esc,
+        // even with focus on the header rather than inside the page.
+        await page.clock.install();
+        await back.focus();
+        await back.hover();
+        await page.clock.runFor(500);
+        await page.keyboard.press('Escape');
+        await expect(shell).toHaveCount(0);
+    });
+}
