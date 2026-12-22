@@ -15,11 +15,15 @@ les morceaux communs ; `tv-shell/` ne change pas.
 - **Les données** : rien ne sort par une sauvegarde, ni vers Google ni par la copie vers un autre téléphone
   (`res/xml/`) ; à la désinstallation, Android demande s'il faut les garder.
 
+- **Le logo** est un seul dessin en tracés (`res/drawable/aurora_logo.xml`) : l'icône, l'écran de départ d'Android et la
+  vue d'attente de l'app le montrent tous les trois, sans texte ni rond, sur la couleur de la page (`aurora_page`).
+- **Les textes** disent « tu », les mêmes clés en français et en anglais (`tests/phone-resources.test.mjs`).
+
 ## Les dossiers
 
 - `android/app` : la page, l'écran, les réglages ; `android/backend` : le serveur, en Java pur, essayé sans Android.
 - `devserver` : le même serveur en Node et un faux fournisseur ; `tests` : les essais ; `tools`, `scripts` : ce qui
-  fabrique les images, les listes d'essai, et copie la page dans l'app.
+  fabrique les listes d'essai, et copie la page dans l'app.
 
 ## Fabriquer et essayer
 
@@ -28,10 +32,16 @@ JDK 17 et les outils Android, puis, depuis la racine du dépôt :
 ```bash
 pnpm nx build web --configuration=pwa
 mobile-shell/scripts/bundle-pwa.sh dist/apps/web
-cd mobile-shell/android && ./gradlew :backend:check :app:assembleRelease
+cd mobile-shell/android && ./gradlew :backend:check :app:assembleRelease -PtestKey
 ```
 
+`-PtestKey` signe avec la clé d'essai publique (`app/debug.keystore`), et la version finit par « -essai ». Sans lui, il
+faut la vraie clé, par quatre variables : `TVSHELL_KEYSTORE_PATH`, `TVSHELL_KEYSTORE_PASSWORD`, `TVSHELL_KEY_ALIAS`,
+`TVSHELL_KEY_PASSWORD` ; sinon la fabrication s'arrête. L'app vise Android 16, accepte Android 14 et plus, pour une
+seule puce (`arm64-v8a`).
+
 - `./gradlew :backend:check` : les onze suites du serveur.
+- `node mobile-shell/tests/release-key.mjs` : la fabrication refuse sans la clé.
 - `node --test mobile-shell/tests/*.test.mjs` : le manifeste, le serveur en Node et le faux fournisseur.
 - `node mobile-shell/tests/android-bridge.mjs emulator-5554` (et les trois autres `android-*.mjs`) : sur un téléphone
   simulé, l'app déjà posée, `ANDROID_HOME` donné.

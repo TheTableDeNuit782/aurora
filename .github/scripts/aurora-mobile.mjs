@@ -101,7 +101,7 @@ async function batir() {
         vitale: false,
         dit: (s) => s.split('\n').filter((l) => /^(#|ℹ) (tests|pass|fail|skipped)/.test(l)).join('\n'),
     });
-    const page = etape('la page', 'node tools/build/inject-build-commit.mjs && pnpm nx build web --configuration=pwa --skip-nx-cache && test -f dist/apps/web/index.html', {
+    const page = etape('la page', 'pnpm nx build web --configuration=pwa --skip-nx-cache && test -f dist/apps/web/index.html', {
         env: { NX_TASKS_RUNNER_DYNAMIC_OUTPUT: 'false' },
         dit: (s) => s.split('\n').filter((l) => /Initial total|bundle generation|Successfully ran/i.test(l)).join('\n'),
     });
@@ -114,6 +114,9 @@ async function batir() {
     });
     await Promise.all([essaisNode, page, java]);
     await etape('la page dans l’app', `bash ${APP}/scripts/bundle-pwa.sh dist/apps/web`, { dit: (s) => s.trim().split('\n').at(-1) });
+    // la clé (1.6) : pas de clé, une variable oubliée, deux clés à la fois : refusé ; l'essai ôte lui-même les variables
+    if (existsSync(path.join(APP, 'tests/release-key.mjs')))
+        await etape('la clé', `node ${APP}/tests/release-key.mjs`, { vitale: false, dit: (s) => s.split('\n').filter((l) => /^ok/.test(l)).join('\n') });
     const n = Math.floor(Date.now() / 60000);
     const tailles = [];
     // 1 : la bonne ; 2 : la suivante ; 3 : l'ancien code refait sous un numéro plus haut (1.14)
