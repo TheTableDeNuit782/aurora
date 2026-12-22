@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { HeroTrailerBackdropComponent } from '../detail-ui/hero-trailer-backdrop.component';
+import { MiniPlayerObstacles } from '../mini-player-keep-clear/mini-player-keep-clear.directive';
 import { ContentHeroComponent } from './content-hero.component';
 
 describe('ContentHeroComponent', () => {
@@ -14,6 +15,7 @@ describe('ContentHeroComponent', () => {
             writable: true,
             value: originalResizeObserver,
         });
+        jest.restoreAllMocks();
     });
 
     beforeEach(async () => {
@@ -27,12 +29,16 @@ describe('ContentHeroComponent', () => {
         translate.use('en');
     });
 
-    it('renders description content when ResizeObserver is unavailable', () => {
+    it('renders description content when ResizeObserver is unavailable, and unfolds it within the click', () => {
         Object.defineProperty(globalThis, 'ResizeObserver', {
             configurable: true,
             writable: true,
             value: undefined,
         });
+        // Taller than its place: the summary is cut, and has its toggle.
+        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(
+            90
+        );
 
         fixture.componentRef.setInput('title', 'Fallback_Title');
         fixture.componentRef.setInput('description', 'Plain description');
@@ -42,6 +48,25 @@ describe('ContentHeroComponent', () => {
         const host = fixture.nativeElement as HTMLElement;
         expect(host.textContent).toContain('Fallback Title');
         expect(host.textContent).toContain('Plain description');
+
+        // 5-FICHES-F4: whole, and folded again, with nothing to wait for.
+        const summary = () => [
+            host.querySelector('.details__description--expanded') !== null,
+            host
+                .querySelector('.details__description-toggle')
+                ?.getAttribute('aria-expanded'),
+        ];
+        const toggle = () => {
+            host.querySelector<HTMLButtonElement>(
+                '.details__description-toggle'
+            )?.click();
+            fixture.detectChanges();
+        };
+        expect(summary()).toEqual([false, 'false']);
+        toggle();
+        expect(summary()).toEqual([true, 'true']);
+        toggle();
+        expect(summary()).toEqual([false, 'false']);
     });
 
     it('resets a poster failure when the poster URL changes', () => {
@@ -413,6 +438,15 @@ describe('ContentHeroComponent cinematic layout', () => {
             Node.DOCUMENT_POSITION_FOLLOWING
         );
     });
+
+    it('keeps the PC mini-player clear of its buttons, one by one (« ⋯ » was under it)', () => {
+        fixture.componentRef.setInput('title', 'Black Harbor');
+        fixture.detectChanges();
+        expect(TestBed.inject(MiniPlayerObstacles).rows()).toEqual([
+            host().querySelector('.action-buttons'),
+        ]);
+    });
+
     it('lays the loading skeleton out like the loaded hero: stage height, one row of chips and actions', () => {
         fixture.componentRef.setInput('isLoading', true);
         fixture.detectChanges();

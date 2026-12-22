@@ -15,7 +15,6 @@ import {
 } from '@iptvnator/m3u-state';
 import { EpgService } from '@iptvnator/epg/data-access';
 import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
-import { PORTAL_EXTERNAL_PLAYBACK } from '@iptvnator/portal/shared/util';
 import {
     DataService,
     PlaylistsService,
@@ -26,19 +25,11 @@ import {
 import {
     Channel,
     EpgProgram,
-    ExternalPlayerSession,
     PlaylistMeta,
     VideoPlayer,
 } from '@iptvnator/shared/interfaces';
 import type { VideoPlayerComponent as VideoPlayerComponentInstance } from './video-player.component';
 import { translateServiceProvider } from './video-player.spec-harness';
-
-jest.unstable_mockModule('video.js', () => ({
-    default: jest.fn(),
-}));
-jest.unstable_mockModule('@yangkghjh/videojs-aspect-ratio-panel', () => ({}));
-jest.unstable_mockModule('videojs-contrib-quality-levels', () => ({}));
-jest.unstable_mockModule('videojs-quality-selector-hls', () => ({}));
 
 /**
  * Fullscreen channel panel host contract and keyboard zapping of the M3U
@@ -72,7 +63,7 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
         undefined
     );
     const tmdbEnabled = signal(false);
-    const player = signal(VideoPlayer.VideoJs);
+    const player = signal(VideoPlayer.Html5Player);
     const movieChannel = {
         id: 'movie-1',
         url: 'http://localhost/movies/the-film.mkv',
@@ -137,7 +128,7 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
         activePlaybackUrl.set(null);
         fullscreenChannelPanelSetting.set(undefined);
         tmdbEnabled.set(false);
-        player.set(VideoPlayer.VideoJs);
+        player.set(VideoPlayer.Html5Player);
 
         await TestBed.configureTestingModule({
             imports: [VideoPlayerComponent],
@@ -169,7 +160,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
                     useValue: {
                         supportsEpg: false,
                         isElectron: false,
-                        supportsRemoteControl: false,
                     },
                 },
                 {
@@ -219,14 +209,8 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
                 {
                     provide: StorageMap,
                     useValue: {
-                        get: jest.fn(() => of({ player: VideoPlayer.VideoJs })),
-                    },
-                },
-                {
-                    provide: PORTAL_EXTERNAL_PLAYBACK,
-                    useValue: {
-                        activeSession: signal<ExternalPlayerSession | null>(
-                            null
+                        get: jest.fn(() =>
+                            of({ player: VideoPlayer.Html5Player })
                         ),
                     },
                 },
@@ -255,64 +239,105 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
         fixture.destroy();
     });
 
-    // OnPush: the overlay hides from a 2 s timer, outside any template
-    // event, so the signal write itself must schedule the render. The test
-    // never forces one after the timer: a plain-field write would leave the
-    // overlay in the DOM.
-    it('hides the channel-number overlay when its debounce fires', async () => {
-        jest.useFakeTimers();
-        try {
-            const overlay = () =>
-                (fixture.nativeElement as HTMLElement).querySelector(
-                    '.channel-number-overlay'
+    describe('a channel number typed on the keyboard', () => {
+        const overlay = () =>
+            (fixture.nativeElement as HTMLElement).querySelector(
+                '.channel-number-overlay'
+            );
+        const press = (key: string, repeat = false) =>
+            document.dispatchEvent(
+                new KeyboardEvent('keydown', { key, repeat, bubbles: true })
+            );
+        const started = () =>
+            storeMock.dispatch.mock.calls
+                .map(([action]) => action)
+                .filter(
+                    ({ type }) => type === ChannelActions.setActiveChannel.type
                 );
+
+        beforeEach(() => {
+            jest.useFakeTimers();
             fixture.autoDetectChanges();
-            component.handleChannelNumberInput('2');
+        });
+
+        afterEach(() => jest.useRealTimers());
+
+        // The cause held here (5-M3U-NUMERO-TOUT-DE-SUITE-F8): the channel
+        // waited 2 s after its number, with no longer number to wait for.
+        // OnPush: the overlay hides from a 2 s timer, outside any template
+        // event, so the signal write itself must schedule the render. The
+        // test never forces one after the timer: a plain-field write would
+        // leave the overlay in the DOM.
+        it('starts its channel within the key once no longer number exists', async () => {
+            const next = setActiveChannelDispatch(nextChannel);
+            press('2');
+            expect(started()).toEqual([next]);
+            // Kept down, it starts nothing again.
+            press('2', true);
+            expect(started()).toEqual([next]);
             await jest.advanceTimersByTimeAsync(50);
             expect(overlay()?.textContent).toBe('2');
 
+            // That number is played: the next digit begins another one.
+            const both = [next, setActiveChannelDispatch(sampleChannel)];
+            press('1');
+            expect(started()).toEqual(both);
+            await jest.advanceTimersByTimeAsync(50);
+            expect(overlay()?.textContent).toBe('1');
+
+            await jest.advanceTimersByTimeAsync(2000);
+            expect(overlay()).toBeNull();
+            expect(started()).toEqual(both);
+        });
+
+        it('waits 2 s for a digit while a longer number exists', async () => {
+            const catalog = Array.from({ length: 30 }, (_, index) => ({
+                ...sampleChannel,
+                id: `channel-${index + 1}`,
+                url: `http://localhost/${index + 1}.m3u8`,
+            }));
+            channels.set(catalog);
+            channels$.next(catalog);
+
+            press('2');
+            await jest.advanceTimersByTimeAsync(1999);
+            expect(started()).toEqual([]);
+            await jest.advanceTimersByTimeAsync(1);
+            const second = setActiveChannelDispatch(catalog[1]);
+            expect(started()).toEqual([second]);
+
+            press('2');
+            press('1');
+            const both = [second, setActiveChannelDispatch(catalog[20])];
+            expect(started()).toEqual(both);
             await jest.advanceTimersByTimeAsync(2000);
 
-            expect(overlay()).toBeNull();
-            expect(storeMock.dispatch).toHaveBeenCalledWith(
-                setActiveChannelDispatch(nextChannel)
-            );
-        } finally {
-            jest.useRealTimers();
-        }
+            // The page left within the 2 s: nothing starts elsewhere.
+            press('1');
+            fixture.destroy();
+            await jest.advanceTimersByTimeAsync(2000);
+            expect(started()).toEqual(both);
+        });
     });
 
     describe('FULLSCREEN_CHANNEL_PANEL host', () => {
-        it.each([VideoPlayer.MPV, VideoPlayer.VLC])(
-            'withholds rows that would leave forced-inline DASH for %s',
-            (externalPlayer) => {
-                const dashChannel = {
-                    ...sampleChannel,
-                    url: 'http://localhost/live.mpd',
-                };
-                const nextDashChannel = {
-                    ...nextChannel,
-                    url: 'http://localhost/next.mpd',
-                };
-                player.set(externalPlayer);
-                component.playerSettings.set({ player: externalPlayer });
-                setActive(dashChannel);
-                channels.set([dashChannel, sampleChannel, nextDashChannel]);
+        it('offers every live row, a DASH one included — MPV and VLC are gone', () => {
+            // 3R-LECTEURS-P18F-2-3: every row plays in the HTML5 player,
+            // so nothing withholds one from fullscreen.
+            const dashChannel = {
+                ...sampleChannel,
+                url: 'http://localhost/live.mpd',
+            };
+            setActive(dashChannel);
+            channels.set([dashChannel, sampleChannel, nextChannel]);
 
-                expect(component.shouldShowInlinePlayer(dashChannel)).toBe(
-                    true
-                );
-                expect(component.panelTemplate()).not.toBeNull();
-                expect(component.fullscreenPanelChannels()).toEqual([
-                    dashChannel,
-                    nextDashChannel,
-                ]);
-                expect(component.channels()).toHaveLength(3);
-
-                player.set(VideoPlayer.Html5Player);
-                expect(component.fullscreenPanelChannels()).toHaveLength(3);
-            }
-        );
+            expect(component.panelTemplate()).not.toBeNull();
+            expect(component.fullscreenPanelChannels()).toEqual([
+                dashChannel,
+                sampleChannel,
+                nextChannel,
+            ]);
+        });
 
         it('offers the panel template unless the preference is switched off', () => {
             expect(component.panelTemplate()).not.toBeNull();
@@ -390,84 +415,73 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
     });
 
     describe('PageUp/PageDown zapping', () => {
-        it.each([VideoPlayer.MPV, VideoPlayer.VLC])(
-            'keeps numeric and adjacent selections inline in fullscreen with %s',
-            (externalPlayer) => {
-                const first = {
-                    ...sampleChannel,
-                    url: 'http://localhost/first.mpd',
-                };
-                const last = {
-                    ...nextChannel,
-                    url: 'http://localhost/last.mpd',
-                };
-                const catalog = [first, sampleChannel, last];
-                player.set(externalPlayer);
-                channels.set(catalog);
-                channels$.next(catalog);
-                setActive(first);
-                const stage = document.createElement('app-web-player-view');
-                fixture.nativeElement.appendChild(stage);
-                let fullscreen: Element | null = stage;
-                const descriptor = Object.getOwnPropertyDescriptor(
-                    document,
-                    'fullscreenElement'
-                );
-                Object.defineProperty(document, 'fullscreenElement', {
-                    configurable: true,
-                    get: () => fullscreen,
-                });
-                try {
-                    component.switchToChannelByNumber(2);
-                    expect(storeMock.dispatch).not.toHaveBeenCalledWith(
-                        setActiveChannelDispatch(sampleChannel)
-                    );
-                    component.switchToChannelByNumber(3);
-                    expect(storeMock.dispatch).toHaveBeenCalledWith(
-                        setActiveChannelDispatch(last)
-                    );
-
-                    storeMock.dispatch.mockClear();
-                    component.handleRemoteChannelChange('down');
-                    expect(storeMock.dispatch).toHaveBeenCalledWith(
-                        setActiveChannelDispatch(last)
-                    );
-                    expect(storeMock.dispatch).not.toHaveBeenCalledWith(
-                        setActiveChannelDispatch(sampleChannel)
-                    );
-
-                    fullscreen = null;
-                    storeMock.dispatch.mockClear();
-                    component.switchToChannelByNumber(2);
-                    expect(storeMock.dispatch).toHaveBeenCalledWith(
-                        setActiveChannelDispatch(sampleChannel)
-                    );
-                } finally {
-                    if (descriptor)
-                        Object.defineProperty(
-                            document,
-                            'fullscreenElement',
-                            descriptor
-                        );
-                    else Reflect.deleteProperty(document, 'fullscreenElement');
-                }
-            }
-        );
-
-        it('treats a legacy player fullscreening its nested surface as the live host owning fullscreen', () => {
-            // Vendor-chrome opt-out: Video.js/ArtPlayer fullscreen their own
-            // element inside app-web-player-view, not the host itself, and
-            // leaving fullscreen through an ineligible channel is the same
-            // loss there.
-            const first = {
-                ...sampleChannel,
-                url: 'http://localhost/first.mpd',
-            };
-            const catalog = [first, sampleChannel];
-            player.set(VideoPlayer.MPV);
+        it('keeps numeric and adjacent selections inline in fullscreen, skipping films', () => {
+            // Only a recognized film leaves the live host (the VOD
+            // detail).
+            const first = sampleChannel;
+            const last = nextChannel;
+            const catalog = [first, movieChannel, last];
+            tmdbEnabled.set(true);
             channels.set(catalog);
             channels$.next(catalog);
             setActive(first);
+            const stage = document.createElement('app-web-player-view');
+            fixture.nativeElement.appendChild(stage);
+            let fullscreen: Element | null = stage;
+            const descriptor = Object.getOwnPropertyDescriptor(
+                document,
+                'fullscreenElement'
+            );
+            Object.defineProperty(document, 'fullscreenElement', {
+                configurable: true,
+                get: () => fullscreen,
+            });
+            try {
+                component.switchToChannelByNumber(2);
+                expect(storeMock.dispatch).not.toHaveBeenCalledWith(
+                    setActiveChannelDispatch(movieChannel)
+                );
+                component.switchToChannelByNumber(3);
+                expect(storeMock.dispatch).toHaveBeenCalledWith(
+                    setActiveChannelDispatch(last)
+                );
+
+                storeMock.dispatch.mockClear();
+                component.handleRemoteChannelChange('down');
+                expect(storeMock.dispatch).toHaveBeenCalledWith(
+                    setActiveChannelDispatch(last)
+                );
+                expect(storeMock.dispatch).not.toHaveBeenCalledWith(
+                    setActiveChannelDispatch(movieChannel)
+                );
+
+                fullscreen = null;
+                storeMock.dispatch.mockClear();
+                component.switchToChannelByNumber(2);
+                expect(storeMock.dispatch).toHaveBeenCalledWith(
+                    setActiveChannelDispatch(movieChannel)
+                );
+            } finally {
+                if (descriptor)
+                    Object.defineProperty(
+                        document,
+                        'fullscreenElement',
+                        descriptor
+                    );
+                else Reflect.deleteProperty(document, 'fullscreenElement');
+            }
+        });
+
+        it('treats a legacy player fullscreening its nested surface as the live host owning fullscreen', () => {
+            // Vendor-chrome opt-out: the HTML5 player fullscreens its own
+            // element inside app-web-player-view, not the host itself, and
+            // leaving fullscreen through an ineligible channel is the same
+            // loss there.
+            const catalog = [sampleChannel, movieChannel];
+            tmdbEnabled.set(true);
+            channels.set(catalog);
+            channels$.next(catalog);
+            setActive(sampleChannel);
             const stage = document.createElement('app-web-player-view');
             const legacySurface = document.createElement('div');
             legacySurface.className = 'video-js';
@@ -484,7 +498,7 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
             try {
                 component.switchToChannelByNumber(2);
                 expect(storeMock.dispatch).not.toHaveBeenCalledWith(
-                    setActiveChannelDispatch(sampleChannel)
+                    setActiveChannelDispatch(movieChannel)
                 );
             } finally {
                 if (descriptor)
@@ -644,8 +658,7 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
             // The token is taken from the ones this element provides, by its
             // name: importing `@iptvnator/ui/playback` here would load it
             // lazily, which the module boundaries forbid next to the
-            // component's static import (and statically, before the video.js
-            // mocks).
+            // component's static import.
             const token = fixture.debugElement.providerTokens.find(
                 (candidate) =>
                     String(candidate) === 'InjectionToken PLAYER_CHANNEL_ZAP'
@@ -699,11 +712,11 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
             expect(storeMock.dispatch).not.toHaveBeenCalled();
         });
 
-        it('skips the rows that would leave fullscreen with MPV', () => {
-            const first = { ...sampleChannel, url: 'http://localhost/a.mpd' };
-            const last = { ...nextChannel, url: 'http://localhost/b.mpd' };
-            player.set(VideoPlayer.MPV);
-            channels.set([first, sampleChannel, last]);
+        it('skips the films that would leave fullscreen', () => {
+            const first = sampleChannel;
+            const last = nextChannel;
+            tmdbEnabled.set(true);
+            channels.set([first, movieChannel, last]);
             setActive(first);
             const stage = document.createElement('app-web-player-view');
             fixture.nativeElement.appendChild(stage);

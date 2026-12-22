@@ -45,6 +45,11 @@ type PlaylistWithChannels = Omit<Playlist, 'playlist'> & {
     readonly playlist?: { readonly items?: Channel[] };
 };
 
+/** The PC's database answers a refused write with `false`. */
+function savedOrThrow(saved: boolean): void {
+    if (!saved) throw new Error('The history could not be saved');
+}
+
 @Injectable({ providedIn: 'root' })
 export class UnifiedRecentDataService {
     private readonly stalkerMetadata = inject(StalkerCollectionMetadataService);
@@ -80,9 +85,11 @@ export class UnifiedRecentDataService {
             }
 
             if (this.hasPortalActivityStorage) {
-                await this.dbService.removeRecentItem(
-                    contentId,
-                    item.playlistId
+                savedOrThrow(
+                    await this.dbService.removeRecentItem(
+                        contentId,
+                        item.playlistId
+                    )
                 );
                 return;
             }
@@ -175,12 +182,14 @@ export class UnifiedRecentDataService {
         if (xtreamBatch.length > 0) {
             if (this.hasPortalActivityStorage) {
                 tasks.push(
-                    this.dbService.removeRecentItemsBatch(
-                        xtreamBatch.map(({ contentId, playlistId }) => ({
-                            contentId,
-                            playlistId,
-                        }))
-                    )
+                    this.dbService
+                        .removeRecentItemsBatch(
+                            xtreamBatch.map(({ contentId, playlistId }) => ({
+                                contentId,
+                                playlistId,
+                            }))
+                        )
+                        .then(savedOrThrow)
                 );
             } else {
                 tasks.push(
@@ -336,11 +345,7 @@ export class UnifiedRecentDataService {
 
             return {
                 ...item,
-                contentId:
-                    this.runtime.supportsXtreamSqliteDataSource &&
-                    !this.hasPortalActivityStorage
-                        ? item.contentId
-                        : (contentId ?? item.contentId),
+                contentId: contentId ?? item.contentId,
                 viewedAt,
             };
         }
@@ -411,9 +416,7 @@ export class UnifiedRecentDataService {
     }
 
     private get hasPortalActivityStorage(): boolean {
-        return (
-            this.runtime.supportsPortalActivityStorage && !this.history.active()
-        );
+        return this.runtime.supportsPortalActivityStorage;
     }
 
     private async getXtreamGlobalRecent(): Promise<UnifiedCollectionItem[]> {
@@ -546,11 +549,6 @@ export class UnifiedRecentDataService {
                 item.xtream_id
             ),
             name: item.title,
-            catalogDisabled:
-                this.runtime.supportsXtreamSqliteDataSource &&
-                !normalizeXtreamContentTypes(meta?.xtreamContentTypes).includes(
-                    contentType
-                ),
             catalogStatus: item.catalog_status,
             xtreamIdentity: {
                 tmdbId: item.tmdb_id ?? undefined,

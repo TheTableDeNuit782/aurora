@@ -13,11 +13,17 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Store } from '@ngrx/store';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
+    selectAllPlaylistsMeta,
+    selectPlaylistsLoadFailed,
+    selectPlaylistsLoadingFlag,
+} from '@iptvnator/m3u-state';
+import {
     type DownloadItem,
+    DownloadQueueOrderService,
     DownloadsService,
-    PlaylistsService,
     injectTranslationTick,
 } from '@iptvnator/services';
 import { EmptyStateComponent } from '@iptvnator/playlist/shared/ui';
@@ -29,14 +35,13 @@ import {
     createPortalCollectionContext,
     queryParamSignal,
 } from '@iptvnator/portal/shared/util';
-import type { Playlist, XtreamCategory } from '@iptvnator/shared/interfaces';
-import { map, startWith, take } from 'rxjs';
+import type { XtreamCategory } from '@iptvnator/shared/interfaces';
+import { map, take } from 'rxjs';
 import type {
     DownloadActionResult,
     DownloadItemAction,
 } from './download-actions';
 import { DownloadLibraryNavigationService } from './download-library-navigation.service';
-import type { LibraryRescanState } from './download-library.component';
 import { splitDownloadFolder } from './download-folder-path';
 import { DownloadManagerActionsService } from './download-manager-actions.service';
 import { reloadListsOnTabOrFocus } from './downloads-list-refresh';
@@ -47,7 +52,10 @@ import {
     normalizeDownloadFilter,
 } from './download-manager.viewmodel';
 import { DownloadDiskTabComponent } from './library/download-disk-tab.component';
-import { runLibraryRescan } from './library/library-rescan';
+import {
+    type LibraryRescanState,
+    runLibraryRescan,
+} from './library/library-rescan';
 import { DownloadQueueComponent } from './download-queue.component';
 import { DownloadedSeriesDialogComponent } from './downloaded-series-dialog.component';
 import { DownloadThroughputPanelComponent } from './throughput/download-throughput-panel.component';
@@ -88,7 +96,7 @@ const FILTER_KEYS = {
 export class DownloadsComponent {
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
-    private readonly playlistsService = inject(PlaylistsService);
+    private readonly store = inject(Store);
     private readonly collectionCtx = inject(PortalCollectionContextService);
     private readonly dialog = inject(MatDialog);
     private readonly navigation = inject(DownloadLibraryNavigationService);
@@ -99,6 +107,10 @@ export class DownloadsComponent {
     readonly downloadsService = inject(DownloadsService);
 
     readonly pendingIds = this.actions.pendingIds;
+    /** 4-22: ↑ ↓ and « Télécharger en premier » (an Electron that knows them). */
+    private readonly queueOrder = inject(DownloadQueueOrderService);
+    readonly canMove = computed(() => this.queueOrder.canMove());
+    readonly waitsBehindActive = this.actions.waitsBehindActive;
     readonly isClearing = this.actions.isClearing;
     readonly downloadFolder = this.downloadsService.downloadFolder;
     readonly downloadFolderParts = computed(() =>
@@ -155,15 +167,27 @@ export class DownloadsComponent {
     readonly libraryLoaded = computed(
         () => this.playlistsLoaded() && !this.showDownloadSkeleton()
     );
-    readonly playlists = toSignal(
-        this.playlistsService.getAllPlaylists().pipe(startWith(null)),
-        { initialValue: null as Playlist[] | null }
+    /**
+     * The accounts the app already holds: asked of the database again, they
+     * kept the page on its skeleton at each visit (5-AUTRES-ECRANS-F1).
+     */
+    readonly playlistItems = this.store.selectSignal(selectAllPlaylistsMeta);
+    private readonly playlistsRead = this.store.selectSignal(
+        selectPlaylistsLoadingFlag
+    );
+    private readonly playlistsFailed = this.store.selectSignal(
+        selectPlaylistsLoadFailed
     );
     readonly languageChange = injectTranslationTick();
-    readonly playlistItems = computed(() => this.playlists() ?? []);
-    readonly playlistsLoaded = computed(() => this.playlists() !== null);
+    /** Kept during a reload; after a failed one, the files still show. */
+    readonly playlistsLoaded = computed(
+        () =>
+            this.playlistsRead() ||
+            this.playlistsFailed() ||
+            this.playlistItems().length > 0
+    );
     readonly hasNoPlaylists = computed(
-        () => this.playlistsLoaded() && this.playlistItems().length === 0
+        () => this.playlistsRead() && this.playlistItems().length === 0
     );
     readonly availablePlaylistIds = computed(
         () => new Set(this.playlistItems().map(({ _id }) => _id))
@@ -180,8 +204,6 @@ export class DownloadsComponent {
     );
     /** The library's Rescan: idle, checking the disk, or just checked. */
     readonly rescanState = signal<LibraryRescanState>('idle');
-    /** What runs or waits now: the downloads alone since C125 (24 Nov 2026). */
-    readonly activeCount = computed(() => this.model().activeCount);
     readonly categories = computed(() => this.buildCategories());
     readonly collectionContext = createPortalCollectionContext({
         ctx: this.collectionCtx,
@@ -194,10 +216,13 @@ export class DownloadsComponent {
         const model = this.model();
         return model.active.length + model.attention.length > 0;
     });
+    /** A list read as empty stays so while it is read again, no flash. */
     readonly showDownloadSkeleton = computed(
         () =>
             !this.hasScopedDownloads() &&
-            (!this.hasLoadedDownloads() || this.isLoadingDownloads())
+            (!this.hasLoadedDownloads() ||
+                (this.isLoadingDownloads() &&
+                    !this.downloadsService.hasAuthoritativeDownloadList()))
     );
     readonly skeletonItems = Array.from({ length: 6 }, (_, index) => index);
     readonly skeletonCards = Array.from({ length: 5 }, (_, index) => index);
@@ -273,19 +298,8 @@ export class DownloadsComponent {
         void this.router.navigate(['/workspace', 'sources']);
     }
 
-    goToDashboard(): void {
-        void this.router.navigate(['/workspace', 'dashboard']);
-    }
-
     async changeFolder(): Promise<void> {
         await this.downloadsService.selectFolder();
-    }
-
-    formatBytes(bytes: number): string {
-        if (!Number.isFinite(bytes) || bytes <= 0) {
-            return '0 B';
-        }
-        return this.downloadsService.formatBytes(bytes);
     }
 
     async runAction(action: DownloadItemAction): Promise<DownloadActionResult> {

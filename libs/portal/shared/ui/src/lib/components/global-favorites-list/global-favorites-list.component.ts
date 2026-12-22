@@ -62,6 +62,7 @@ export type GlobalFavoritesListMode = 'favorites' | 'recent';
     selector: 'app-global-favorites-list',
     templateUrl: './global-favorites-list.component.html',
     styleUrl: './global-favorites-list.component.scss',
+    host: { class: 'channel-scroll-frame' },
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
         ChannelContextMenuComponent,
@@ -86,9 +87,6 @@ export class GlobalFavoritesListComponent {
 
     readonly channelContextMenu = viewChild.required(
         ChannelContextMenuComponent
-    );
-    readonly openStreamOnDoubleClick = computed(() =>
-        this.settingsStore.openStreamOnDoubleClick()
     );
 
     readonly channels = input.required<UnifiedFavoriteChannel[]>();
@@ -207,12 +205,6 @@ export class GlobalFavoritesListComponent {
         this.channelSelected.emit(channel);
     }
 
-    onChannelActivate(channel: UnifiedFavoriteChannel): void {
-        if (this.openStreamOnDoubleClick() && !isCatalogUnavailable(channel)) {
-            this.playbackRequested.emit(channel);
-        }
-    }
-
     onFavoriteToggled(channel: UnifiedFavoriteChannel): void {
         this.favoriteToggled.emit(channel);
     }
@@ -271,14 +263,15 @@ export class GlobalFavoritesListComponent {
             return;
         }
 
-        void this.openEpgMappingDialog(channelKey, item);
+        this.openEpgMappingDialog(channelKey, item);
     }
 
-    private async openEpgMappingDialog(
+    private openEpgMappingDialog(
         channelKey: string,
         item: UnifiedFavoriteChannel
-    ): Promise<void> {
-        const before = await this.epgBridge
+    ): void {
+        // Awaited once the window is closed: it opens at the click.
+        const before = this.epgBridge
             .getEpgMapping(channelKey)
             .catch(() => null);
 
@@ -294,7 +287,7 @@ export class GlobalFavoritesListComponent {
                     .catch(() => null);
                 if (
                     (after?.epgChannelId ?? null) !==
-                    (before?.epgChannelId ?? null)
+                    ((await before)?.epgChannelId ?? null)
                 ) {
                     this.epgMappingChanged.emit();
                 }

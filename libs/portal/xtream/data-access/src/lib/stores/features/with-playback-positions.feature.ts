@@ -9,7 +9,6 @@ import {
 import { PlaybackPositionRuntimeBridgeService } from '@iptvnator/services';
 import {
     getPortalPlaybackProgressPercent,
-    isPortalPlaybackInProgress,
     PORTAL_WATCHED_PROGRESS_PERCENT,
 } from '@iptvnator/portal/shared/util/tokens';
 import { createLogger } from '@iptvnator/portal/shared/util/logger';
@@ -41,10 +40,6 @@ export function withPlaybackPositions() {
             const dataSource = inject(XTREAM_DATA_SOURCE);
             let ownerGeneration = 0;
             let loadGeneration = 0;
-            // Full snapshots supersede narrower reads on entry and publication,
-            // including successfully empty snapshots.
-            let individualReadGeneration = 0;
-            const revisions = new Map<string, number>();
             let pendingWrites: Map<string, PlaybackPositionData> | null = null;
             const owns = (id: string, generation: number) =>
                 store.positionsPlaylistId() === id &&
@@ -53,7 +48,6 @@ export function withPlaybackPositions() {
                 if (store.positionsPlaylistId() === id) return;
                 ownerGeneration++;
                 loadGeneration++;
-                revisions.clear();
                 pendingWrites = null;
                 patchState(store, {
                     ...initialState,
@@ -62,7 +56,7 @@ export function withPlaybackPositions() {
                     positionsPlaylistId: id,
                 });
             };
-            // Standalone consumers may load/save one item before a grid batch.
+            // Standalone consumers may save one item before a grid batch.
             const captureOwner = (id: string) => {
                 if (store.positionsPlaylistId() === null) adoptOwner(id);
                 return ownerGeneration;
@@ -82,17 +76,14 @@ export function withPlaybackPositions() {
                 });
             };
             const publishPosition = (data: PlaybackPositionData) => {
-                const key = positionKey(data);
-                revisions.set(key, (revisions.get(key) ?? 0) + 1);
                 const positions = new Map(store.playbackPositions());
-                positions.set(key, data);
+                positions.set(positionKey(data), data);
                 publish(positions);
             };
             return {
                 resetPlaybackPositions(): void {
                     ownerGeneration++;
                     loadGeneration++;
-                    revisions.clear();
                     pendingWrites = null;
                     patchState(store, {
                         ...initialState,
@@ -114,16 +105,10 @@ export function withPlaybackPositions() {
                         PORTAL_WATCHED_PROGRESS_PERCENT
                     );
                 },
-                isInProgress(id: number, type: 'vod' | 'episode'): boolean {
-                    return isPortalPlaybackInProgress(
-                        store.playbackPositions().get(`${type}_${id}`)
-                    );
-                },
                 async loadAllPositions(playlistId: string): Promise<void> {
                     adoptOwner(playlistId);
                     const owner = ownerGeneration;
                     const generation = ++loadGeneration;
-                    individualReadGeneration++;
                     const writes = new Map<string, PlaybackPositionData>();
                     pendingWrites = writes;
                     patchState(store, { positionsLoadState: 'loading' });
@@ -142,7 +127,6 @@ export function withPlaybackPositions() {
                         );
                         for (const [key, row] of writes)
                             positions.set(key, row);
-                        individualReadGeneration++;
                         publish(positions);
                         patchState(store, { positionsLoadState: 'ready' });
                     } catch (error) {
@@ -156,66 +140,56 @@ export function withPlaybackPositions() {
                         if (pendingWrites === writes) pendingWrites = null;
                     }
                 },
+                /**
+                 * A film's row as the click on its card leaves it, shown
+                 * before it is written (5-VU-AU-CLIC-F4); null shows none.
+                 * Nothing is written here: the next read has the last word.
+                 */
+                showFilmPosition(
+                    playlistId: string,
+                    filmId: number,
+                    row: PlaybackPositionData | null
+                ): void {
+                    const key = `vod_${filmId}`;
+                    const shown = store.playbackPositions();
+                    if (
+                        store.positionsPlaylistId() !== playlistId ||
+                        (shown.get(key) ?? null) === row
+                    )
+                        return;
+                    const positions = new Map(shown);
+                    if (row) positions.set(key, row);
+                    else positions.delete(key);
+                    // No episode changes: the series keep their rows.
+                    patchState(store, { playbackPositions: positions });
+                },
                 hasSeriesProgress(id: number): boolean {
                     return (store.seriesPositions().get(id)?.length ?? 0) > 0;
                 },
-                async loadVodPosition(
+                /**
+                 * A series' stored positions, for what is asked ahead of its
+                 * sheet (5-FICHES-SAISON-OUVERTE-AVANT-F4): those in memory
+                 * when they are this playlist's, else one local read — a card
+                 * of the home page may be another playlist's. A failed read
+                 * has none: the sheet's first season is asked, as before.
+                 */
+                async seriesRowsAhead(
                     playlistId: string,
-                    id: number
-                ): Promise<void> {
-                    const owner = captureOwner(playlistId);
-                    const readGeneration = individualReadGeneration;
-                    const key = `vod_${id}`;
-                    const revision = revisions.get(key) ?? 0;
-                    const position = await dataSource.getPlaybackPosition(
-                        playlistId,
-                        id,
-                        'vod'
-                    );
+                    seriesId: number
+                ): Promise<readonly PlaybackPositionData[]> {
                     if (
-                        !owns(playlistId, owner) ||
-                        readGeneration !== individualReadGeneration ||
-                        revision !== (revisions.get(key) ?? 0)
+                        store.positionsPlaylistId() === playlistId &&
+                        store.positionsLoadState() === 'ready'
                     )
-                        return;
-                    if (position) publishPosition(position);
-                },
-                async loadSeriesPositions(
-                    playlistId: string,
-                    id: number
-                ): Promise<void> {
-                    const owner = captureOwner(playlistId);
-                    const readGeneration = individualReadGeneration;
-                    const before = new Map(revisions);
-                    const rows = await dataSource.getSeriesPlaybackPositions(
-                        playlistId,
-                        id
-                    );
-                    if (
-                        !owns(playlistId, owner) ||
-                        readGeneration !== individualReadGeneration
-                    )
-                        return;
-                    const positions = new Map(store.playbackPositions());
-                    // Empty reads replace this series, preserving newer writes.
-                    for (const [key, row] of positions) {
-                        if (
-                            row.contentType === 'episode' &&
-                            row.seriesXtreamId === id &&
-                            (before.get(key) ?? 0) === (revisions.get(key) ?? 0)
-                        )
-                            positions.delete(key);
+                        return store.seriesPositions().get(seriesId) ?? [];
+                    try {
+                        return await dataSource.getSeriesPlaybackPositions(
+                            playlistId,
+                            seriesId
+                        );
+                    } catch {
+                        return [];
                     }
-                    for (const row of rows) {
-                        const key = positionKey(row);
-                        if (
-                            (before.get(key) ?? 0) === (revisions.get(key) ?? 0)
-                        ) {
-                            positions.set(key, row);
-                            revisions.set(key, (revisions.get(key) ?? 0) + 1);
-                        }
-                    }
-                    publish(positions);
                 },
                 async savePosition(
                     playlistId: string,

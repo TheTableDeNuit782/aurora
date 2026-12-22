@@ -41,6 +41,15 @@ import {
 } from './xtream-data-source.interface';
 
 /**
+ * The database answers a refused removal with `false`. The callers take a
+ * refusal as an error, as the phone's source gives it: the star stays full,
+ * and the page says so.
+ */
+function savedOrThrow(saved: boolean): void {
+    if (!saved) throw new Error('The removal could not be saved');
+}
+
+/**
  * Electron implementation of the Xtream data source.
  * Uses DB-first strategy: check DB, fetch API if needed, cache to DB.
  */
@@ -186,7 +195,11 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
         // Import cancellation must not reject independent detail/cache readers.
         if (options?.signal || options?.sessionId) {
             return this.loadCategories(
-                playlistId, credentials, type, dbType, options
+                playlistId,
+                credentials,
+                type,
+                dbType,
+                options
             );
         }
         const requestKey = `${playlistId}:${dbType}`;
@@ -319,7 +332,12 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
         if (!(await this.isEnabled(playlistId, type))) return [];
         if (options?.signal || options?.sessionId) {
             return this.loadContent(
-                playlistId, credentials, type, onProgress, onTotal, options
+                playlistId,
+                credentials,
+                type,
+                onProgress,
+                onTotal,
+                options
             );
         }
         const requestKey = `${playlistId}:${type}`;
@@ -477,9 +495,11 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
         contentId: XtreamCollectionRef,
         playlistId: string
     ): Promise<void> {
-        await this.dbService.removeFromFavorites(
-            xtreamCollectionId(contentId),
-            playlistId
+        savedOrThrow(
+            await this.dbService.removeFromFavorites(
+                xtreamCollectionId(contentId),
+                playlistId
+            )
         );
     }
 
@@ -497,13 +517,8 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
     // Recently Viewed Operations
     // =========================================================================
 
-    async getRecentItems(
-        playlistId: string,
-        options?: { all: true }
-    ): Promise<XtreamContentItem[]> {
-        return options?.all
-            ? this.dbService.getRecentItemsOrThrow(playlistId)
-            : this.dbService.getRecentItems(playlistId);
+    async getRecentItems(playlistId: string): Promise<XtreamContentItem[]> {
+        return this.dbService.getRecentItems(playlistId);
     }
 
     async addRecentItem(
@@ -522,9 +537,11 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
         contentId: XtreamCollectionRef,
         playlistId: string
     ): Promise<void> {
-        await this.dbService.removeRecentItem(
-            xtreamCollectionId(contentId),
-            playlistId
+        savedOrThrow(
+            await this.dbService.removeRecentItem(
+                xtreamCollectionId(contentId),
+                playlistId
+            )
         );
     }
 

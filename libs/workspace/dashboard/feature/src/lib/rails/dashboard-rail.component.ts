@@ -33,7 +33,16 @@ import {
 import { SettingsStore } from '@iptvnator/services';
 import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
 import { SheetPrefetchDirective } from '@iptvnator/ui/components';
+import { WorkspaceScrollMemoryService } from '@iptvnator/workspace/shell/util';
 import type { DashboardRemainingLabel } from './dashboard-playback.utils';
+import { dashboardRailFirstCards } from './dashboard-rail-first-cards';
+import { DashboardRailPictures } from './dashboard-rail-pictures';
+import {
+    dashboardRailMarks,
+    injectDashboardRailSeenIcon,
+    injectDashboardRailStarIcons,
+    type DashboardRailFavorite,
+} from './dashboard-rail-star';
 import {
     dashboardTitleDisplay,
     dashboardTitleQualities,
@@ -65,11 +74,6 @@ export interface DashboardRailCard {
     fallbackImageUrl?: string;
     icon: string;
     contentType?: 'live' | 'movie' | 'series';
-    /**
-     * R4 (C208 b): a channel its provider answers without a byte, asked in
-     * the background — Direct's round ⚠ on its logo, the logo faded.
-     */
-    muted?: boolean;
     /**
      * D798: the account a film's or a series' title is compared with — its
      * closing country stays only where it tells two titles apart, in full;
@@ -140,18 +144,18 @@ export interface DashboardRailCard {
     remainingLabel?: DashboardRemainingLabel | null;
 
     /**
-     * Subscription-expiry warning for portal source cards: a quiet amber
-     * chip when the account expires soon, an error-toned one once it has.
-     * The chip is passive — account details stay behind ⋮ → Account info.
-     */
-    expiryBadge?: { kind: 'expiring' | 'expired'; label: string } | null;
-
-    /**
      * Localised « Nouveau » on the poster's top corner, as the old Aurora's
      * `.cardBadge`: a title the provider added lately and not yet played
      * (Hugo's choice C46, 17 Nov 2026). Unset otherwise.
      */
     posterBadge?: string | null;
+
+    /**
+     * 4-7 (Hugo's choice C121 2 c, 24 Nov 2026: « 2, C » — the old star and
+     * the ⋮, both): the star at the poster's bottom left, as Films' cards
+     * have it (C68 A), for a film or a series it can write. Unset: no star.
+     */
+    favorite?: DashboardRailFavorite | null;
 }
 
 /**
@@ -169,9 +173,6 @@ export interface DashboardRailActionSelection {
     card: DashboardRailCard;
 }
 
-/** Where a card's failed fallback picture is noted, beside its own. */
-const fallbackImageKey = (cardId: string) => `fallback:${cardId}`;
-
 @Component({
     selector: 'lib-dashboard-rail',
     imports: [
@@ -184,11 +185,19 @@ const fallbackImageKey = (cardId: string) => `fallback:${cardId}`;
         TranslatePipe,
     ],
     templateUrl: './dashboard-rail.component.html',
-    styleUrl: './dashboard-rail.component.scss',
+    // The phone's rows after the PC's (3R-TEL-ACCUEIL-F5), then the posters'
+    // star (4-7) and « VU » (4-8): a component's sheet holds 15kB.
+    styleUrls: [
+        './dashboard-rail.component.scss',
+        './dashboard-rail-phone.scss',
+        './dashboard-rail-star.scss',
+        './dashboard-rail-seen.scss',
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardRailComponent implements AfterViewInit, OnDestroy {
     private readonly settingsStore = inject(SettingsStore);
+    private readonly scrollMemory = inject(WorkspaceScrollMemoryService);
     private readonly sheetPrefetch = inject(PORTAL_SHEET_PREFETCH, {
         optional: true,
     });
@@ -197,6 +206,8 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
     readonly items = input.required<DashboardRailCard[]>();
     readonly seeAllLink = input<string[] | null>(null);
     readonly seeAllState = input<Record<string, unknown> | null>(null);
+    /** « Nouveautés › » (3R-NOUVEAUTES-ECRAN): the page of the last update's titles. */
+    readonly newTitlesLink = input<string | null>(null);
     readonly aspectRatio = input<string>('2 / 3');
     readonly layout = input<DashboardRailLayout>('cover');
     readonly testId = input<string | null>(null);
@@ -227,6 +238,13 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
      */
     readonly resume = input(false);
     /**
+     * 4-26: a click (Enter, Space) on a cover card plays it instead of
+     * following its link — the offline rail's downloads; `cardPlayed` says
+     * which. The card stays a focusable button, its ⋮ keeps its actions.
+     */
+    readonly cardsPlay = input(false);
+    readonly cardPlayed = output<DashboardRailCard>();
+    /**
      * The label of a "Remove all" button in the rail's header, or null for
      * none. Clicking it emits `clearAllRequested`; the host confirms and
      * removes (Hugo, 17 Nov 2026 at 21:31: « un bouton sup pour les
@@ -240,6 +258,23 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
      */
     readonly clearAllHint = input<string | null>(null);
     readonly clearAllRequested = output<void>();
+    /**
+     * The saved favorites' keys (`DashboardRailFavorite.key`): a star lit
+     * when its card's key is in. Read by the template alone, so a favorite
+     * added or removed changes one class, never the card list.
+     */
+    readonly favoriteKeys = input<ReadonlySet<string> | null>(null);
+    /** A poster's star clicked: the host adds the title or removes it. */
+    readonly favoriteToggled = output<DashboardRailCard>();
+    protected readonly starIcons = injectDashboardRailStarIcons();
+    /** The watched films' keys (4-8): a film poster in shows « VU ». */
+    readonly seenKeys = input<ReadonlySet<string> | null>(null);
+    protected readonly seenIcon = injectDashboardRailSeenIcon();
+    /** Each poster's star lit and « VU » (`dashboardRailMarks`). */
+    protected readonly marks = dashboardRailMarks(
+        this.favoriteKeys,
+        this.seenKeys
+    );
 
     private readonly viewport =
         viewChild.required<ElementRef<HTMLDivElement>>('viewport');
@@ -250,8 +285,11 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
 
     readonly canScrollLeft = signal(false);
     readonly canScrollRight = signal(false);
+    /** The channel rows whose logo broke, by card id. */
     readonly failedImages = signal<Record<string, true>>({});
-    private readonly viewReady = signal(false);
+    protected readonly pictures = new DashboardRailPictures();
+    /** The cards its window shows, then all of them (5-ACCUEIL-F4). */
+    protected readonly cards = dashboardRailFirstCards(this);
 
     private resizeObserver?: ResizeObserver;
     private intersectionObserver?: IntersectionObserver;
@@ -264,19 +302,21 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
 
     /**
      * Which cards the rail shows, in order. Hosts rebuild their card objects
-     * on every clock tick (live progress, expiry badges); only a change of
+     * on every clock tick (live progress); only a change of
      * this identity is a new rail worth scrolling back to the start for or
      * re-observing.
      */
     private readonly cardIds = computed(() =>
         JSON.stringify(this.items().map((card) => card.id))
     );
+    private hasShownCards = false;
 
     constructor() {
         effect(() => {
             this.cardIds();
-            if (!this.viewReady()) return;
-            this.scheduleResetToStart();
+            // A new rail is at its start already, or where a Back put it.
+            if (this.hasShownCards) this.scheduleResetToStart();
+            this.hasShownCards = true;
         });
         // The rendered card set changed: watch the new elements. Reading the
         // ids too keeps an id-only change (same elements, new cards) from
@@ -289,7 +329,7 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
     }
 
     ngAfterViewInit(): void {
-        this.viewReady.set(true);
+        this.pictures.watch(this.track().nativeElement);
         // No reading here: in the first render it forced a layout per rail
         // (4.67 of the Accueil's 29.4 ms, V, 18 Nov 2026). The observer's
         // first notice reads the track once the browser has laid it out;
@@ -467,27 +507,25 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
         );
     }
 
-    /**
-     * The picture a card draws: its own; once that failed to load, its
-     * fallback (a wide card's poster); else none, and the card's icon shows.
-     */
-    imageFor(card: DashboardRailCard): string | null {
-        const failed = this.failedImages();
-        if (card.imageUrl && !failed[card.id]) return card.imageUrl;
-        if (card.fallbackImageUrl && !failed[fallbackImageKey(card.id)]) {
-            return card.fallbackImageUrl;
-        }
-        return null;
-    }
-
-    markImageFailed(card: DashboardRailCard, url: string): void {
-        this.markFailed(
-            url === card.imageUrl ? card.id : fallbackImageKey(card.id)
-        );
-    }
-
     stopActionEvent(event: Event): void {
         event.stopPropagation();
+    }
+
+    playCard(card: DashboardRailCard, event: Event): void {
+        if (!this.cardsPlay()) return;
+        event.preventDefault();
+        this.cardPlayed.emit(card);
+    }
+
+    /**
+     * A poster's star clicked: a sibling of the card's link, so the page
+     * stays; the host writes the favorite, and the star follows the
+     * favorites once they are read again.
+     */
+    protected onFavoriteClick(card: DashboardRailCard, event: Event): void {
+        event.preventDefault();
+        event.stopPropagation();
+        this.favoriteToggled.emit(card);
     }
 
     /**
@@ -544,12 +582,13 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
             : NO_QUALITIES;
     }
 
-    selectAction(
-        card: DashboardRailCard,
-        action: DashboardRailAction,
-        event: Event
-    ): void {
-        event.stopPropagation();
+    /**
+     * A row of the ⋮. Its click goes on to the menu's panel, which closes on
+     * it: stopped here, the menu stayed open until its card left, so for good
+     * on a series marked watched, whose card goes on with the next episode
+     * (5-ACCUEIL-RETIRER-UNE-CARTE-AU-CLIC-F4).
+     */
+    selectAction(card: DashboardRailCard, action: DashboardRailAction): void {
         this.actionSelected.emit({ card, action });
     }
 
@@ -567,8 +606,12 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
             this.resetFrameId = null;
             this.settleFrameId = requestAnimationFrame(() => {
                 this.settleFrameId = null;
-                const el = this.track().nativeElement;
-                el.scrollTo({ left: 0, behavior: 'auto' });
+                if (!this.scrollMemory.holdsRail(this.testId())) {
+                    this.track().nativeElement.scrollTo({
+                        left: 0,
+                        behavior: 'auto',
+                    });
+                }
                 this.updateScrollState();
             });
         });
