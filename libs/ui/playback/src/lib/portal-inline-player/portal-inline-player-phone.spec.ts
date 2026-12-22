@@ -486,8 +486,12 @@ describe('the fiches’ player on a phone: its sheets', () => {
             '.web-player-diagnostic__utility-button',
             '.web-player-diagnostic__details summary',
         ]) {
-            expect(declarations(panel.phone, target)).toBe('min-height: 44px;');
+            const own = declarations(panel.phone, target);
+            expect(own).toContain('min-height: 44px;');
         }
+        // The two small ones, 4 px apart, answer over 48.
+        const zone = '.web-player-diagnostic__details summary::after';
+        expect(declarations(panel.phone, zone)).toContain('inset: -2px 0;');
         // The phone's rule comes after the 520 px one it outweighs.
         const css = compile(
             resolve(
