@@ -37,6 +37,7 @@ import {
     clearPlayOnArrival,
     createLogger,
     detailYearLabel,
+    type InlinePlaybackTime,
     OpenedSheetsService,
     readPlayOnArrival,
 } from '@iptvnator/portal/shared/util';
@@ -58,6 +59,7 @@ import {
     XtreamVodInfo,
     xtreamVodListTitle,
 } from '@iptvnator/shared/interfaces';
+import { askPlaceAhead } from '../account-full/ask-place-ahead';
 import { SheetCategoryLineComponent } from '../sheet-category-line.component';
 import { injectXtreamDetailNavigation } from '../xtream-detail-navigation';
 import { VodDetailsPlaybackService } from './vod-details-playback.service';
@@ -322,6 +324,12 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
             resetTarget: this.msUi.primaryTarget,
             sheetTitle: computed(() => this.sheetHeading()?.title),
         });
+        askPlaceAhead({
+            playlist: this.xtreamStore.currentPlaylist,
+            startable: computed(
+                () => !!this.playableVodItem() && !this.isDownloaded()
+            ),
+        });
 
         effect(() => {
             const position = this.playback.vodPlaybackPosition();
@@ -476,10 +484,6 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
     openActor(member: TmdbEnrichedCastMember): void {
         // A5: the actor page keeps this film behind it (« D'où tu viens »).
         this.navigation.openActor(member, this.tmdbMatch()?.tmdbId);
-    }
-
-    prefetchActor(member: TmdbEnrichedCastMember): void {
-        this.navigation.prefetchActor(member);
     }
 
     ngOnDestroy(): void {
@@ -675,10 +679,7 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
 
     readonly playbackLive = this.msUi.playbackLive;
 
-    handleInlineTimeUpdate(event: {
-        currentTime: number;
-        duration: number;
-    }): void {
+    handleInlineTimeUpdate(event: InlinePlaybackTime): void {
         this.titleFailure.playing(event);
         this.msUi.handleInlineTimeUpdate(event);
     }
