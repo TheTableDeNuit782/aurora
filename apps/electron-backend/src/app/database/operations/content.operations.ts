@@ -4,7 +4,6 @@ import {
     providerTitlesNamedLike,
     selectContentNamedInFrench,
 } from './tmdb-card-titles.operations';
-import { catalogRowsToRead } from './catalog-rows-to-read';
 import { setAppState } from './playlist.operations';
 import { hasCatalogTitles } from './titles-of-his';
 import { isHistoryJournaled } from './xtream-history-recovery';
@@ -309,22 +308,17 @@ export async function getContent(
         .where(
             and(
                 eq(schema.categories.playlistId, playlistId),
-                catalogRowsToRead(playlistId, type),
+                eq(schema.content.type, type),
                 enabledXtreamCatalogCondition(),
                 // Its own titles heard only (`s1-6-diag-series.txt`).
                 frenchContentConditionOf(playlistId, type)
             )
         );
 
-    // Two titles added the same second: the last written first, as the index
-    // gave them, whatever way SQLite takes to the rows.
     const query =
         type === 'live'
             ? baseQuery.orderBy(asc(schema.content.id))
-            : baseQuery.orderBy(
-                  desc(schema.content.added),
-                  desc(schema.content.id)
-              );
+            : baseQuery.orderBy(desc(schema.content.added));
 
     return capturePhase
         ? capturePhase.captureAsync(

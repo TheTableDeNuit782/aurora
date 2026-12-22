@@ -1,101 +1,32 @@
-diff --git a/apps/electron-backend/src/app/database/content-language-filter.sqlite.spec.ts b/apps/electron-backend/src/app/database/content-language-filter.sqlite.spec.ts
-index b063969e..32430f58 100644
---- a/apps/electron-backend/src/app/database/content-language-filter.sqlite.spec.ts
-+++ b/apps/electron-backend/src/app/database/content-language-filter.sqlite.spec.ts
-@@ -74,58 +74,6 @@ it('hides other-language categories and titles from every catalog read on SQLite
-         const cleared = await read();
-         filter.setFrenchContentOnlyFilter(false);
-         const offAgain = await read();
--        // 5-TRAJET-DES-LISTES-F3: the rows a list reads, and their order.
--        db.insert(schema.playlists).values({ id: 'synthetic-y', name: 'Synthetic Other', type: 'xtream' }).run();
--        db.insert(schema.categories).values([
--            { id: 4, playlistId: 'synthetic-x', xtreamId: 104, name: 'DE | Drama', type: 'movies' },
--            { id: 5, playlistId: 'synthetic-y', xtreamId: 101, name: 'VOD | Action', type: 'movies' },
--            { id: 6, playlistId: 'synthetic-x', xtreamId: 106, name: 'DE | Many', type: 'movies' },
--        ]).run();
--        db.insert(schema.content).values([
--            // The same second as the sixth film, in two categories.
--            { id: 17, categoryId: 3, xtreamId: 17, title: 'Synthetic Film Seven', type: 'movie', added: '1700000016' },
--            { id: 18, categoryId: 1, xtreamId: 18, title: 'Synthetic Film Eight', type: 'movie', added: '1700000016' },
--            // Heard in French in a hidden category; its neighbour is not.
--            { id: 19, categoryId: 4, xtreamId: 19, title: 'DE - Synthetic Film Nine', type: 'movie', added: '1700000020' },
--            { id: 20, categoryId: 4, xtreamId: 20, title: 'Synthetic Film Ten', type: 'movie', added: '1700000021' },
--            // Another account's title under the same number.
--            { id: 21, categoryId: 5, xtreamId: 19, title: 'DE - Synthetic Film Nine', type: 'movie', added: '1700000022' },
--            ...Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, categoryId: 6, xtreamId: 100 + i, title: 'Synthetic Film Of Many', type: 'movie', added: '1600000000' })),
--        ]).run();
--        await playlists.setAppState(db, exceptionsKey, JSON.stringify({ version: 1, categories: [{ categoryType: 'movies', xtreamId: 102 }] }));
--        // How many times the rule judges the category of twenty hidden films.
--        let judged = 0;
--        const define = sqlite.function.bind(sqlite);
--        sqlite.function = (name, options, rule) => {
--            const counted = (...values) => {
--                if (values[0] === 'DE | Many') judged += 1;
--                return rule(...values);
--            };
--            // Under the same number of arguments, it replaces the rule set
--            // above; under any other, SQLite would keep calling that one.
--            Object.defineProperty(counted, 'length', { value: rule.length });
--            return define(name, options, counted);
--        };
--        filter.registerContentLanguageFunctions(sqlite);
--        filter.noteHeardFrenchWrite('aurora:heard-french:synthetic-x', JSON.stringify({ 'movie:19': { f: true, v: 'french', n: 'DE - Synthetic Film Nine', t: 1 } }));
--        const asked = [];
--        const seen = drizzle(sqlite, { schema, logger: { logQuery: (text, params) => asked.push([text, params]) } });
--        const list = async () => {
--            judged = 0;
--            const ids = (await content.getContent(seen, 'synthetic-x', 'movie')).map((row) => row.id);
--            const manyJudged = judged;
--            const [text, params] = asked.at(-1);
--            const plan = sqlite.prepare('EXPLAIN QUERY PLAN ' + text).all(...params).map((row) => row.detail);
--            return { ids, manyJudged, sorts: plan.some((step) => step.includes('TEMP B-TREE')) };
--        };
--        const listOff = await list();
--        filter.setFrenchContentOnlyFilter(true);
--        const listOn = await list();
--        filter.setFrenchContentOnlyFilter(false);
--        delete sqlite.function;
--        filter.registerContentLanguageFunctions(sqlite);
--        await playlists.setAppState(db, exceptionsKey, '');
--        sqlite.exec('DELETE FROM content WHERE id > 16');
-         // Without FTS5 the account's search falls back to scanning the content
-         // (the search across every account left the app: R3, C215 a).
-         sqlite.exec('DROP TABLE content_title_fts');
-@@ -136,7 +84,7 @@ it('hides other-language categories and titles from every catalog read on SQLite
-         filter.setFrenchContentOnlyFilter(false);
-         // Without it, the per-playlist search keeps the label arm as LIKE.
-         const scanShort = titles(await content.searchContent(db, 'synthetic-x', 'Sy', ['movie']));
--        console.log(JSON.stringify({ off, on, shown, reloaded, cleared, offAgain, scanOff, scanOn, scanShort, listOff, listOn }));
-+        console.log(JSON.stringify({ off, on, shown, reloaded, cleared, offAgain, scanOff, scanOn, scanShort }));
-         sqlite.close();
-     `;
-     const {
-@@ -149,8 +97,6 @@ it('hides other-language categories and titles from every catalog read on SQLite
-         scanOff,
-         scanOn,
-         scanShort,
--        listOff,
--        listOn,
-     } = JSON.parse(
-         execFileSync(
-             createRequire(__filename)('electron'),
-@@ -244,16 +190,4 @@ it('hides other-language categories and titles from every catalog read on SQLite
-     expect(shown.match).toEqual(['Synthetic Film One', 'Synthetic Film Three']);
-     expect(reloaded).toEqual(shown);
-     expect(cleared).toEqual(on);
--
--    // Every film of the account, in the order of the index: nothing to sort.
--    expect(listOff.ids.slice(0, 10)).toEqual([
--        20, 19, 18, 17, 16, 15, 14, 13, 12, 11,
--    ]);
--    expect(listOff.ids).toHaveLength(30);
--    expect(listOff.sorts).toBe(false);
--    // The category shown by hand and the title heard in French too, in the
--    // same order; the hidden category is not judged at each of its films.
--    expect(listOn.ids).toEqual([19, 18, 17, 16, 14, 13, 11]);
--    expect(listOn.manyJudged).toBeGreaterThan(0);
--    expect(listOn.manyJudged).toBeLessThan(5);
- });
+diff --git a/apps/electron-backend/src/app/api/main.preload.spec-data.ts b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+index 0f4ffb22..2cb09fc7 100644
+--- a/apps/electron-backend/src/app/api/main.preload.spec-data.ts
++++ b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+@@ -217,12 +217,6 @@ export const dbPreloadCases: PreloadInvokeCase[] = [
+         channel: 'DB_COUNT_CONTENT_BY_TYPE',
+         forwardedArgs: [playlistId],
+     },
+-    {
+-        method: 'dbGetCatalogRevision',
+-        args: [],
+-        channel: 'DB_GET_CATALOG_REVISION',
+-        forwardedArgs: [],
+-    },
+     {
+         method: 'dbTitlesToldApartByCountry',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index 98b04159..47ae98cc 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -835,7 +835,6 @@ const electronApi: ElectronBridgeApi = {
+         ipcRenderer.invoke('DB_HAS_CONTENT', playlistId, type),
+     dbCountContentByType: (playlistId: string) =>
+         ipcRenderer.invoke('DB_COUNT_CONTENT_BY_TYPE', playlistId),
+-    dbGetCatalogRevision: () => ipcRenderer.invoke('DB_GET_CATALOG_REVISION'),
+     dbTitlesToldApartByCountry: (playlistId: string) =>
+         ipcRenderer.invoke('DB_TITLES_TOLD_APART_BY_COUNTRY', playlistId),
+     dbGetContent: (playlistId: string, type: string, form?: 'columns') =>
 diff --git a/apps/electron-backend/src/app/database/content-search-accents.sqlite.spec.ts b/apps/electron-backend/src/app/database/content-search-accents.sqlite.spec.ts
 index 16e74427..b6460fce 100644
 --- a/apps/electron-backend/src/app/database/content-search-accents.sqlite.spec.ts
@@ -251,18 +182,10 @@ index 76de1354..e6f20599 100644
      };
  }
 diff --git a/apps/electron-backend/src/app/database/operations/content.operations.ts b/apps/electron-backend/src/app/database/operations/content.operations.ts
-index 0f462d41..f99da5dd 100644
+index 3eb69971..f99da5dd 100644
 --- a/apps/electron-backend/src/app/database/operations/content.operations.ts
 +++ b/apps/electron-backend/src/app/database/operations/content.operations.ts
-@@ -4,7 +4,6 @@ import {
-     providerTitlesNamedLike,
-     selectContentNamedInFrench,
- } from './tmdb-card-titles.operations';
--import { catalogRowsToRead } from './catalog-rows-to-read';
- import { setAppState } from './playlist.operations';
- import { hasCatalogTitles } from './titles-of-his';
- import { isHistoryJournaled } from './xtream-history-recovery';
-@@ -57,12 +56,6 @@ export { scoreSearchTextMatch } from './content-search.util';
+@@ -56,12 +56,6 @@ export { scoreSearchTextMatch } from './content-search.util';
  
  /** The rows one account search reads before its ranking keeps 50. */
  const SEARCH_CANDIDATE_LIMIT = 200;
@@ -275,7 +198,7 @@ index 0f462d41..f99da5dd 100644
  
  /**
   * Per-word title conditions, AND-ed by the caller. A word's condition is the
-@@ -93,12 +86,6 @@ const INDEX_SEARCH_LIMIT = 2_500;
+@@ -92,12 +86,6 @@ const INDEX_SEARCH_LIMIT = 2_500;
   * (« l'homme » → « l’homme »), and for a short first word typed without its
   * accent at the start of a name (« a l'homme » → « À l'homme »): a term
   * with any of them sets `foldsAccents` too.
@@ -288,7 +211,7 @@ index 0f462d41..f99da5dd 100644
   */
  function buildContentTitleSearchConditions(
      searchTerm: string,
-@@ -113,9 +100,7 @@ function buildContentTitleSearchConditions(
+@@ -112,9 +100,7 @@ function buildContentTitleSearchConditions(
          buildLabelledTitleFtsMatchQuery(searchTerm, 'folded') !==
              buildLabelledTitleFtsMatchQuery(searchTerm, 'typed');
  
@@ -299,7 +222,7 @@ index 0f462d41..f99da5dd 100644
          .map((plan) => {
              const tokenConditions = plan.tokenGroups
                  .map((tokens) => {
-@@ -132,10 +117,6 @@ function buildContentTitleSearchConditions(
+@@ -131,10 +117,6 @@ function buildContentTitleSearchConditions(
                                : buildContentTitleFtsTokenMatchQuery(tokens);
                      if (wordMatchQuery) {
                          foldsAccents = true;
@@ -310,7 +233,7 @@ index 0f462d41..f99da5dd 100644
                          if (pass === 'folded') {
                              return sql`${schema.content.id} IN (SELECT rowid FROM content_title_fts WHERE content_title_fts MATCH ${wordMatchQuery})`;
                          }
-@@ -200,19 +181,7 @@ function buildContentTitleSearchConditions(
+@@ -199,19 +181,7 @@ function buildContentTitleSearchConditions(
                  : or(tokenArm, ...compoundConditions);
          })
          .filter((condition) => condition !== undefined);
@@ -331,32 +254,7 @@ index 0f462d41..f99da5dd 100644
  }
  
  export type GlobalRecentlyAddedKind = 'all' | 'vod' | 'series';
-@@ -309,22 +278,17 @@ export async function getContent(
-         .where(
-             and(
-                 eq(schema.categories.playlistId, playlistId),
--                catalogRowsToRead(playlistId, type),
-+                eq(schema.content.type, type),
-                 enabledXtreamCatalogCondition(),
-                 // Its own titles heard only (`s1-6-diag-series.txt`).
-                 frenchContentConditionOf(playlistId, type)
-             )
-         );
- 
--    // Two titles added the same second: the last written first, as the index
--    // gave them, whatever way SQLite takes to the rows.
-     const query =
-         type === 'live'
-             ? baseQuery.orderBy(asc(schema.content.id))
--            : baseQuery.orderBy(
--                  desc(schema.content.added),
--                  desc(schema.content.id)
--              );
-+            : baseQuery.orderBy(desc(schema.content.added));
- 
-     return capturePhase
-         ? capturePhase.captureAsync(
-@@ -759,64 +723,7 @@ export async function searchContent(
+@@ -753,64 +723,7 @@ export async function searchContent(
      // then those found only without their accents, in the places left. One
      // unordered query for both let SQLite fill all 50 places of « noel » with
      // « Noël » and drop its 26 « Noel ».
@@ -421,3 +319,414 @@ index 0f462d41..f99da5dd 100644
          let asTyped;
          try {
              asTyped = await selectCandidates(
+diff --git a/apps/electron-backend/src/app/events/database/content.events.ts b/apps/electron-backend/src/app/events/database/content.events.ts
+index fc77c40a..9f661699 100644
+--- a/apps/electron-backend/src/app/events/database/content.events.ts
++++ b/apps/electron-backend/src/app/events/database/content.events.ts
+@@ -38,9 +38,6 @@ handleWorkerRequest('DB_COUNT_CONTENT_BY_TYPE', (playlistId: string) => ({
+     playlistId,
+ }));
+ 
+-// 5-FILMS-F3: a list read ahead is shown only while this stays the same.
+-handleWorkerRequest('DB_GET_CATALOG_REVISION', () => ({}));
+-
+ // D798: the home page's cards, compared with their account's titles.
+ handleWorkerRequest(
+     'DB_TITLES_TOLD_APART_BY_COUNTRY',
+diff --git a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+index 40795c5c..085fcf86 100644
+--- a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
++++ b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+@@ -238,11 +238,6 @@ export const workerIpcContractCases: WorkerIpcContractCase[] = [
+         args: [playlistId],
+         payload: { playlistId },
+     },
+-    {
+-        operation: 'DB_GET_CATALOG_REVISION',
+-        args: [],
+-        payload: {},
+-    },
+     {
+         operation: 'DB_TITLES_TOLD_APART_BY_COUNTRY',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts b/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
+index 06a3bd19..52621a4e 100644
+--- a/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
++++ b/apps/electron-backend/src/app/workers/database-worker-french-content-only.spec.ts
+@@ -395,40 +395,4 @@ describe('database worker French-only content', () => {
+             [expect.objectContaining({ success: true, result: true })],
+         ]);
+     });
+-
+-    // 5-FILMS-F3: a list read ahead is shown only under the number it was
+-    // read with; the rule turned on or off, or any write, gives another.
+-    it('numbers the saved catalogs, anew after the rule or a write', async () => {
+-        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+-        const { handle, port } = await startWorker({});
+-        let asked = 0;
+-        const ask = async (operation: string, payload: object = {}) => {
+-            const requestId = `number-${++asked}`;
+-            await handle({
+-                type: 'request',
+-                requestId,
+-                operation,
+-                payload,
+-            } as DbWorkerIncomingMessage);
+-            return port.postMessage.mock.calls
+-                .map(([message]) => message as { requestId?: string })
+-                .find((message) => message.requestId === requestId) as {
+-                result?: unknown;
+-            };
+-        };
+-        const number = async () =>
+-            (await ask('DB_GET_CATALOG_REVISION')).result;
+-
+-        const first = await number();
+-        expect(first).toEqual(expect.any(Number));
+-        expect(await number()).toBe(first);
+-
+-        await handle({ type: 'french-content-only', active: true });
+-        const ruled = await number();
+-        expect(ruled).not.toBe(first);
+-
+-        // Refused by this empty base: a failed write may have kept a part.
+-        await ask('DB_SET_APP_STATE', { key: 'synthetic', value: '1' });
+-        expect(await number()).not.toBe(ruled);
+-    });
+ });
+diff --git a/apps/electron-backend/src/app/workers/database-worker.types.ts b/apps/electron-backend/src/app/workers/database-worker.types.ts
+index f06eea44..21ecf021 100644
+--- a/apps/electron-backend/src/app/workers/database-worker.types.ts
++++ b/apps/electron-backend/src/app/workers/database-worker.types.ts
+@@ -9,7 +9,6 @@ export const DB_WORKER_OPERATIONS = [
+     'DB_UPDATE_CATEGORY_VISIBILITY',
+     'DB_HAS_CONTENT',
+     'DB_COUNT_CONTENT_BY_TYPE',
+-    'DB_GET_CATALOG_REVISION',
+     'DB_TITLES_TOLD_APART_BY_COUNTRY',
+     'DB_GET_CONTENT',
+     'DB_GET_GLOBAL_RECENTLY_ADDED',
+diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
+index 7ac5797b..506f2d35 100644
+--- a/apps/electron-backend/src/app/workers/database.worker.ts
++++ b/apps/electron-backend/src/app/workers/database.worker.ts
+@@ -1,9 +1,4 @@
+ import { getWorkerSqlite } from './database.worker-connection';
+-import {
+-    catalogRevision,
+-    noteCatalogChange,
+-    trackCatalogRevision,
+-} from './catalog-revision';
+ import {
+     isDatabaseCheckOperation,
+     runDatabaseCheckOperation,
+@@ -599,9 +594,6 @@ async function executeRequest(
+             return countContentByType(db, payload.playlistId);
+         }
+ 
+-        case 'DB_GET_CATALOG_REVISION':
+-            return catalogRevision();
+-
+         case 'DB_TITLES_TOLD_APART_BY_COUNTRY': {
+             const payload = message.payload as { playlistId: string };
+             return titlesToldApartByCountryInPlaylist(db, payload.playlistId);
+@@ -1659,7 +1651,6 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
+ 
+     if (message.type === 'french-content-only') {
+         setFrenchContentOnlyFilter(message.active === true);
+-        noteCatalogChange();
+         return;
+     }
+ 
+@@ -1681,7 +1672,6 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
+     if (isDatabaseCheckOperation(message.operation)) {
+         // 4-24 c: answered before executeRequest, which opens the worker's
+         // own connection — the base is checked, maybe swapped, unopened.
+-        noteCatalogChange();
+         try {
+             postMessage({
+                 type: 'response',
+@@ -1719,12 +1709,10 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
+             return await executeWithWorkerPerformanceCapture(
+                 performanceCapture,
+                 () =>
+-                    trackCatalogRevision(message.operation, () =>
+-                        executeRequest(
+-                            message,
+-                            preRegisteredOperation?.state,
+-                            performanceCapture
+-                        )
++                    executeRequest(
++                        message,
++                        preRegisteredOperation?.state,
++                        performanceCapture
+                     )
+             );
+         } finally {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
+index bcd83383..fc8f2b69 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
+@@ -150,6 +150,7 @@ describe('ElectronXtreamDataSource (delegation)', () => {
+                 playlistId,
+                 'movies'
+             );
++
+         });
+ 
+         it('delegates content reads and search to the DB', async () => {
+@@ -180,78 +181,4 @@ describe('ElectronXtreamDataSource (delegation)', () => {
+             );
+         });
+     });
+-
+-    // 5-FILMS-F3: the click on Films waited for these two reads (about
+-    // 200 ms of 500); the home page makes them while it rests.
+-    describe('the lists read ahead by the home page', () => {
+-        const films = [{ id: 1, title: 'Synthetic film', xtream_id: 202 }];
+-        const categories = [{ id: 1, name: 'Synthetic category' }];
+-
+-        beforeEach(() => {
+-            harness.dbService.getXtreamCategories.mockResolvedValue(categories);
+-            harness.dbService.getXtreamContent.mockResolvedValue(films);
+-        });
+-
+-        /** What a visit asks, and how many times it read the database. */
+-        const visit = async (type: 'movie' | 'series') => {
+-            const { getXtreamCategories, getXtreamContent } = harness.dbService;
+-            getXtreamCategories.mockClear();
+-            getXtreamContent.mockClear();
+-            const shown = [
+-                await harness.dataSource.getCachedCategories(
+-                    playlistId,
+-                    type === 'movie' ? 'vod' : type
+-                ),
+-                await harness.dataSource.getCachedContent(playlistId, type),
+-            ];
+-            const reads =
+-                getXtreamCategories.mock.calls.length +
+-                getXtreamContent.mock.calls.length;
+-            return { shown, reads };
+-        };
+-
+-        it.each(['movie', 'series'] as const)(
+-            'opens %s without a read, once',
+-            async (type) => {
+-                await harness.dataSource.readAhead(playlistId, type);
+-                expect(await visit(type)).toEqual({
+-                    shown: [categories, films],
+-                    reads: 0,
+-                });
+-                expect((await visit(type)).reads).toBe(2);
+-            }
+-        );
+-
+-        it('reads nothing the store already holds, until it leaves', async () => {
+-            const { getXtreamContent } = harness.dbService;
+-            await visit('movie');
+-            getXtreamContent.mockClear();
+-            await harness.dataSource.readAhead(playlistId, 'movie');
+-            expect(getXtreamContent).not.toHaveBeenCalled();
+-            harness.dataSource.clearSessionCache(playlistId);
+-            await harness.dataSource.readAhead(playlistId, 'movie');
+-            expect(getXtreamContent).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it('reads again what changed since the home page', async () => {
+-            await harness.dataSource.readAhead(playlistId, 'movie');
+-            harness.dbService.getCatalogRevision.mockResolvedValue(2);
+-            harness.dbService.getXtreamContent.mockResolvedValue([]);
+-            expect(await visit('movie')).toEqual({
+-                shown: [categories, []],
+-                reads: 2,
+-            });
+-        });
+-
+-        it('neither reads nor shows a type the account left unticked', async () => {
+-            await harness.dataSource.readAhead(playlistId, 'movie');
+-            harness.dbService.getPlaylistById.mockResolvedValue({
+-                id: playlistId,
+-                xtreamContentTypes: ['live'],
+-            });
+-            expect(await visit('movie')).toEqual({ shown: [[], []], reads: 0 });
+-            await harness.dataSource.readAhead(playlistId, 'series');
+-            expect(harness.dbService.getXtreamContent).not.toHaveBeenCalled();
+-        });
+-    });
+ });
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
+index e593f589..db44ae8d 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
+@@ -46,7 +46,6 @@ export function createDbServiceMock() {
+         updateCategoryVisibility: jest.fn().mockResolvedValue(true),
+         hasXtreamContent: jest.fn().mockResolvedValue(false),
+         getXtreamContent: jest.fn().mockResolvedValue([]),
+-        getCatalogRevision: jest.fn().mockResolvedValue(1),
+         saveXtreamContent: jest.fn().mockResolvedValue(0),
+         searchXtreamContent: jest.fn().mockResolvedValue([]),
+         getFavorites: jest.fn().mockResolvedValue([]),
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+index 54f2b8cf..b9882d80 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+@@ -28,7 +28,6 @@ import {
+     XtreamApiService,
+     XtreamCredentials,
+ } from '../services/xtream-api.service';
+-import { CatalogReadAhead } from './catalog-read-ahead';
+ import {
+     DbCategoryType,
+     IXtreamDataSource,
+@@ -75,9 +74,6 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+         string,
+         Promise<XtreamContentItem[]>
+     >();
+-    private readonly ahead = new CatalogReadAhead(() =>
+-        this.dbService.getCatalogRevision()
+-    );
+ 
+     private async getEnabledContentTypes(
+         playlistId: string
+@@ -305,11 +301,9 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+         type: CategoryType
+     ): Promise<XtreamCategoryFromDb[]> {
+         if (!(await this.isEnabled(playlistId, type))) return [];
+-        const dbType = mapCategoryTypeToDbType(type);
+-        return (
+-            (await this.ahead.take<XtreamCategoryFromDb>(
+-                `${playlistId}:categories:${dbType}`
+-            )) ?? this.dbService.getXtreamCategories(playlistId, dbType)
++        return this.dbService.getXtreamCategories(
++            playlistId,
++            mapCategoryTypeToDbType(type)
+         );
+     }
+ 
+@@ -449,30 +443,7 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+         type: StreamType
+     ): Promise<XtreamContentItem[]> {
+         if (!(await this.isEnabled(playlistId, type))) return [];
+-        return (
+-            (await this.ahead.take<XtreamContentItem>(
+-                `${playlistId}:content:${type}`
+-            )) ?? this.dbService.getXtreamContent(playlistId, type)
+-        );
+-    }
+-
+-    async readAhead(
+-        playlistId: string,
+-        type: 'movie' | 'series'
+-    ): Promise<void> {
+-        if (!(await this.isEnabled(playlistId, type))) return;
+-        const dbType = type === 'movie' ? 'movies' : type;
+-        await this.ahead.start([
+-            {
+-                key: `${playlistId}:categories:${dbType}`,
+-                read: () =>
+-                    this.dbService.getXtreamCategories(playlistId, dbType),
+-            },
+-            {
+-                key: `${playlistId}:content:${type}`,
+-                read: () => this.dbService.getXtreamContent(playlistId, type),
+-            },
+-        ]);
++        return this.dbService.getXtreamContent(playlistId, type);
+     }
+ 
+     // =========================================================================
+@@ -709,8 +680,8 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+      * No-op for Electron: DB-backed storage has no in-memory session cache to clear.
+      */
+     clearSessionCache(playlistId: string): void {
+-        // The DB is the cache here; the store alone kept what a visit took.
+-        this.ahead.forget(playlistId);
++        void playlistId;
++        // Electron uses the DB as its cache layer; no in-memory state to evict.
+     }
+ 
+     /** C145 d1: nothing kept is no reason to fail a playlist's opening. */
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+index 6e8f23be..66ec33a7 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+@@ -360,13 +360,6 @@ export interface IXtreamDataSource {
+         type: StreamType
+     ): Promise<XtreamContentItem[]>;
+ 
+-    /**
+-     * 5-FILMS-F3: reads a type's saved lists now, for the next
+-     * `getCachedCategories` and `getCachedContent` to give without a wait.
+-     * Only where a read costs one (the PC's database).
+-     */
+-    readAhead?(playlistId: string, type: 'movie' | 'series'): Promise<void>;
+-
+     // =========================================================================
+     // Search Operations
+     // =========================================================================
+diff --git a/libs/services/src/lib/database-electron.service.ts b/libs/services/src/lib/database-electron.service.ts
+index 9ee33e63..247bb692 100644
+--- a/libs/services/src/lib/database-electron.service.ts
++++ b/libs/services/src/lib/database-electron.service.ts
+@@ -535,11 +535,6 @@ export class DatabaseService {
+         }
+     }
+ 
+-    /** The saved catalogs' revision; null: nothing sure, read them again. */
+-    async getCatalogRevision(): Promise<number | null> {
+-        return (await window.electron?.dbGetCatalogRevision?.()) ?? null;
+-    }
+-
+     /**
+      * Get content for a playlist
+      */
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index a7a19359..ce84fc26 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -1320,11 +1320,6 @@ export interface ElectronBridgeApi
+     dbCountContentByType?: (
+         playlistId: string
+     ) => Promise<{ live: number; movie: number; series: number }>;
+-    /**
+-     * 5-FILMS-F3: the saved catalogs' revision, null while one may be
+-     * changing. Optional: without it, no list is read ahead.
+-     */
+-    dbGetCatalogRevision?: () => Promise<number | null>;
+     /**
+      * D798: per type, the keys (`titlesToldApartByCountry`) of a playlist's
+      * films and series that a closing country tells apart, read in the
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-recently-added-reload.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-recently-added-reload.ts
+index 63cd2791..56048c79 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-recently-added-reload.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-recently-added-reload.ts
+@@ -8,7 +8,7 @@ import { contentLanguageRevision } from '@iptvnator/services';
+  * here rather than imported: that service stays off the dashboard's chunk
+  * (R-octets-initiaux).
+  */
+-export const XTREAM_CATALOG_CHANGED_EVENT = 'aurora-xtream-catalog-changed';
++const XTREAM_CATALOG_CHANGED_EVENT = 'aurora-xtream-catalog-changed';
+ 
+ /** What the newest-titles reload reads from the dashboard. */
+ export interface DashboardRecentlyAddedHost {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
+index 528acd72..f21912f2 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
+@@ -50,7 +50,6 @@ import {
+     dashboardPosterUrl,
+     dashboardWideCardImages,
+ } from './dashboard-image-quality';
+-import { injectCatalogReadAhead } from './dashboard-catalog-ahead';
+ import { createDashboardRailSkeletons } from './dashboard-rail-skeletons';
+ import {
+     injectDashboardCategoryNames,
+@@ -416,8 +415,6 @@ export class WorkspaceDashboardRailsComponent {
+     );
+ 
+     constructor() {
+-        // 5-FILMS-F3: the lists of the next click, read while the page rests.
+-        injectCatalogReadAhead(this.ready);
+         // Re-entering the dashboard should pick up any DB-backed recent/favorite
+         // changes made while viewing details, including newly backfilled
+         // backdrops that do not change recency ordering.

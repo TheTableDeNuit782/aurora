@@ -1,5 +1,10 @@
 import { getWorkerSqlite } from './database.worker-connection';
 import {
+    catalogRevision,
+    noteCatalogChange,
+    trackCatalogRevision,
+} from './catalog-revision';
+import {
     isDatabaseCheckOperation,
     runDatabaseCheckOperation,
 } from './database-check.worker-ops';
@@ -593,6 +598,9 @@ async function executeRequest(
             const payload = message.payload as { playlistId: string };
             return countContentByType(db, payload.playlistId);
         }
+
+        case 'DB_GET_CATALOG_REVISION':
+            return catalogRevision();
 
         case 'DB_TITLES_TOLD_APART_BY_COUNTRY': {
             const payload = message.payload as { playlistId: string };
@@ -1651,6 +1659,7 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
 
     if (message.type === 'french-content-only') {
         setFrenchContentOnlyFilter(message.active === true);
+        noteCatalogChange();
         return;
     }
 
@@ -1672,6 +1681,7 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
     if (isDatabaseCheckOperation(message.operation)) {
         // 4-24 c: answered before executeRequest, which opens the worker's
         // own connection — the base is checked, maybe swapped, unopened.
+        noteCatalogChange();
         try {
             postMessage({
                 type: 'response',
@@ -1709,10 +1719,12 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
             return await executeWithWorkerPerformanceCapture(
                 performanceCapture,
                 () =>
-                    executeRequest(
-                        message,
-                        preRegisteredOperation?.state,
-                        performanceCapture
+                    trackCatalogRevision(message.operation, () =>
+                        executeRequest(
+                            message,
+                            preRegisteredOperation?.state,
+                            performanceCapture
+                        )
                     )
             );
         } finally {
