@@ -19,6 +19,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Transform } from 'node:stream';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
@@ -64,6 +65,7 @@ const CASES = [
     { name: 'truehd.mkv', codec: ['truehd', '-strict', '-2'], by: ['OURS'] },
     { name: 'nal3.mkv', silent: true },
     { name: 'live.ts', live: true, by: ['PHONE'] },
+    { name: 'live-unmarked.ts', live: true, unmarked: true, by: ['PHONE'] },
 ];
 
 const folder = mkdtempSync(join(tmpdir(), 'decodertest-'));
@@ -102,7 +104,26 @@ async function makeFilms() {
     assert.doesNotMatch(stderr, /error|invalid|corrupt/i);
 }
 
-function serveChannel(res) {
+/** ffmpeg marks each picture; some channels do not: each mark becomes a unit that nobody reads. */
+function withoutMarks() {
+    const mark = Buffer.from([0, 0, 0, 1, 9]);
+    const nobodys = 24;
+    let kept = Buffer.alloc(0);
+    return new Transform({
+        transform(chunk, _encoding, done) {
+            const all = Buffer.concat([kept, chunk]);
+            let at = all.indexOf(mark);
+            for (; at >= 0; at = all.indexOf(mark, at + 1))
+                all[at + mark.length - 1] = nobodys;
+            // A mark may lie across two pieces.
+            const whole = Math.max(0, all.length - mark.length + 1);
+            kept = all.subarray(whole);
+            done(null, all.subarray(0, whole));
+        },
+    });
+}
+
+function serveChannel(res, { unmarked }) {
     const channel = spawn(ffmpeg, [
         ...['-hide_banner', '-loglevel', 'error'],
         ...['-re', ...picture, '-re', ...sound, ...h264],
@@ -110,7 +131,7 @@ function serveChannel(res) {
     ]);
     open.add(res);
     res.writeHead(200, { 'Content-Type': 'video/mp2t' });
-    channel.stdout.pipe(res);
+    (unmarked ? channel.stdout.pipe(withoutMarks()) : channel.stdout).pipe(res);
     res.on('close', () => {
         open.delete(res);
         channel.kill('SIGKILL');
@@ -139,7 +160,7 @@ const server = createServer((req, res) => {
     const name = req.url.slice(1);
     const known = CASES.find((one) => one.name === name);
     if (!known) res.writeHead(404).end();
-    else if (known.live) serveChannel(res);
+    else if (known.live) serveChannel(res, known);
     else serveFilm(req, res, name);
 });
 

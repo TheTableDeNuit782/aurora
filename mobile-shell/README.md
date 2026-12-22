@@ -33,7 +33,8 @@ SA classe, sans toucher `MainActivity` ni `TvShellBridge` :
   fenêtre par-dessus les autres apps ;
 - `Reopen` : où la page se rouvre ; `SettingsCopy` : la copie des réglages hors de la page ; `CrashScreen` : pourquoi l'app
   s'est fermée ;
-- `AppUpdate` : une version plus neuve ; `CalmMode` : la page calmée quand le téléphone chauffe ou se vide.
+- `AppUpdate` : une version plus neuve ; `CalmMode` : la page calmée quand le téléphone chauffe ou se vide ;
+- `PosterCache` : la place des affiches gardées (100 Mo, dès la version 151 de la page d'Android).
 
 **L'app et la page se parlent dans les deux sens** (`assets/tvshell/phone.js`) :
 
@@ -92,3 +93,5 @@ seule puce (`arm64-v8a`).
 - `node mobile-shell/tests/android-bridge.mjs emulator-5554` (et les autres `android-*.mjs`) : sur un téléphone
   simulé, l'app déjà posée, `ANDROID_HOME` donné. `android-decodertest.mjs` fabrique ses films avec `ffmpeg-static` et
   demande un téléphone qui donne les droits « root » (une image `google_apis`).
+- `node mobile-shell/tools/measure-page-copy.mjs emulator-5554` : l'ouverture avec et sans la copie que la page d'Android
+  garde de nos fichiers ; une mesure, elle ne refuse rien.

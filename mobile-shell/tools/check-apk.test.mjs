@@ -208,6 +208,19 @@ test('refuses a second door, said or implied', async () => {
     );
 });
 
+test('takes the receiver of Google’s tools while Android alone may call it', async () => {
+    const [name, guard] = Object.entries(references.rights.guards)[0];
+    const receiver = (permission) =>
+        `${MANIFEST}${component('receiver', name)}            A: http://schemas.android.com/apk/res/android:permission(0x01010006)="${permission}" (Raw: "${permission}")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+`;
+    await refusedFor({ manifest: receiver(guard) });
+    await refusedFor(
+        { manifest: receiver('android.permission.INTERNET') },
+        /ProfileInstallReceiver n’est plus réservé par android\.permission\.DUMP/
+    );
+});
+
 test('refuses what would let the accounts out, or erase them unasked', async () => {
     for (const [from, to, reason] of [
         [/allowBackup(\S+)=false/, 'allowBackup$1=true', /allowBackup/],

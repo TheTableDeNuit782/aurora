@@ -74,7 +74,7 @@ public class MainActivity extends ComponentActivity {
     private final Reopen reopen = new Reopen(this);
     private final List<PhonePart> parts = Arrays.asList(new PhoneScreen(this), new PhoneBack(this),
         new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), new SettingsCopy(this),
-        new CrashScreen(this), new CalmMode(this));
+        new CrashScreen(this), new CalmMode(this), new PosterCache(this));
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
 
