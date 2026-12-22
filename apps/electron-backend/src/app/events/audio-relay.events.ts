@@ -34,6 +34,9 @@ export const audioRelay = new AudioRelayServer({
     reach: (url) => reachSource(url),
     // 5-LECTEUR-GESTES-F5: a jump inside what is converted restarts nothing.
     keepConverted: true,
+    // 3R-RELAIS-COUPE-RELANCE-SANS-COMPTE-F1: cut on a shared account, the
+    // player asks for the place; ffmpeg alone would take it from a parent.
+    endsWhenCut: true,
 });
 
 function text(value: unknown): string | null {

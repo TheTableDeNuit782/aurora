@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import { playsOnAccount } from '@iptvnator/shared/interfaces';
 import {
     type AudioRelaySource,
     type AudioRelaySounds,
@@ -24,6 +25,8 @@ export interface RelayElementRunner {
     readonly reach?: (url: string) => Promise<RelayReach>;
     /** `AudioRelayServerDeps.keepConverted` (5-LECTEUR-GESTES-F5). */
     readonly keepConverted?: boolean;
+    /** `AudioRelayServerDeps.endsWhenCut`. */
+    readonly endsWhenCut?: boolean;
 }
 
 /** The film the player reads, and its one ffmpeg at a time. */
@@ -50,7 +53,14 @@ export function serveRelayElement(
     response: ServerResponse
 ): void {
     const tracks = session.subtitles?.tracks ?? [];
-    const args = buildAudioRelayArgs(session.source, start, sounds, tracks);
+    const { source } = session;
+    const args = buildAudioRelayArgs(
+        source,
+        start,
+        sounds,
+        tracks,
+        runner.endsWhenCut && playsOnAccount(source.url)
+    );
     // Without subtitles, the call of before: two pipes, no more.
     const child =
         tracks.length > 0
@@ -102,7 +112,7 @@ export function serveRelayElement(
     // 3R-SAUT-BLOQUE-RELAIS-F4: a server that lets no connection in is
     // known in milliseconds; the element hears it at once, not 5.5 s on.
     // A newer jump (another process) or a film already flowing: untouched.
-    void runner.reach?.(session.source.url).then(
+    void runner.reach?.(source.url).then(
         (reach) => {
             if (reach !== 'never' || session.process !== child) return;
             const asked = asking();
