@@ -42,7 +42,10 @@ import {
     catalogSelectionIdentity,
     rememberCatalogScroll,
 } from './with-selection-scroll.util';
-import { foundElsewhere, inWatchState } from './with-selection-elsewhere.util';
+import {
+    createWatchStateKeeper,
+    foundElsewhere,
+} from './with-selection-elsewhere.util';
 import { shownTitles } from './with-hidden-titles.feature';
 import { sinkStreamingPlatformChannels } from '../../streaming-platforms.util';
 import { groupLiveTwins } from '../../live-twin-channels.util';
@@ -250,16 +253,24 @@ export function withSelection() {
                 shownTitles(store, filteredAndSortedContent())
             );
 
+            const inWatchState = createWatchStateKeeper(store);
             const watchFilteredContent = computed(() =>
-                inWatchState(store, mergedContent())
+                inWatchState(mergedContent())
             );
 
             // The old D635: a category's search that finds nothing looks
             // through the whole type, as « Tout » would show it.
             const searchElsewhere = computed(() =>
                 selectedTypeContentReady() && !watchFilteredContent().length
-                    ? foundElsewhere(store, searchedWholeType, () =>
-                          categoriesOfType(parent, store.selectedContentType())
+                    ? foundElsewhere(
+                          store,
+                          inWatchState,
+                          searchedWholeType,
+                          () =>
+                              categoriesOfType(
+                                  parent,
+                                  store.selectedContentType()
+                              )
                       )
                     : null
             );

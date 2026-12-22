@@ -45,7 +45,6 @@ import {
     MenuItemRadioCheckDirective,
     MenuItemRadioDirective,
 } from '../../menu-item-radio/menu-item-radio.directive';
-import { DIALOG_CLOSES_AT_ONCE } from '../../dialog-shell/dialog-size';
 import { ResizableDirective } from '../../resizable/resizable.directive';
 import {
     GroupManagementDialogComponent,
@@ -480,7 +479,6 @@ export class GroupsViewComponent {
                 })
             );
         const dialogRef = this.dialog.open(GroupManagementDialogComponent, {
-            ...DIALOG_CLOSES_AT_ONCE,
             data: {
                 groups,
                 hiddenGroupTitles: this.hiddenGroupTitles(),
