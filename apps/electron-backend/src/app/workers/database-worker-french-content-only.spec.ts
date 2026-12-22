@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { xtreamContentFromColumns } from '@iptvnator/shared/interfaces';
 import type {
     DbWorkerIncomingMessage,
     DbWorkerMessage,
@@ -57,7 +56,6 @@ describe('database worker French-only content', () => {
             '../database/operations/placeholder-playlists',
             '../database/operations/french-audio-candidates.operations',
             '../database/operations/sound-tracks.operations',
-            '../services/firebase-backup/backup-heard-apart',
         ]) {
             jest.dontMock(mocked);
         }
@@ -108,7 +106,6 @@ describe('database worker French-only content', () => {
             closeWorkerDatabase: jest.fn(),
             flushWorkerSqlStatementCount: jest.fn(),
             getWorkerDatabase: jest.fn().mockResolvedValue({}),
-            getWorkerSqlite: () => 'the worker connection',
         }));
         await import('./database.worker');
         const filter = await import('../database/content-language-filter');
@@ -226,10 +223,6 @@ describe('database worker French-only content', () => {
             ),
             getPhoneCatalogText: async () => ({ count: 0, parts: [] }),
         }));
-        const readBack = jest.fn().mockResolvedValue({ marked: 0 });
-        jest.doMock('../services/firebase-backup/backup-heard-apart', () => ({
-            readBackHeard: readBack,
-        }));
         const { handle, port } = await startWorker({ frenchContentOnly: true });
         const ask = async (
             operation: DbWorkerRequestMessage['operation'],
@@ -254,14 +247,6 @@ describe('database worker French-only content', () => {
         expect(
             await ask('DB_PHONE_CATALOG', { playlistId: 'pc-1', type: 'live' })
         ).toMatchObject({ success: true, result: { count: 0 } });
-        const titles = { json: new Uint8Array([123, 125]) };
-        expect(await ask('DB_READ_BACK_HEARD', titles)).toMatchObject({
-            success: true,
-            result: { marked: 0 },
-        });
-        expect(readBack.mock.calls).toEqual([
-            ['the worker connection', titles],
-        ]);
         expect(names).not.toHaveBeenCalled();
         expect(scanOnce).not.toHaveBeenCalled();
 
@@ -318,44 +303,6 @@ describe('database worker French-only content', () => {
         expect(phone).toHaveBeenCalledTimes(2);
     });
 
-    // 5-TRAJET-DES-LISTES-F3: the text carries every field the base reads for
-    // a list; one added there and forgotten in the text fails here.
-    it('answers a whole list as one text when the page asks so, else as its rows', async () => {
-        const { selectContentFields } =
-            await import('../database/operations/content-fields');
-        const names = Object.keys(selectContentFields());
-        const rows = [1, 2].map((row) =>
-            Object.fromEntries(
-                names.map((name, place) => [
-                    name,
-                    [row, `${name} é ${row}`, null][place % 3],
-                ])
-            )
-        );
-        jest.doMock('../database/operations/content.operations', () => ({
-            ...jest.requireActual('../database/operations/content.operations'),
-            getContent: async () => rows,
-        }));
-        const { handle, port } = await startWorker({});
-        const ask = async (payload: object) => {
-            await handle({
-                type: 'request',
-                requestId: 'list-1',
-                operation: 'DB_GET_CONTENT',
-                payload: { playlistId: 'pc-1', type: 'movie', ...payload },
-            });
-            const answer = port.postMessage.mock.calls.at(-1)?.[0];
-            return (answer as { result?: unknown }).result;
-        };
-
-        const text = await ask({ form: 'columns' });
-        expect(text).toEqual(expect.any(String));
-        const read = xtreamContentFromColumns<object>(String(text));
-        expect(read).toEqual(rows);
-        expect(Object.keys(read[0])).toEqual(names);
-        expect(await ask({})).toEqual(rows);
-    });
-
     // 5-CATALOGUE-TELEPHONE-BLOQUE-MOTEUR-F5: any other answer is copied, as
     // before; this one, 43 MB of films, is handed over.
     it('answers the phone its catalog as text, its memory handed over', async () => {
@@ -394,41 +341,5 @@ describe('database worker French-only content', () => {
         expect(await ask('DB_RELOAD_HEARD_FRENCH')).toEqual([
             [expect.objectContaining({ success: true, result: true })],
         ]);
-    });
-
-    // 5-FILMS-F3: a list read ahead is shown only under the number it was
-    // read with; the rule turned on or off, or any write, gives another.
-    it('numbers the saved catalogs, anew after the rule or a write', async () => {
-        jest.spyOn(console, 'error').mockImplementation(() => undefined);
-        const { handle, port } = await startWorker({});
-        let asked = 0;
-        const ask = async (operation: string, payload: object = {}) => {
-            const requestId = `number-${++asked}`;
-            await handle({
-                type: 'request',
-                requestId,
-                operation,
-                payload,
-            } as DbWorkerIncomingMessage);
-            return port.postMessage.mock.calls
-                .map(([message]) => message as { requestId?: string })
-                .find((message) => message.requestId === requestId) as {
-                result?: unknown;
-            };
-        };
-        const number = async () =>
-            (await ask('DB_GET_CATALOG_REVISION')).result;
-
-        const first = await number();
-        expect(first).toEqual(expect.any(Number));
-        expect(await number()).toBe(first);
-
-        await handle({ type: 'french-content-only', active: true });
-        const ruled = await number();
-        expect(ruled).not.toBe(first);
-
-        // Refused by this empty base: a failed write may have kept a part.
-        await ask('DB_SET_APP_STATE', { key: 'synthetic', value: '1' });
-        expect(await number()).not.toBe(ruled);
     });
 });

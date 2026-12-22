@@ -1321,11 +1321,6 @@ export interface ElectronBridgeApi
         playlistId: string
     ) => Promise<{ live: number; movie: number; series: number }>;
     /**
-     * 5-FILMS-F3: the saved catalogs' revision, null while one may be
-     * changing. Optional: without it, no list is read ahead.
-     */
-    dbGetCatalogRevision?: () => Promise<number | null>;
-    /**
      * D798: per type, the keys (`titlesToldApartByCountry`) of a playlist's
      * films and series that a closing country tells apart, read in the
      * database worker as the grids list them. Optional: without it, the home
@@ -1334,21 +1329,10 @@ export interface ElectronBridgeApi
     dbTitlesToldApartByCountry?: (
         playlistId: string
     ) => Promise<{ movie: string[]; series: string[] }>;
-    /**
-     * A whole list. `'columns'`: as one text (`xtreamContentFromColumns`), not
-     * copied row by row on its way (5-TRAJET-DES-LISTES-F3).
-     */
-    dbGetContent: {
-        (
-            playlistId: string,
-            type: string
-        ): Promise<ElectronBridgeXtreamContent[]>;
-        (
-            playlistId: string,
-            type: string,
-            form: 'columns'
-        ): Promise<string | ElectronBridgeXtreamContent[]>;
-    };
+    dbGetContent: (
+        playlistId: string,
+        type: string
+    ) => Promise<ElectronBridgeXtreamContent[]>;
     dbSaveContent: (
         playlistId: string,
         streams: ElectronBridgeXtreamContentStream[],

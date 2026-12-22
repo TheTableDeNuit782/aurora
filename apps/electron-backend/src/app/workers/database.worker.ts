@@ -1,17 +1,8 @@
 import { getWorkerSqlite } from './database.worker-connection';
 import {
-    catalogRevision,
-    noteCatalogChange,
-    trackCatalogRevision,
-} from './catalog-revision';
-import {
     isDatabaseCheckOperation,
     runDatabaseCheckOperation,
 } from './database-check.worker-ops';
-import {
-    XTREAM_CONTENT_AS_COLUMNS,
-    xtreamContentToColumns,
-} from '@iptvnator/shared/interfaces';
 import type {
     ElectronBridgeFavoriteReorderUpdate,
     HeardFrenchEntry,
@@ -25,8 +16,6 @@ import {
     getWorkerDatabase,
 } from './database.worker-connection';
 import { parentPort, workerData } from 'worker_threads';
-import { readBackHeard } from '../services/firebase-backup/backup-heard-apart';
-import type { HeardReadBackRequest } from '../services/firebase-backup/backup-heard-apart';
 import {
     heardFrenchTitles,
     reloadHeardFrenchOnNextRead,
@@ -599,9 +588,6 @@ async function executeRequest(
             return countContentByType(db, payload.playlistId);
         }
 
-        case 'DB_GET_CATALOG_REVISION':
-            return catalogRevision();
-
         case 'DB_TITLES_TOLD_APART_BY_COUNTRY': {
             const payload = message.payload as { playlistId: string };
             return titlesToldApartByCountryInPlaylist(db, payload.playlistId);
@@ -611,19 +597,15 @@ async function executeRequest(
             const payload = message.payload as {
                 playlistId: string;
                 type: 'live' | 'movie' | 'series';
-                form?: typeof XTREAM_CONTENT_AS_COLUMNS;
             };
             const capturePhase =
                 createWorkerPerformancePhaseAdapter(performanceCapture);
-            const rows = await getContent(
+            return getContent(
                 db,
                 payload.playlistId,
                 payload.type,
                 capturePhase
             );
-            return payload.form === XTREAM_CONTENT_AS_COLUMNS
-                ? xtreamContentToColumns(rows)
-                : rows;
         }
 
         case 'DB_GET_GLOBAL_RECENTLY_ADDED': {
@@ -1050,13 +1032,6 @@ async function executeRequest(
         case 'DB_RELOAD_HEARD_FRENCH':
             reloadHeardFrenchOnNextRead();
             return true;
-
-        // In a worker of its own (5-RELECTURE-TITRES-ECOUTES-F3).
-        case 'DB_READ_BACK_HEARD':
-            return readBackHeard(
-                getWorkerSqlite(),
-                message.payload as HeardReadBackRequest
-            );
 
         // The main process's fill of the series list backdrops (C158 a).
         case 'DB_SERIES_BACKDROP_FILL_ACCOUNTS':
@@ -1659,7 +1634,6 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
 
     if (message.type === 'french-content-only') {
         setFrenchContentOnlyFilter(message.active === true);
-        noteCatalogChange();
         return;
     }
 
@@ -1681,7 +1655,6 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
     if (isDatabaseCheckOperation(message.operation)) {
         // 4-24 c: answered before executeRequest, which opens the worker's
         // own connection — the base is checked, maybe swapped, unopened.
-        noteCatalogChange();
         try {
             postMessage({
                 type: 'response',
@@ -1719,12 +1692,10 @@ parentPort.on('message', async (message: DbWorkerIncomingMessage) => {
             return await executeWithWorkerPerformanceCapture(
                 performanceCapture,
                 () =>
-                    trackCatalogRevision(message.operation, () =>
-                        executeRequest(
-                            message,
-                            preRegisteredOperation?.state,
-                            performanceCapture
-                        )
+                    executeRequest(
+                        message,
+                        preRegisteredOperation?.state,
+                        performanceCapture
                     )
             );
         } finally {
