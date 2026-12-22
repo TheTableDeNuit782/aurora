@@ -50,6 +50,7 @@ import {
 } from '../player-controls';
 import type { SeriesPlaybackNavigation } from '../portal-inline-player/series-playback-navigation';
 import { ElectronStreamHeadersService } from './electron-stream-headers.service';
+import { followFilmRedemands } from './film-redemands.service';
 import {
     type PlaybackBinding,
     PlaybackRecoverySession,
@@ -306,6 +307,10 @@ export class WebPlayerViewComponent implements OnDestroy {
         whenOnline(() => {
             if (!this.accountFull()) this.retryFailedPlayback(true);
         });
+        followFilmRedemands(
+            () => [this.streamUrl(), this.resolvedPlayback().streamUrl],
+            () => this.cutRestart.mayGoOn()
+        );
         effect(() => this.activity.begin(this.playback()));
         effect(() => {
             // Run the session sync before tracking intent, so that a new
@@ -367,7 +372,7 @@ export class WebPlayerViewComponent implements OnDestroy {
     ): void {
         if (!this.ownsApplication(ownership)) return;
 
-        this.cutRestart.heard(event.playing);
+        this.cutRestart.heard(event);
         if (this.recovery.recordTimeUpdate(ownership.token, event.playing))
             this.playbackStarted.emit(
                 this.playback() ?? this.resolvedPlayback()
