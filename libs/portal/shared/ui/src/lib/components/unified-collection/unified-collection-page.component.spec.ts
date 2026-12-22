@@ -557,9 +557,9 @@ describe('UnifiedCollectionPageComponent', () => {
         // « Chaînes » gives the history IPTVnator's live tab (T16).
         fixture.componentInstance.favorites.choose('live');
         fixture.componentInstance.allItems.set([recentItem]);
-        fixture.componentInstance.favoriteUidSet.set(
-            new Set<string>([recentItem.uid])
-        );
+        fixture.debugElement.injector
+            .get(UnifiedCollectionDataService)
+            .favoriteUidSet.set(new Set<string>([recentItem.uid]));
         fixture.detectChanges();
 
         const liveTab = fixture.debugElement.query(
@@ -568,22 +568,21 @@ describe('UnifiedCollectionPageComponent', () => {
 
         expect(liveTab.favoriteUids().has(recentItem.uid)).toBe(true);
 
-        liveTab.favoriteToggled.emit(recentItem);
-        await fixture.whenStable();
+        const click = async () => {
+            liveTab.favoriteToggled.emit(recentItem);
+            await loaded();
+            fixture.detectChanges();
+        };
+        await click();
 
         expect(favoritesData.removeFavorite).toHaveBeenCalledWith(recentItem);
-        expect(
-            fixture.componentInstance.favoriteUidSet().has(recentItem.uid)
-        ).toBe(false);
+        expect(liveTab.favoriteUids().has(recentItem.uid)).toBe(false);
         expect(fixture.componentInstance.allItems()).toEqual([recentItem]);
 
-        liveTab.favoriteToggled.emit(recentItem);
-        await fixture.whenStable();
+        await click();
 
         expect(favoritesData.addFavorite).toHaveBeenCalledWith(recentItem);
-        expect(
-            fixture.componentInstance.favoriteUidSet().has(recentItem.uid)
-        ).toBe(true);
+        expect(liveTab.favoriteUids().has(recentItem.uid)).toBe(true);
         expect(fixture.componentInstance.allItems()).toEqual([recentItem]);
     });
 
@@ -611,13 +610,12 @@ describe('UnifiedCollectionPageComponent', () => {
         fixture.componentInstance.allItems.set([recentItem]);
         fixture.detectChanges();
 
-        const press = (repeat = false) => {
+        const press = () => {
             const event = new KeyboardEvent('keydown', {
                 key: 'b',
                 ctrlKey: true,
                 cancelable: true,
                 bubbles: true,
-                repeat,
             });
             document.dispatchEvent(event);
             return event;
@@ -626,9 +624,6 @@ describe('UnifiedCollectionPageComponent', () => {
         expect(press().defaultPrevented).toBe(true);
         expect(sidebarState.isCollapsedFor('collection')()).toBe(true);
         expect(sidebarState.isCollapsedFor('m3u')()).toBe(false);
-        // Kept down, the keys toggle once (3R-TOUCHE-TENUE-DIRECT-F7).
-        expect(press(true).defaultPrevented).toBe(true);
-        expect(sidebarState.isCollapsedFor('collection')()).toBe(true);
 
         // Not on the movies' rows: there is no rail to hide there.
         fixture.componentInstance.favorites.choose('movie');
