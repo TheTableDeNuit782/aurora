@@ -48,6 +48,6 @@ final class ShiftedLines extends ForwardingRenderer {
      */
     @Override
     public boolean isEnded() {
-        return super.isEnded();
+        return isCurrentStreamFinal() || super.isEnded();
     }
 }
