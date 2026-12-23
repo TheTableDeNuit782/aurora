@@ -136,7 +136,8 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
     private readonly logger = createLogger('PwaXtreamDataSource');
     private readonly userDataStorage = inject(USER_DATA_STORAGE);
     private readonly collectionCatalog = new PwaCollectionCatalog();
-    private readonly collectionStorage = new PwaCollectionStorage(
+    /** @internal Also the search's: his films first (`pwa-one-per-film`). */
+    readonly collectionStorage = new PwaCollectionStorage(
         (playlistId, ids, catalogOnly, snapshots) =>
             this.getCollectionItemsById(
                 playlistId,
@@ -784,13 +785,17 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
                 )
             );
         }
-        found = rankTwoLetters(found, searchTerm);
+        found = await this.onePerFilm(
+            playlistId,
+            rankTwoLetters(found, searchTerm),
+            excludeHidden
+        );
         if (found.length > 0 || !nearly) {
             return found as XtreamContentItem[];
         }
         // Idea 115, its rule loaded by the first search that finds nothing.
         const { findNearTitles } = await import('./pwa-near-titles');
-        return (await findNearTitles<XtreamCachedContentItem>(
+        const near = await findNearTitles<XtreamCachedContentItem>(
             types.map((type) => ({
                 rows:
                     this.contentCache.get(`${playlistId}-${type}-content`) ??
@@ -804,7 +809,36 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
                     ),
             })),
             searchTerm
+        );
+        return (await this.onePerFilm(
+            playlistId,
+            near,
+            excludeHidden
         )) as XtreamContentItem[];
+    }
+
+    /**
+     * 4.45: in the phone app, whose sheets offer « Autres sources », a film
+     * listed twice is one result. Every copy, should the rule fail.
+     */
+    private async onePerFilm(
+        playlistId: string,
+        rows: XtreamCachedContentItem[],
+        excludeHidden = false
+    ): Promise<XtreamCachedContentItem[]> {
+        if (!phoneApp()) return rows;
+        try {
+            const { onePhoneRowPerFilm } = await import('./pwa-one-per-film');
+            return await onePhoneRowPerFilm(
+                this,
+                playlistId,
+                rows,
+                excludeHidden
+            );
+        } catch (error) {
+            this.logger.warn('The copies found stay apart', { error });
+            return rows;
+        }
     }
 
     /** Folds the titles of the lists read so far, page idle (`pwa-title-search`). */

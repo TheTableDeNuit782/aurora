@@ -1,1008 +1,411 @@
-diff --git a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-deletion-scenario.ts b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-deletion-scenario.ts
-index 4d7b0a29..dc4f4beb 100644
---- a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-deletion-scenario.ts
-+++ b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-deletion-scenario.ts
-@@ -6,7 +6,7 @@ import type { AppDatabase } from '../../database.types';
- import { addFavorite } from '../favorites.operations';
- import type { OperationControl } from '../operation-control';
- import { deletePlaylist, getAppState } from '../playlist.operations';
--import { syncXtreamCatalog } from './xtream-catalog-sync-devices';
-+import { syncXtreamCatalog } from '../xtream-catalog-sync';
- import { category, film, importCatalog } from './xtream-catalog-sync-fixtures';
- 
- /** As the worker's pause between two commits: other requests pass first. */
-diff --git a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-history-scenario.ts b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-history-scenario.ts
-index 28bab1fb..08335e85 100644
---- a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-history-scenario.ts
-+++ b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-history-scenario.ts
-@@ -5,11 +5,11 @@ import { xtreamHistoryRecoveryKey } from '@iptvnator/shared/interfaces';
- import type { AppDatabase } from '../../database.types';
- import { setAppState } from '../playlist.operations';
- import { clearRecentlyViewed } from '../recently-viewed.operations';
-+import { syncXtreamCatalog } from '../xtream-catalog-sync';
- import {
-     readHistoryRecovery,
-     replayRecoveredHistory,
- } from '../xtream-history-recovery';
--import { syncXtreamCatalog } from './xtream-catalog-sync-devices';
- import {
-     category,
-     film,
-diff --git a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-replaced-scenario.ts b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-replaced-scenario.ts
-index b4caba6f..8ae6f382 100644
---- a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-replaced-scenario.ts
-+++ b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-replaced-scenario.ts
-@@ -10,10 +10,10 @@ import {
-     setAppState,
- } from '../playlist.operations';
- import { clearRecentlyViewed } from '../recently-viewed.operations';
-+import { syncXtreamCatalog } from '../xtream-catalog-sync';
- import { keepXtreamDetailAnswer } from '../xtream-detail-answers.operations';
- import { goneTitlesKey } from '../xtream-gone-titles';
- import { replayRecoveredHistory } from '../xtream-history-recovery';
--import { syncXtreamCatalog } from './xtream-catalog-sync-devices';
- import {
-     category,
-     film,
-@@ -137,9 +137,8 @@ export async function replaced(db: AppDatabase) {
-         film(35, 1, 'FR - Given (2004)'),
-         film(36, 1, 'FR - Both (2006)'),
-         film(37, 1, 'FR - Both (2006) 4K'),
--        film(38, 1, 'FR - Second name (2009)'),
-     ]);
--    for (const id of [10, 12, 13, 16, 17, 18, 26, 32, 34, 36, 38])
-+    for (const id of [10, 12, 13, 16, 17, 18, 26, 32, 34, 36])
-         await favor(db, id);
-     for (const id of [10, 11, 14, 18]) await watch(db, id);
-     // Its number named another film already: it is not Taken's favourite.
-@@ -184,9 +183,6 @@ export async function replaced(db: AppDatabase) {
-         film(35, 1, 'FR - Given (2004)'),
-         film(36, 1, 'FR - Both (2006) 4K'),
-         film(37, 1, 'FR - Both (2006)'),
--        // One number, two names: only the first is written.
--        film(39, 1, 'FR - First name (2012)'),
--        film(39, 1, 'FR - Second name (2009)'),
-     ];
-     assert.equal((await sync(db, 'movie', today)).applied, true);
-     assert.deepEqual(
-@@ -203,7 +199,6 @@ export async function replaced(db: AppDatabase) {
-                 32: 'FR - Label (2003) 4K',
-                 35: 'FR - Given (2004)',
-                 37: 'FR - Both (2006)',
--                38: null,
-             },
-             history: { 15: WATCHED, 18: WATCHED, 20: WATCHED },
-             positions: {
-diff --git a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-scenarios.ts b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-scenarios.ts
-index 13f7aff8..f1a6529a 100644
---- a/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-scenarios.ts
-+++ b/apps/electron-backend/src/app/database/operations/testing/xtream-catalog-sync-scenarios.ts
-@@ -6,10 +6,8 @@ import type { AppDatabase } from '../../database.types';
- import { updateCategoryVisibility } from '../category.operations';
- import { addFavorite, getFavorites } from '../favorites.operations';
- import { getAppState, setAppState } from '../playlist.operations';
+diff --git a/apps/electron-backend/src/app/database/operations/search-one-per-film.ts b/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
+index d84e979a..c1c1fe54 100644
+--- a/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
++++ b/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
+@@ -1,18 +1,21 @@
+ import { sql } from 'drizzle-orm';
+ import { CONTENT_TITLE_INDEX_IS_WHOLE_SQL } from '@iptvnator/shared/database';
 -import {
--    syncXtreamCatalog,
--    syncXtreamCatalogAnswers,
--} from './xtream-catalog-sync-devices';
-+import { syncXtreamCatalogAnswers } from '../xtream-catalog-answers';
-+import { syncXtreamCatalog } from '../xtream-catalog-sync';
- import {
-     category,
-     film,
-@@ -23,7 +21,6 @@ import {
-     importPrepares,
-     prepares,
- } from './xtream-catalog-sync-prepare-scenario';
--import { same } from './xtream-catalog-sync-same-scenario';
- import {
-     SERIES_BACKDROP_FILL_DONE,
-     seriesBackdropFillKey,
-@@ -403,7 +400,6 @@ const scenarios: Record<string, (db: AppDatabase) => Promise<void>> = {
-     deleted,
-     prepares,
-     importPrepares,
--    same,
- };
- 
- async function main() {
-diff --git a/apps/electron-backend/src/app/database/operations/xtream-catalog-first-import.ts b/apps/electron-backend/src/app/database/operations/xtream-catalog-first-import.ts
-index c7e480e4..de39d0d5 100644
---- a/apps/electron-backend/src/app/database/operations/xtream-catalog-first-import.ts
-+++ b/apps/electron-backend/src/app/database/operations/xtream-catalog-first-import.ts
-@@ -7,19 +7,24 @@ import {
-     type XtreamCategoryInput,
-     type XtreamCategoryValue,
- } from './category.operations';
-+import { toXtreamContentValue } from './content.operations';
- import { reconcileCompletedFavoriteCatalog } from './favorite-catalog';
- import {
-     checkpointOperation,
-+    chunkValues,
-     type OperationControl,
- } from './operation-control';
--import { isNotTitleOfHis, placeKeptCategories } from './titles-of-his';
- import {
--    titlesInMemory,
--    type SyncType,
--    type XtreamIncomingTitles,
--} from './xtream-catalog-difference';
-+    contentChunkWriter,
-+    INSERT_ROWS_PER_STATEMENT,
-+    normalizeXtreamContentValues,
-+    type XtreamContentValue,
-+} from './xtream-content-operation-steps';
-+import { isNotTitleOfHis, placeKeptCategories } from './titles-of-his';
- import { forgetXtreamDetailAnswers } from './xtream-detail-answers.operations';
- 
-+type FirstImportType = 'live' | 'movie' | 'series';
-+
- /**
-  * No import ever ran (no status), or its catalog was emptied before a new one
-  * (`'idle'`, written by `deleteXtreamContent`). The renderer reads both as
-@@ -55,12 +60,12 @@ export interface XtreamFirstImportCounts {
-  * closed in the middle leaves nothing: the type keeps no status, and the next
-  * pass imports it again. Never a half catalog marked done.
-  */
--export async function importTitlesFirst(
-+export async function importXtreamCatalogFirst(
-     db: AppDatabase,
-     playlistId: string,
--    type: SyncType,
-+    type: FirstImportType,
-     categories: XtreamCategoryInput[],
--    titles: Pick<XtreamIncomingTitles, 'writeAll'>,
-+    streams: Array<Record<string, unknown>>,
-     control?: OperationControl
- ): Promise<XtreamFirstImportCounts | null> {
-     const dbType = type === 'movie' ? 'movies' : type;
-@@ -79,6 +84,8 @@ export async function importTitlesFirst(
-         eq(schema.categories.type, dbType)
-     );
-     await checkpointOperation(control);
-+    // As `writeXtreamContentValues`: the full chunks share one statement.
-+    const writeChunk = contentChunkWriter(db);
- 
-     const counts = db.transaction((tx): XtreamFirstImportCounts | null => {
-         const status =
-@@ -126,7 +133,22 @@ export async function importTitlesFirst(
-             .all();
- 
-         // The rows, as an import writes them; one per category and id.
--        const added = titles.writeAll(tx, written);
-+        const unique = new Map<string, XtreamContentValue>();
-+        for (const value of normalizeXtreamContentValues(
-+            streams ?? [],
-+            type,
-+            written,
-+            toXtreamContentValue
-+        )) {
-+            const key = `${value.categoryId}:${value.xtreamId}`;
-+            if (!unique.has(key)) unique.set(key, value);
-+        }
-+        // Each statement far below SQLite's limit, as an import writes them.
-+        for (const chunk of chunkValues(
-+            [...unique.values()],
-+            INSERT_ROWS_PER_STATEMENT
-+        ))
-+            writeChunk(tx, chunk);
- 
-         // Done with the rows it says done (as the route's `completed`).
-         const updatedAt = new Date().toISOString();
-@@ -138,7 +160,7 @@ export async function importTitlesFirst(
-             })
-             .run();
-         return {
--            added,
-+            added: unique.size,
-             categoriesAdded: [...incoming.keys()].filter(
-                 (xtreamId) => !before.has(xtreamId)
-             ).length,
-@@ -162,22 +184,3 @@ export async function importTitlesFirst(
-     await reconcileCompletedFavoriteCatalog(db, statusKey, 'completed');
-     return counts;
- }
--
--/** From the provider's list whole in memory, as the PC reads it. */
--export function importXtreamCatalogFirst(
--    db: AppDatabase,
--    playlistId: string,
--    type: SyncType,
--    categories: XtreamCategoryInput[],
--    streams: Array<Record<string, unknown>>,
--    control?: OperationControl
--): Promise<XtreamFirstImportCounts | null> {
--    return importTitlesFirst(
--        db,
--        playlistId,
--        type,
--        categories,
--        titlesInMemory(db, playlistId, type, streams),
--        control
--    );
--}
-diff --git a/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.sqlite.spec.ts b/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.sqlite.spec.ts
-index bcd78e0c..5cc8722f 100644
---- a/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.sqlite.spec.ts
-+++ b/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.sqlite.spec.ts
-@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
-  * initialized SQLite database. The scenarios: `testing/xtream-catalog-sync-scenarios.ts`.
-  */
- describe('Xtream catalog update by difference against initialized SQLite', () => {
--    const SCENARIOS = [
-+    it.each([
-         [
-             'difference',
-             'kept rows keep their ids, favorite, history and resolved columns',
-@@ -51,21 +51,9 @@ describe('Xtream catalog update by difference against initialized SQLite', () =>
-             'importPrepares',
-             "an import and a first import prepare one INSERT for their full chunks, never one per chunk, and write the builder's rows",
-         ],
--        [
--            'same',
--            'the phone, comparing in the base, does what the PC does in memory, on lists drawn at random (4.13)',
--        ],
--    ];
--    // How many statements the PC prepares says nothing of the phone.
--    const PHONE_TOO = SCENARIOS.filter(
--        ([scenario]) => !/prepares|same/i.test(scenario)
--    );
--    it.each([
--        ...SCENARIOS.map(([scenario, what]) => [scenario, 'pc', what]),
--        ...PHONE_TOO.map(([scenario, what]) => [scenario, 'phone', what]),
-     ])(
--        '%s, %s: %s',
--        (scenario, device) => {
-+        '%s: %s',
-+        (scenario) => {
-             const dataDir = mkdtempSync(join(tmpdir(), 'iptvnator-sync-'));
-             try {
-                 expect(
-@@ -79,7 +67,6 @@ describe('Xtream catalog update by difference against initialized SQLite', () =>
-                                 'testing/xtream-catalog-sync-scenarios.ts'
-                             ),
-                             scenario,
--                            device,
-                         ],
-                         {
-                             cwd: process.cwd(),
-@@ -89,11 +76,6 @@ describe('Xtream catalog update by difference against initialized SQLite', () =>
-                                 ...process.env,
-                                 ELECTRON_RUN_AS_NODE: '1',
-                                 IPTVNATOR_E2E_DATA_DIR: dataDir,
--                                // A few rows make several commits.
--                                ...(scenario === 'same' && {
--                                    IPTVNATOR_DB_WORKER_ROWS_PER_TRANSACTION:
--                                        '7',
--                                }),
-                                 TSX_TSCONFIG_PATH: resolve(
-                                     process.cwd(),
-                                     'tsconfig.base.json'
-diff --git a/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.ts b/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.ts
-index d24536f9..25f24eaf 100644
---- a/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.ts
-+++ b/apps/electron-backend/src/app/database/operations/xtream-catalog-sync.ts
-@@ -2,11 +2,14 @@ import { and, eq, inArray } from 'drizzle-orm';
- import * as schema from '@iptvnator/shared/database/schema';
- import type { XtreamCatalogSyncResult } from '@iptvnator/shared/interfaces';
+-    onePerFilm,
+-    type OnePerFilm,
+-    type SearchedCategory,
+-} from '@iptvnator/shared/interfaces';
++import { filmCopyOf } from '@iptvnator/shared/interfaces';
  import type { AppDatabase } from '../database.types';
-+import { CONTENT_ROWS_PER_TRANSACTION } from './catalog-deletion';
- import { insertCategoriesWithChoices } from './category-visibility';
- import {
-     normalizeXtreamCategories,
-     type XtreamCategoryInput,
- } from './category.operations';
-+import { contentPatchWriter, type ContentPatch } from './content-patch-writer';
-+import { toXtreamContentValue } from './content.operations';
- import {
-     reconcileCompletedFavoriteCatalog,
-     reconcileFavoriteIdentity,
-@@ -18,12 +21,7 @@ import {
- } from './operation-control';
- import { getAppState } from './playlist.operations';
- import {
--    titlesInMemory,
--    type SyncType,
--    type XtreamIncomingTitles,
--} from './xtream-catalog-difference';
--import {
--    importTitlesFirst,
-+    importXtreamCatalogFirst,
-     isNeverImportedStatus,
- } from './xtream-catalog-first-import';
- import { emptyResult, newestAddedIds } from './xtream-catalog-sync-result';
-@@ -34,6 +32,13 @@ import {
-     followReplacedTitles,
-     planReplacedTitles,
- } from './xtream-replaced-titles';
-+import {
-+    normalizeXtreamContentValues,
-+    writeXtreamContentValues,
-+    type XtreamContentValue,
-+} from './xtream-content-operation-steps';
-+
-+type SyncType = 'live' | 'movie' | 'series';
+-import { everyRow } from './xtream-content-operation-steps';
++import { everyRow, type OnePerFilm } from './xtream-content-operation-steps';
  
  /**
-  * R5 (C207 b, Hugo, 29 Nov 2026): the catalog updated by difference, never
-@@ -48,9 +53,129 @@ export const XTREAM_SYNC_MIN_KEPT_SHARE = 0.8;
- /** Below this many rows, a smaller list is applied as it is. */
- export const XTREAM_SYNC_SHRINK_FLOOR = 50;
- 
-+/** The columns the provider's lists give, compared and written. */
-+const providerColumns = {
-+    id: schema.content.id,
-+    categoryId: schema.content.categoryId,
-+    xtreamId: schema.content.xtreamId,
-+    title: schema.content.title,
-+    rating: schema.content.rating,
-+    added: schema.content.added,
-+    posterUrl: schema.content.posterUrl,
-+    backdropUrl: schema.content.backdropUrl,
-+    epgChannelId: schema.content.epgChannelId,
-+    tvArchive: schema.content.tvArchive,
-+    tvArchiveDuration: schema.content.tvArchiveDuration,
-+    directSource: schema.content.directSource,
-+};
-+
-+type KeptRow = {
-+    id: number;
-+    categoryId: number;
-+    xtreamId: number;
-+    title: string;
-+    rating: string | null;
-+    added: string | null;
-+    posterUrl: string | null;
-+    backdropUrl: string | null;
-+    epgChannelId: string | null;
-+    tvArchive: number | null;
-+    tvArchiveDuration: number | null;
-+    directSource: string | null;
-+};
-+
- // Moved out for the file's length (3B-COMPTE-NEUF-PREPARE), still given here.
- export { emptyResult };
- 
-+/**
-+ * What the provider's row changes in the kept one, or null. A new title may
-+ * name another work (C145 d1): what was resolved for the old one (its TMDB
-+ * id, year, original title and a film's backdrop) is dropped with it, to be
-+ * resolved again when its sheet opens.
-+ */
-+export function xtreamProviderPatch(
-+    row: KeptRow,
-+    value: XtreamContentValue,
-+    type: SyncType
-+): ContentPatch | null {
-+    const patch: ContentPatch = {};
-+    if (row.categoryId !== value.categoryId)
-+        patch.categoryId = value.categoryId;
-+    if (row.title !== value.title) {
-+        patch.title = value.title;
-+        patch.tmdbId = null;
-+        patch.releaseYear = null;
-+        patch.originalTitle = null;
-+        if (type === 'movie') patch.backdropUrl = null;
-+    }
-+    if ((row.rating ?? '') !== value.rating) patch.rating = value.rating;
-+    if ((row.added ?? '') !== value.added) patch.added = value.added;
-+    if ((row.posterUrl ?? '') !== value.posterUrl)
-+        patch.posterUrl = value.posterUrl;
-+    // A series' list backdrop (H26 4-8); without one, the account's fill keeps its own.
-+    if (
-+        type === 'series' &&
-+        value.backdropUrl &&
-+        row.backdropUrl !== value.backdropUrl
-+    )
-+        patch.backdropUrl = value.backdropUrl;
-+    if (type === 'live') {
-+        if (row.epgChannelId !== (value.epgChannelId ?? null))
-+            patch.epgChannelId = value.epgChannelId ?? null;
-+        if (row.tvArchive !== (value.tvArchive ?? null))
-+            patch.tvArchive = value.tvArchive ?? null;
-+        if (row.tvArchiveDuration !== (value.tvArchiveDuration ?? null))
-+            patch.tvArchiveDuration = value.tvArchiveDuration ?? null;
-+        if (row.directSource !== (value.directSource ?? null))
-+            patch.directSource = value.directSource ?? null;
-+    }
-+    return Object.keys(patch).length > 0 ? patch : null;
-+}
-+
-+/**
-+ * Pairs the provider's rows with the kept ones: first on their category and
-+ * id, then, for what is left, on the id alone (a film moved to another
-+ * category keeps its row). A provider id listed twice in one category counts
-+ * once, as the import keeps it.
-+ */
-+export function pairXtreamRows(kept: KeptRow[], values: XtreamContentValue[]) {
-+    const keyOf = (categoryId: number, xtreamId: number) =>
-+        `${categoryId}:${xtreamId}`;
-+    const keptByKey = new Map(
-+        kept.map((row) => [keyOf(row.categoryId, row.xtreamId), row])
-+    );
-+    const incoming = new Map<string, XtreamContentValue>();
-+    for (const value of values) {
-+        const key = keyOf(value.categoryId, value.xtreamId);
-+        if (!incoming.has(key)) incoming.set(key, value);
-+    }
-+    const pairs: Array<{ row: KeptRow; value: XtreamContentValue }> = [];
-+    const unpaired: XtreamContentValue[] = [];
-+    for (const [key, value] of incoming) {
-+        const row = keptByKey.get(key);
-+        if (row) {
-+            pairs.push({ row, value });
-+            keptByKey.delete(key);
-+        } else {
-+            unpaired.push(value);
-+        }
-+    }
-+    const leftByXtreamId = new Map<number, KeptRow[]>();
-+    for (const row of keptByKey.values()) {
-+        const rows = leftByXtreamId.get(row.xtreamId) ?? [];
-+        rows.push(row);
-+        leftByXtreamId.set(row.xtreamId, rows);
-+    }
-+    const added: XtreamContentValue[] = [];
-+    for (const value of unpaired) {
-+        const row = leftByXtreamId.get(value.xtreamId)?.shift();
-+        if (row) pairs.push({ row, value });
-+        else added.push(value);
-+    }
-+    const removed = [...leftByXtreamId.values()].flat();
-+    return { pairs, added, removed, incomingCount: incoming.size };
-+}
-+
- /**
-  * The daily update of one content type of one Xtream account (R5). Nothing is
-  * written when a guard says no: an empty list (as idea 31 for M3U), a catalog
-@@ -64,12 +189,12 @@ export { emptyResult };
-  * « Appliquer quand même » in the refusal of « Rafraîchir »; the short list
-  * applies. Only that guard is lifted: an empty list still changes nothing.
+  * Idea 118 (Hugo, 23 Dec 2026): a film the provider lists twice is one result
+- * of the search. The rule is `onePerFilm`, shared with the phone app; here,
+- * what it reads of the PC's database. The other copies are in the « Sources »
+- * of the film's sheet (`title-sources-own-copies.ts`).
++ * of the search. Its other copies are in the « Sources » of its sheet
++ * (`title-sources-own-copies.ts`), which reads them by the same
++ * `filmCopyOf`: nothing leaves the results that the sheet does not offer.
++ *
++ * - The first of them in the results' order stays; the one he last played,
++ *   or keeps in his favorites, goes before it: « Reprendre » is on its sheet.
++ * - One stream filed in two categories is one result, a film or a series. Two
++ *   streams of a series stay two: its sheet has no « Sources ».
++ * - A category he hid is offered by no sheet: its rows never merge.
++ * - Channels are left alone.
   */
--export async function applyXtreamCatalog(
-+export async function syncXtreamCatalog(
-     db: AppDatabase,
-     playlistId: string,
-     type: SyncType,
-     categories: XtreamCategoryInput[],
--    titles: XtreamIncomingTitles,
-+    streams: Array<Record<string, unknown>>,
-     control?: OperationControl,
-     options: { readonly acceptShrunk?: boolean } = {}
- ): Promise<XtreamCatalogSyncResult> {
-@@ -95,25 +220,43 @@ export async function applyXtreamCatalog(
-             )
-         )
-         .all();
-+    const kept = db
-+        .select(providerColumns)
-+        .from(schema.content)
-+        .innerJoin(
-+            schema.categories,
-+            eq(schema.content.categoryId, schema.categories.id)
-+        )
-+        .where(
-+            and(
-+                eq(schema.categories.playlistId, playlistId),
-+                eq(schema.categories.type, dbType),
-+                eq(schema.content.type, type)
-+            )
-+        )
-+        .all() as KeptRow[];
-     // 3B-COMPTE-NEUF-PREPARE: a catalog no import ever filled — an account
-     // restored by its backup, added by the phone, or taken back from a copy
-     // with the titles of his favorites alone — is written whole, here.
-     if (
-         isNeverImportedStatus(status) &&
--        !(await hasCatalogTitles(db, playlistId, type))
-+        (kept.length === 0 || !(await hasCatalogTitles(db, playlistId, type)))
-     ) {
--        const written = await importTitlesFirst(
-+        const written = await importXtreamCatalogFirst(
-             db,
-             playlistId,
-             type,
-             categories,
--            titles,
-+            streams,
-             control
-         );
-         return written
-             ? { ...emptyResult(), ...written }
-             : emptyResult('not-imported');
-     }
-+    if (keptCategories.length === 0 || kept.length === 0)
-+        return emptyResult('not-imported');
-+
-     // In the provider's order; a category listed twice counts once, the first.
-     const incomingCategories = new Map<
-         number,
-@@ -126,27 +269,42 @@ export async function applyXtreamCatalog(
-     ))
-         if (!incomingCategories.has(category.xtreamId))
-             incomingCategories.set(category.xtreamId, category);
-+    if (incomingCategories.size === 0 || !streams?.length)
-+        return emptyResult('empty');
-+
-+    // New categories get a stand-in id until they are written.
-     const keptByXtreamId = new Map(
-         keptCategories.map((category) => [category.xtreamId, category])
-     );
-     const newCategories = [...incomingCategories.values()].filter(
-         (category) => !keptByXtreamId.has(category.xtreamId)
-     );
--    const difference = titles.compare(
--        [...incomingCategories.keys()].map((xtreamId) => ({
--            id: keptByXtreamId.get(xtreamId)?.id,
--            xtreamId,
--        }))
-+    const standIn = new Map(
-+        newCategories.map((category, at) => [category.xtreamId, -(at + 1)])
-+    );
-+    const categoryIds = [...incomingCategories.values()].map((category) => ({
-+        id:
-+            keptByXtreamId.get(category.xtreamId)?.id ??
-+            (standIn.get(category.xtreamId) as number),
-+        xtreamId: category.xtreamId,
-+    }));
-+    const values = normalizeXtreamContentValues(
-+        streams,
-+        type,
-+        categoryIds,
-+        toXtreamContentValue
-+    );
-+    const { pairs, added, removed, incomingCount } = pairXtreamRows(
-+        kept,
-+        values
-     );
--    if (!difference) return emptyResult('not-imported');
--    const { keptCount, incomingCount, removed } = difference;
--    if (incomingCount === 0) return emptyResult('empty');
-     if (
--        !options.acceptShrunk &&
--        keptCount >= XTREAM_SYNC_SHRINK_FLOOR &&
--        incomingCount < keptCount * XTREAM_SYNC_MIN_KEPT_SHARE
-+        incomingCount === 0 ||
-+        (!options.acceptShrunk &&
-+            kept.length >= XTREAM_SYNC_SHRINK_FLOOR &&
-+            incomingCount < kept.length * XTREAM_SYNC_MIN_KEPT_SHARE)
-     )
--        return emptyResult('shrunk');
-+        return emptyResult(incomingCount === 0 ? 'empty' : 'shrunk');
  
-     const result = emptyResult();
-     const favoritesOfType = and(
-@@ -157,13 +315,7 @@ export async function applyXtreamCatalog(
-     reconcileFavoriteIdentity(db, favoritesOfType);
-     // Idea 126: his titles the provider now has under another number, while
-     // the kept rows still name them.
--    const replaced = planReplacedTitles(
--        db,
--        playlistId,
--        type,
--        difference.kept,
--        difference.incoming
--    );
-+    const replaced = planReplacedTitles(db, playlistId, type, kept, values);
- 
-     // 1. Categories: the new ones (their hidden choice kept), then names.
-     if (newCategories.length > 0) {
-@@ -171,7 +323,7 @@ export async function applyXtreamCatalog(
-         db.transaction((tx) =>
-             insertCategoriesWithChoices(tx, playlistId, [...newCategories])
-         );
--        difference.placeNewCategories(
-+        const written = new Map(
-             db
-                 .select({
-                     id: schema.categories.id,
-@@ -189,7 +341,17 @@ export async function applyXtreamCatalog(
-                     )
-                 )
-                 .all()
-+                .map((category) => [category.xtreamId, category.id])
-         );
-+        const realId = new Map(
-+            [...standIn].map(([xtreamId, id]) => [
-+                id,
-+                written.get(xtreamId) as number,
-+            ])
-+        );
-+        for (const value of values)
-+            if (value.categoryId < 0)
-+                value.categoryId = realId.get(value.categoryId) as number;
-         result.categoriesAdded = newCategories.length;
-     }
-     const renamed = keptCategories.filter((category) => {
-@@ -241,13 +403,25 @@ export async function applyXtreamCatalog(
-     result.removed = removed.length;
-     if (historyKept > 0) result.historyKept = historyKept;
- 
--    // 3. The rows changed: the provider's columns only.
--    const { updated, renamed: renamedTitles } =
--        await difference.writeChanged(control);
--    result.updated = updated;
-+    // 3. The rows changed: the provider's columns only, one prepared
-+    // statement per set of columns (3R-ACTUALISER-PREPARE-PAR-LIGNE-REGRESSION-F1).
-+    const renamedTitles: number[] = [];
-+    const patches = pairs.flatMap(({ row, value }) => {
-+        const patch = xtreamProviderPatch(row, value, type);
-+        if (patch?.title !== undefined) renamedTitles.push(row.xtreamId);
-+        return patch ? [{ id: row.id, patch }] : [];
-+    });
-+    const writePatch = contentPatchWriter(db);
-+    for (const chunk of chunkValues(patches, CONTENT_ROWS_PER_TRANSACTION)) {
-+        await checkpointOperation(control);
-+        db.transaction(() => {
-+            for (const { id, patch } of chunk) writePatch(id, patch);
-+        });
-+    }
-+    result.updated = patches.length;
- 
-     // 4. The new rows, as an import writes them.
--    const added = await difference.writeAdded(control);
-+    if (added.length > 0) await writeXtreamContentValues(db, added, control);
-     result.added = added.length;
-     // The « Nouveautés » page reads them (3R-NOUVEAUTES-ECRAN); a channel never.
-     if (type !== 'live' && added.length > 0)
-@@ -284,24 +458,3 @@ export async function applyXtreamCatalog(
-     );
-     return result;
- }
--
--/** From the provider's list whole in memory, as the PC reads it. */
--export function syncXtreamCatalog(
--    db: AppDatabase,
--    playlistId: string,
--    type: SyncType,
--    categories: XtreamCategoryInput[],
--    streams: Array<Record<string, unknown>>,
--    control?: OperationControl,
--    options: { readonly acceptShrunk?: boolean } = {}
--): Promise<XtreamCatalogSyncResult> {
--    return applyXtreamCatalog(
--        db,
--        playlistId,
--        type,
--        categories,
--        titlesInMemory(db, playlistId, type, streams),
--        control,
--        options
--    );
--}
-diff --git a/apps/electron-backend/src/app/database/operations/xtream-replaced-titles.ts b/apps/electron-backend/src/app/database/operations/xtream-replaced-titles.ts
-index ad815adc..221a1e66 100644
---- a/apps/electron-backend/src/app/database/operations/xtream-replaced-titles.ts
-+++ b/apps/electron-backend/src/app/database/operations/xtream-replaced-titles.ts
-@@ -33,18 +33,11 @@ import {
-  * A film's name must hold its year (94.9 % do): « Heat » alone may be another
-  * film. A series or a channel needs none (0.7 % of his series share a name).
-  */
--export interface NamedTitle {
-+interface NamedTitle {
-     readonly xtreamId: number;
-     readonly title: string;
- }
- 
--/** A list of titles, in memory or in the base: only what is asked is read. */
--export interface NamedTitles {
--    all(): Iterable<NamedTitle>;
--    /** The rows that bear one of these numbers. */
--    numbered(xtreamIds: ReadonlySet<number>): Iterable<NamedTitle>;
--}
--
- export interface ReplacedTitle {
-     readonly from: number;
-     readonly to: number;
-@@ -86,7 +79,7 @@ function hisTitles(
-     db: AppDatabase,
-     playlistId: string,
-     type: CatalogType,
--    kept: Pick<NamedTitles, 'numbered'>,
-+    kept: readonly NamedTitle[],
-     gone: readonly GoneTitle[]
- ): Map<number, HisTitle> {
-     const titles = new Map<number, HisTitle>(
-@@ -131,10 +124,7 @@ function hisTitles(
-                   .map((row) => row.xtreamId)
-     );
-     const listed = new Set<number>();
--    const asked = new Set([...titles.keys(), ...watched.keys()]);
--    for (const xtreamId of begun) if (xtreamId !== null) asked.add(xtreamId);
--    for (const { xtreamId } of gone) asked.add(xtreamId);
--    for (const { xtreamId, title } of kept.numbered(asked)) {
-+    for (const { xtreamId, title } of kept) {
-         listed.add(xtreamId);
-         if (
-             titles.has(xtreamId) ||
-@@ -163,8 +153,8 @@ export function planReplacedTitles(
-     db: AppDatabase,
-     playlistId: string,
-     type: CatalogType,
--    kept: Pick<NamedTitles, 'numbered'>,
--    incoming: NamedTitles
-+    kept: readonly NamedTitle[],
-+    incoming: readonly NamedTitle[]
- ): ReplacedTitle[] {
-     const remembered = readGoneTitles(db, playlistId);
-     const others = remembered.filter((title) => title.type !== type);
-@@ -179,7 +169,7 @@ export function planReplacedTitles(
- 
-     const listed = new Map<number, string>();
-     const sameName = new Set<number>();
--    for (const { xtreamId, title } of incoming.numbered(new Set(his.keys()))) {
-+    for (const { xtreamId, title } of incoming) {
-         const mine = his.get(xtreamId);
-         if (!mine) continue;
-         listed.set(xtreamId, title);
-@@ -193,7 +183,7 @@ export function planReplacedTitles(
-         if (type !== 'movie' || namesItsYear(title))
-             bearers.set(wholeTitleKey(title), new Set());
-     if (bearers.size > 0)
--        for (const { xtreamId, title } of incoming.all())
-+        for (const { xtreamId, title } of incoming)
-             bearers.get(wholeTitleKey(title))?.add(xtreamId);
-     // The name each of those numbers had until now, if it was there already.
-     const alone = new Set(
-@@ -203,8 +193,8 @@ export function planReplacedTitles(
-     );
-     const before = new Map<number, string>();
-     if (alone.size > 0)
--        for (const { xtreamId, title } of kept.numbered(alone))
--            before.set(xtreamId, wholeTitleKey(title));
-+        for (const { xtreamId, title } of kept)
-+            if (alone.has(xtreamId)) before.set(xtreamId, wholeTitleKey(title));
- 
-     const replaced: ReplacedTitle[] = [];
-     const found: GoneTitle[] = [];
-diff --git a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-index 46209e9a..51f776c9 100644
---- a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-+++ b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-@@ -1,5 +1,4 @@
- import Database from 'better-sqlite3';
--import { drizzle } from 'drizzle-orm/better-sqlite3';
- import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
- import { tmpdir } from 'node:os';
- import { join } from 'node:path';
-@@ -9,9 +8,7 @@ import {
-     getDatabasePath,
-     initDatabase,
-     SCHEMA_GENERATION,
--    setUpDatabaseSchema,
- } from '@iptvnator/shared/database';
--import * as schema from '@iptvnator/shared/database/schema';
- import {
-     databaseChannel,
-     PHONE_DATABASE_REQUESTS,
-@@ -19,20 +16,13 @@ import {
-     type PhoneDatabaseQuestion,
- } from '@iptvnator/shared/interfaces';
- import { buildPhoneWorker } from '../../../../build-phone-worker';
--import type { OperationControl } from '../../database/operations/operation-control';
- import type {
-     DbOperationEvent,
-     DbWorkerIncomingMessage,
-     DbWorkerMessage,
- } from '../database-worker.types';
- import { createParentPortHarness } from '../worker-performance-cancellation.test-helpers';
--import { phoneBaseAsk } from './phone-base-ask';
--import {
--    type AskProviderList,
--    updatePhoneCatalog,
--} from './phone-catalog-update';
- import { readListRows } from './phone-list-reader';
--import { PhoneSqlite } from './phone-sqlite';
- 
- /**
-  * 4.12: the worker of the phone's page, as build-phone-worker.js makes it, and
-@@ -191,6 +181,22 @@ describe("a provider's list, read as it comes", () => {
-     const answered = (payload: unknown) =>
-         JSON.stringify({ action: 'get_"vod"_streams', payload });
- 
-+    /** The answer in pieces of `size` bytes, as a network cuts it. */
-+    function body(text: string, size = 5) {
-+        const bytes = new TextEncoder().encode(text);
-+        const seen = { pieces: 0, cancelled: 0, all: bytes.length / size };
-+        const reader = {
-+            read: async () => {
-+                const at = size * seen.pieces;
-+                if (at >= bytes.length) return { done: true };
-+                seen.pieces++;
-+                return { done: false, value: bytes.subarray(at, at + size) };
-+            },
-+            cancel: async () => void seen.cancelled++,
-+        };
-+        return { seen, getReader: () => reader };
-+    }
-+
-     async function read(text: string, size?: number) {
-         const rows: unknown[] = [];
-         for await (const some of readListRows(body(text, size)))
-@@ -250,186 +256,6 @@ describe("a provider's list, read as it comes", () => {
-     });
- });
- 
--/** The answer in pieces of `size` bytes, as a network cuts it. */
--function body(text: string, size = 5) {
--    const bytes = new TextEncoder().encode(text);
--    const seen = { pieces: 0, cancelled: 0, all: bytes.length / size };
--    const reader = {
--        read: async () => {
--            const at = size * seen.pieces;
--            if (at >= bytes.length) return { done: true };
--            seen.pieces++;
--            return { done: false, value: bytes.subarray(at, at + size) };
--        },
--        cancel: async () => void seen.cancelled++,
--    };
--    return { seen, getReader: () => reader };
--}
--
--/**
-- * 4.13. That the phone follows the PC's rules is checked against the PC itself
-- * (`xtream-catalog-sync.sqlite.spec.ts`); here, what only the phone promises.
-- */
--describe("a provider's catalog, kept up to date on the phone", () => {
--    const FILMS = 12_000;
--    const listed = (payload: unknown) =>
--        JSON.stringify({ action: 'a list', payload });
--    const lists =
--        (titles: string): AskProviderList =>
--        async (list) =>
--            body(list === 'titles' ? titles : listed(CATEGORIES), 65_536);
--
--    let phone: ReturnType<typeof phoneDatabase>;
--    beforeEach(() => (phone = phoneDatabase()));
--    afterEach(() => phone.base.close());
--    const update = (titles: string, control?: OperationControl) =>
--        updatePhoneCatalog(phone.db, 'a', 'movie', lists(titles), control);
--
--    it('never holds more than a few titles at once', async () => {
--        const all = films(FILMS);
--        const list = listed(all);
--        expect(await update(list)).toMatchObject({
--            applied: true,
--            added: FILMS,
--            categoriesAdded: 2,
--        });
--        phone.base.exec(
--            `INSERT INTO favorites (playlist_id, xtream_id, type, title, content_id)
--             SELECT 'a', xtream_id, type, title, id FROM content WHERE xtream_id <= 2`
+ /** What the rule reads of a result. */
+@@ -92,19 +95,64 @@ export async function readOnePerFilm<T extends SearchedRow>(
+             SELECT id, name, hidden FROM categories
+             WHERE id IN ${listOf(rows.map(({ category_id }) => category_id))}
+         `)) as CategoryRow[];
+-        const byId = new Map(
+-            categories.map(
+-                ({ id, name, hidden }): [number, SearchedCategory] => [
+-                    id,
+-                    { name, hidden: !!hidden },
+-                ]
+-            )
 -        );
++        const his = await readHis(db, playlistId, rows);
+         return onePerFilm(
+-            ({ category_id }) => byId.get(category_id),
+-            await readHis(db, playlistId, rows)
++            new Map(categories.map((category) => [category.id, category])),
++            his
+         );
+     } catch {
+         return everyRow;
+     }
+ }
++
++function onePerFilm<T extends SearchedRow>(
++    categories: ReadonlyMap<number, CategoryRow>,
++    his: ReadonlyMap<T, number>
++): OnePerFilm<T> {
++    /** A row's stream, then its film: none for a row that never merges. */
++    const names = new Map<T, readonly string[]>();
++    const namesOf = (row: T): readonly string[] => {
++        let known = names.get(row);
++        if (!known) {
++            const category = categories.get(row.category_id);
++            const film =
++                row.type === 'movie' && category
++                    ? filmCopyOf(row.title, category.name)
++                    : null;
++            known =
++                row.type === 'live' || !category || category.hidden
++                    ? []
++                    : [
++                          `${row.type}:${row.xtream_id}`,
++                          ...(film ? [`film|${film.key}`] : []),
++                      ];
++            names.set(row, known);
++        }
++        return known;
++    };
++
++    return (rows, limit, beside) => {
++        const hisCopies = new Map<string, T>();
++        for (const row of rows
++            .filter((one) => his.has(one))
++            .sort((a, b) => (his.get(a) ?? 0) - (his.get(b) ?? 0))) {
++            const film = namesOf(row)[1];
++            if (film && !hisCopies.has(film)) hisCopies.set(film, row);
++        }
++
++        const seen = new Set<string>();
++        for (const row of beside) {
++            for (const name of namesOf(row)) seen.add(name);
++        }
++        const kept: T[] = [];
++        for (const row of rows) {
++            if (kept.length === limit) break;
++            const first = hisCopies.get(namesOf(row)[1]) ?? row;
++            const both = [...namesOf(row), ...namesOf(first)];
++            if (both.some((name) => seen.has(name))) continue;
++            kept.push(first);
++            for (const name of both) seen.add(name);
++        }
++        return kept;
++    };
++}
+diff --git a/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts b/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
+index ae3f82a9..7e2ce10f 100644
+--- a/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
++++ b/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
+@@ -2,7 +2,6 @@ import { and, inArray, type Placeholder, sql } from 'drizzle-orm';
+ import * as schema from '@iptvnator/shared/database/schema';
+ import {
+     createShortTermRank,
+-    type OnePerFilm,
+     rankedByShortTerm,
+ } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+@@ -257,6 +256,16 @@ export const SEARCH_RESULT_LIMIT = 50;
+  */
+ const FRENCH_NAME_PLACES = 10;
+ 
++/**
++ * The rows without the copies of a film already among them, `limit` at most,
++ * nor of one in `beside`.
++ */
++export type OnePerFilm<T> = (
++    rows: readonly T[],
++    limit: number,
++    beside: readonly T[]
++) => readonly T[];
++
+ /** Every row, as before the rule. */
+ export const everyRow = <T>(rows: readonly T[]): readonly T[] => rows;
+ 
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+index f22dcfa4..80bc9445 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+@@ -7,7 +7,6 @@ import type { AuroraCatalog } from '@iptvnator/shared/interfaces';
+ import { keepPhoneCategories } from '@iptvnator/services/xtream-phone-categories';
+ import { of } from 'rxjs';
+ import { XtreamApiService } from '../services/xtream-api.service';
+-import { XtreamHiddenTitlesService } from '../services/xtream-hidden-titles.service';
+ import {
+     forgetProviderLists,
+     keepProviderLists,
+@@ -22,9 +21,7 @@ import {
+     fakeIndexedDb,
+     loadCatalogPage,
+ } from './pwa-catalog.spec-helpers';
+-import { normalizePwaCatalogContent } from './pwa-content-metadata';
+ import { matchKeptCatalogTitles } from './pwa-kept-title-match';
+-import { FILMS_COMPARED } from './pwa-one-per-film';
+ import {
+     PWA_CATALOG_STORE,
+     PwaXtreamDataSource,
+@@ -649,164 +646,4 @@ describe('findFilmSources, in the phone app', () => {
+         await expect(find()).resolves.toEqual([]);
+         expect(read).not.toHaveBeenCalled();
+     });
 -
--        // The next day, a title of his gone and the other under a new number.
--        phone.seen.questions = 0;
--        const next = [
--            { ...all[0], stream_id: FILMS + 1 },
--            ...all.slice(2, -10),
--            ...all
--                .slice(-10)
--                .map((film) => ({ ...film, name: `${film.name} 4K` })),
--            ...films(5, FILMS + 2),
--            // Without a number, it names nothing.
--            { ...all[5], stream_id: 'none' },
+-    // 4.45: the search's answers, by the PC's rule (idea 118). `list` is what
+-    // the session holds: the rows beforeEach kept on the phone, or others.
+-    describe('the search shows a film once', () => {
+-        const DUNES = [
+-            film(1, 'FR - Dune (2021)'),
+-            film(2, 'FR - Dune (2021) 4K', '203'),
+-            film(3, 'FR - Dune (1984) 4K'),
+-            film(4, 'EN - Dune (2021)'),
 -        ];
--        expect(await update(listed(next))).toMatchObject({
--            applied: true,
--            added: 6,
--            removed: 2,
--            updated: 10,
--        });
--        expect(
--            phone.base
--                .prepare('SELECT xtream_id FROM favorites ORDER BY xtream_id')
--                .pluck()
--                .all()
--        ).toEqual([2, FILMS + 1]);
--
--        expect(list.length).toBeGreaterThan(2_000_000);
--        expect(phone.seen.largest).toBeLessThan(150_000);
--        // The titles that did not change are never asked for one by one.
--        expect(phone.seen.questions).toBeLessThan(150);
--    }, 60_000);
--
--    it('changes nothing when the list stops midway, is not one, or is stopped', async () => {
--        await update(listed(films(1000)));
--        // What an app killed during an update left behind.
--        phone.base.exec('CREATE TABLE catalog_waiting (id)');
--        const kept = () =>
--            phone.base.prepare('SELECT * FROM content ORDER BY id').all();
--        const before = kept();
--        const fewer = listed(films(990));
--
--        await expect(update(fewer.slice(0, -40))).rejects.toMatchObject({
--            name: 'ListCutError',
--        });
--        for (const page of ['<html>502</html>', listed({ auth: 0 })])
--            expect(await update(page)).toMatchObject({
--                applied: false,
--                skipped: 'invalid',
--            });
--        let steps = 0;
--        const checkpoint = () => {
--            if (++steps > 2) throw new Error('Stopped');
--        };
--        await expect(update(fewer, { checkpoint })).rejects.toThrow('Stopped');
--        expect(kept()).toEqual(before);
--        expect(phone.waiting()).toEqual([]);
--
--        expect(await update(fewer)).toMatchObject({ removed: 10, added: 0 });
--        expect(phone.waiting()).toEqual([]);
--    });
--
--    it('asks the provider for one list at a time', async () => {
--        const seen: string[] = [];
--        const ask =
--            (name: string, titles: string): AskProviderList =>
--            async (list) => {
--                seen.push(`${name} ${list}`);
--                return lists(titles)(list);
--            };
--        const [cut, next] = await Promise.allSettled([
--            updatePhoneCatalog(
--                phone.db,
--                'a',
--                'movie',
--                ask('cut', '{"action":null,"payload":[')
--            ),
--            updatePhoneCatalog(
--                phone.db,
--                'a',
--                'movie',
--                ask('next', listed(films(3)))
--            ).then((result) => (seen.push('next written'), result)),
--            updatePhoneCatalog(phone.db, 'a', 'live', ask('last', listed([]))),
--        ]);
--        expect(cut).toMatchObject({ reason: { name: 'ListCutError' } });
--        expect(next).toMatchObject({ value: { added: 3 } });
--        expect(seen).toEqual([
--            'cut categories',
--            'cut titles',
--            'next categories',
--            'next titles',
--            'next written',
--            'last categories',
--            'last titles',
--        ]);
--    });
--});
--
--/** The worker's own connection, and how much it carries at once. */
--function phoneDatabase() {
--    const { base, answer } = phoneServer(':memory:');
--    const seen = { questions: 0, largest: 0 };
--    class WaitedRequest {
--        status = 0;
--        responseText = '';
--        open(): void {
--            seen.questions++;
--        }
--        send(question: string): void {
--            [this.status, this.responseText] = answer(question);
--            seen.largest = Math.max(
--                seen.largest,
--                question.length,
--                this.responseText.length
+-        const list = (
+-            rows: readonly object[],
+-            type: 'movie' | 'series' | 'live' = 'movie'
+-        ) =>
+-            source.contentCache.set(
+-                `pl-1-${type}-content`,
+-                normalizePwaCatalogContent(rows, type)
 -            );
+-        const search = async (term: string, withoutHidden?: boolean) =>
+-            (
+-                await source.searchContent(
+-                    'pl-1',
+-                    term,
+-                    ['movie', 'series', 'live'],
+-                    withoutHidden,
+-                    true
+-                )
+-            ).map((row) => row.xtream_id);
+-
+-        const EVERY = [
+-            ...DUNES,
+-            film(5, 'Arrival (2016)'),
+-            film(6, 'Arrival (2016) 4K', '203'),
+-            film(7, 'Arrival (2016) HD', '202'),
+-        ];
+-
+-        it('and each copy it leaves out is on the sheet of the one that stays', async () => {
+-            list(EVERY);
+-            const terms: [string, number[], number[]][] = [
+-                ['dune', [1, 3, 4], [2]],
+-                ['arrival', [5, 7], [6]],
+-                // Found by its nearest name (idea 115).
+-                ['arival', [5, 7], [6]],
+-            ];
+-            for (const [term, shown, left] of terms) {
+-                expect([term, await search(term)]).toEqual([term, shown]);
+-                const offered = await Promise.all(
+-                    shown.map((currentContentId) =>
+-                        ids({
+-                            title: EVERY[currentContentId - 1].name,
+-                            currentContentId,
+-                        })
+-                    )
+-                );
+-                expect([term, ...left]).toEqual([
+-                    term,
+-                    ...left.filter((id) =>
+-                        offered.some((sheet) => sheet.includes(id))
+-                    ),
+-                ]);
+-            }
+-            // Only the app has these sheets.
+-            delete page.AuroraPhone;
+-            await expect(search('dune')).resolves.toEqual([1, 2, 3, 4]);
+-        });
+-
+-        it('one stream in two categories is one; two streams of a series, or a channel, stay', async () => {
+-            source.categoryCache.set('pl-1-series-categories', [
+-                { category_id: '1', category_name: 'FR | A', parent_id: 0 },
+-                { category_id: '2', category_name: 'FR | B', parent_id: 0 },
+-            ]);
+-            const serie = (
+-                series_id: number,
+-                name: string,
+-                category_id: string
+-            ) => ({ series_id, name, category_id });
+-            list([
+-                film(1, 'FR - Dune (2021)'),
+-                film(1, 'FR - Dune (2021)', '203'),
+-            ]);
+-            list(
+-                [
+-                    serie(1, 'FR - Dune Prophecy', '1'),
+-                    serie(1, 'FR - Dune Prophecy', '2'),
+-                    serie(2, 'FR - Dune Prophecy 4K', '1'),
+-                ],
+-                'series'
+-            );
+-            list(
+-                [film(1, 'FR - Dune TV'), film(1, 'FR - Dune TV', '203')],
+-                'live'
+-            );
+-            await expect(search('dune')).resolves.toEqual([1, 1, 2, 1, 1]);
+-        });
+-
+-        it('by the copy he played last, else his favorite', async () => {
+-            const later = () => new Promise((done) => setTimeout(done, 5));
+-            list([...DUNES, film(8, 'FR - Dune (2021) HD')]);
+-            await source.addFavorite({ type: 'movie', id: 2 }, 'pl-1');
+-            await expect(search('dune')).resolves.toEqual([2, 3, 4]);
+-            await source.savePlaybackPosition('pl-1', {
+-                contentXtreamId: 8,
+-                contentType: 'vod',
+-                positionSeconds: 60,
+-            });
+-            await expect(search('dune')).resolves.toEqual([8, 3, 4]);
+-            await later();
+-            await source.addRecentItem({ type: 'movie', id: 1 }, 'pl-1');
+-            await expect(search('dune')).resolves.toEqual([1, 3, 4]);
+-        });
+-
+-        it('but never a copy no sheet offers, nor one that would take the film away', async () => {
+-            const every = [1, 2, 3, 4];
+-            list(DUNES);
+-            // A category he hid.
+-            hide('pl-1', 203);
+-            await expect(search('dune')).resolves.toEqual(every);
+-            await expect(search('dune', true)).resolves.toEqual([1, 3, 4]);
+-            hide('pl-1');
+-            // A title he hid by hand: the page leaves it out by itself.
+-            TestBed.inject(XtreamHiddenTitlesService).hide(
+-                'vod',
+-                'fr - dune (2021)'
+-            );
+-            await expect(search('dune', true)).resolves.toEqual(every);
+-            await expect(search('dune')).resolves.toEqual([1, 3, 4]);
+-            // Categories not read yet: none says its language.
+-            const names = source.categoryCache.get('pl-1-vod-categories') ?? [];
+-            source.categoryCache.delete('pl-1-vod-categories');
+-            await expect(search('dune')).resolves.toEqual(every);
+-            // Lists this phone no longer keeps: the sheets find nothing.
+-            await forgetProviderLists(source, store, 'pl-1');
+-            source.categoryCache.set('pl-1-vod-categories', names);
+-            list(DUNES);
+-            await expect(search('dune')).resolves.toEqual(every);
+-        });
+-
+-        it('reads each title once, those of the best results, and nothing more when none is a copy', async () => {
+-            let read = 0;
+-            const rows = Array.from(
+-                { length: FILMS_COMPARED + 3 },
+-                (_, at) => ({
+-                    type: 'movie',
+-                    xtream_id: at + 1,
+-                    category_id: '201',
+-                    name: `Film ${at}`,
+-                    get title() {
+-                        read += 1;
+-                        return `FR - Film ${at} (2020)`;
+-                    },
+-                })
+-            );
+-            const opened = jest.spyOn(store, 'open');
+-            source.contentCache.set('pl-1-movie-content', rows);
+-            await expect(search('film')).resolves.toHaveLength(rows.length);
+-            await search('film');
+-            expect(read).toBe(FILMS_COMPARED);
+-            expect(opened).not.toHaveBeenCalled();
+-        });
+-    });
+ });
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+index be0f29fb..0cd48d0e 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+@@ -136,8 +136,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     private readonly logger = createLogger('PwaXtreamDataSource');
+     private readonly userDataStorage = inject(USER_DATA_STORAGE);
+     private readonly collectionCatalog = new PwaCollectionCatalog();
+-    /** @internal Also the search's: his films first (`pwa-one-per-film`). */
+-    readonly collectionStorage = new PwaCollectionStorage(
++    private readonly collectionStorage = new PwaCollectionStorage(
+         (playlistId, ids, catalogOnly, snapshots) =>
+             this.getCollectionItemsById(
+                 playlistId,
+@@ -785,17 +784,13 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                 )
+             );
+         }
+-        found = await this.onePerFilm(
+-            playlistId,
+-            rankTwoLetters(found, searchTerm),
+-            excludeHidden
+-        );
++        found = rankTwoLetters(found, searchTerm);
+         if (found.length > 0 || !nearly) {
+             return found as XtreamContentItem[];
+         }
+         // Idea 115, its rule loaded by the first search that finds nothing.
+         const { findNearTitles } = await import('./pwa-near-titles');
+-        const near = await findNearTitles<XtreamCachedContentItem>(
++        return (await findNearTitles<XtreamCachedContentItem>(
+             types.map((type) => ({
+                 rows:
+                     this.contentCache.get(`${playlistId}-${type}-content`) ??
+@@ -809,38 +804,9 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                     ),
+             })),
+             searchTerm
+-        );
+-        return (await this.onePerFilm(
+-            playlistId,
+-            near,
+-            excludeHidden
+         )) as XtreamContentItem[];
+     }
+ 
+-    /**
+-     * 4.45: in the phone app, whose sheets offer « Autres sources », a film
+-     * listed twice is one result. Every copy, should the rule fail.
+-     */
+-    private async onePerFilm(
+-        playlistId: string,
+-        rows: XtreamCachedContentItem[],
+-        excludeHidden = false
+-    ): Promise<XtreamCachedContentItem[]> {
+-        if (!phoneApp()) return rows;
+-        try {
+-            const { onePhoneRowPerFilm } = await import('./pwa-one-per-film');
+-            return await onePhoneRowPerFilm(
+-                this,
+-                playlistId,
+-                rows,
+-                excludeHidden
+-            );
+-        } catch (error) {
+-            this.logger.warn('The copies found stay apart', { error });
+-            return rows;
 -        }
 -    }
--    const sqlite = new PhoneSqlite(
--        phoneBaseAsk('the worker', WaitedRequest)
--    ) as unknown as Database.Database;
--    setUpDatabaseSchema(sqlite);
--    base.exec(
--        `INSERT INTO playlists (id, name, type) VALUES ('a', 'Account', 'xtream')`
--    );
--    const waiting = () =>
--        base
--            .prepare(
--                `SELECT name FROM sqlite_master WHERE name LIKE 'catalog_%'`
--            )
--            .all();
--    return { db: drizzle(sqlite, { schema }), base, seen, waiting };
--}
 -
- const films = (count: number, from = 1) =>
-     Array.from({ length: count }, (_, at) => ({
-         name: `FR - Synthetic ${from + at} ${at % 3 ? 'é' : 'Été'} (${1990 + (at % 30)})`,
+     /** Folds the titles of the lists read so far, page idle (`pwa-title-search`). */
+     prepareSearch(playlistId: string): void {
+         void import('./pwa-title-search').then(
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index 6ea1be0d..54e6c90b 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -79,7 +79,6 @@ export * from './lib/catalog-title-match.interface';
+ export * from './lib/season-marker.util';
+ export * from './lib/duplicate-title-key.util';
+ export * from './lib/film-copy.util';
+-export * from './lib/search-one-per-film.util';
+ export * from './lib/search-text-fold.util';
+ export * from './lib/short-search-term.util';
+ export * from './lib/folded-text-filter.util';
