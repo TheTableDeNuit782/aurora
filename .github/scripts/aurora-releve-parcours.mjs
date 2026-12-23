@@ -49,11 +49,17 @@ export function direParcours(id, parcours, references) {
 /** Le détail d'un passage : chaque appel par son nom, et ce qui a bougé à chaque saut (la 2, 22 déc. 2026, 15:09, pour 5-LANCEMENT-COMPTEURS-REMONTES-F2). */
 export function direDetail(parcours) {
     const lignes = [];
+    // Les appels se redisent dès qu'ils ne sont plus ceux du passage d'avant (la 4, 23 déc. 2026, 5-PARCOURS-COMPTEURS-PILE-F2 : 17, 12, 12, 17, 17).
+    let dits = '';
+    let elements = false;
     for (const p of parcours.iterations.filter((i) => !i.warmup)) {
         const e = p.evidence ?? {};
-        const appels = Object.entries(e.ipcCallsByMethod ?? {});
-        if (!lignes.length && appels.length) lignes.push(`appels : ${appels.map(([n, v]) => (v > 1 ? `${n} x${v}` : n)).join(', ')}`);
-        if (lignes.length === 1 && e.domMutationSlices) {
+        const noms = Object.entries(e.ipcCallsByMethod ?? {}).map(([n, v]) => (v > 1 ? `${n} x${v}` : n));
+        const cle = [...noms].sort().join(', ');
+        if (cle && cle !== dits) lignes.push(`${dits ? `passage ${p.index}, appels` : 'appels'} : ${noms.join(', ')}`);
+        if (cle) dits = cle;
+        if (!elements && e.domMutationSlices) {
+            elements = true;
             const par = {};
             for (const t of Object.values(e.domMutationSlices)) for (const [n, v] of Object.entries(t)) par[n] = (par[n] ?? 0) + v;
             lignes.push(`changements, par élément : ${Object.entries(par).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([n, v]) => `${n} ${v}`).join(' | ')}`);
@@ -68,6 +74,18 @@ export function direDetail(parcours) {
             const h = e.rendererClock;
             lignes.push(`passage ${p.index}, horloge de la page en avance de ${h.aheadMs.toFixed(2)} ms (lue en ${h.roundTripMs.toFixed(2)} ms) ; la demande la plus proche du clic à ${e.httpBoundaryMarginsMs?.click} ms`);
         }
+    }
+    return lignes.join('\n');
+}
+
+/** Le repos : chaque rafraîchissement par passage, son heure et ce qu'il a changé (la 2, 23 déc. 2026, 06:58 ; a05f82c165 de la 4 : le 6e, 1 passage sur 5). */
+export function direRepos(parcours) {
+    const lignes = [];
+    for (const p of parcours.iterations.filter((i) => !i.warmup)) {
+        const repos = p.evidence?.idle;
+        if (!repos?.ticks) continue;
+        const dits = repos.ticks.map((t) => `${t.sinceIdleStartMs} (${t.hosts.slice(0, 3).join(' + ') || 'rien'}${t.hostsAfterMs === null ? '' : `, +${t.hostsAfterMs}`})`);
+        lignes.push(`passage ${p.index}, ${repos.ticks.length} en ${repos.durationMs} ms, repos ouvert à ${repos.ticks[0] ? Math.round(repos.ticks[0].sinceStartMs - repos.ticks[0].sinceIdleStartMs) : '?'} ms : ${dits.join(' | ')}`);
     }
     return lignes.join('\n');
 }
@@ -96,11 +114,13 @@ function lire(fichier) {
     for (const [id, parcours] of Object.entries(resume.journeys)) {
         console.log(annotation('notice', `Parcours ${id} (${resume.harness.platform})`, direParcours(id, parcours, references)));
     }
-    for (const [id, nom] of [['launch', 'Lancement'], ['playback', 'Lecture']]) {
+    for (const [id, nom] of [['launch', 'Lancement'], ['playback', 'Lecture'], ['open-source', "Ouverture d'une source"]]) {
         if (resume.journeys[id]) console.log(annotation('notice', `${nom}, le détail`, direDetail(resume.journeys[id]) || 'aucun détail'));
     }
+    const repos = resume.journeys.launch && direRepos(resume.journeys.launch);
+    if (repos) console.log(annotation('notice', 'Lancement, le repos', repos));
     const noms = aJuger(references);
-    const r = spawnSync(process.execPath, ['tools/performance/check-journey-ratchet.mjs', '--summary', fichier, ...noms.flatMap((n) => ['--only', n])], { encoding: 'utf8' });
+    const r =spawnSync(process.execPath, ['tools/performance/check-journey-ratchet.mjs', '--summary', fichier, ...noms.flatMap((n) => ['--only', n])], { encoding: 'utf8' });
     const sortie = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
     console.log(sortie);
     // la raison écrite d'une référence peut faire 2 000 lettres : chaque ligne garde son début, la dernière est le bilan
