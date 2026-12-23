@@ -551,6 +551,18 @@ test('offers another player what ours cannot read, never a lost connection', () 
     );
 });
 
+test('a film in Vorbis is asked to the app, every other to its provider', () => {
+    const { film } = open('').window.AuroraPhone;
+    const url = 'http://provider.example/movie/a b/c&d/1.mkv?x=1+2';
+    const asked = new URL(film(url, 'vorbis'));
+    assert.equal(asked.origin + asked.pathname, `${HOME}film`);
+    assert.equal(asked.searchParams.get('u'), url);
+    for (const sound of ['aac', 'opus', '', null, undefined])
+        assert.equal(film(url, sound), url);
+    // Kept on the phone: nothing to ask of anyone.
+    assert.equal(film('blob:kept', 'vorbis'), 'blob:kept');
+});
+
 test('the page keeps a phone’s width, and hears the app before its own code', () => {
     const index = read('../../apps/web/src/index.html');
     const served = injectPhoneLayer(index);

@@ -12,6 +12,8 @@ export interface PhoneApp {
     readonly network?: PhoneNetwork;
     /** The phone's Android, by the number of its API (33: Android 13). */
     readonly android?: number;
+    /** Where the player asks for a film, by its sound as the provider names it. */
+    film?(url: string, sound: string | null): string;
 }
 
 /** The phone's network (`PhoneNetwork.java`; the mobile app, 4.38). */
@@ -34,6 +36,11 @@ export interface PhoneNetwork {
 export function phoneApp(): PhoneApp | null {
     const app = (globalThis as { AuroraPhone?: Partial<PhoneApp> }).AuroraPhone;
     return typeof app?.tell === 'function' ? (app as PhoneApp) : null;
+}
+
+/** A film's address for the player: the app reads some for the page (`phone.js`). */
+export function phoneFilmAddress(url: string, sound: string | null): string {
+    return phoneApp()?.film?.(url, sound) ?? url;
 }
 
 /**
