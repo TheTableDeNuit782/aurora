@@ -1,899 +1,902 @@
 diff --git a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-index 3603ab66..6a3356c2 100644
+index 51f776c9..3603ab66 100644
 --- a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
 +++ b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-@@ -9,11 +9,9 @@ import {
-     initDatabase,
-     SCHEMA_GENERATION,
- } from '@iptvnator/shared/database';
--import {
--    databaseChannel,
--    PHONE_DATABASE_REQUESTS,
--    type PhoneDatabaseMessage,
--    type PhoneDatabaseQuestion,
-+import type {
-+    PhoneDatabaseMessage,
-+    PhoneDatabaseQuestion,
- } from '@iptvnator/shared/interfaces';
- import { buildPhoneWorker } from '../../../../build-phone-worker';
- import type {
-@@ -116,16 +114,8 @@ describe("the phone's database worker", () => {
-         expect((result as { movie: number }).movie).toBeLessThan(4000);
- 
-         // What only the PC has is refused, never left without an answer.
--        const pcOnly = [
--            'DB_RECOVER_LEGACY_PLAYLISTS',
--            'DB_SEARCH_PROGRAMMES',
--            'XTREAM_UPDATE_CATALOG',
--        ];
--        for (const channel of [...pcOnly, 'DB_NOT_ONE'])
-+        for (const channel of ['DB_RECOVER_LEGACY_PLAYLISTS', 'DB_NOT_ONE'])
-             expect(await page.ask(channel)).toMatchObject({ success: false });
--        // The page is offered all the rest.
--        const offered = PHONE_DATABASE_REQUESTS.map(databaseChannel);
--        expect([...offered, ...pcOnly].sort()).toEqual(pc.channels.sort());
- 
-         const made = new Database(getDatabasePath(), { readonly: true });
-         try {
-@@ -366,8 +356,7 @@ async function pcApp() {
-             answered,
-             refused
-         );
--    const channels = [...handlers.keys()];
--    return { ask, told, channels, close: closeWorkerDatabase };
-+    return { ask, told, close: closeWorkerDatabase };
- }
- 
- /** PhoneBase.java's part: one statement asked, one answer, all in JSON. */
-diff --git a/libs/shared/interfaces/src/lib/phone-app.ts b/libs/shared/interfaces/src/lib/phone-app.ts
-index 9fba477e..b63848d0 100644
---- a/libs/shared/interfaces/src/lib/phone-app.ts
-+++ b/libs/shared/interfaces/src/lib/phone-app.ts
-@@ -14,10 +14,6 @@ export interface PhoneApp {
-     readonly android?: number;
-     /** Where the player asks for a film, by its sound as the provider names it. */
-     film?(url: string, sound: string | null): string;
--    /** The app plays films itself, under the page's `<video>` (4.19). */
--    readonly player?: boolean;
--    /** The page is in Android's small window. */
--    readonly small?: boolean;
- }
- 
- /** The phone's network (`PhoneNetwork.java`; the mobile app, 4.38). */
-diff --git a/libs/shared/interfaces/src/lib/phone-database.ts b/libs/shared/interfaces/src/lib/phone-database.ts
-index 63312de9..a5bbbadf 100644
---- a/libs/shared/interfaces/src/lib/phone-database.ts
-+++ b/libs/shared/interfaces/src/lib/phone-database.ts
-@@ -1,7 +1,4 @@
--import type {
--    ElectronBridgeApi,
--    ElectronBridgeDbOperationEvent,
--} from './electron-api.interface';
-+import type { ElectronBridgeDbOperationEvent } from './electron-api.interface';
+@@ -22,7 +22,6 @@ import type {
+     DbWorkerMessage,
+ } from '../database-worker.types';
+ import { createParentPortHarness } from '../worker-performance-cancellation.test-helpers';
+-import { readListRows } from './phone-list-reader';
  
  /**
-  * What the page of the phone's app says to the worker of its database (4.12,
-@@ -30,72 +27,3 @@ export type PhoneDatabaseMessage =
- export function databaseChannel(method: string): string {
-     return method.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
- }
--
--/**
-- * All that this worker answers: what the PC's handlers in it do, but a repair
-- * of the PC app's past, and the programmes, kept in another file there
-- * (`phone-worker.spec.ts` holds the list to them).
-- */
--export const PHONE_DATABASE_REQUESTS = [
--    'dbAddFavorite',
--    'dbAddRecentItem',
--    'dbCancelOperation',
--    'dbCheckXtreamCatalogConnection',
--    'dbClearPlaybackPosition',
--    'dbClearPlaybackPositionsBatch',
--    'dbClearPlaylistRecentItems',
--    'dbClearRecentlyViewed',
--    'dbClearXtreamImportCache',
--    'dbCountContentByType',
--    'dbCreatePlaylist',
--    'dbDeleteAllPlaylists',
--    'dbDeletePlaylist',
--    'dbDeleteXtreamContent',
--    'dbGetAllCategories',
--    'dbGetAllGlobalFavorites',
--    'dbGetAllPlaybackPositions',
--    'dbGetAppPlaylist',
--    'dbGetAppPlaylistFavoriteChannels',
--    'dbGetAppPlaylistMetas',
--    'dbGetAppPlaylists',
--    'dbGetAppState',
--    'dbGetCategories',
--    'dbGetContent',
--    'dbGetContentByXtreamId',
--    'dbGetContentByXtreamIds',
--    'dbGetFavorites',
--    'dbGetFavoritesForBackup',
--    'dbGetGlobalRecentlyAdded',
--    'dbGetPlaybackPosition',
--    'dbGetPlaylist',
--    'dbGetRecentItems',
--    'dbGetRecentPlaybackPositions',
--    'dbGetRecentlyViewed',
--    'dbGetSeriesPlaybackPositions',
--    'dbGetXtreamDetailAnswers',
--    'dbHasCategories',
--    'dbHasContent',
--    'dbIsFavorite',
--    'dbKeepXtreamDetailAnswer',
--    'dbMigrateAppPlaylists',
--    'dbRemoveFavorite',
--    'dbRemoveRecentItem',
--    'dbRemoveRecentItemsBatch',
--    'dbReorderGlobalFavorites',
--    'dbReplaceAllPlaybackPositions',
--    'dbRestoreXtreamFavorites',
--    'dbRestoreXtreamUserData',
--    'dbSaveCategories',
--    'dbSaveContent',
--    'dbSavePlaybackPosition',
--    'dbSavePlaybackPositionsBatch',
--    'dbSearchContent',
--    'dbSetAppState',
--    'dbSetContentMetadataIfMissing',
--    'dbSetPlaylistServerTimezone',
--    'dbTitlesToldApartByCountry',
--    'dbUpdateCategoryVisibility',
--    'dbUpdatePlaylist',
--    'dbUpsertAppPlaylist',
--    'dbUpsertAppPlaylists',
--] as const satisfies readonly (keyof ElectronBridgeApi)[];
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.ts
-index b40599d0..9b43f296 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.ts
-@@ -361,7 +361,7 @@ export class HtmlVideoAudioRelay {
-     private takeOverSoundless(): void {
-         const source = this.source;
-         const bridge = (this.config.bridge ?? readAudioRelayBridge)();
--        if (!source || this.config.playElsewhere?.('sound') || !bridge) return;
-+        if (!source || !bridge) return;
-         rememberSoundlessFilm(source.url);
-         const place = relayElement.elementPlace(this.config.video);
-         this.emptyAndTakeOver({
-@@ -394,8 +394,7 @@ export class HtmlVideoAudioRelay {
-     private convertPicture(): void {
-         const source = this.source;
-         const bridge = (this.config.bridge ?? readAudioRelayBridge)();
--        if (!source || this.pictureAttempted) return;
--        if (this.config.playElsewhere?.('picture') || !bridge) return;
-+        if (!source || !bridge || this.pictureAttempted) return;
-         this.pictureAttempted = true;
-         noPicture.rememberNoPictureFilm(source.url);
-         const place = noPicture.noPictureRestart(
-@@ -425,7 +424,6 @@ export class HtmlVideoAudioRelay {
-         }
-         this.silenceCheckFrom = null;
-         if (decodedPictureWithoutSound(video)) {
--            if (this.config.playElsewhere?.('sound')) return;
-             // Its next start goes to the relay first, as at the metadata.
-             if ((this.config.bridge ?? readAudioRelayBridge)())
-                 rememberSoundlessFilm(this.source.url);
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-index 75625aff..2ab360b3 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-@@ -59,11 +59,6 @@ export interface HtmlVideoAudioRelayConfig {
-      * an account was cut; nothing restarts before `resumeCut`.
-      */
-     readonly onCut?: (url: string) => void;
--    /**
--     * The film plays without its sound, or its picture. True: the phone app's
--     * own player has it now (`PhoneFilms`), and no relay is to open.
--     */
--    readonly playElsewhere?: (missing: 'sound' | 'picture') => boolean;
- }
+  * 4.12: the worker of the phone's page, as build-phone-worker.js makes it, and
+@@ -166,96 +165,6 @@ describe("the phone's database worker", () => {
+     }, 30_000);
+ });
  
- export interface ActiveRelay {
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-index 15bbca10..9f6b2191 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-@@ -1,13 +1,9 @@
--import { signal } from '@angular/core';
--import { TestBed } from '@angular/core/testing';
- import { By } from '@angular/platform-browser';
- import {
-     PlaybackDiagnosticCode,
-     type PlaybackDiagnostic,
- } from '@iptvnator/playback/util';
- import type { PlaceAfterCut } from '@iptvnator/services';
--import type { PhoneVideoReport } from '../phone-player/phone-video.model';
--import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
- import {
-     MockHls,
-     TEST_CHANNEL,
-@@ -619,254 +615,6 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
-         );
-     });
- 
--    /**
--     * APK-MOBILE.md, 4.19: Android's own player takes the films the page
--     * cannot read, and nothing else (the rule itself: `phone-films.ts`).
--     */
--    describe('in the phone app, with Android’s own player', () => {
--        const page = globalThis as { AuroraPhone?: unknown };
--        const RELAY = 'http://127.0.0.1:5000/audio-relay/tok';
--        let tell: jest.Mock;
--        /** The film and the number of the last order given to Android. */
--        let last: Pick<PhoneVideoReport, 'film' | 'order'>;
--        /** A film of its own for each test: what failed is remembered. */
--        let film: string;
--        let films = 0;
+-/** 4.13: as the app's server answers (WebBackend.java, `/xtream`). */
+-describe("a provider's list, read as it comes", () => {
+-    const TITLES = [
+-        { name: 'FR - "L\'été" ]}, \\', stream_id: 1, tags: ['[a', ['b,']] },
+-        { name: '\\\\"', stream_id: 2, info: { cast: '},{', genre: null } },
+-        null,
+-        { name: '« Amélie » 🎬\t\u0000', stream_id: 3 },
+-        ['un', 2],
+-        7,
+-        {},
+-        { name: '', stream_id: 4 },
+-    ];
+-    const answered = (payload: unknown) =>
+-        JSON.stringify({ action: 'get_"vod"_streams', payload });
 -
--        beforeEach(() => {
--            tell = jest.fn((to, _order, details) => {
--                if (to === 'engine') last = details;
--            });
--            page.AuroraPhone = { tell, player: true };
--            film = `https://example.test/movie/${(films += 1)}`;
--            mpegTsIsSupported.mockReturnValue(true);
--            TestBed.configureTestingModule({
--                providers: [
--                    {
--                        provide: PLAYER_PREFERRED_LANGUAGES,
--                        useValue: {
--                            audio: signal('fr'),
--                            subtitles: signal(''),
--                        },
--                    },
--                ],
--            });
--        });
+-    /** The answer in pieces of `size` bytes, as a network cuts it. */
+-    function body(text: string, size = 5) {
+-        const bytes = new TextEncoder().encode(text);
+-        const seen = { pieces: 0, cancelled: 0, all: bytes.length / size };
+-        const reader = {
+-            read: async () => {
+-                const at = size * seen.pieces;
+-                if (at >= bytes.length) return { done: true };
+-                seen.pieces++;
+-                return { done: false, value: bytes.subarray(at, at + size) };
+-            },
+-            cancel: async () => void seen.cancelled++,
+-        };
+-        return { seen, getReader: () => reader };
+-    }
 -
--        afterEach(() => {
--            cleanupSharedControlsTests(fixtures);
--            delete page.AuroraPhone;
--        });
+-    async function read(text: string, size?: number) {
+-        const rows: unknown[] = [];
+-        for await (const some of readListRows(body(text, size)))
+-            rows.push(...some);
+-        return rows;
+-    }
 -
--        function open(url: string, audioCodec: string, isLive = false) {
--            const { component, fixture } = renderSharedControls(
--                HtmlVideoPlayerComponent,
--                fixtures
--            );
--            const video = component.videoPlayer.nativeElement;
--            // A phone's player, the only box Android's picture shows through.
--            fixture.nativeElement.classList.add('player-shell--phone');
--            const issues: PlaybackDiagnostic[] = [];
--            component.playbackIssue.subscribe(
--                (issue) => issue && issues.push(issue)
--            );
--            const setSource = observeBridgeSourceBinding(component);
--            /** Where the view above wants the film; it moves as it plays. */
--            const startTime = jest.fn(() => 42);
--            const askPlace = jest.fn(
--                async (): Promise<PlaceAfterCut> => 'free'
--            );
--            const play = (next: string, live: boolean) => {
--                fixture.componentRef.setInput('isLive', live);
--                fixture.componentRef.setInput('channel', {
--                    ...TEST_CHANNEL,
--                    url: next,
--                });
--                fixture.detectChanges();
--            };
--            fixture.componentRef.setInput('startTime', startTime);
--            fixture.componentRef.setInput('askPlace', askPlace);
--            fixture.componentRef.setInput('audioCodec', audioCodec);
--            play(url, isLive);
--            return {
--                askPlace,
--                fixture,
--                issues,
--                play,
--                startTime,
--                video,
--                source: () =>
--                    video.querySelector('source')?.getAttribute('src') ?? null,
--                /** Whose tracks our menus show. */
--                menus: () => setSource.mock.lastCall?.[0].kind,
--            };
--        }
--
--        /** What Android was asked since the last time. */
--        const asked = () =>
--            tell.mock.calls
--                .splice(0)
--                .filter(([order]) => order === 'engine')
--                .map(([, name, { url, at, language }]) =>
--                    url === undefined ? name : [name, url, at, language]
--                );
--
--        /** What Android says of the film it was asked last. */
--        function report(more: Partial<PhoneVideoReport>): void {
--            const said: PhoneVideoReport = {
--                film: last.film,
--                order: last.order,
--                state: 'waiting',
--                wanted: true,
--                moving: false,
--                at: 42,
--                duration: 100,
--                seekable: true,
--                heldFrom: 0,
--                heldTo: 0,
--                width: 0,
--                height: 0,
--                sounds: [],
--                captions: [],
--                ...more,
--            };
--            window.dispatchEvent(
--                new CustomEvent('aurora:app', {
--                    detail: { order: 'engine', args: [said] },
--                })
--            );
--        }
--
--        /** The account answers, and what waited for it is done. */
--        const answered = () => new Promise((resolve) => setTimeout(resolve));
--
--        it('gives it a film whose sound the page cannot read, where it is wanted', () => {
--            const url = `${film}.mkv`;
--            const { fixture, menus, source, video } = open(url, 'dts');
--
--            expect(asked()).toEqual([['open', url, 42, 'fr'], 'play']);
--            expect(menus()).toBe('phone');
--            expect(video.currentSrc).toBe(url);
--            expect(source()).toBeNull();
--
--            fixture.destroy();
--            expect(asked()).toEqual(['close']);
--            expect(Object.getOwnPropertyNames(video)).not.toContain(
--                'currentTime'
--            );
--        });
--
--        it('keeps the other films, and every channel, in the page', () => {
--            const usual = open(`${film}.mkv`, 'aac');
--            expect(asked()).toEqual([]);
--            expect(usual.menus()).toBe('native');
--            expect(usual.source()).toBe(`${film}.mkv`);
--
--            // A channel after a film of Android's: its connection goes first.
--            const { menus, play } = open(`${film}-dts.mkv`, 'dts');
--            expect(asked()).toHaveLength(2);
--            play('https://example.test/live/1.ts', true);
--            expect(asked()).toEqual(['close']);
--            expect(menus()).toBe('mpegts');
--            expect(mpegTsInstances).toHaveLength(1);
--        });
--
--        it('gives it a film the page says it cannot read, once its place is free', async () => {
--            const url = `${film}.ts`;
--            const { askPlace, issues, menus, startTime } = open(url, 'aac');
--            expect(menus()).toBe('mpegts');
--
--            mpegTsInstances[0].emit(
--                'error',
--                'MediaError',
--                'CodecUnsupported',
--                {}
--            );
--            expect(askPlace).toHaveBeenCalledTimes(1);
--            expect(asked()).toEqual([]);
--            // Where it was, whatever the view says by then.
--            startTime.mockReturnValue(0);
--            await answered();
--            expect(asked()).toEqual([['open', url, 42, 'fr'], 'play']);
--            expect(menus()).toBe('phone');
--            expect(mpegTsInstances[0].destroy).toHaveBeenCalledTimes(1);
--            expect(issues).toEqual([]);
--        });
--
--        it('opens nothing once closed, whatever the account answers', async () => {
--            const { fixture } = open(`${film}.ts`, 'aac');
--            mpegTsInstances[0].emit(
--                'error',
--                'MediaError',
--                'CodecUnsupported',
--                {}
--            );
--            fixture.destroy();
--            await answered();
--            expect(asked()).toEqual([]);
--        });
--
--        it('gives it a film the page reads without a sound', () => {
--            const url = `${film}.mkv`;
--            const { source, video } = open(url, 'aac');
--            expect(source()).toBe(url);
--
--            // jsdom lists no sound of it.
--            expect(video).toHaveProperty('audioTracks.length', 0);
--            video.dispatchEvent(new Event('loadedmetadata'));
--            expect(asked()).toEqual([['open', url, 42, 'fr'], 'play']);
--            expect(source()).toBeNull();
--        });
--
--        it.each(['alone', 'with the PC’s relay'])(
--            'takes a film back that Android cannot open, at its second (the page %s)',
--            async (how) => {
--                const relayed = how !== 'alone';
--                if (relayed) {
--                    Object.assign(window.electron, {
--                        closeAudioRelay: jest.fn().mockResolvedValue(undefined),
--                        openAudioRelay: jest.fn().mockResolvedValue({
--                            ok: true,
--                            token: 'tok',
--                            url: RELAY,
--                        }),
--                    });
--                }
--                const url = `${film}.mkv`;
--                const { issues, source, startTime, video } = open(url, 'dts');
--                report({});
--                startTime.mockReturnValue(0);
--                asked();
--
--                report({
--                    state: 'failed',
--                    error: { code: 4, message: 'picture' },
--                });
--                await answered();
--                expect(asked()).toEqual(['close']);
--                expect(issues).toEqual([]);
--                if (relayed) {
--                    expect(source()).toBe(`${RELAY}?start=42`);
--                    return;
--                }
--                expect(source()).toBe(url);
--                video.dispatchEvent(new Event('loadedmetadata'));
--                expect(video.currentTime).toBe(42);
--            }
+-    it('gives every row, wherever the answer is cut', async () => {
+-        const text = answered(TITLES);
+-        for (const size of [1, 2, 3, 5, 7, 64, 100_000])
+-            expect(await read(text, size)).toEqual(TITLES);
+-        // A lenient server's spaces, and an account without a film.
+-        const spaced = JSON.stringify(
+-            { action: null, payload: TITLES },
+-            null,
+-            2
 -        );
--
--        it('says a film of Android’s that was cut', () => {
--            const { issues } = open(`${film}.mkv`, 'dts');
--            report({
--                state: 'failed',
--                error: { code: 2, message: 'connection' },
--            });
--            expect(issues.map(({ code }) => code)).toEqual([
--                PlaybackDiagnosticCode.NetworkError,
--            ]);
--        });
+-        for (const size of [1, 9, 100_000])
+-            expect(await read(spaced, size)).toEqual(TITLES);
+-        expect(await read(answered([]), 1)).toEqual([]);
 -    });
 -
-     /**
-      * APK-MOBILE.md, 3.19: « Une chaîne en direct, écran éteint : la connexion à
-      * ton fournisseur se ferme tout de suite […] au retour, la chaîne repart au
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-index 7723f5b8..44b1421a 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-@@ -70,6 +70,7 @@ import {
-     HtmlVideoMpegTs,
-     type HtmlVideoMpegTsConfig,
- } from './html-video-mpegts';
-+import { emitChannelNotReopened } from './html-video-player-diagnostics';
- import {
-     HtmlVideoPlayerControlsBridge,
-     type HtmlVideoControlsSource,
-@@ -77,7 +78,6 @@ import {
- import { htmlVideoRelayControls } from './html-video-player-relay-controls';
- import { filmForRelay, relaySourceReach } from './html-video-relay-source';
- import { followPhoneLive } from './phone-live-connection';
--import { HtmlVideoPhoneFilms } from '../phone-player/html-video-phone-films';
- import { SlowPlaybackNoticeComponent } from './slow-playback-notice.component';
- import type { HearPlayerTime } from '../playback-history/player-time-update';
- import { SubtitlePictureComponent } from './subtitle-picture.component';
-@@ -188,13 +188,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     );
-     /** mpegts.js for raw MPEG-TS streams, back after a live cut (H26-5-1b) */
-     private readonly mpegTs = new HtmlVideoMpegTs(this.engineConfig);
--    /** The phone app's own player, for what the page cannot read (4.19). */
--    private readonly phone = new HtmlVideoPhoneFilms(
--        this.engineConfig,
--        this,
--        this.preferredLanguages,
--        (session) => this.bindControlsSource({ kind: 'phone', session })
--    );
-     /** The phone app, hidden: a channel gives its connection back (3.19). */
-     private readonly phoneLive = followPhoneLive({
-         video: () => this.videoPlayer.nativeElement,
-@@ -207,7 +200,11 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         },
-         askPlace: () => this.askPlace(),
-         tune: () => this.playChannel(this.channel),
--        fail: () => this.phone.sayNotReopened(),
-+        fail: () =>
-+            emitChannelNotReopened(
-+                this.channel.url + (this.channel.epgParams ?? ''),
-+                (issue) => this.playbackIssue.emit(issue)
-+            ),
-     });
-     /** Shaka session for DASH (.mpd) streams, created on first use */
-     private shakaSession: ShakaVideoSession | null = null;
-@@ -314,11 +311,9 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     /**
-      * Starts to play the given channel
-      * @param channel given channel object
--     * @param at its second, when it changes players on the way (4.19)
-      */
--    playChannel(channel: Channel, at?: number): void {
-+    playChannel(channel: Channel): void {
-         this.phoneLive.forget();
--        this.phone.films.opens(at);
-         this.stopSource();
-         if (channel.url) {
-             this.playbackIssue.emit(null);
-@@ -333,7 +328,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-             // receives the channel. Re-issuing the three-header call here
-             // would overwrite that richer override.
+-    it('asks for the next piece once the rows are taken', async () => {
+-        const answer = body(answered(films(50)), 300);
+-        const rows = readListRows(answer);
+-        await rows.next();
+-        const read = answer.seen.pieces;
+-        expect(read).toBeLessThan(3);
+-        await new Promise((resolve) => setTimeout(resolve));
+-        expect(answer.seen.pieces).toBe(read);
+-        // « Stop »: the provider sends nothing more.
+-        await rows.return();
+-        expect(answer.seen).toMatchObject({ pieces: read, cancelled: 1 });
+-    });
+-
+-    it('never takes for a list what is not one, or not all of it', async () => {
+-        const whole = answered(TITLES);
+-        for (const size of [1, 40, 100_000]) {
+-            for (const [text, name] of [
+-                ['', 'NotAListError'],
+-                ['<html>403</html>', 'NotAListError'],
+-                [`<html>${'x'.repeat(2000)}`, 'NotAListError'],
+-                ['{"message":"Bad Gateway","status":502}', 'NotAListError'],
+-                [answered({ user_info: { auth: 0 } }), 'NotAListError'],
+-                [answered('[{"stream_id":1}]'), 'NotAListError'],
+-                [answered(null), 'NotAListError'],
+-                [whole.slice(0, -2), 'ListCutError'],
+-                [whole.slice(0, -20), 'ListCutError'],
+-                [whole.slice(0, whole.indexOf('[') + 1), 'ListCutError'],
+-            ])
+-                await expect(read(text, size)).rejects.toMatchObject({ name });
+-        }
+-        const refused = body(answered({ user_info: { auth: 0 } }), 4);
+-        await expect(readListRows(refused).next()).rejects.toThrow();
+-        expect(refused.seen.cancelled).toBe(1);
+-        expect(refused.seen.pieces).toBeLessThan(refused.seen.all);
+-    });
+-});
+-
+ const films = (count: number, from = 1) =>
+     Array.from({ length: count }, (_, at) => ({
+         name: `FR - Synthetic ${from + at} ${at % 3 ? 'é' : 'Été'} (${1990 + (at % 30)})`,
+diff --git a/apps/web-e2e/src/aurora-telephone-films.e2e.ts b/apps/web-e2e/src/aurora-telephone-films.e2e.ts
+index 4b03c3bb..7886e1a1 100644
+--- a/apps/web-e2e/src/aurora-telephone-films.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-films.e2e.ts
+@@ -1,5 +1,4 @@
+ import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
+-import { pictureForCase } from './case-picture.helpers';
+ import { setSwitch } from './e2e-helpers';
+ import { expect, test } from './fixtures';
+ import { configureMockProviderBackend } from './provider-target-route';
+@@ -257,7 +256,7 @@ test.describe('@telephone Films au téléphone tenu debout', () => {
+         page,
+         request,
+     }) => {
+-        test.setTimeout(150_000);
++        test.setTimeout(120_000);
+         await ouvrirFilms(page);
  
--            if (this.phone.start(url)) return;
-             if (sourceKind === PlaybackSourceKind.Dash) {
-                 const session = this.getShakaSession();
-                 this.bindControlsSource({ kind: 'shaka', session });
-@@ -392,7 +386,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         this.clearControlsSource();
-         this.mpegTs.stop();
-         this.hls.stop();
--        this.phone.stop();
-         this.shakaSession?.stop();
-         clearNativeVideoSources(this.videoPlayer.nativeElement);
-     }
-@@ -433,10 +426,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-      */
-     private emitPlaybackIssue(issue: PlaybackDiagnostic | null): void {
-         const moment = issue ? this.videoSession?.moment() : undefined;
--        const said = issue && moment ? { ...issue, moment } : issue;
--        // Android's player may read what the page's cannot, or the reverse.
--        if (!said || !this.phone.films.makesUpFor(said))
--            this.playbackIssue.emit(said);
-+        this.playbackIssue.emit(issue && moment ? { ...issue, moment } : issue);
-     }
- 
-     /**
-@@ -459,7 +449,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         this.videoSession = null;
-         this.mpegTs.stop();
-         this.hls.stop();
--        this.phone.destroy();
-         this.shakaSession?.destroy();
-         this.shakaSession = null;
-     }
-@@ -468,7 +457,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         this.videoSession ??= new HtmlVideoElementSession({
-             video: this.videoPlayer.nativeElement,
-             getChannelUrl: () => this.channel?.url,
--            getStartTime: () => this.phone.films.startTime(),
-+            getStartTime: () => this.startTime(),
-             emitPlaybackIssue: (issue) => this.emitPlaybackIssue(issue),
-             emitTimeUpdate: (value) => this.hearTime()?.(value),
-             emitPlaybackEnded: () => this.playbackEnded.emit(),
-@@ -485,9 +474,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     private getAudioRelay(): HtmlVideoAudioRelay {
-         this.audioRelay ??= new HtmlVideoAudioRelay({
-             video: this.videoPlayer.nativeElement,
--            getStartTime: () => this.phone.films.startTime(),
-+            getStartTime: () => this.startTime(),
-             onChange: () => this.controlsAdapter.refresh(),
--            playElsewhere: (missing) => this.phone.films.playWhole(missing),
-             play: () => this.handlePlayOperation(),
-             // C329 a: on the phone, the PC's relay through its server.
-             bridge: () => readAudioRelayBridge() ?? hostedAudioRelayBridge(),
-@@ -502,9 +490,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-             wantedSound: () =>
-                 titleWantedSound(this.titleSource, this.preferredLanguages),
-             // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
--            ...relaySourceReach(
--                this.probes,
--                this.engineConfig.emitPlaybackIssue
-+            ...relaySourceReach(this.probes, (issue) =>
-+                this.emitPlaybackIssue(issue)
-             ),
+         await test.step('la vitrine du compte : ses cartes, sur ses ajouts les plus récents', async () => {
+@@ -980,46 +979,6 @@ test.describe('@telephone Films au téléphone tenu debout', () => {
+                 animations: 'disabled',
+             });
          });
-         return this.audioRelay;
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-phone.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-phone.spec.ts
-index b11867fe..22309a85 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-phone.spec.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-phone.spec.ts
-@@ -1,4 +1,5 @@
- import { Clipboard } from '@angular/cdk/clipboard';
-+import { Component, input, output } from '@angular/core';
- import { ComponentFixture, TestBed } from '@angular/core/testing';
- import { TranslateModule } from '@ngx-translate/core';
- import type { ResolvedPortalPlayback } from '@iptvnator/shared/interfaces';
-@@ -11,7 +12,6 @@ import {
-     InlinePlayerPhone,
-     readPhoneChrome,
- } from './inline-player-phone';
--import { StubWebPlayerViewComponent } from './portal-inline-player.spec-stubs';
- 
- // The fiches' player on a phone (T-TEL-LECTEUR; Hugo, 7 Dec 2026 at 21:10,
- // #2184: « termine aussi toute la maquette du téléphone »): the whole black
-@@ -603,6 +603,31 @@ function setMatchMedia(value: typeof window.matchMedia | undefined): void {
+-
+-        // 4.46 (Hugo, 23 déc. 2026, #2704 : « faudrait adapter le pc aux
+-        // mobiles ») : Android ferme l'app quand il veut, le PC ne fait que
+-        // cacher sa fenêtre. Relue, la page a la même étape de l'historique que
+-        // celle que l'app rouvre, et plus rien d'autre en mémoire.
+-        await test.step('l’app rouverte par Android : Films a encore « Non vus » et Netflix', async () => {
+-            await page.setViewportSize(TELEPHONE);
+-            await page.addInitScript(() => {
+-                Object.assign(window, {
+-                    AuroraPhone: { tell: () => undefined },
+-                });
+-            });
+-            await page.reload();
+-            await page.getByTestId('bottom-tab-movies').tap();
+-            await expect(page).toHaveURL(/\/vod/);
+-            const vus = page.getByTestId('catalog-watch-pill');
+-            const plateforme = page.getByTestId('catalog-platform-pill');
+-            const lignes = page.getByTestId('catalog-choice-row');
+-            const titres = page.locator(
+-                'app-grid-list.grid-list--aurora .grid-list__grid > mat-card .title'
+-            );
+-            const gardes = ['Quantum Comet', 'Crimson Skylark', 'Nova Relay'];
+-            await expect(plateforme).toBeVisible({ timeout: 20_000 });
+-            await expect(titres.first()).toBeVisible({ timeout: 20_000 });
+-            await importFini(page);
+-            await vus.tap();
+-            await lignes.nth(1).tap();
+-            await expect(vus).toHaveText(/^\s*Non vus\s*$/);
+-            await expect(lignes).toHaveCount(0);
+-            await plateforme.tap();
+-            await lignes.nth(1).tap();
+-            await expect(titres).toHaveText(gardes);
+-
+-            await page.reload();
+-            await expect.soft(titres).toHaveText(gardes, { timeout: 20_000 });
+-            await pictureForCase(page, 'tel-films-rouvert');
+-            await expect(vus).toHaveText(/^\s*Non vus\s*$/);
+-            await expect(vus).toHaveClass(/is-on/);
+-            await expect(plateforme).toHaveText(/^\s*Netflix\s*$/);
+-        });
      });
- }
  
-+@Component({
-+    selector: 'app-web-player-view',
-+    template: '',
-+})
-+class StubWebPlayerViewComponent {
-+    readonly playbackSessionKey = input<unknown>();
-+    readonly streamUrl = input<unknown>();
-+    readonly title = input<unknown>();
-+    readonly mediaTitle = input<unknown>();
-+    readonly upNext = input<unknown>();
-+    readonly playback = input<unknown>();
-+    readonly volume = input<unknown>();
-+    readonly startTime = input<unknown>();
-+    readonly seriesNavigation = input<unknown>();
-+    readonly alternativeSources = input<unknown>();
-+    readonly providerSilent = input(false);
-+    readonly alternativeSourceRequested = output<string>();
-+    readonly sourceCheckRequested = output<string>();
-+    readonly playbackFailed = output<unknown>();
-+    readonly hearTime = input<unknown>(null);
-+    readonly playbackEnded = output<void>();
-+    readonly previousEpisodeRequested = output<void>();
-+    readonly nextEpisodeRequested = output<void>();
-+}
-+
- const PLAYBACK: ResolvedPortalPlayback = {
-     streamUrl: 'https://example.test/movie/7.mp4',
-     title: 'Allen',
-@@ -682,13 +707,6 @@ describe('the fiches’ player on a phone: ‹', () => {
+     test('pendant l’import : l’écran de chargement ne couvre jamais Films rempli, la vitrine garde sa place ; les cartes disent leur langue', async ({
+diff --git a/apps/web-e2e/src/mpegts-live-recovery.e2e.ts b/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
+index 5ff610f4..4e6463be 100644
+--- a/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
+@@ -29,7 +29,7 @@ const segment = readFileSync(
+ const SEGMENT_SECONDS = 6;
+ const banner = '[data-test-id="playback-diagnostic-banner"]';
  
-         const shell = host.querySelector('.player-shell');
-         expect(shell?.classList.contains('player-shell--phone')).toBe(true);
--        // Already there when its first film opens: Android's player takes a
--        // film only through that box (`PhoneVideoWindow.canOpen`, 4.19).
--        expect(
--            host.querySelector<HTMLElement>('app-web-player-view')?.dataset[
--                'bornInPhoneBox'
--            ]
--        ).toBe('true');
-         expect(host.querySelector('.player-shell__header')).toBeNull();
-         expect(
-             host.querySelector('.player-shell__phone-title-primary')
-diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitle-label.ts b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitle-label.ts
-index b57b2275..5cab4540 100644
---- a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitle-label.ts
-+++ b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitle-label.ts
-@@ -37,7 +37,7 @@ export function filmSubtitleLanguage(
-  * (« French SDH - SubRip » → « Français · SDH », 3R-NOMS-PISTES-REDITE-F5).
+-type Answer = 'stream' | 'cut' | 'refuse' | 'endless';
++type Answer = 'stream' | 'cut' | 'refuse';
+ 
+ interface MediaCounters {
+     __failurePanelSeen?: boolean;
+@@ -49,11 +49,10 @@ test.skip(
+ /**
+  * A live `.ts` channel sent at the pace it plays (the six seconds of the
+  * fixture over six seconds). `answer(n)` says what the n-th request gets: the
+- * stream, the stream cut after five of its six seconds, a 403, or the six
+- * seconds again and again — as fast as they are read once `flood` is set.
++ * stream, the stream cut after five of its six seconds, or a 403.
   */
- export function filmSubtitleLabel(
--    described: Pick<AudioRelaySubtitleTrack, 'language' | 'title'>,
-+    described: AudioRelaySubtitleTrack,
-     locale: string
- ): string {
-     const raw = textOf(described.language).trim();
-diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.auto.ts b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.auto.ts
-index acc79fd0..911d3f79 100644
---- a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.auto.ts
-+++ b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.auto.ts
-@@ -43,22 +43,17 @@ export function playingSoundLanguage(video: HTMLVideoElement): string | null {
-     }
+ async function startTsServer(answer: (request: number) => Answer) {
+-    const state = { requests: 0, open: 0, flood: false };
++    const state = { requests: 0 };
+     const sockets = new Set<Socket>();
+     const cors = {
+         'Access-Control-Allow-Origin': '*',
+@@ -81,25 +80,12 @@ async function startTsServer(answer: (request: number) => Answer) {
+             segment.length / ((SEGMENT_SECONDS * 1000) / tick)
+         );
+         let offset = 0;
+-        state.open += 1;
+-        const flood = () => {
+-            if (response.destroyed) return;
+-            response.once('drain', flood);
+-            response.write(segment);
+-        };
+         const timer = setInterval(() => {
+             if (kind === 'cut' && offset >= (segment.length * 5) / 6) {
+                 clearInterval(timer);
+                 request.socket.destroy();
+                 return;
+             }
+-            if (kind === 'endless' && state.flood) {
+-                clearInterval(timer);
+-                response.write(segment.subarray(offset));
+-                flood();
+-                return;
+-            }
+-            if (kind === 'endless' && offset >= segment.length) offset = 0;
+             if (offset >= segment.length) {
+                 clearInterval(timer);
+                 response.end();
+@@ -108,10 +94,7 @@ async function startTsServer(answer: (request: number) => Answer) {
+             response.write(segment.subarray(offset, offset + step));
+             offset += step;
+         }, tick);
+-        response.on('close', () => {
+-            state.open -= 1;
+-            clearInterval(timer);
+-        });
++        response.on('close', () => clearInterval(timer));
+     });
+     server.on('connection', (socket) => {
+         sockets.add(socket);
+@@ -300,7 +283,7 @@ const emptiedSinceMark = (page: Page) =>
+                 .__emptiedSinceMark ?? 0
+     );
+ 
+-test('@web a live .ts channel: cut or closed while it plays it comes back, a long pause gives its connection back until « Play », refused before it ever played it shows the failure panel, and a subtitle file leaves no line on screen over a restart', async ({
++test('@web a live .ts channel: cut or closed while it plays it comes back, refused before it ever played it shows the failure panel, and a subtitle file leaves no line on screen over a restart', async ({
+     page,
+ }) => {
+     test.setTimeout(300_000);
+@@ -335,52 +318,6 @@ test('@web a live .ts channel: cut or closed while it plays it comes back, a lon
+             );
+         });
+ 
+-        /**
+-         * 5-DIRECT-PAUSE-LONGUE-IMAGE-FIGEE-F4: in pause mpegts.js goes on
+-         * loading until Chromium keeps no more (12 MiB of sound, 150 MiB of
+-         * picture), then closes its connection. « Play » used up the rest and
+-         * froze, without a word: the next request never came.
+-         */
+-        await test.step('left in pause until the browser keeps no more, it gives its connection back, and « Play » tunes it again', async () => {
+-            const video = await replay(() => 'endless');
+-            await expect
+-                .poll(() => currentTime(video), { timeout: 30_000 })
+-                .toBeGreaterThan(1);
+-            expect(server.state).toMatchObject({ requests: 1, open: 1 });
+-            await video.evaluate((v: HTMLVideoElement) => v.pause());
+-
+-            server.state.flood = true;
+-            await expect
+-                .poll(() => server.state.open, { timeout: 120_000 })
+-                .toBe(0);
+-            server.state.flood = false;
+-            expect(server.state.requests).toBe(1);
+-            expect((await counters(page)).failurePanelSeen).toBe(false);
+-
+-            await page.evaluate(() => {
+-                (window as unknown as MediaCounters).__playingAfterEmptied = 0;
+-            });
+-            await video.evaluate((v: HTMLVideoElement) => v.play());
+-            await expect
+-                .poll(() => server.state.requests, { timeout: 30_000 })
+-                .toBe(2);
+-            await expect
+-                .poll(async () => (await counters(page)).playingAfterEmptied, {
+-                    timeout: 30_000,
+-                })
+-                .toBe(1);
+-            const resumedAt = await currentTime(video);
+-            await expect
+-                .poll(() => currentTime(video), { timeout: 15_000 })
+-                .toBeGreaterThan(resumedAt + 1.5);
+-            expect(server.state).toMatchObject({ requests: 2, open: 1 });
+-            expect((await counters(page)).failurePanelSeen).toBe(false);
+-            await page.screenshot({
+-                animations: 'disabled',
+-                path: test.info().outputPath('mpegts-live-full-buffer.png'),
+-            });
+-        });
+-
+         await test.step('refused before it ever played, it still shows the failure panel', async () => {
+             await replay(() => 'refuse');
+             await expect(page.locator(banner)).toBeVisible({ timeout: 30_000 });
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.spec.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.spec.ts
+index 53c656a2..8890b0e8 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.spec.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.spec.ts
+@@ -125,34 +125,6 @@ describe('createCatalogPhonePlace', () => {
+         expect(restore).toHaveBeenCalledTimes(1);
+     });
+ 
+-    // APK-MOBILE.md, 4.46: TMDB gives a platform's titles a hundred at a time.
+-    it.each(['enough of them', 'the last of them', 'a refusal'])(
+-        'waits for the titles of a platform, up to %s',
+-        (end) => {
+-            place({ count: 400 });
+-            const { catalog, size, shown } = films(100);
+-            const more = signal(true);
+-            const appendFailed = signal(false);
+-            const chosen = signal({ key: 'netflix', label: 'Netflix' });
+-            open(
+-                Object.assign(catalog, {
+-                    platforms: { chosen, more, appendFailed },
+-                })
+-            );
+-            settle();
+-            size.set(250);
+-            settle();
+-            expect(shown()).toBe(250);
+-            expect(restore).not.toHaveBeenCalled();
+-
+-            if (end === 'enough of them') size.set(450);
+-            else if (end === 'a refusal') appendFailed.set(true);
+-            else more.set(false);
+-            settle();
+-            expect(restore).toHaveBeenCalledTimes(1);
+-        }
+-    );
+-
+     it('leaves another list alone, and the right one once the user has touched it', () => {
+         place({ list: 'a|vod|8' });
+         const { catalog } = films(1000);
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.ts
+index 1a16b606..f0bfbb0f 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-phone-place.ts
+@@ -35,7 +35,6 @@ export type CatalogPhoneList = Pick<
+     | 'isPaginatedContentLoading'
+     | 'hasMore'
+     | 'loadMore'
+-    | 'platforms'
+ >;
+ 
+ /**
+@@ -45,8 +44,7 @@ export type CatalogPhoneList = Pick<
+  * the place is kept with the history entry; the page that wrote it still has
+  * the other, and goes by that one.
+  *
+- * Xtream only: its list is all in memory, and grows to the same cards at once
+- * — a platform's, as TMDB gives its titles.
++ * Xtream only: its list is all in memory, and grows to the same cards at once.
+  * Built in the page's injection context; returns what keeps a new place.
+  */
+ export function createCatalogPhonePlace(
+@@ -68,11 +66,6 @@ export function createCatalogPhonePlace(
+             !catalog.isPaginatedContentLoading() &&
+             !!catalog.paginatedContent()?.length &&
+             list() === place.list;
+-        const short = () =>
+-            (catalog.paginatedContent()?.length ?? 0) < place.count &&
+-            catalog.platforms?.chosen() != null &&
+-            catalog.platforms.more() &&
+-            !catalog.platforms.appendFailed();
+         const stop = () => {
+             waiting = false;
+             wait.destroy();
+@@ -83,14 +76,11 @@ export function createCatalogPhonePlace(
+         // Once the list is the right one, a frame later: the page sets its
+         // category as it opens, which brings the list back to its first cards.
+         const wait = effect(() => {
+-            // Read here too: the last titles may come and change nothing.
+-            short();
+             if (!ready()) return;
+             requestAnimationFrame(() => {
+                 if (!waiting || !untracked(ready)) return;
+-                untracked(() => grow(catalog, place.count));
+-                if (untracked(short)) return;
+                 stop();
++                untracked(() => grow(catalog, place.count));
+                 requestAnimationFrame(() => restore(place));
+             });
+         });
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
+index 55d61c8e..c45669bb 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
+@@ -57,7 +57,6 @@ import { createCatalogTopTitleReturn } from './catalog-top-title-return';
+ import { createStalkerCatalogHandoff } from './stalker-catalog-handoff';
+ import { createCategoryContentShowcase } from './category-content-showcase';
+ import { createCatalogShowcaseToolbar } from './catalog-showcase-toolbar';
+-import { createCatalogPhoneRefinements } from './catalog-phone-refinements';
+ import { createCatalogPhoneSheets } from './catalog-phone-sheets';
+ import { type CategoryContentItem } from './category-content-item';
+ import { createCatalogListPlace } from './catalog-list-place';
+@@ -267,10 +266,6 @@ export class CategoryContentViewComponent implements OnInit, OnDestroy {
+         this.listKey,
+         this.catalog
+     );
+-    /** Closed by Android, the phone app opens the list as narrowed as it was. */
+-    private readonly phoneRefinements = createCatalogPhoneRefinements(
+-        this.catalog
+-    );
+     private readonly routeCategory = signal<{ id: string | null } | null>(null);
+     private initializedRoute: {
+         category: { id: string | null };
+@@ -310,7 +305,6 @@ export class CategoryContentViewComponent implements OnInit, OnDestroy {
+                     this.catalog.clearSelectedItem();
+                 } else {
+                     this.catalog.initialize(category.id);
+-                    this.phoneRefinements.listOpened();
+                     this.catalog.setSearchQuery?.(this.routeTerm());
+                 }
+                 this.stalkerHandoff.open(
+diff --git a/libs/portal/shared/util/src/lib/portal-catalog-facade.ts b/libs/portal/shared/util/src/lib/portal-catalog-facade.ts
+index 48f4ee1e..0c44edfb 100644
+--- a/libs/portal/shared/util/src/lib/portal-catalog-facade.ts
++++ b/libs/portal/shared/util/src/lib/portal-catalog-facade.ts
+@@ -90,14 +90,6 @@ export interface PortalCatalogPlatforms {
+     retry(): void;
  }
  
--/** A track of the element, or of the phone app's player. */
--type FilmSubtitleFacts = Pick<TextTrack, 'label' | 'language'> & {
--    readonly forced?: boolean;
--};
+-/** What a list is narrowed to and sorted by, beside its category and search. */
+-export interface PortalCatalogRefinements {
+-    readonly sort: PortalCatalogSortMode;
+-    readonly watch: PortalWatchStateFilter;
+-    /** The platform's key. */
+-    readonly platform: string | null;
+-}
+-
+ /** A title hidden by hand: its screen and its name as the provider lists it. */
+ export interface PortalCatalogHiddenTitle {
+     readonly type: 'vod' | 'series';
+@@ -235,13 +227,6 @@ export interface PortalCatalogFacade<
+     readonly positionsLoad?: PortalCatalogPositionsLoad;
+     readonly mergeDuplicates?: PortalCatalogMergeDuplicates;
+     readonly platforms?: PortalCatalogPlatforms;
+-    /**
+-     * Optional (APK-MOBILE.md, 4.46): the phone app keeps them, and puts them
+-     * back in the page it opens after Android closed it. An order put back is
+-     * for that page only: never written as the user's own.
+-     */
+-    readonly refinements?: Signal<PortalCatalogRefinements>;
+-    restoreRefinements?(kept: PortalCatalogRefinements): void;
+     /** Where else an empty search in a category finds its words. */
+     readonly searchElsewhere?: Signal<
+         readonly PortalCatalogSearchElsewhere[] | null
+diff --git a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
+index a7a70824..a8c45556 100644
+--- a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
+@@ -105,8 +105,6 @@ describe('createXtreamPlatforms', () => {
+         refuse(): void;
+     }[];
+     let enabled: boolean;
+-    /** TMDB's list of the platforms, given at once unless a test says. */
+-    let listing: () => Promise<(typeof NETFLIX)[]>;
+     let platforms: ReturnType<typeof createXtreamPlatforms>;
+ 
+     /** Lets the promises land, then the effects they wake. */
+@@ -116,21 +114,17 @@ describe('createXtreamPlatforms', () => {
+             TestBed.tick();
+         }
+     };
+-    const build = () => {
++    const create = async () => {
+         platforms = TestBed.runInInjectionContext(() =>
+             createXtreamPlatforms(store)
+         );
+         TestBed.tick();
+-    };
+-    const create = async () => {
+-        build();
+         await settle();
+     };
+ 
+     beforeEach(async () => {
+         asks = [];
+         enabled = true;
+-        listing = async () => [NETFLIX, DISNEY];
+         type.set('vod');
+         filter.set(null);
+         visibleCount.set(2);
+@@ -142,7 +136,7 @@ describe('createXtreamPlatforms', () => {
+                     provide: PlatformTitlesService,
+                     useValue: {
+                         available: () => enabled,
+-                        platforms: () => listing(),
++                        platforms: async () => [NETFLIX, DISNEY],
+                         titles: (
+                             _kind: string,
+                             platform: typeof NETFLIX,
+@@ -161,17 +155,12 @@ describe('createXtreamPlatforms', () => {
+             ],
+         });
+     });
+-    afterEach(() => {
+-        jest.useRealTimers();
+-        jest.restoreAllMocks();
+-    });
++    afterEach(() => jest.restoreAllMocks());
+ 
+     it('offers nothing without TMDB, nor on Direct', async () => {
+         enabled = false;
+         await create();
+         expect(platforms.options()).toEqual([]);
+-        platforms.chooseOnceListed('netflix');
+-        expect(platforms.searching()).toBe(false);
+ 
+         enabled = true;
+         type.set('live');
+@@ -265,52 +254,6 @@ describe('createXtreamPlatforms', () => {
+         expect([...(filter()?.ranks ?? [])]).toEqual([[9, 0]]);
+     });
+ 
+-    // APK-MOBILE.md, 4.46: the phone app, opened again, asks for the platform
+-    // it had before TMDB has named any.
+-    it('chooses the platform asked for as soon as TMDB names it', async () => {
+-        jest.useFakeTimers();
+-        build();
+-        platforms.chooseOnceListed('netflix');
+-        TestBed.tick();
+-        expect(platforms.searching()).toBe(true);
+-        expect(platforms.wanted()).toBe('netflix');
+-        expect(platforms.chosen()).toBeNull();
+-
+-        await settle();
+-        expect(platforms.chosen()).toEqual(NETFLIX);
+-        asks[0].give({ titles: [named('Deux')], more: false });
+-        await settle();
+-        // Its eight seconds are over: it stays.
+-        jest.advanceTimersByTime(8000);
+-        expect([...(filter()?.ranks ?? [])]).toEqual([[2, 0]]);
+-        expect(platforms.searching()).toBe(false);
+-        expect(platforms.wanted()).toBe('netflix');
+-    });
+-
+-    it.each([
+-        'refuses',
+-        'says nothing for 8 s',
+-        'names those of another screen',
+-    ])('shows every title once TMDB %s', async (how) => {
+-        jest.useFakeTimers();
+-        listing = () =>
+-            new Promise((_, refuse) => {
+-                if (how === 'refuses') refuse(new Error('429'));
+-            });
+-        build();
+-        platforms.chooseOnceListed('netflix');
+-        jest.advanceTimersByTime(7999);
+-        TestBed.tick();
+-        expect(platforms.searching()).toBe(true);
+-
+-        if (how === 'says nothing for 8 s') jest.advanceTimersByTime(1);
+-        if (how === 'names those of another screen') type.set('series');
+-        await settle();
+-        expect(platforms.searching()).toBe(false);
+-        expect(platforms.wanted()).toBeNull();
+-        expect(filter()).toBeNull();
+-    });
+-
+     it('forgets a filter kept by the store from a page gone', async () => {
+         filter.set({ key: 'netflix', ranks: new Map([[1, 0]]) });
+         await create();
+diff --git a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
+index 66b40b7a..4bc17f15 100644
+--- a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
++++ b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
+@@ -45,17 +45,6 @@ interface PlatformRun {
+     readonly state: 'loading' | 'ready' | 'error';
+ }
+ 
+-/** A platform asked for before TMDB names them waits no longer. */
+-const LISTED_WITHIN_MS = 8000;
+-
+-export interface XtreamPlatforms extends PortalCatalogPlatforms {
+-    /** The key of the platform chosen, or about to be. */
+-    readonly wanted: Signal<string | null>;
+-    /** Chooses it as soon as TMDB names the platforms. */
+-    chooseOnceListed(key: string): void;
+-    restore(): void;
+-}
 -
  /**
-  * The film's track that shows by itself, in the interface's language
-  * (`locale`): the first one not forced (else a forced one) when the sound is
-  * in another language; only a forced one when the sound is in this language
-  * or unknown — never French subtitles over a French sound.
+  * The catalogue's rows of these titles, each with its place in their order:
+  * every copy of a title, by its French name, else by its original one.
+@@ -90,7 +79,7 @@ export function rankPlatformTitles(
   */
--export function preferredFilmSubtitle<T extends FilmSubtitleFacts>(
--    tracks: readonly T[],
-+export function preferredFilmSubtitle(
-+    tracks: readonly TextTrack[],
-     locale: string,
-     sound: string
--): T | undefined {
-+): TextTrack | undefined {
-     const language = baseLanguage(languageTag(locale));
-     if (!language) return undefined;
-     const own = tracks.filter(
-@@ -82,9 +77,9 @@ export function anyTextTrackShows(video: HTMLVideoElement): boolean {
-     return false;
- }
+ export function createXtreamPlatforms(
+     store: XtreamPlatformsStore
+-): XtreamPlatforms {
++): PortalCatalogPlatforms & { restore(): void } {
+     const source = inject(PlatformTitlesService);
+     const logger = createLogger('XtreamPlatforms');
+     const kind = computed<PlatformKind | null>(() => {
+@@ -99,10 +88,6 @@ export function createXtreamPlatforms(
+     });
+     const lists = signal<Partial<Record<PlatformKind, CatalogPlatform[]>>>({});
+     const run = signal<PlatformRun | null>(null);
+-    /** Asked for before the platforms are known. */
+-    const awaited = signal<{ kind: PlatformKind | null; key: string } | null>(
+-        null
+-    );
+     /** The run on show: the store drops its filter when the tab changes. */
+     const shown = computed(() => {
+         const current = run();
+@@ -184,64 +169,36 @@ export function createXtreamPlatforms(
+         source.platforms(of).then(
+             (platforms) =>
+                 lists.update((known) => ({ ...known, [of]: platforms })),
+-            (error) => {
+-                logger.warn('TMDB gave no platform', error);
+-                awaited.set(null);
+-            }
++            (error) => logger.warn('TMDB gave no platform', error)
+         );
+     });
  
--/** Marked so in the film, or its title says it: the label keeps that title. */
--function isForcedTrack(track: FilmSubtitleFacts): boolean {
--    return track.forced === true || saysForced(track.label);
-+/** Its title says « forced »: the film's track label keeps that title. */
-+function isForcedTrack(track: TextTrack): boolean {
-+    return saysForced(track.label);
- }
+-    const choose = (key: string | null): void => {
+-        awaited.set(null);
+-        const of = kind();
+-        const platform = of && lists()[of]?.find((own) => own.key === key);
+-        if (!of || !platform) {
+-            run.set(null);
+-            store.setPlatformFilter(null);
+-            return;
+-        }
+-        if (shown()?.platform.key === key) return;
+-        store.setPlatformFilter({ key: platform.key, ranks: new Map() });
+-        void ask({
+-            platform,
+-            kind: of,
+-            titles: [],
+-            nextBatch: 0,
+-            more: false,
+-            state: 'loading',
+-        });
+-    };
+-    effect(() => {
+-        const wish = awaited();
+-        const of = kind();
+-        if (!wish || (of && of === wish.kind && !lists()[of])) return;
+-        // On another screen since, whose platforms are not known: none.
+-        untracked(() => choose(wish.key));
+-    });
+-
+     return {
+         options: computed(() => {
+             const of = kind();
+             return of && source.available() ? (lists()[of] ?? []) : [];
+         }),
+         chosen: computed(() => shown()?.platform ?? null),
+-        choose,
+-        wanted: computed(() => awaited()?.key ?? shown()?.platform.key ?? null),
+-        chooseOnceListed(key: string): void {
+-            const wish = { kind: kind(), key };
+-            awaited.set(wish);
+-            // No way out of it shows until then: a slow network must not hold
+-            // the whole list back.
+-            setTimeout(
+-                () => awaited.update((now) => (now === wish ? null : now)),
+-                LISTED_WITHIN_MS
+-            );
++        choose(key: string | null): void {
++            const of = kind();
++            const platform = of && lists()[of]?.find((own) => own.key === key);
++            if (!of || !platform) {
++                run.set(null);
++                store.setPlatformFilter(null);
++                return;
++            }
++            if (shown()?.platform.key === key) return;
++            store.setPlatformFilter({ key: platform.key, ranks: new Map() });
++            void ask({
++                platform,
++                kind: of,
++                titles: [],
++                nextBatch: 0,
++                more: false,
++                state: 'loading',
++            });
+         },
+-        searching: computed(
+-            () =>
+-                (awaited() !== null && source.available()) ||
+-                (shown()?.state === 'loading' && empty())
+-        ),
++        searching: computed(() => shown()?.state === 'loading' && empty()),
+         appending: computed(() => shown()?.state === 'loading' && !empty()),
+         failed: computed(() => shown()?.state === 'error' && empty()),
+         appendFailed: computed(() => shown()?.state === 'error' && !empty()),
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
+index 73c2dd13..46f3d0f0 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.spec.ts
+@@ -174,14 +174,6 @@ describe('XtreamCatalogFacadeService', () => {
+         service = TestBed.inject(XtreamCatalogFacadeService);
+     });
+ 
+-    /** Lets TMDB's promises land, then the effects they wake. */
+-    const settle = async () => {
+-        for (let turn = 0; turn < 3; turn += 1) {
+-            await Promise.resolve();
+-            TestBed.tick();
+-        }
+-    };
+-
+     // C145 d2 (Hugo, 25 Nov 2026 at 21:00: « C145 fait le meilleur possible
+     // ect »): a card of Films or Series asks its sheet ahead; Live, nothing.
+     it("asks a film's or a series' sheet ahead, never a channel's", () => {
+@@ -322,6 +314,12 @@ describe('XtreamCatalogFacadeService', () => {
+     // Idea 65: TMDB's titles come in parts, the page's own load and error
+     // states say so, and the platform's order leaves no sort to choose.
+     it('tells the page a platform on its way, its failure, and lets it go for an order asked', async () => {
++        const settle = async () => {
++            for (let turn = 0; turn < 3; turn += 1) {
++                await Promise.resolve();
++                TestBed.tick();
++            }
++        };
+         jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+         platformTitles.titles.mockRejectedValue(new Error('429'));
+         TestBed.tick();
+@@ -357,36 +355,6 @@ describe('XtreamCatalogFacadeService', () => {
+         history.replaceState(null, '');
+     });
+ 
+-    // APK-MOBILE.md, 4.46: the phone app keeps what narrows the list, and
+-    // gives it back to the page opened after Android closed it.
+-    it('says what narrows its list, and takes it back without writing an order of the user’s', async () => {
+-        platformTitles.titles.mockResolvedValue({ titles: [], more: false });
+-        localStorage.setItem('xtream-category-sort-mode', 'name-asc');
+-        service.initialize('42');
+-        const whole = { sort: 'name-asc', watch: null, platform: null };
+-        expect(service.refinements()).toEqual(whole);
+-
+-        const kept = {
+-            sort: 'rating-desc',
+-            watch: 'unwatched',
+-            platform: 'netflix',
+-        } as const;
+-        service.restoreRefinements(kept);
+-        expect(service.refinements()).toEqual(kept);
+-        TestBed.tick();
+-        await settle();
+-        expect(service.platforms.chosen()?.key).toBe('netflix');
+-        expect(service.refinements()).toEqual(kept);
+-        expect(localStorage.getItem('xtream-category-sort-mode')).toBe(
+-            'name-asc'
+-        );
+-
+-        // Written by an older version: an order it does not know is ignored.
+-        service.restoreRefinements({ ...kept, sort: 'oops' as 'name-asc' });
+-        expect(service.refinements().sort).toBe('rating-desc');
+-        localStorage.removeItem('xtream-category-sort-mode');
+-    });
+-
+     it("reads each screen's « Sans doublons » back on each catalog entry (C61 2 B)", () => {
+         localStorage.setItem('aurora-catalog-merge-duplicates-vod', '1');
+         try {
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
+index f985ee0b..3b64b4c4 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-catalog-facade.service.ts
+@@ -11,7 +11,6 @@ import {
+     PortalCatalogGridFavorites,
+     PortalCatalogItemProgress,
+     PortalCatalogPlaylistMeta,
+-    PortalCatalogRefinements,
+     PortalCatalogSortMode,
+     PortalWatchStateFilter,
+     OpenedSheetsService,
+@@ -184,11 +183,6 @@ export class XtreamCatalogFacadeService implements PortalCatalogFacade<
+             ? this.xtreamStore.watchStateFilter()
+             : null
+     );
+-    readonly refinements = computed<PortalCatalogRefinements>(() => ({
+-        sort: this.xtreamStore.contentSortMode(),
+-        watch: this.watchStateFilter(),
+-        platform: this.platforms.wanted(),
+-    }));
+     readonly watchFilterLoadState = computed(() => {
+         if (
+             !this.supportsWatchStateFilter ||
+@@ -282,14 +276,6 @@ export class XtreamCatalogFacadeService implements PortalCatalogFacade<
+         this.xtreamStore.setWatchStateFilter(value);
+     }
+ 
+-    restoreRefinements(kept: PortalCatalogRefinements): void {
+-        if (isValidSortMode(kept.sort)) {
+-            this.xtreamStore.setContentSortMode(kept.sort);
+-        }
+-        this.setWatchStateFilter(kept.watch);
+-        if (kept.platform) this.platforms.chooseOnceListed(kept.platform);
+-    }
+-
+     retryWatchFilterPositions(): void {
+         if (this.supportsWatchStateFilter) this.refreshPositions();
+     }
+diff --git a/libs/shared/interfaces/src/lib/phone-app-place.ts b/libs/shared/interfaces/src/lib/phone-app-place.ts
+index 2036ac57..e0471c41 100644
+--- a/libs/shared/interfaces/src/lib/phone-app-place.ts
++++ b/libs/shared/interfaces/src/lib/phone-app-place.ts
+@@ -4,11 +4,8 @@ import { phoneAppPage } from './phone-app-page';
+ /** In the state of a history entry: where its page's lists were. */
+ export const PLACE_STATE_KEY = 'auroraPlace';
+ 
+-/**
+- * Who keeps a place there, each its own: the shell's scroller, a catalog's
+- * grid, and what that catalog's list was narrowed to.
+- */
+-export type PhoneAppPlaceName = 'shell' | 'list' | 'refinements';
++/** Who keeps a place there, each its own: the shell's scroller, a catalog's grid. */
++export type PhoneAppPlaceName = 'shell' | 'list';
  
  /**
-diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-source-tracks.ts b/libs/ui/playback/src/lib/web-video-support/web-video-source-tracks.ts
-index 3e455803..2171d85d 100644
---- a/libs/ui/playback/src/lib/web-video-support/web-video-source-tracks.ts
-+++ b/libs/ui/playback/src/lib/web-video-support/web-video-source-tracks.ts
-@@ -1,23 +1,19 @@
- import type Hls from 'hls.js';
--import type { PhoneVideoSession } from '../phone-player/phone-video.model';
- import type { PlayerTrack } from '../player-controls/player-controls.model';
- import type { SubtitleFrameRate } from '../player-controls/subtitle-style';
- import type { ShakaVideoSession } from '../shaka-engine/shaka-video-session';
- import type { ExternalSubtitleFile } from './external-subtitle-cues.util';
--import type { WebVideoEngineTracks } from './web-video-engine-tracks';
- import { WebVideoExternalSubtitles } from './web-video-external-subtitles';
- import { WebVideoHlsControls } from './web-video-hls-controls';
- import { WebVideoNativeAudioTracks } from './web-video-native-audio-tracks';
- import { WebVideoNativeTextTracks } from './web-video-native-text-tracks';
--import { WebVideoPhoneControls } from './web-video-phone-controls';
- import { WebVideoShakaControls } from './web-video-shaka-controls';
- 
- export type WebVideoControlsSource =
-     | { kind: 'native' }
-     | { kind: 'mpegts' }
-     | { kind: 'hls'; hls: Hls }
--    | { kind: 'shaka'; session: ShakaVideoSession }
--    | { kind: 'phone'; session: PhoneVideoSession };
-+    | { kind: 'shaka'; session: ShakaVideoSession };
- 
- export interface WebVideoSourceTracksConfig {
-     video: HTMLVideoElement;
-@@ -77,13 +73,10 @@ export class WebVideoSourceTracks {
-     private readonly config: WebVideoSourceTracksConfig;
-     private readonly hlsControls: WebVideoHlsControls;
-     private readonly shakaControls: WebVideoShakaControls;
--    private readonly phoneControls: WebVideoPhoneControls;
-     private readonly nativeTextTracks: WebVideoNativeTextTracks;
-     private readonly nativeAudioTracks: WebVideoNativeAudioTracks;
-     private readonly externalSubtitles: WebVideoExternalSubtitles;
-     private source: WebVideoControlsSource | null = null;
--    /** The bound source's own tracks; null: the element lists them. */
--    private engine: WebVideoEngineTracks | null = null;
-     private sourceGeneration = 0;
-     private playbackStarted = false;
-     private playingListener: (() => void) | null = null;
-@@ -107,10 +100,6 @@ export class WebVideoSourceTracks {
-             refresh,
-             playbackStarted,
-         });
--        this.phoneControls = new WebVideoPhoneControls({
--            showCaptions: config.showCaptions,
--            refresh,
--        });
-         this.externalSubtitles = new WebVideoExternalSubtitles({
-             getVideo: () => this.config.video,
-             deselectEngineSubtitles: () => this.applyEngineSubtitleTrack(-1),
-@@ -180,14 +169,9 @@ export class WebVideoSourceTracks {
-         // A new source starts unsettled so its own defaults are seeded again.
-         this.playbackStarted = false;
-         if (source.kind === 'hls') {
--            this.engine = this.hlsControls;
-             this.hlsControls.bind(source.hls);
-         } else if (source.kind === 'shaka') {
--            this.engine = this.shakaControls;
-             this.shakaControls.bind(source.session);
--        } else if (source.kind === 'phone') {
--            this.engine = this.phoneControls;
--            this.phoneControls.bind(source.session);
-         } else {
-             // Native files, the audio relay and mpegts.js all play in the
-             // element itself: its own track lists are the source's tracks.
-@@ -201,8 +185,10 @@ export class WebVideoSourceTracks {
-             return;
-         }
- 
--        if (this.engine) {
--            this.engine.refreshInputs();
-+        if (this.source?.kind === 'hls') {
-+            this.hlsControls.refreshInputs();
-+        } else if (this.source?.kind === 'shaka') {
-+            this.shakaControls.refreshInputs();
-         } else if (this.source) {
-             this.nativeTextTracks.refreshInputs();
-         }
-@@ -249,7 +235,12 @@ export class WebVideoSourceTracks {
-     }
- 
-     getAudioTracks(): PlayerTrack[] {
--        if (this.engine) return this.engine.getAudioTracks();
-+        if (this.source?.kind === 'hls') {
-+            return this.hlsControls.getAudioTracks();
-+        }
-+        if (this.source?.kind === 'shaka') {
-+            return this.shakaControls.getAudioTracks();
-+        }
-         if (!this.source) return [];
-         const own = this.nativeAudioTracks.getAudioTracks();
-         // C416 A: the element lists none — the PC's reading, if any.
-@@ -257,8 +248,10 @@ export class WebVideoSourceTracks {
-     }
- 
-     setAudioTrack(id: number): void {
--        if (this.engine) {
--            this.engine.setAudioTrack(id);
-+        if (this.source?.kind === 'hls') {
-+            this.hlsControls.setAudioTrack(id);
-+        } else if (this.source?.kind === 'shaka') {
-+            this.shakaControls.setAudioTrack(id);
-         } else if (this.source) {
-             if (this.nativeAudioTracks.getAudioTracks().length > 0)
-                 this.nativeAudioTracks.setAudioTrack(id);
-@@ -267,16 +260,32 @@ export class WebVideoSourceTracks {
-     }
- 
-     getQualityLevels(): PlayerTrack[] {
-+        if (this.source?.kind === 'hls') {
-+            return this.hlsControls.getQualityLevels();
-+        }
-+        if (this.source?.kind === 'shaka') {
-+            return this.shakaControls.getQualityLevels();
-+        }
-         // Native and raw MPEG-TS sources carry a single video rendition.
--        return this.engine?.getQualityLevels() ?? [];
-+        return [];
-     }
- 
-     setQualityLevel(id: number): void {
--        this.engine?.setQualityLevel(id);
-+        if (this.source?.kind === 'hls') {
-+            this.hlsControls.setQualityLevel(id);
-+        } else if (this.source?.kind === 'shaka') {
-+            this.shakaControls.setQualityLevel(id);
-+        }
-     }
- 
-     isAutoQualityEnabled(): boolean {
--        return this.engine?.isAutoQualityEnabled() ?? true;
-+        if (this.source?.kind === 'hls') {
-+            return this.hlsControls.isAutoQualityEnabled();
-+        }
-+        if (this.source?.kind === 'shaka') {
-+            return this.shakaControls.isAutoQualityEnabled();
-+        }
-+        return true;
-     }
- 
-     getSubtitleTracks(): PlayerTrack[] {
-@@ -353,13 +362,20 @@ export class WebVideoSourceTracks {
-     }
- 
-     private getEngineSubtitleTracks(): PlayerTrack[] {
--        if (this.engine) return this.engine.getSubtitleTracks();
-+        if (this.source?.kind === 'hls') {
-+            return this.hlsControls.getSubtitleTracks();
-+        }
-+        if (this.source?.kind === 'shaka') {
-+            return this.shakaControls.getSubtitleTracks();
-+        }
-         return this.source ? this.nativeTextTracks.getSubtitleTracks() : [];
-     }
- 
-     private applyEngineSubtitleTrack(id: number): void {
--        if (this.engine) {
--            this.engine.setSubtitleTrack(id);
-+        if (this.source?.kind === 'hls') {
-+            this.hlsControls.setSubtitleTrack(id);
-+        } else if (this.source?.kind === 'shaka') {
-+            this.shakaControls.setSubtitleTrack(id);
-         } else if (this.source) {
-             this.nativeTextTracks.setSubtitleTrack(id);
-         }
-@@ -371,9 +387,10 @@ export class WebVideoSourceTracks {
-         // Their delay went back to 0: the film's lines with it. And the
-         // relay, made after the controls, learns here what was remembered.
-         this.passSettingsToFilm();
--        if (this.engine) {
--            this.engine.clear();
--            this.engine = null;
-+        if (this.source?.kind === 'hls') {
-+            this.hlsControls.clear();
-+        } else if (this.source?.kind === 'shaka') {
-+            this.shakaControls.clear();
-         } else if (this.source) {
-             this.nativeTextTracks.clear();
-             this.nativeAudioTracks.clear();
+  * In the phone app, keeps a page's place with its history entry: Android may
+diff --git a/tools/dependencies/mpegts-loader-abort.test.mjs b/tools/dependencies/mpegts-loader-abort.test.mjs
+index f608edef..4015d712 100644
+--- a/tools/dependencies/mpegts-loader-abort.test.mjs
++++ b/tools/dependencies/mpegts-loader-abort.test.mjs
+@@ -16,7 +16,7 @@
+  * Two checks: the patch targets the installed version, and the shipped bundle
+  * (`dist/mpegts.js`, the package's `main`) aborts without the buffering/Chrome
+  * guard. A dependency bump that drops the patch must not silently bring the
+- * leak back. The patch's word on a full live buffer is checked below too.
++ * leak back.
+  *
+  * Retire this test together with the patch once mpegts.js aborts a buffering
+  * fetch on Chrome itself.
+@@ -61,63 +61,3 @@ describe('mpegts.js loader abort patch', () => {
+         );
+     });
+ });
+-
+-/**
+- * A live channel left in pause fills the SourceBuffer (150 MiB of picture or
+- * 12 MiB of sound in Chromium). mpegts.js then closes the connection, and opens
+- * it again for a file only: « Play » used up what was left, then the picture
+- * froze without a word. The patch tells it as a lost connection, which the app
+- * already brings back (`mpegts-live-recovery.ts`, `paused-cut.ts`); the real
+- * browser is in `apps/web-e2e/src/mpegts-live-recovery.e2e.ts`.
+- */
+-describe('mpegts.js full live buffer patch', () => {
+-    /** The shipped engine's own function, run on a made-up engine. */
+-    function bufferFull(isLive) {
+-        const bundle = readFileSync(path.join(packageDir, main), 'utf8');
+-        const [, body] =
+-            /\.prototype\._onMSEBufferFull=function\(\)\{([^}]*(?:\{[^}]*\}[^}]*)?)\},[a-z]\.prototype\._onMSEError=/.exec(
+-                bundle
+-            ) ?? [];
+-        assert.ok(body, '_onMSEBufferFull is not where it was in the bundle');
+-        const named = new Proxy({}, { get: (_target, name) => name });
+-        const minified = new Set(
+-            [...body.matchAll(/(?<![\w.$])([a-z])\./g)].map(([, name]) => name)
+-        );
+-        const said = [];
+-        new Function(...minified, body).apply(
+-            {
+-                TAG: 'engine',
+-                _config: { isLive },
+-                _loading_controller: {
+-                    suspendTransmuxer: () => said.push('closed'),
+-                },
+-                _emitter: { emit: (...told) => said.push(told) },
+-            },
+-            [...minified].map(() => ({
+-                default: { v: () => undefined, ERROR: 'ERROR' },
+-                ErrorTypes: named,
+-                ErrorDetails: named,
+-            }))
+-        );
+-        return said;
+-    }
+-
+-    it('tells a live channel its connection is gone, once it is closed', () => {
+-        assert.deepEqual(bufferFull(true), [
+-            'closed',
+-            [
+-                'ERROR',
+-                'NETWORK_ERROR',
+-                'NETWORK_UNRECOVERABLE_EARLY_EOF',
+-                {
+-                    code: -1,
+-                    msg: 'SourceBuffer is full, live connection closed',
+-                },
+-            ],
+-        ]);
+-    });
+-
+-    it('says nothing for a file, which loads on by itself', () => {
+-        assert.deepEqual(bufferFull(false), ['closed']);
+-    });
+-});
