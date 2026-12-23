@@ -16,10 +16,6 @@ import {
     findPreferredAudioTrack,
     findPreferredSubtitleTrack,
 } from './preferred-language';
-import {
-    PLAYER_START_PICTURE_FORMAT,
-    drawnPictureFormat,
-} from './picture-format';
 import type {
     PlayerController,
     PlayerControlsCapabilities,
@@ -33,11 +29,6 @@ import { trackByLabel } from './track-by-label';
 export interface PlayerTitleSource {
     /** `createPlaybackSessionKey` of the content: source and content scoped. */
     readonly playbackSessionKey: Signal<string>;
-    /** What it reads: tells an M3U film from a channel (idea 4). */
-    readonly resolvedPlayback?: Signal<{
-        readonly streamUrl: string;
-        readonly title: string;
-    }>;
 }
 
 /** Provided by the player view; absent, the controls remember nothing. */
@@ -176,7 +167,6 @@ export interface ControlsTitleMemoryOptions {
     readonly sessionKey?: Signal<string | null>;
     readonly store?: TitleMemoryStore;
     readonly preferredLanguages?: PlayerPreferredLanguages;
-    readonly startFormat?: Signal<string>;
 }
 
 /**
@@ -189,9 +179,6 @@ export interface ControlsTitleMemoryOptions {
  * subtitles, the sound decides (3R-ST-PREFERE-FORCEE): the full track over a
  * sound in another language, only a forced one over a sound in theirs.
  *
- * Idea 4: a title that remembers no picture format starts in the one the
- * settings give films, series or channels; it is not written down as its own.
- *
  * The controls' menus run their commands through {@link controller}, which
  * writes each choice down; when a title starts, each remembered choice is
  * applied once, as soon as the engine can take it (tracks listed, playback
@@ -200,8 +187,6 @@ export interface ControlsTitleMemoryOptions {
 export class ControlsTitleMemory {
     private readonly store: TitleMemoryStore;
     private readonly preferred: PlayerPreferredLanguages;
-    /** The format of the settings for what plays, `no` for the whole one. */
-    readonly startFormat: Signal<string>;
     private readonly sessionKey: Signal<string | null>;
     private readonly keys: Signal<{ title: string; file: string } | null>;
     private applied = new Set<ChoiceField>();
@@ -230,10 +215,6 @@ export class ControlsTitleMemory {
                 audio: none,
                 subtitles: none,
             };
-        this.startFormat =
-            options.startFormat ??
-            inject(PLAYER_START_PICTURE_FORMAT, { optional: true }) ??
-            signal('no').asReadonly();
         this.sessionKey =
             options.sessionKey ??
             inject(PLAYER_TITLE_SOURCE, { optional: true })
@@ -360,23 +341,13 @@ export class ControlsTitleMemory {
         };
     }
 
-    /** What a field restores: the title's choice, else the settings'. */
+    /** What a field restores: the title's choice, else the preferred language. */
     private wanted(field: (typeof TITLE_FIELDS)[number]): unknown {
-        if (field === 'aspect') {
-            return this.wantedFormat();
-        }
         const remembered = this.memory.title?.[field];
-        return remembered === undefined && field !== 'speed'
+        return remembered === undefined &&
+            (field === 'audio' || field === 'subtitles')
             ? this.preferred[field]() || undefined
             : remembered;
-    }
-
-    /** « Whole » in the settings asks for nothing: a player starts with it. */
-    private wantedFormat(): string | undefined {
-        const start = this.startFormat();
-        return (
-            this.memory.title?.aspect ?? (start === 'no' ? undefined : start)
-        );
     }
 
     /** Whether a remembered choice still waits for the engine. */
@@ -457,17 +428,17 @@ export class ControlsTitleMemory {
             }
             return true;
         });
-        const wantedFormat = this.wantedFormat();
-        this.once('aspect', wantedFormat, () => {
+        this.once('aspect', title?.aspect, () => {
             // Before the first picture, so it never shows in two sizes.
             if (!capabilities.aspectRatio) {
                 return false;
             }
-            const aspect = drawnPictureFormat(
-                wantedFormat,
-                state.aspectPresets
-            );
-            if (aspect !== undefined && state.aspectRatio !== aspect) {
+            const aspect = title?.aspect;
+            if (
+                aspect !== undefined &&
+                state.aspectRatio !== aspect &&
+                state.aspectPresets.some((preset) => preset.value === aspect)
+            ) {
                 commands.setAspectRatio(aspect);
             }
             return true;

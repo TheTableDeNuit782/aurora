@@ -227,9 +227,7 @@ all, and none inside the hero.
    visit builds one card first, which alone gives it its height: an
    `IntersectionObserver` notes each rail's place in the page, and
    `WorkspaceScrollMemoryService.openingTop()` tells how far down a Back
-   opens it. A launch does the same from the places the last one kept
-   (`localStorage`, `workspace-dashboard-rail-places-v1`, written 1 s after
-   the last one moved).
+   opens it.
 3. Chevron buttons fade in on hover (desktop only via `@media (hover: none)`).
    Edge fades follow the chevrons' visibility. The track bleeds
    `--rail-bleed` past the viewport on every side so card focus rings and

@@ -3,12 +3,12 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { SettingsStore } from '@iptvnator/services';
+import { PosterTwins } from '@iptvnator/ui/components';
 import { WorkspaceScrollMemoryService } from '@iptvnator/workspace/shell/util';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
     DASHBOARD_RAIL_COVERS,
-    DASHBOARD_RAIL_PLACES_STORAGE_KEY,
     DASHBOARD_RAIL_STEPS,
     dashboardRailShownCards,
 } from './dashboard-rail-first-cards';
@@ -52,12 +52,6 @@ describe('the cards a row builds first (5-ACCUEIL-F4)', () => {
             disconnect = jest.fn();
         };
         setWidth(1024);
-        localStorage.clear();
-        await launch();
-    });
-
-    async function launch(): Promise<void> {
-        TestBed.resetTestingModule();
         await TestBed.configureTestingModule({
             imports: [DashboardRailComponent, TranslateModule.forRoot()],
             providers: [
@@ -71,7 +65,7 @@ describe('the cards a row builds first (5-ACCUEIL-F4)', () => {
                 },
             ],
         }).compileComponents();
-    }
+    });
 
     afterEach(() => {
         TestBed.resetTestingModule();
@@ -171,6 +165,17 @@ describe('the cards a row builds first (5-ACCUEIL-F4)', () => {
 
         setWidth(390);
         expect(cards(row(FILMS, 'resume', true))).toHaveLength(2);
+    });
+
+    // 3.23: a phone asks TMDB for the size its cards draw.
+    it('asks for its pictures at the width of a poster, « Reprendre » at its own', () => {
+        const asked = jest.spyOn(TestBed.inject(PosterTwins), 'cardAddresses');
+        const imageUrl = 'http://img.test/a.jpg';
+        row([film(1, { imageUrl })]);
+        expect(asked).toHaveBeenCalledWith(imageUrl, undefined);
+        asked.mockClear();
+        row([film(1, { imageUrl })], 'resume', true);
+        expect(asked).toHaveBeenCalledWith(imageUrl, 252);
     });
 
     it('builds a row left scrolled sideways whole when it comes back, and no other', () => {
@@ -316,52 +321,6 @@ describe('the cards a row builds first (5-ACCUEIL-F4)', () => {
             visit('resume', 2000);
             expect(cards(row(FILMS, 'resume', true))).toHaveLength(24);
         });
-
-        // Its lock: a launch built the cards of the rows under the window
-        // before it drew the first poster of « Reprendre ».
-        describe('at a launch (5-LANCEMENT-RANGEES-SOUS-L-ECRAN-F4)', () => {
-            const kept = () =>
-                localStorage.getItem(DASHBOARD_RAIL_PLACES_STORAGE_KEY);
-
-            it('knows from the last one where the rows stood', async () => {
-                visit('in', 522);
-                jest.advanceTimersByTime(999);
-                // The rows still come in: nothing is written meanwhile.
-                visit('under', 772.4);
-                jest.advanceTimersByTime(999);
-                expect(kept()).toBeNull();
-                jest.advanceTimersByTime(1);
-                expect(kept()).toBe('[["in",522],["under",772]]');
-
-                await launch();
-                expect(cards(row(FILMS, 'under'))).toHaveLength(1);
-                expect(cards(row(FILMS, 'in'))).toHaveLength(SHOWN);
-                expect(cards(row(FILMS, 'new'))).toHaveLength(SHOWN);
-            });
-
-            it.each(['{', 'null', '{"under":772}'])(
-                'builds what the window shows when what was kept is unreadable (%s)',
-                async (text) => {
-                    localStorage.setItem(
-                        DASHBOARD_RAIL_PLACES_STORAGE_KEY,
-                        text
-                    );
-                    await launch();
-                    expect(cards(row(FILMS, 'under'))).toHaveLength(SHOWN);
-                }
-            );
-
-            it('does without a storage that refuses to write', () => {
-                visit('under', 772);
-                jest.spyOn(Storage.prototype, 'setItem').mockImplementation(
-                    () => {
-                        throw new Error('full');
-                    }
-                );
-                expect(() => jest.advanceTimersByTime(1000)).not.toThrow();
-                expect(cards(row(FILMS, 'under'))).toHaveLength(1);
-            });
-        });
     });
 
     it('leaves nothing behind when its page goes before the first image', () => {
@@ -381,6 +340,47 @@ describe('the cards a row builds first (5-ACCUEIL-F4)', () => {
         expect(wait).toHaveBeenCalledTimes(1);
         late.destroy();
         expect(stop).toHaveBeenCalledWith(wait.mock.results[0].value);
+    });
+
+    // 5-MOUVEMENT-REFAIT-TOUT-F8: a template `(scroll)` redrew every card of
+    // the row, and the page around it, at each frame of a scroll.
+    it('scrolls without redrawing a card, its arrows still following', () => {
+        const fixture = row(FILMS.slice(0, 2));
+        const track = host(fixture).querySelector('.rail__track') as Element;
+        Object.defineProperties(track, {
+            clientWidth: { value: 1000 },
+            scrollWidth: { value: 2000 },
+        });
+        const scroll = (left: number) => {
+            track.scrollLeft = left;
+            track.dispatchEvent(new Event('scroll'));
+            fixture.detectChanges();
+        };
+        const arrows = () =>
+            ['left', 'right'].filter((side) =>
+                host(fixture).querySelector(
+                    `.rail__chev--${side}.rail__chev--visible`
+                )
+            );
+
+        scroll(0);
+        expect(arrows()).toEqual(['right']);
+        scroll(100);
+        expect(arrows()).toEqual(['left', 'right']);
+
+        const drawn = jest.spyOn(
+            fixture.componentInstance as unknown as {
+                cardTitle(card: DashboardRailCard): string;
+            },
+            'cardTitle'
+        );
+        for (const left of [200, 300, 400]) scroll(left);
+        expect(drawn).not.toHaveBeenCalled();
+
+        // An arrow that changes is drawn, and the count above does count.
+        scroll(1000);
+        expect(arrows()).toEqual(['left']);
+        expect(drawn).toHaveBeenCalled();
     });
 
     it.each([

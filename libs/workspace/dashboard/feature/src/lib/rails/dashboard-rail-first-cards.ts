@@ -41,6 +41,8 @@ export interface DashboardRailFirstCards {
 
 /** Under it a window can wear the phone's tokens (`$phone-media`). */
 const PHONE_BELOW = 700;
+/** A « Reprendre » card on a phone, in CSS pixels (`$phone-resume-width`). */
+export const DASHBOARD_RAIL_PHONE_RESUME_WIDTH = 252;
 /**
  * From one card's start to the next, at the least, gap included: a step too
  * short only builds a card more. `_dashboard-rail-geometry.scss` sets them;
@@ -51,7 +53,7 @@ export const DASHBOARD_RAIL_STEPS = {
     channel: 224 + 18,
     phoneCover: 112 + 12,
     phoneChannel: 152 + 12,
-    phoneResume: 252 + 12,
+    phoneResume: DASHBOARD_RAIL_PHONE_RESUME_WIDTH + 12,
 } as const;
 /** `--cover-rail-width` of each cover size (`_cover-size.scss`). */
 export const DASHBOARD_RAIL_COVERS: Readonly<Record<CoverSize, number>> = {
@@ -83,12 +85,6 @@ export function dashboardRailShownCards(
     return Math.ceil(width / step);
 }
 
-/** Where the rows stood, kept from one launch to the next. */
-export const DASHBOARD_RAIL_PLACES_STORAGE_KEY =
-    'workspace-dashboard-rail-places-v1';
-/** Kept once the page has settled, never while its rows still come in. */
-const KEEP_PLACES_AFTER_MS = 1000;
-
 /**
  * What the rows share: the window's size, read once and at each resize (a
  * phone's browser lays the page out to answer `innerWidth`: never in the
@@ -103,8 +99,7 @@ export class DashboardRailWindow {
     private height = this.view?.innerHeight ?? 0;
     private readonly scrollMemory = inject(WorkspaceScrollMemoryService);
     /** From the page's top to each row's, in CSS pixels, by `testId`. */
-    private readonly tops = keptPlaces();
-    private keeping = 0;
+    private readonly tops = new Map<string, number>();
     private readonly rows = new Map<
         Element,
         { readonly page: Element; readonly id: () => string | null }
@@ -121,7 +116,6 @@ export class DashboardRailWindow {
         view.addEventListener('resize', read, { passive: true });
         inject(DestroyRef).onDestroy(() => {
             view.removeEventListener('resize', read);
-            view.clearTimeout(this.keeping);
             this.observer?.disconnect();
         });
     }
@@ -147,8 +141,8 @@ export class DashboardRailWindow {
 
     /**
      * Whether the window will open above this row: its place at the last
-     * visit, or at the last launch, against the page's opening place, a
-     * Back's included. A row never seen laid out counts as shown.
+     * visit against the page's opening place, a Back's included. A row never
+     * seen laid out counts as shown.
      */
     opensAbove(id: string | null): boolean {
         const top = id === null ? undefined : this.tops.get(id);
@@ -165,43 +159,9 @@ export class DashboardRailWindow {
             if (!row || !id) continue;
             this.tops.set(
                 id,
-                Math.round(
-                    boundingClientRect.top -
-                        row.page.getBoundingClientRect().top
-                )
+                boundingClientRect.top - row.page.getBoundingClientRect().top
             );
         }
-        const view = this.view;
-        if (!view) return;
-        view.clearTimeout(this.keeping);
-        this.keeping = view.setTimeout(
-            () => keepPlaces(this.tops),
-            KEEP_PLACES_AFTER_MS
-        );
-    }
-}
-
-function keptPlaces(): Map<string, number> {
-    try {
-        return new Map<string, number>(
-            JSON.parse(
-                localStorage.getItem(DASHBOARD_RAIL_PLACES_STORAGE_KEY) ?? '[]'
-            )
-        );
-    } catch {
-        // Nothing kept, or not by us: every row counts as shown.
-        return new Map();
-    }
-}
-
-function keepPlaces(tops: ReadonlyMap<string, number>): void {
-    try {
-        localStorage.setItem(
-            DASHBOARD_RAIL_PLACES_STORAGE_KEY,
-            JSON.stringify([...tops])
-        );
-    } catch {
-        // Storage full or refused: the next launch builds what it shows.
     }
 }
 
@@ -218,10 +178,6 @@ function keepPlaces(tops: ReadonlyMap<string, number>): void {
  * first, which alone gives it its height. A Home opened again still built
  * 1,367 elements before its first image, most of them out of sight: 54 to
  * 61 ms of script and 22 to 28 ms of styles (traces of 23 Dec 2026).
- *
- * 5-LANCEMENT-RANGEES-SOUS-L-ECRAN-F4: at a launch too, from the places the
- * last one kept. The first poster of « Reprendre », received at 617 ms, was
- * drawn at 686: the page built the cards of the rows under it meanwhile.
  */
 export function dashboardRailFirstCards(
     rail: DashboardRailShown
