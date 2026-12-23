@@ -725,12 +725,9 @@ describe('PlaybackDiagnosticPanelComponent', () => {
         fixture.componentRef.setInput('startTime', 754.2);
         fixture.detectChanges();
         TestBed.tick();
-        const issue = {
-            code: DIAGNOSTIC.code,
-            url: PLAYBACK.streamUrl,
-            title: PLAYBACK.title,
-            startTime: 754.2,
-        };
+        const { code } = DIAGNOSTIC;
+        const { streamUrl: url, title } = PLAYBACK;
+        const issue = { code, url, title, startTime: 754.2 };
         expect(events).toEqual([issue]);
         // The next video, before it has failed: the issue shown is not its own.
         const next = {
@@ -750,12 +747,7 @@ describe('PlaybackDiagnosticPanelComponent', () => {
         TestBed.tick();
         expect(events).toEqual([
             issue,
-            {
-                code: DIAGNOSTIC.code,
-                url: next.streamUrl,
-                title: next.title,
-                startTime: 0,
-            },
+            { code, url: next.streamUrl, title: next.title, startTime: 0 },
         ]);
     });
 

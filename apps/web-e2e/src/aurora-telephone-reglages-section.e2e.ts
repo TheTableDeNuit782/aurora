@@ -30,6 +30,7 @@ const COFFRE = 'faux-coffre';
 const CATEGORIES = 'xtream-phone-categories';
 const COMPTE = { username: 'marketing', password: 'marketing' };
 const TELEPHONE = { width: 390, height: 844 };
+const GRANDE_IMAGE = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#2b3a5c"/></svg>`;
 
 async function boite(locator: Locator) {
     const b = await locator.boundingBox();
@@ -73,14 +74,31 @@ async function image(page: Page, nom: string): Promise<void> {
 
 /**
  * Un faux TMDB pour les titres des cartes (4.32) : chaque film cherché avec
- * la clé de la sauvegarde y est, seul de son titre, sous « VF … ».
+ * la clé de la sauvegarde y est, seul de son titre, sous « VF … ». Sa fiche a
+ * une grande image, comme chez le vrai : sans elle, la vitrine de Films passe
+ * au film suivant, et cherche ainsi les cent derniers ajouts, un à un.
  */
 async function servirTitres(page: Page) {
     const tmdb = { cherches: new Set<string>(), derniere: 0, coupe: false };
+    await page.route('https://image.tmdb.org/**', (route) =>
+        route.fulfill({ contentType: 'image/svg+xml', body: GRANDE_IMAGE })
+    );
     await page.route('https://api.themoviedb.org/**', async (route) => {
         const { pathname, searchParams } = new URL(route.request().url());
         if (tmdb.coupe) return route.abort();
         tmdb.derniere = Date.now();
+        const id = Number(/\/movie\/(\d+)$/.exec(pathname)?.[1]);
+        if (id) {
+            const cherche = [...tmdb.cherches][id - 9000];
+            return route.fulfill({
+                json: {
+                    id,
+                    title: `VF ${cherche}`,
+                    original_title: cherche,
+                    backdrop_path: '/grande.jpg',
+                },
+            });
+        }
         const titre = searchParams.get('query');
         const connu =
             titre !== null &&
@@ -445,8 +463,8 @@ test.describe('au téléphone tenu debout', () => {
     test("@telephone dans l'app : connecté à sa sauvegarde Firebase depuis la Bienvenue, ses comptes et sa clé TMDB arrivent, sans le PC (l'app mobile, 4.2)", async ({
         page,
     }) => {
-        // La Bienvenue, la lecture, puis six écrans rechargés.
-        test.setTimeout(180_000);
+        // La Bienvenue, la lecture, puis dix écrans rechargés.
+        test.setTimeout(240_000);
         const ecritures = await servePhoneFirebase(page);
         const tmdb = await servirTitres(page);
         await page.addInitScript((tiroir) => {
@@ -638,6 +656,60 @@ test.describe('au téléphone tenu debout', () => {
         await expect.poll(pastilles, { timeout: 30_000 }).toEqual(toutes);
         await expect(premiere).toHaveText(/^\s*VF /, { timeout: 20_000 });
 
+        // Les chaînes et les séries se choisissent pareil (Hugo, 23 déc. 2026
+        // à 18:36 : « dans les chaînes, je ne peux pas choisir ce que je veux
+        // afficher ou cacher pour les catégories. Pareil pour les films et les
+        // séries. ») : cachée ici, gardée par une page neuve, puis remontrée.
+        for (const { ecran, compteur, ouvrir } of [
+            {
+                ecran: 'live',
+                compteur: page.getByTestId('live-result-count'),
+                ouvrir: () => page.getByTestId('live-manage-categories').tap(),
+            },
+            {
+                ecran: 'series',
+                compteur: page.getByTestId('catalog-result-count'),
+                ouvrir: async () => {
+                    await liste.tap();
+                    await roue.tap();
+                },
+            },
+        ]) {
+            const nombre = async () =>
+                Number((await compteur.innerText()).replace(/\D/g, ''));
+            const une = dialogue.locator('.category-item').first();
+            const enregistrer = async () => {
+                await dialogue.locator('button[mat-flat-button]').tap();
+                await expect(dialogue).toBeHidden();
+            };
+            await page.goto(`/workspace/xtreams/${compte[0]}/${ecran}`);
+            await expect(compteur).toBeVisible({ timeout: 30_000 });
+            await importFini(page);
+            await expect.poll(nombre, { timeout: 20_000 }).toBeGreaterThan(0);
+            const entier = await nombre();
+
+            await ouvrir();
+            await expect(une.locator('input')).toBeChecked({ timeout: 20_000 });
+            await une.tap();
+            await expect(une.locator('input')).not.toBeChecked();
+            await image(page, `tel-categories-${ecran}`);
+            await enregistrer();
+            await expect.poll(nombre, { timeout: 20_000 }).toBeLessThan(entier);
+            const sans = await nombre();
+            expect(sans).toBeGreaterThan(0);
+
+            await page.reload();
+            await expect.poll(nombre, { timeout: 30_000 }).toBe(sans);
+            await ouvrir();
+            await expect(dialogue.locator('input:checked').first()).toBeVisible(
+                { timeout: 20_000 }
+            );
+            await expect(une.locator('input')).not.toBeChecked();
+            await une.tap();
+            await enregistrer();
+            await expect.poll(nombre, { timeout: 20_000 }).toBe(entier);
+        }
+
         // L'app rouverte, par le sommaire : toujours connectée (4.3), rien à
         // retaper pour relire ; relue, la catégorie montrée ici le reste.
         await page.goto('/workspace/settings/overview');
@@ -650,7 +722,8 @@ test.describe('au téléphone tenu debout', () => {
             (cle) => JSON.parse(localStorage.getItem(cle) ?? '{}'),
             CATEGORIES
         );
-        expect(choix[compte[0]].movies.hidden).toEqual([]);
+        for (const type of ['live', 'movies', 'series'])
+            expect(choix[compte[0]][type].hidden).toEqual([]);
 
         // Le téléphone a perdu la clé de son coffre : dit, et seul le mot de
         // passe est à retaper.
