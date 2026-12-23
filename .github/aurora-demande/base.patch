@@ -1,355 +1,1273 @@
 diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
-index 25c6c617..3bc69e74 100644
+index a156ab7b..25c6c617 100644
 --- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
 +++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
-@@ -1,7 +1,5 @@
- import { m3uChannels } from './m3u-channels.helpers';
- import { readFileSync } from 'node:fs';
--import { createServer } from 'node:http';
--import type { AddressInfo } from 'node:net';
- import { join } from 'node:path';
- import type { Page } from '@playwright/test';
- import { pictureForCase } from './case-picture.helpers';
-@@ -100,7 +98,7 @@ async function routeLiveChannel(page: Page) {
-     return state;
- }
+@@ -411,10 +411,9 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
  
--async function startChannel(page: Page, url = `${origin}/live.m3u8`) {
-+async function startChannel(page: Page) {
-     await configureMockProviderBackend(page);
-     await selectWebPlayer(page, 'HTML5 video player');
-     // Whether the failure panel ever appeared, even for a moment, and the
-@@ -137,7 +135,7 @@ async function startChannel(page: Page, url = `${origin}/live.m3u8`) {
-     await dialog.getByRole('radio', { name: /Raw m3u text/ }).click();
-     await dialog
-         .locator('textarea')
--        .fill(`#EXTM3U\n#EXTINF:-1,Live recovery\n${url}`);
-+        .fill(`#EXTM3U\n#EXTINF:-1,Live recovery\n${origin}/live.m3u8`);
-     await dialog
-         .getByRole('button', { name: 'Add playlist', exact: true })
-         .click();
-@@ -408,106 +406,3 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
-         await expect(page.locator(banner)).toBeVisible({ timeout: 30_000 });
+ /**
+  * 5-DIRECT-IMAGE-AVANT-LE-MORCEAU-ENTIER-F5: a channel whose first piece stops
+- * halfway until `sendTheRest` is called. Eight pieces of six seconds: hls.js
+- * would start where the list says, 20 s before the end, inside piece 4; the
+- * nearest start is that of piece 5. At 30 s, it is further than the two pieces
+- * hls.js would jump by itself to reach the first picture.
++ * halfway until `sendTheRest` is called. Five pieces of six seconds, said to be
++ * of seven at most: hls.js would start 21 s before the end, inside piece 1; the
++ * nearest start is that of piece 2.
+  */
+ async function serveHalvedChannel() {
+     const pieces: string[] = [];
+@@ -427,10 +426,9 @@ async function serveHalvedChannel() {
+     const list = [
+         '#EXTM3U',
+         '#EXT-X-VERSION:3',
+-        `#EXT-X-TARGETDURATION:${SEGMENT_SECONDS}`,
+-        '#EXT-X-SERVER-CONTROL:HOLD-BACK=20.0',
++        `#EXT-X-TARGETDURATION:${SEGMENT_SECONDS + 1}`,
+         '#EXT-X-MEDIA-SEQUENCE:0',
+-        ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((index) => [
++        ...[0, 1, 2, 3, 4].flatMap((index) => [
+             '#EXT-X-DISCONTINUITY',
+             `#EXTINF:${SEGMENT_SECONDS}.0,`,
+             `segment-${index}.ts`,
+@@ -486,24 +484,24 @@ test('@web a channel shows its first picture before its first piece is all there
+         // from where the channel starts.
+         await expect
+             .poll(() => currentTime(video), { timeout: 30_000 })
+-            .toBeGreaterThan(5 * SEGMENT_SECONDS + 0.5);
++            .toBeGreaterThan(2 * SEGMENT_SECONDS + 0.5);
+         expect(
+             await video.evaluate(
+                 (v: HTMLVideoElement) =>
+                     v.getVideoPlaybackQuality().totalVideoFrames
+             )
+         ).toBeGreaterThan(0);
+-        expect(channel.pieces).toEqual(['segment-5.ts']);
++        expect(channel.pieces).toEqual(['segment-2.ts']);
+ 
+         // The rest of it, then the next piece: no jump back, no piece asked
+         // again, no failure panel.
+         channel.sendTheRest();
+         await expect
+             .poll(() => currentTime(video), { timeout: 30_000 })
+-            .toBeGreaterThan(6 * SEGMENT_SECONDS + 1);
++            .toBeGreaterThan(3 * SEGMENT_SECONDS + 1);
+         expect(channel.pieces.slice(0, 2)).toEqual([
+-            'segment-5.ts',
+-            'segment-6.ts',
++            'segment-2.ts',
++            'segment-3.ts',
+         ]);
+         expect(await counters(page)).toMatchObject({
+             failurePanelSeen: false,
+diff --git a/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.spec.ts
+index 9679d409..1302ebc2 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.spec.ts
+@@ -124,34 +124,6 @@ describe('XtreamFullEpgService', () => {
+         expect(unpaced).toHaveBeenCalledTimes(1);
      });
- });
+ 
+-    it('gives the mapped guide of this PC in the meantime, and tells the provider nothing of it', async () => {
+-        importedFirst = false;
+-        const here = [{ title: 'On This PC' }];
+-        const theirs = [{ title: 'From The Provider' }];
+-        let answer!: (items: never) => void;
+-        getFullEpg.mockImplementationOnce(
+-            () => new Promise((resolve) => (answer = resolve))
+-        );
+-        getProgramsForChannel.mockResolvedValueOnce(here as never);
+-        const meanwhile = jest.fn();
 -
--/**
-- * 5-DIRECT-IMAGE-AVANT-LE-MORCEAU-ENTIER-F5: a channel whose first piece stops
-- * halfway until `sendTheRest` is called. Five pieces of six seconds, said to be
-- * of seven at most: hls.js would start 21 s before the end, inside piece 1; the
-- * nearest start is that of piece 2.
-- */
--async function serveHalvedChannel() {
--    const pieces: string[] = [];
--    let sendTheRest = (): void => undefined;
--    const rest = new Promise<void>((resolve) => (sendTheRest = resolve));
--    const cors = {
--        'Access-Control-Allow-Origin': '*',
--        'Access-Control-Allow-Headers': '*',
--    };
--    const list = [
--        '#EXTM3U',
--        '#EXT-X-VERSION:3',
--        `#EXT-X-TARGETDURATION:${SEGMENT_SECONDS + 1}`,
--        '#EXT-X-MEDIA-SEQUENCE:0',
--        ...[0, 1, 2, 3, 4].flatMap((index) => [
--            '#EXT-X-DISCONTINUITY',
--            `#EXTINF:${SEGMENT_SECONDS}.0,`,
--            `segment-${index}.ts`,
--        ]),
--    ];
--    const server = createServer((request, response) => {
--        const name = (request.url ?? '').split('/').pop() ?? '';
--        if (request.method === 'OPTIONS') {
--            response.writeHead(204, cors).end();
--        } else if (name.endsWith('.m3u8')) {
--            response
--                .writeHead(200, {
--                    ...cors,
--                    'Content-Type': 'application/vnd.apple.mpegurl',
--                    'Cache-Control': 'no-store',
--                })
--                .end(`${list.join('\n')}\n`);
--        } else {
--            pieces.push(name);
--            const half = Math.ceil(segment.length / 2);
--            response.writeHead(200, {
--                ...cors,
--                'Content-Type': 'video/mp2t',
--                'Content-Length': segment.length,
+-        const result = TestBed.inject(XtreamFullEpgService).load(
+-            credentials,
+-            101,
+-            'synthetic.original',
+-            { meanwhile }
+-        );
+-        await new Promise((resolve) => setTimeout(resolve));
+-
+-        expect(getProgramsForChannel).toHaveBeenCalledWith('synthetic.mapped');
+-        expect(meanwhile).toHaveBeenCalledWith(here);
+-        expect(getFullEpg).toHaveBeenCalledWith(expect.anything(), 101, {
+-            suppressErrorLog: true,
+-        });
+-        answer(theirs as never);
+-        expect(await result).toBe(theirs);
+-    });
+-
+     it('does not start a schedule lookup if the consumer leaves before the mapping returns', async () => {
+         let finish!: (mapping: { epgChannelId: string }) => void;
+         getEpgMapping.mockImplementation(
+diff --git a/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.ts b/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.ts
+index afc9913e..6ae61a5d 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/xtream-full-epg.service.ts
+@@ -36,13 +36,10 @@ export class XtreamFullEpgService {
+         epgChannelId: string | null,
+         {
+             unpaced,
+-            meanwhile,
+             ...options
+         }: Pick<XtreamRequestOptions, 'signal' | 'sessionId'> & {
+             /** Called once read, when the provider was not asked. */
+             unpaced?: () => void;
+-            /** Given this PC's programmes, read before the provider answers. */
+-            meanwhile?: (programs: EpgItem[]) => void;
+         } = {}
+     ): Promise<EpgItem[]> {
+         options.signal?.throwIfAborted();
+@@ -64,7 +61,6 @@ export class XtreamFullEpgService {
+             epgChannelId,
+             preferUploaded,
+             signal: options.signal,
+-            meanwhile,
+             fetchProvider: () => {
+                 asked = true;
+                 return this.api.getFullEpg(credentials, streamId, {
+diff --git a/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.spec.ts
+index 30362ecf..872535e1 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.spec.ts
+@@ -147,88 +147,6 @@ describe('XtreamXmltvFallbackService', () => {
+         }
+     );
+ 
+-    describe('while the provider answers', () => {
+-        const here = {
+-            channel: 'sample.guide',
+-            start: '2026-05-07T08:00:00Z',
+-            stop: '2026-05-07T09:00:00Z',
+-            title: 'On This PC',
+-            desc: null,
+-            category: null,
+-        };
+-        const theirs = [{ title: 'From The Provider' }] as never;
+-        const settled = () => new Promise((resolve) => setTimeout(resolve));
+-
+-        function resolve(signal?: AbortSignal) {
+-            let answer!: (items: never) => void;
+-            const order: string[] = [];
+-            const meanwhile = jest.fn();
+-            const service = makeService();
+-            const read = bridge.getChannelPrograms.getMockImplementation();
+-            bridge.getChannelPrograms.mockImplementation((id) => {
+-                order.push('this PC');
+-                return read ? read(id) : Promise.resolve([here]);
 -            });
--            response.write(segment.subarray(0, half));
--            void rest.then(() => response.end(segment.subarray(half)));
+-            const result = service.resolveCurrentEpg({
+-                epgChannelId: 'sample.guide',
+-                preferUploaded: false,
+-                signal,
+-                meanwhile,
+-                fetchProvider: () => {
+-                    order.push('provider');
+-                    return new Promise((done) => (answer = done));
+-                },
+-            });
+-            return { answer, meanwhile, order, result };
+-        }
+-
+-        it('gives this PC’s programmes, read once and after the provider was asked', async () => {
+-            const { answer, meanwhile, order, result } = resolve();
+-            await settled();
+-            expect(meanwhile).toHaveBeenCalledTimes(1);
+-            expect(meanwhile.mock.calls[0][0]).toEqual([
+-                expect.objectContaining({ title: 'On This PC' }),
+-            ]);
+-
+-            answer([] as never);
+-            // Nothing there: the same read is the answer, not a second one.
+-            expect(await result).toBe(meanwhile.mock.calls[0][0]);
+-            expect(order).toEqual(['provider', 'this PC']);
+-        });
+-
+-        it('gives nothing once the provider answered, or the reader left', async () => {
+-            let found!: (programs: EpgProgram[]) => void;
+-            bridge.getChannelPrograms.mockImplementation(
+-                () => new Promise((done) => (found = done))
+-            );
+-            const { answer, meanwhile, result } = resolve();
+-            answer(theirs);
+-            expect(await result).toBe(theirs);
+-            found([here]);
+-            await settled();
+-            expect(meanwhile).not.toHaveBeenCalled();
+-
+-            const reader = new AbortController();
+-            const left = resolve(reader.signal);
+-            reader.abort();
+-            found([here]);
+-            await settled();
+-            expect(left.meanwhile).not.toHaveBeenCalled();
+-        });
+-
+-        it('leaves a failed read to the fallback', async () => {
+-            const failed = jest.spyOn(console, 'error').mockImplementation();
+-            bridge.getChannelPrograms.mockRejectedValue(new Error('locked'));
+-            const { answer, meanwhile, result } = resolve();
+-            await settled();
+-            answer(theirs);
+-            expect(await result).toBe(theirs);
+-            expect(meanwhile).not.toHaveBeenCalled();
+-            expect(failed).not.toHaveBeenCalled();
+-            failed.mockRestore();
+-        });
+-    });
+-
+     it('returns [] when window.electron bridge is unavailable', async () => {
+         delete (window as { electron?: unknown }).electron;
+         const service = makeService();
+diff --git a/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.ts b/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.ts
+index dc2ccf5f..f15d55e6 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/xtream-xmltv-fallback.service.ts
+@@ -166,45 +166,23 @@ export class XtreamXmltvFallbackService {
+      * `fetchProvider` so this service stays unaware of credentials. When
+      * `preferUploaded` is true and XMLTV has data, the provider is not
+      * called at all.
+-     *
+-     * `meanwhile` is given this PC's programmes while the provider, asked
+-     * first, has not answered yet: 1 ms here against about 100 there
+-     * (5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5). What is returned is unchanged.
+      */
+     async resolveCurrentEpg(args: {
+         epgChannelId: string | null | undefined;
+         preferUploaded: boolean;
+         fetchProvider: () => Promise<EpgItem[]>;
+         signal?: AbortSignal;
+-        meanwhile?: (programs: EpgItem[]) => void;
+     }): Promise<EpgItem[]> {
+         args.signal?.throwIfAborted();
+         const id = (args.epgChannelId ?? '').trim();
+ 
+         if (!id) return args.fetchProvider();
+-        // One read of this PC, shown in the meantime or as the fallback.
+-        let read: Promise<EpgItem[]> | undefined;
+         const readXmltv = () => {
+             args.signal?.throwIfAborted();
+-            return (read ??= this.getProgramsForChannel(id));
+-        };
+-        const { meanwhile } = args;
+-        const askProvider = () => {
+-            const asked = args.fetchProvider();
+-            if (!meanwhile) return asked;
+-            let answered = false;
+-            readXmltv().then(
+-                (programs) => {
+-                    if (!answered && programs.length && !args.signal?.aborted)
+-                        meanwhile(programs);
+-                },
+-                // The fallback reports it, if it ever comes to that.
+-                () => undefined
+-            );
+-            return asked.finally(() => (answered = true));
++            return this.getProgramsForChannel(id);
+         };
+ 
+-        const primary = args.preferUploaded ? readXmltv : askProvider;
++        const primary = args.preferUploaded ? readXmltv : args.fetchProvider;
+         const fallback = args.preferUploaded ? args.fetchProvider : readXmltv;
+ 
+         try {
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.spec.ts
+index af06c524..deb6ecf2 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.spec.ts
+@@ -88,8 +88,7 @@ function configureStore(setup: TestStoreSetup) {
+                 useValue: {
+                     // XMLTV exists only on the desktop; the portal transport
+                     // exists in both runtimes unless a test removes it.
+-                    supportsEpgProgramLookup:
+-                        (setup.appEnvironment ?? 'electron') !== 'pwa',
++                    supportsEpg: (setup.appEnvironment ?? 'electron') !== 'pwa',
+                     supportsProviderEpg: setup.providerEpg ?? true,
+                 },
+             },
+@@ -239,70 +238,6 @@ describe('withEpg', () => {
+         expect(store.epgItems()).toEqual(xmltvPrograms);
+     });
+ 
+-    // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: 104 ms at the provider, 1 ms here.
+-    describe('while the provider answers', () => {
+-        const now = Math.floor(Date.now() / 1000);
+-        const here = [buildProgram('On This PC', now - 600, now + 600)];
+-        const settled = () => new Promise((resolve) => setTimeout(resolve));
+-
+-        function open(onThisPc: EpgItem[], epgOffsetMinutes = 0) {
+-            const setup = configureStore({
+-                selectedItem: { xtream_id: 101, epg_channel_id: 'rtl.de' },
+-                epgOffsetMinutes,
+-            });
+-            let answer!: (items: EpgItem[]) => void;
+-            setup.xtreamApiService.getFullEpg.mockImplementation(
+-                () => new Promise((resolve) => (answer = resolve))
+-            );
+-            setup.fallbackService.getProgramsForChannel.mockResolvedValue(
+-                onThisPc
+-            );
+-            const loaded = setup.store.loadEpg();
+-            return { ...setup, loaded, answer };
+-        }
+-
+-        it('shows the guide of this PC, then the provider’s in its place', async () => {
+-            const { store, loaded, answer } = open(here);
+-            expect(store.isLoadingEpg()).toBe(true);
+-            await settled();
+-            expect(store.epgItems()).toBe(here);
+-            expect(store.isLoadingEpg()).toBe(false);
+-
+-            const theirs = [buildProgram('Provider Show', now - 60, now + 60)];
+-            answer(theirs);
+-            expect(await loaded).toBe(theirs);
+-            expect(store.epgItems()).toBe(theirs);
+-        });
+-
+-        it('keeps the guide of this PC, read once, when the provider has none', async () => {
+-            const { store, loaded, answer, fallbackService } = open(here);
+-            await settled();
+-            answer([]);
+-            expect(await loaded).toBe(here);
+-            expect(store.epgItems()).toBe(here);
+-            expect(fallbackService.getProgramsForChannel).toHaveBeenCalledTimes(
+-                1
+-            );
+-        });
+-
+-        it('waits for the provider when this PC has nothing on air, in the provider’s clock', async () => {
+-            // On air by this PC's clock, over for a guide an hour ahead.
+-            const { store, loaded, answer } = open(here, 60);
+-            await settled();
+-            expect(store.epgItems()).toEqual([]);
+-            expect(store.isLoadingEpg()).toBe(true);
+-            answer([]);
+-            await loaded;
+-        });
+-
+-        it('never shows the guide of a channel already left', async () => {
+-            const { store } = open(here);
+-            store.clearEpg();
+-            await settled();
+-            expect(store.epgItems()).toEqual([]);
+-        });
+-    });
+-
+     it('returns empty when Xtream is empty and epg_channel_id is missing', async () => {
+         const { store, xtreamApiService, fallbackService } = configureStore({
+             selectedItem: { xtream_id: 101, epg_channel_id: null },
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.ts
+index cb2cb983..deb588bd 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-epg.feature.ts
+@@ -192,21 +192,6 @@ export function withEpg() {
+ 
+                     patchState(store, { epgItems: [], isLoadingEpg: true });
+ 
+-                    // This PC's guide until the provider's comes, which has
+-                    // the last word. Only with a programme on air: an old
+-                    // import would open the channel on an empty day.
+-                    const showMeanwhile = (epgItems: EpgItem[]): void => {
+-                        const now = epgProviderClockMs(
+-                            Date.now(),
+-                            settingsStore.resolvedEpgOffsetMinutes()
+-                        );
+-                        if (isCurrent() && findCurrentEpgItem(epgItems, now))
+-                            patchState(store, {
+-                                epgItems,
+-                                isLoadingEpg: false,
+-                            });
+-                    };
+-
+                     try {
+                         const guideItems =
+                             readGuide && signal
+@@ -221,10 +206,7 @@ export function withEpg() {
+                                     id: storeAny.currentPlaylist?.()?.id,
+                                 },
+                                 xtreamId,
+-                                selectedItem?.epg_channel_id ?? null,
+-                                runtime.supportsEpgProgramLookup
+-                                    ? { meanwhile: showMeanwhile }
+-                                    : {}
++                                selectedItem?.epg_channel_id ?? null
+                             ));
+ 
+                         if (!isCurrent()) return [];
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.spec.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.spec.ts
+index 8711744a..4e4c612d 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.spec.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.spec.ts
+@@ -103,46 +103,6 @@ describe('EpgListScrollController (channel-select auto-scroll)', () => {
+         expect(scrollSpy).toHaveBeenCalledTimes(1);
+     });
+ 
+-    // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: the guide of this PC first, then the
+-    // provider's, in the same list.
+-    it('comes back to the now row for another guide of the same channel only where it left the list', () => {
+-        const list = { scrollTop: 0 } as HTMLElement;
+-        jest.spyOn(controller['deps'], 'list').mockReturnValue(list);
+-        scrollSpy.mockImplementation(() => (list.scrollTop = 300));
+-        const guide = (rows: number, today = true, key = 'one') =>
+-            controller.maybeAutoScroll(
+-                list,
+-                Array.from({ length: rows }, () => programAt(0, 120)),
+-                today,
+-                'ch',
+-                key
+-            );
+-        guide(1);
+-        list.scrollTop = 300;
+-        guide(2);
+-        expect(scrollSpy).toHaveBeenCalledTimes(2);
+-
+-        // Moved by hand, or on another day: it stays there.
+-        list.scrollTop = 120;
+-        guide(3);
+-        list.scrollTop = 300;
+-        guide(4, false);
+-        expect(scrollSpy).toHaveBeenCalledTimes(2);
+-        expect(commitToday).not.toHaveBeenCalled();
+-
+-        // The same channel read again, in a new list: its day is kept too.
+-        controller.maybeAutoScroll(
+-            {} as HTMLElement,
+-            [programAt(0, 60)],
+-            false,
+-            'ch',
+-            'one'
+-        );
+-        expect(commitToday).not.toHaveBeenCalled();
+-        guide(6, false, 'two');
+-        expect(commitToday).toHaveBeenCalledTimes(1);
+-    });
+-
+     it('leaves day navigation alone while the set is unchanged', () => {
+         // Same channel, user steps to yesterday: same set key → no snap back.
+         const list = {} as HTMLElement;
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.ts
+index cdeca190..44effc6c 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-scroll.controller.ts
+@@ -26,9 +26,6 @@ export interface EpgListScrollDeps {
+ export class EpgListScrollController {
+     private autoScrollKey: string | null = null;
+     private lastList: HTMLElement | null = null;
+-    private lastChannelKey: string | null = null;
+-    /** Where the last focus left the list; null once it glides elsewhere. */
+-    private placedTop: number | null = null;
+ 
+     constructor(private readonly deps: EpgListScrollDeps) {}
+ 
+@@ -45,18 +42,12 @@ export class EpgListScrollController {
+      * When a NEW programme set arrives while the user is parked on another day
+      * (a channel switch), commit today first — otherwise the new channel opens
+      * on the stale day, possibly with nothing to show (timeline parity).
+-     *
+-     * `channelKey` names the channel, when the host can: another set for the
+-     * same one is its provider's guide taking over from this PC's
+-     * (5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5). A list the user moved stays
+-     * where it is, and a day they chose stays too.
+      */
+     maybeAutoScroll(
+         list: HTMLElement | undefined,
+         programs: readonly EpgProgram[],
+         today: boolean,
+-        channel: string,
+-        channelKey: string | null = null
++        channel: string
+     ): void {
+         const setKey = programsFocusKey(programs);
+         if (!setKey) {
+@@ -69,8 +60,6 @@ export class EpgListScrollController {
+             }
+             if (list !== this.lastList) {
+                 this.lastList = list;
+-                // Another copy of the channel can carry the same programmes.
+-                this.lastChannelKey = channelKey;
+                 this.focusNowAfterRender();
+             } else {
+                 // No scroll — but keep the now-strip honest: layout can change
+@@ -80,18 +69,6 @@ export class EpgListScrollController {
+             }
+             return;
+         }
+-        const sameChannel = !!channelKey && channelKey === this.lastChannelKey;
+-        if (sameChannel && list && list === this.lastList) {
+-            this.autoScrollKey = key;
+-            if (today && list.scrollTop === this.placedTop) {
+-                // Untouched: back on the on-air row, however many rows the
+-                // other guide has above it.
+-                this.focusNowAfterRender();
+-            } else {
+-                this.deps.afterRender(() => this.updateNowStrip());
+-            }
+-            return;
+-        }
+         // New programme set. Only take over when today actually has
+         // programmes; otherwise leave the user's day navigation alone (and
+         // don't store the key, so a later fuller load retries).
+@@ -100,8 +77,7 @@ export class EpgListScrollController {
+         }
+         this.autoScrollKey = key;
+         this.lastList = list ?? null;
+-        this.lastChannelKey = channelKey;
+-        if (!today && !sameChannel) {
++        if (!today) {
+             this.deps.commitToday();
+         }
+         this.focusNowAfterRender();
+@@ -141,9 +117,6 @@ export class EpgListScrollController {
+     focusNowAfterRender(animate = false): void {
+         this.deps.afterRender(() => {
+             this.scrollNowIntoView(animate);
+-            this.placedTop = animate
+-                ? null
+-                : (this.deps.list()?.scrollTop ?? null);
+             this.updateNowStrip();
+         });
+     }
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.html b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.html
+index f56a17b2..58e7d213 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.html
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.html
+@@ -205,7 +205,7 @@
+                             </span>
+                         </button>
+                     }
+-                    <div #list class="g-list">
++                    <div #list class="g-list" (scroll)="onListScroll()">
+                         @for (row of rows(); track row.key) {
+                             <app-epg-list-view-row
+                                 [row]="row"
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.spec.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.spec.ts
+index 7c9ced88..60d26077 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.spec.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.spec.ts
+@@ -1,4 +1,4 @@
+-import { afterEveryRender, Component, Injector, signal } from '@angular/core';
++import { Component, signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { MatDialog } from '@angular/material/dialog';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+@@ -171,82 +171,6 @@ describe('EpgListViewComponent', () => {
+         }
+     });
+ 
+-    // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: this PC's guide, then the provider's.
+-    it('keeps the day chosen when another guide comes for the same channel', () => {
+-        const guide = (title: string) => [
+-            programAt(-1, 120, title),
+-            programAt(1440, 60, `${title} tomorrow`),
+-        ];
+-        setInputs({ programs: guide('A'), archiveContextKey: 'one' });
+-        fixture.detectChanges();
+-        component.stepDay('next');
+-        fixture.detectChanges();
+-
+-        setInputs({ programs: [...guide('B'), programAt(1500, 60)] });
+-        fixture.detectChanges();
+-        expect(component.isViewToday()).toBe(false);
+-
+-        setInputs({ programs: guide('C'), archiveContextKey: 'two' });
+-        fixture.detectChanges();
+-        expect(component.isViewToday()).toBe(true);
+-    });
+-
+-    // 5-GUIDE-DEFILE-SANS-REVERIFIER-F7: heard in the template, each step of
+-    // the scroll checked the guide and every component above it.
+-    it('checks nothing while its list scrolls, until the strip changes', async () => {
+-        let rowTop = 0;
+-        jest.spyOn(
+-            Element.prototype,
+-            'getBoundingClientRect'
+-        ).mockImplementation(function (this: Element) {
+-            const top = this.matches('.g-row') ? rowTop : 0;
+-            const height = this.matches('.g-row') ? 60 : 400;
+-            return { top, bottom: top + height, height } as DOMRect;
+-        });
+-        jest.spyOn(
+-            HTMLElement.prototype,
+-            'clientHeight',
+-            'get'
+-        ).mockReturnValue(400);
+-        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(
+-            2000
+-        );
+-        try {
+-            setInputs({ programs: [programAt(-1, 120, 'Now')] });
+-            fixture.detectChanges();
+-            await fixture.whenStable();
+-            let checks = 0;
+-            afterEveryRender(() => checks++, {
+-                injector: TestBed.inject(Injector),
+-            });
+-            const settle = () =>
+-                new Promise((resolve) => setTimeout(resolve, 30));
+-            const scrollTo = async (top: number) => {
+-                rowTop = top;
+-                fixture.nativeElement
+-                    .querySelector('.g-list')
+-                    .dispatchEvent(new Event('scroll'));
+-                await settle();
+-            };
+-            // The counter asks for a first check itself.
+-            await settle();
+-            checks = 0;
+-
+-            await scrollTo(-10);
+-            await scrollTo(-20);
+-            expect(checks).toBe(0);
+-
+-            await scrollTo(-200);
+-            expect(component.nowStripVisible()).toBe(true);
+-            expect(
+-                fixture.nativeElement.querySelector('.ns-jump')
+-            ).toBeTruthy();
+-            expect(checks).toBeGreaterThan(0);
+-        } finally {
+-            jest.restoreAllMocks();
 -        }
 -    });
--    await new Promise<void>((resolve) =>
--        server.listen(0, '127.0.0.1', resolve)
--    );
--    const { port } = server.address() as AddressInfo;
--    return {
--        pieces,
--        sendTheRest: () => sendTheRest(),
--        url: `http://127.0.0.1:${port}/live.m3u8`,
--        close: () => {
--            server.closeAllConnections();
--            server.close();
--        },
--    };
--}
 -
--test('@web a channel shows its first picture before its first piece is all there, then plays on (5-DIRECT-IMAGE-AVANT-LE-MORCEAU-ENTIER-F5)', async ({
--    page,
--}) => {
--    test.setTimeout(120_000);
--    const channel = await serveHalvedChannel();
--    try {
--        const video = await startChannel(page, channel.url);
--        // Half a piece came, nothing more will: its pictures play already,
--        // from where the channel starts.
--        await expect
--            .poll(() => currentTime(video), { timeout: 30_000 })
--            .toBeGreaterThan(2 * SEGMENT_SECONDS + 0.5);
--        expect(
--            await video.evaluate(
--                (v: HTMLVideoElement) =>
--                    v.getVideoPlaybackQuality().totalVideoFrames
+     it('shows the loading state regardless of programmes', () => {
+         setInputs({ programs: [programAt(0, 60)], loading: true });
+         expect(component.renderState()).toBe('loading');
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.ts
+index 793303fb..75211941 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.component.ts
+@@ -236,7 +236,6 @@ export class EpgListViewComponent {
+             programs: () => this.programs(),
+             isViewToday: () => this.isViewToday(),
+             channelName: () => this.channelName(),
+-            channelKey: () => this.archiveContextKey(),
+             scroll: this.scroll,
+         });
+     }
+@@ -330,6 +329,10 @@ export class EpgListViewComponent {
+             });
+     }
+ 
++    onListScroll(): void {
++        this.scroll.updateNowStrip();
++    }
++
+     private commitDay(dayKey: string): void {
+         if (dayKey === this.viewDayKey()) {
+             return;
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
+index 41770068..900ffd22 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
+@@ -1,6 +1,5 @@
+ import { effect, untracked, WritableSignal } from '@angular/core';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+-import { epgListen } from '../epg-listen';
+ import { EpgListScrollController } from './epg-list-scroll.controller';
+ import { EpgListRow } from './epg-list-view.utils';
+ 
+@@ -12,8 +11,6 @@ export interface EpgListViewEffectsContext {
+     readonly programs: () => readonly EpgProgram[];
+     readonly isViewToday: () => boolean;
+     readonly channelName: () => string;
+-    /** The channel whose guide is shown, when the host names it. */
+-    readonly channelKey: () => string | null;
+     readonly scroll: EpgListScrollController;
+ }
+ 
+@@ -49,13 +46,7 @@ export function registerEpgListViewEffects(
+         const today = ctx.isViewToday();
+         const channel = ctx.channelName();
+         untracked(() =>
+-            ctx.scroll.maybeAutoScroll(
+-                list,
+-                programs,
+-                today,
+-                channel,
+-                ctx.channelKey()
 -            )
--        ).toBeGreaterThan(0);
--        expect(channel.pieces).toEqual(['segment-2.ts']);
--
--        // The rest of it, then the next piece: no jump back, no piece asked
--        // again, no failure panel.
--        channel.sendTheRest();
--        await expect
--            .poll(() => currentTime(video), { timeout: 30_000 })
--            .toBeGreaterThan(3 * SEGMENT_SECONDS + 1);
--        expect(channel.pieces.slice(0, 2)).toEqual([
--            'segment-2.ts',
--            'segment-3.ts',
--        ]);
--        expect(await counters(page)).toMatchObject({
--            failurePanelSeen: false,
--            emptied: 0,
--        });
--    } finally {
--        channel.close();
--    }
--});
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-index dd766672..ec25d2a1 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-@@ -1,9 +1,5 @@
- import Hls, { type ErrorData, type ManifestParsedData } from 'hls.js';
- import { HlsFatalRecovery } from '../web-video-support/hls-fatal-recovery';
--import {
--    HLS_LIVE_FIRST_PIECE,
--    showFirstPieceAsItComes,
--} from '../web-video-support/hls-live-first-piece';
- import { HLS_LIVE_HELD } from '../web-video-support/hls-live-held';
- import type { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
- import { PausedCut } from '../web-video-support/paused-cut';
-@@ -38,9 +34,8 @@ export class HtmlVideoHls {
-      * media attachment and loading.
-      */
-     start(url: string, beforeLoad: (hls: Hls) => void): void {
--        const isLive = this.config.isLive();
-         const hls = this.handover.start(
--            isLive ? { ...HLS_LIVE_HELD, ...HLS_LIVE_FIRST_PIECE } : {}
-+            this.config.isLive() ? HLS_LIVE_HELD : {}
++            ctx.scroll.maybeAutoScroll(list, programs, today, channel)
          );
-         this.player = hls;
-         this.recovery = new HlsFatalRecovery(hls, {
-@@ -61,7 +56,6 @@ export class HtmlVideoHls {
-             this.handleError(url, data);
-         });
-         hls.attachMedia(this.config.video());
--        if (isLive) showFirstPieceAsItComes(hls, this.config.video());
-         beforeLoad(hls);
-         hls.loadSource(url);
-         this.config.play();
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-index 9f6b2191..edb03809 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-@@ -441,154 +441,6 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
-         });
      });
  
--    describe('the first piece of a channel', () => {
--        const start = (isLive = true) => {
--            const { fixture } = renderSharedControls(
--                HtmlVideoPlayerComponent,
--                fixtures,
--                { channel: TEST_CHANNEL, isLive }
--            );
--            const video: HTMLVideoElement =
--                fixture.nativeElement.querySelector('video');
--            const held: [number, number][] = [];
--            Object.defineProperties(video, {
--                buffered: {
--                    get: () => ({
--                        length: held.length,
--                        start: (range: number) => held[range][0],
--                        end: (range: number) => held[range][1],
--                    }),
--                },
--                currentTime: { value: 0, writable: true },
--            });
--            return { hls: hlsInstances[hlsInstances.length - 1], video, held };
--        };
--        const loaded = (sn: number | 'initSegment', type = 'main') => ({
--            frag: { sn, type },
--        });
--        /** The list of a channel, hls.js at `place` in it. */
--        const listed = (
--            hls: MockHls,
--            place: number,
--            details: { edge: number; targetduration: number; starts: number[] },
--            kind: object = {}
--        ) => {
--            hls.liveSyncPosition = place;
--            hls.targetLatency = details.edge - place;
--            const list = {
--                details: {
--                    ...details,
--                    live: true,
--                    partList: null,
--                    holdBack: 0,
--                    fragments: details.starts.map((start) => ({ start })),
--                    ...kind,
--                },
--            };
--            hls.emit(MockHls.Events.LEVEL_UPDATED, list);
--            return list;
--        };
+@@ -63,8 +54,6 @@ export function registerEpgListViewEffects(
+         const list = ctx.list();
+         if (list) {
+             onCleanup(ctx.scroll.observeReturn(list));
+-            const onScroll = () => ctx.scroll.updateNowStrip();
+-            onCleanup(epgListen(list, 'scroll', onScroll));
+         }
+     });
+ }
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.spec.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.spec.ts
+index 20c2b43e..7d7f68f0 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.spec.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.spec.ts
+@@ -188,12 +188,8 @@ describe('TimelineScrollController', () => {
+         let scrollSpy: jest.SpyInstance;
+         let commitDaySpy: jest.Mock;
+         let dateNowSpy: jest.SpyInstance;
+-        let channelKey: string | null;
+-        let viewDay: string;
+ 
+         beforeEach(() => {
+-            channelKey = null;
+-            viewDay = 'today';
+             programs = [];
+             const nowMs = Date.now();
+             dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+@@ -209,9 +205,8 @@ describe('TimelineScrollController', () => {
+                         nowMs
+                     ),
+                 nowMs: () => nowMs,
+-                viewDayKey: () => viewDay,
++                viewDayKey: () => 'today',
+                 commitDay: commitDaySpy,
+-                channelKey: () => channelKey,
+                 hasProgramsForDay: (dayKey) =>
+                     hasProgramsForDateKey(programs, dayKey),
+                 afterRender: (run) => run(),
+@@ -267,76 +262,6 @@ describe('TimelineScrollController', () => {
+             expect(scrollSpy).toHaveBeenCalledTimes(2);
+         });
+ 
+-        // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: the guide of this PC first, then
+-        // the provider's, in the same ribbon.
+-        describe('another guide for the same channel', () => {
+-            const onThisPc = () => [programAt(0, 120, 'Now')];
+-            const atProvider = () => [
+-                programAt(-2 * 1440, 60),
+-                programAt(0, 120, 'Now'),
+-            ];
+-            const startOf = (p: EpgProgram[]) =>
+-                buildTimelineAxis(p, Date.now()).startMs / TIMELINE_MINUTE_MS;
 -
--        it('shows from its first bytes, where the channel starts, once', () => {
--            const { hls, video, held } = start();
--            // The picture came, not its sound yet: nothing can play.
--            hls.emit(MockHls.Events.BUFFER_APPENDED);
--            expect(video.currentTime).toBe(0);
+-            it('keeps the hour in view, wherever its track starts', () => {
+-                const scrollTo = jest.fn();
+-                const scroller = {
+-                    scrollLeft: 500,
+-                    scrollTo,
+-                } as unknown as HTMLElement;
+-                channelKey = 'one';
+-                focus(scroller, onThisPc());
+-                viewDay = 'tomorrow';
 -
--            held.push([12, 12.4]);
--            hls.emit(MockHls.Events.BUFFER_APPENDED);
--            expect(video.currentTime).toBe(12);
--
--            // He goes back in what is held: nothing moves him again.
--            video.currentTime = 11;
--            hls.emit(MockHls.Events.BUFFER_APPENDED);
--            expect(video.currentTime).toBe(11);
--        });
--
--        // Six channels of Hugo's, 23 Dec 2026: pieces of 8 to 17 s.
--        it.each([
--            ['0.9 s back', 9, [0, 8.1, 24.8, 33.1, 41.4, 49.7], 60, 17, 8.1],
--            ['3.1 s ahead', 26.5, [0, 9.6, 19.2, 29.6, 40.3], 59.5, 11, 29.6],
--            ['its only one', -0.5, [0], 11.5, 12, 0],
--            ['never too near the end', 25, [0, 40], 55, 10, 0],
--        ])(
--            'starts on the nearest piece (%s)',
--            (_, place, starts, edge, targetduration, nearest) => {
--                const { hls } = start();
--                const list = listed(hls, place, {
--                    edge,
--                    targetduration,
--                    starts,
+-                focus(scroller, atProvider());
+-                expect(scrollTo).toHaveBeenCalledTimes(1);
+-                expect(scrollTo).toHaveBeenCalledWith({
+-                    left: 500 + startOf(onThisPc()) - startOf(atProvider()),
+-                    behavior: 'auto',
 -                });
--                expect(edge - Number(hls.targetLatency)).toBeCloseTo(nearest);
+-                // The same start: nothing to follow.
+-                focus(scroller, [...atProvider(), programAt(120, 60)]);
+-                expect(scrollTo).toHaveBeenCalledTimes(1);
+-                expect(scrollSpy).toHaveBeenCalledTimes(1);
+-                expect(commitDaySpy).toHaveBeenCalledTimes(1);
 -
--                // Once: the list comes again every few seconds.
--                hls.targetLatency = 1;
--                hls.emit(MockHls.Events.LEVEL_UPDATED, list);
--                expect(hls.targetLatency).toBe(1);
+-                channelKey = 'two';
+-                focus(scroller, onThisPc());
+-                expect(scrollSpy).toHaveBeenCalledTimes(2);
+-                expect(commitDaySpy).toHaveBeenCalledTimes(2);
+-            });
+-
+-            it('keeps the day chosen when its guide is read again', () => {
+-                channelKey = 'one';
+-                focus({} as HTMLElement, atProvider());
+-                viewDay = '2099-01-02';
+-                focus({} as HTMLElement, onThisPc());
+-                expect(scrollSpy).toHaveBeenCalledTimes(2);
+-                expect(commitDaySpy).toHaveBeenCalledTimes(1);
+-
+-                // Left on the day it opened on: today again, now again.
+-                viewDay = getTodayEpgDateKey();
+-                focus({} as HTMLElement, atProvider());
+-                expect(commitDaySpy).toHaveBeenCalledTimes(2);
+-            });
+-
+-            it('knows a copy of the channel by its own name, its programmes the same', () => {
+-                channelKey = 'HD';
+-                focus({} as HTMLElement, onThisPc());
+-                channelKey = '4K';
+-                const scroller = {
+-                    scrollLeft: 0,
+-                    scrollTo: jest.fn(),
+-                } as unknown as HTMLElement;
+-                focus(scroller, onThisPc());
+-                expect(scrollSpy).toHaveBeenCalledTimes(2);
+-
+-                focus(scroller, atProvider());
+-                expect(scrollSpy).toHaveBeenCalledTimes(2);
+-                expect(scroller.scrollTo).toHaveBeenCalledTimes(1);
+-            });
+-        });
+-
+         it('does not focus or snap to today when today has no programmes', () => {
+             // Programmes only three days out → today is empty; auto-focus must
+             // leave the user's day navigation alone instead of forcing today —
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.ts
+index 119aaa63..fcb935a6 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-scroll.controller.ts
+@@ -1,4 +1,3 @@
+-import { computed, untracked } from '@angular/core';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { isSameDay } from 'date-fns';
+ import { getTodayEpgDateKey, parseEpgDateKey } from '../epg-date';
+@@ -19,8 +18,6 @@ export interface TimelineScrollContext {
+     readonly nowMs: () => number;
+     readonly viewDayKey: () => string;
+     readonly commitDay: (dayKey: string) => void;
+-    /** The channel whose guide is shown, when the host names it. */
+-    readonly channelKey?: () => string | null;
+     /** Whether the given day-key has any programme in the loaded window. */
+     readonly hasProgramsForDay: (dayKey: string) => boolean;
+     /** Run once the render under way is done, before its paint. */
+@@ -64,13 +61,6 @@ export class TimelineScrollController {
+     private scrollFrame = 0;
+     private lastFocusKey: string | null = null;
+     private lastScroller: HTMLElement | null = null;
+-    private lastChannelKey: string | null = null;
+-    /** The day the last channel opened on: today, then. */
+-    private openedDayKey: string | null = null;
+-    /** Where the track started when the ribbon was last looked at. */
+-    private axisStartMs = 0;
+-    /** A number: the 30s "now" tick, which rebuilds the axis, leaves it as is. */
+-    private readonly axisStart = computed(() => this.ctx.axis().startMs);
+ 
+     constructor(private readonly ctx: TimelineScrollContext) {}
+ 
+@@ -155,17 +145,6 @@ export class TimelineScrollController {
+         });
+     }
+ 
+-    /**
+-     * The body of the host's auto-focus effect. Tracked deps are only the
+-     * ribbon, the programmes and the start of the track; the rest runs untracked
+-     * so 30s "now" ticks and zoom changes never re-trigger a jump.
+-     */
+-    followPrograms(programs: readonly EpgProgram[]): void {
+-        const scroller = this.ctx.ribbon();
+-        this.axisStart();
+-        untracked(() => this.maybeAutoFocus(scroller, programs));
+-    }
+-
+     /**
+      * Centre the current programme when a channel's EPG (re)loads or the ribbon
+      * (re)mounts. Deduped by programme-set identity so the 30s "now" tick, zoom
+@@ -180,11 +159,6 @@ export class TimelineScrollController {
+         if (!scroller || !key) {
+             return;
+         }
+-        const { startMs } = this.ctx.axis();
+-        const movedMin = (this.axisStartMs - startMs) / TIMELINE_MINUTE_MS;
+-        this.axisStartMs = startMs;
+-        const channelKey = this.ctx.channelKey?.() ?? null;
+-        const remounted = scroller !== this.lastScroller;
+         if (key === this.lastFocusKey) {
+             // Same channel already focused. A *new* scroller element means the
+             // ribbon was unmounted then remounted (e.g. the inline panel was
+@@ -193,28 +167,9 @@ export class TimelineScrollController {
+             // lands back on their programme rather than the far-left of the
+             // guide. The same element (data re-emit / now-tick) is left alone so
+             // we never yank the viewport out from under the user.
+-            if (remounted) {
++            if (scroller !== this.lastScroller) {
+                 this.lastScroller = scroller;
+-                // Another copy of the channel can carry the same programmes.
+-                this.lastChannelKey = channelKey;
+-                this.restorePosition();
 -            }
+-            return;
+-        }
+-        // The same channel, its provider's guide taking over from this PC's
+-        // (5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5): the ribbon keeps the hour it
+-        // shows, and one just mounted the day chosen on that channel.
+-        if (
+-            channelKey &&
+-            channelKey === this.lastChannelKey &&
+-            (!remounted || this.ctx.viewDayKey() !== this.openedDayKey)
+-        ) {
+-            this.lastFocusKey = key;
+-            this.lastScroller = scroller;
+-            if (remounted) {
+                 this.restorePosition();
+-            } else if (movedMin) {
+-                this.shiftBy(scroller, movedMin);
+             }
+             return;
+         }
+@@ -229,24 +184,11 @@ export class TimelineScrollController {
+         }
+         this.lastFocusKey = key;
+         this.lastScroller = scroller;
+-        this.lastChannelKey = channelKey;
+-        this.openedDayKey = todayKey;
+         this.ctx.commitDay(todayKey);
+         // Instant: land already centred, no annoying scroll animation.
+         this.focusCurrentProgram(false);
+     }
+ 
+-    /**
+-     * Follow a track whose start moved, once it is drawn: read before, as the
+-     * browser cuts a scroll past the end of a shorter track.
+-     */
+-    private shiftBy(scroller: HTMLElement, minutes: number): void {
+-        const left = scroller.scrollLeft + minutes * this.ctx.scale();
+-        this.ctx.afterRender(() =>
+-            scroller.scrollTo({ left: Math.max(0, left), behavior: 'auto' })
 -        );
+-    }
 -
--        it.each([
--            ['a low latency channel', { partList: [{}] }],
--            ['a list that ends', { live: false }],
--        ])('changes nothing to where %s starts', (_, kind) => {
--            const { hls } = start();
--            const details = { edge: 60, targetduration: 10, starts: [0, 30] };
--            listed(hls, 59, details, kind);
--            expect(hls.targetLatency).toBe(1);
+     /**
+      * Re-centre the ribbon when its page, kept aside by the mini-player, comes
+      * back (3R-DIRECT-RETOUR-BANDE-GUIDE-VIDE-F4): the same element, its
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.spec.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.spec.ts
+index ef01aa02..2cb66ef2 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.spec.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.spec.ts
+@@ -1,4 +1,3 @@
+-import { afterEveryRender, Injector } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { MatDialog } from '@angular/material/dialog';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+@@ -286,47 +285,17 @@ describe('EpgTimelineComponent ribbon windowing', () => {
+         expect(nowTitle.textContent?.trim()).toBe('Slot 96');
+     });
+ 
+-    it('renders the blocks of a range the user scrolls to, and follows its day', () => {
++    it('renders the blocks of a range the user scrolls to', () => {
+         render(mockSchedule());
+-        const today = component.viewDayKey();
+ 
+         scrollRibbonTo(blockLeftPx('Slot 230') - ribbonWidth / 2);
+ 
+-        expect(component.viewDayKey() > today).toBe(true);
+         const titles = renderedTitles();
+         expect(titles).toContain('Slot 230');
+         expect(titles).toContain('Slot 239');
+         expect(titles).not.toContain('Slot 96');
+     });
+ 
+-    // 5-GUIDE-DEFILE-SANS-REVERIFIER-F7: heard in the template, each step of
+-    // the scroll, or of the wheel, checked every component above the ribbon.
+-    it('checks nothing while the ribbon scrolls inside its window', async () => {
+-        render(mockSchedule());
+-        await fixture.whenStable();
+-        let checks = 0;
+-        afterEveryRender(() => checks++, {
+-            injector: TestBed.inject(Injector),
 -        });
+-        const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+-        // The counter asks for a first check itself.
+-        await settle();
+-        checks = 0;
 -
--        it('is the only one cut up as it comes', () => {
--            const { hls } = start();
--            const firstPiece = {
--                progressive: true,
--                startOnSegmentBoundary: true,
--            };
--            expect(hls.config).toMatchObject(firstPiece);
+-        ribbon().scrollLeft += 1;
+-        ribbon().dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+-        ribbon().dispatchEvent(new Event('scroll'));
+-        frames.splice(0).forEach((callback) => callback(0));
+-        await settle();
+-        expect(checks).toBe(0);
 -
--            hls.emit(MockHls.Events.FRAG_LOADED, loaded('initSegment'));
--            hls.emit(MockHls.Events.FRAG_LOADED, loaded(4, 'audio'));
--            expect(hls.config).toMatchObject(firstPiece);
--
--            hls.emit(MockHls.Events.FRAG_LOADED, loaded(4));
--            expect(hls.config).toMatchObject({
--                progressive: false,
--                loader: MockHls.DefaultConfig.loader,
--            });
--        });
--
--        it.each([
--            ['three pieces, its default', 0, undefined],
--            ['what its list asks for', 40, 40],
--        ])('comes back after a cut at %s', (_, holdBack, delay) => {
--            const { hls } = start();
--            const details = { edge: 60, targetduration: 10, starts: [0, 24] };
--            listed(hls, 20, details, { holdBack });
--            // What hls.js does of `targetLatency`.
--            const started = { startOnSegmentBoundary: true };
--            Object.assign(hls.config as object, { liveSyncDuration: 36 });
--            hls.emit(MockHls.Events.FRAG_BUFFERED);
--            expect(hls.config).toMatchObject(started);
--
--            hls.hasEnoughToStart = true;
--            hls.emit(MockHls.Events.FRAG_BUFFERED);
--            expect(hls.config).toMatchObject({
--                startOnSegmentBoundary: false,
--                liveSyncDuration: delay,
--            });
--        });
--
--        it('is for a channel, not for a film', () => {
--            const { hls, video, held } = start(false);
--            held.push([12, 12.4]);
--            hls.emit(MockHls.Events.BUFFER_APPENDED);
--
--            expect(hls.config).not.toHaveProperty('progressive');
--            expect(video.currentTime).toBe(0);
--        });
+-        ribbon().scrollLeft += ribbonWidth;
+-        ribbon().dispatchEvent(new Event('scroll'));
+-        frames.splice(0).forEach((callback) => callback(0));
+-        await settle();
+-        expect(checks).toBeGreaterThan(0);
 -    });
 -
-     it('destroys the bridge before HLS and detaches the adapter once', () => {
-         const { component, adapter } = renderSharedControls(
-             HtmlVideoPlayerComponent,
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
-index b8cf8c3e..9306fc0f 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
-@@ -56,11 +56,7 @@ export class MockHls {
-         MANIFEST_LOADING: 'manifestLoading',
-         FRAG_BUFFERED: 'hlsFragBuffered',
-         FRAG_PARSED: 'hlsFragParsed',
--        FRAG_LOADED: 'hlsFragLoaded',
--        BUFFER_APPENDED: 'hlsBufferAppended',
--        LEVEL_UPDATED: 'hlsLevelUpdated',
-     };
--    static readonly DefaultConfig = { loader: class UsualLoader {} };
-     static readonly isSupported = jest.fn(() => true);
+     /** Render items overlapping the ribbon's px range at the current scale. */
+     function itemsIn(leftPx: number, widthPx: number): string[] {
+         return component
+@@ -347,7 +316,7 @@ describe('EpgTimelineComponent ribbon windowing', () => {
+         const left = ribbon().scrollLeft;
+         // Zoom in to the maximum around the right edge of the ribbon.
+         const anchorPx = ribbonWidth - 20;
+-        ribbon().dispatchEvent(
++        component.onRibbonWheel(
+             new WheelEvent('wheel', {
+                 ctrlKey: true,
+                 clientX: anchorPx,
+@@ -374,7 +343,7 @@ describe('EpgTimelineComponent ribbon windowing', () => {
+         component['zoom'].zoomTo(6);
+         flushFrames();
+         scrollRibbonTo(0);
+-        ribbon().dispatchEvent(
++        component.onRibbonWheel(
+             new WheelEvent('wheel', {
+                 ctrlKey: true,
+                 clientX: ribbonWidth - 20,
+@@ -591,43 +560,6 @@ describe('EpgTimelineComponent ribbon windowing', () => {
+         }
+     });
  
-     readonly audioTracks = [{ name: 'English' }, { name: 'Deutsch' }];
-@@ -99,9 +95,6 @@ export class MockHls {
-     readonly recoverMediaError = jest.fn();
-     readonly swapAudioCodec = jest.fn();
-     media: HTMLMediaElement | null = null;
--    hasEnoughToStart = false;
--    liveSyncPosition: number | null = null;
--    targetLatency: number | null = null;
+-    // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: this PC's guide, then the provider's.
+-    it('stays on the hour it shows when another guide comes for the same channel', () => {
+-        fixture.componentRef.setInput('archiveContextKey', 'one');
+-        const onThisPc = mockSchedule().slice(90, 120);
+-        render(onThisPc);
+-        // As the browser does: no further than the track drawn.
+-        const scroller = ribbon();
+-        const track = fixture.nativeElement.querySelector(
+-            'app-epg-timeline-track'
+-        ) as HTMLElement;
+-        let applied = scroller.scrollLeft;
+-        Object.defineProperty(scroller, 'scrollLeft', {
+-            configurable: true,
+-            get: () =>
+-                Math.min(applied, parseFloat(track.style.width) - ribbonWidth),
+-            set: (left: number) => (applied = left),
+-        });
+-        scrollRibbonTo(blockLeftPx('Slot 105') - 100);
+-        const day = component.viewDayKey();
+-
+-        // Two days earlier on a longer track, then the shorter one again.
+-        for (const programs of [mockSchedule(), onThisPc]) {
+-            const start = component.axis().startMs;
+-            fixture.componentRef.setInput('programs', programs);
+-            fixture.detectChanges();
+-
+-            expect(ribbon()).toBe(scroller);
+-            expect(component.axis().startMs).not.toBe(start);
+-            expect(blockLeftPx('Slot 105') - scroller.scrollLeft).toBeCloseTo(
+-                100,
+-                0
+-            );
+-            expect(renderedTitles()).toContain('Slot 105');
+-            expect(component.viewDayKey()).toBe(day);
+-        }
+-    });
+-
+     it('starts over around now when another channel loads', () => {
+         render(mockSchedule());
+         scrollRibbonTo(blockLeftPx('Slot 230'));
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.ts
+index 66962efd..b5cf98c9 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline-window.controller.ts
+@@ -121,20 +121,10 @@ export function viewportNeedsWindow(
+     return movedPx >= current.widthPx * TIMELINE_WINDOW_STEP_FRACTION;
+ }
  
-     constructor(readonly config: unknown = {}) {
-         hlsInstances.push(this);
+-/** What the rendered window belongs to. */
+-interface TimelineWindowIdentity {
+-    readonly ribbon: HTMLElement | undefined;
+-    readonly key: string;
+-    readonly channel: string | null;
+-    readonly axisStartMs: number;
+-}
+-
+ /** The timeline component's signals the controller reads. */
+ export interface TimelineWindowHost {
+     readonly ribbon: Signal<ElementRef<HTMLElement> | undefined>;
+     readonly programs: Signal<readonly EpgProgram[]>;
+-    /** The channel whose guide is shown, when the host names it. */
+-    readonly archiveContextKey: Signal<string | null>;
+     readonly axis: Signal<TimelineAxis>;
+     readonly blocks: Signal<readonly TimelineBlock[]>;
+     readonly scale: Signal<number>;
+@@ -158,12 +148,10 @@ export class TimelineWindowController {
+     private measureFrame = 0;
+     private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
+ 
+-    /** `channel` stays the one its programmes came with: see `equal`. */
+-    private readonly identity = computed<TimelineWindowIdentity>(
++    private readonly identity = computed(
+         () => ({
+             ribbon: this.scroller(),
+             key: programsFocusKey(this.ctx.programs()),
+-            channel: this.ctx.archiveContextKey(),
+             axisStartMs: this.ctx.axis().startMs,
+         }),
+         {
+@@ -180,25 +168,20 @@ export class TimelineWindowController {
+      * axis origin (a time offset carrying the first programme across
+      * midnight) shifts every track position under an unchanged `scrollLeft`,
+      * with no scroll event, so the viewport is measured from the ribbon again.
+-     * Another guide for the same channel leaves the ribbon on its hour, its
+-     * scroll moved once drawn (`TimelineScrollController`): so does the window.
+      */
+     private readonly viewport = linkedSignal<
+-        TimelineWindowIdentity,
++        { ribbon: HTMLElement | undefined; key: string; axisStartMs: number },
+         TimelineViewport
+     >({
+         source: this.identity,
+         computation: (source, previous) =>
+-            untracked(() => {
+-                const { ribbon, key, channel } = source;
+-                if (!previous || previous.source.ribbon !== ribbon)
+-                    return this.initialViewport();
+-                if (previous.source.key === key)
+-                    return this.measuredViewport() ?? previous.value;
+-                return ribbon && channel && previous.source.channel === channel
+-                    ? previous.value
+-                    : this.initialViewport();
+-            }),
++            untracked(() =>
++                previous &&
++                previous.source.ribbon === source.ribbon &&
++                previous.source.key === source.key
++                    ? (this.measuredViewport() ?? previous.value)
++                    : this.initialViewport()
++            ),
+     });
+     private readonly range = computed(() =>
+         timelineWindowRange(this.viewport(), this.ctx.axis(), this.ctx.scale())
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.html b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.html
+index b4f67711..81b9981f 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.html
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.html
+@@ -206,7 +206,12 @@
+                 </div>
+             }
+             @case ('ribbon') {
+-                <div #ribbon class="epg-timeline__ribbon">
++                <div
++                    #ribbon
++                    class="epg-timeline__ribbon"
++                    (scroll)="onRibbonScroll()"
++                    (wheel)="onRibbonWheel($event)"
++                >
+                     <app-epg-timeline-track
+                         [items]="ribbonWindow.items()"
+                         [ticks]="ribbonWindow.ticks()"
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.spec.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.spec.ts
+index f1c57c8b..4f09fbcd 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.spec.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.spec.ts
+@@ -363,34 +363,30 @@ describe('EpgTimelineComponent', () => {
+         expect(component.scale()).toBe(3.4);
+     });
+ 
+-    /** Turned over the ribbon, as the mouse does. */
+     function wheel(init: WheelEventInit): WheelEvent {
+-        const event = new WheelEvent('wheel', { cancelable: true, ...init });
+-        fixture.nativeElement
+-            .querySelector('.epg-timeline__ribbon')
+-            .dispatchEvent(event);
+-        return event;
++        return new WheelEvent('wheel', { cancelable: true, ...init });
+     }
+ 
+     it('zooms the ribbon with Ctrl/⌘ + wheel and blocks page zoom', () => {
+         setInputs({ programs: [programAt(-60, 120, 'Wide')] });
+-        fixture.detectChanges();
+         const before = component.scale();
+ 
+         const zoomIn = wheel({ deltaY: -100, ctrlKey: true });
++        component.onRibbonWheel(zoomIn);
+         expect(zoomIn.defaultPrevented).toBe(true);
+         expect(component.scale()).toBeGreaterThan(before);
+ 
+-        wheel({ deltaY: 300, metaKey: true });
++        const zoomOut = wheel({ deltaY: 300, metaKey: true });
++        component.onRibbonWheel(zoomOut);
+         expect(component.scale()).toBeLessThan(before);
+         expect(component.scale()).toBeGreaterThanOrEqual(TIMELINE_ZOOM_MIN);
+     });
+ 
+     it('leaves a plain wheel to native scrolling', () => {
+         setInputs({ programs: [programAt(-60, 120, 'Wide')] });
+-        fixture.detectChanges();
+         const before = component.scale();
+         const plain = wheel({ deltaY: -100 });
++        component.onRibbonWheel(plain);
+         expect(plain.defaultPrevented).toBe(false);
+         expect(component.scale()).toBe(before);
+     });
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
+index 8a86d436..4428a3f7 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
+@@ -14,6 +14,7 @@ import {
+     linkedSignal,
+     output,
+     signal,
++    untracked,
+     viewChild,
+ } from '@angular/core';
+ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+@@ -30,7 +31,6 @@ import {
+     shiftEpgDateKey,
+ } from '../epg-date';
+ import { EpgItemDialogAction } from '../epg-item-description/epg-item-description.component';
+-import { epgListen } from '../epg-listen';
+ import type { EpgProgramActivationEvent } from '../epg-program-activation-event';
+ import { EpgProgrammeDialogService } from '../epg-programme-dialog.service';
+ import {
+@@ -157,7 +157,6 @@ export class EpgTimelineComponent {
+         nowMs: () => this.nowMs(),
+         viewDayKey: () => this.viewDayKey(),
+         commitDay: (dayKey) => this.commitDay(dayKey),
+-        channelKey: () => this.archiveContextKey(),
+         hasProgramsForDay: (dayKey) =>
+             hasProgramsForDateKey(
+                 this.programs(),
+@@ -313,19 +312,19 @@ export class EpgTimelineComponent {
+ 
+         // Auto-focus the current programme whenever a channel's EPG (re)loads
+         // or the ribbon (re)mounts — this is what makes selecting a channel land
+-        // on "now" without the user pressing the Now button.
+-        effect(() => this.scroll.followPrograms(this.programs()));
++        // on "now" without the user pressing the Now button. Tracked deps are
++        // only `ribbon` + `programs`; the body runs untracked so 30s "now" ticks
++        // and zoom changes never re-trigger a jump.
++        effect(() => {
++            const scroller = this.ribbon()?.nativeElement;
++            const programs = this.programs();
++            untracked(() => this.scroll.maybeAutoFocus(scroller, programs));
++        });
+ 
+         effect((onCleanup) => {
+             const scroller = this.ribbon()?.nativeElement;
+             if (scroller) {
+                 onCleanup(this.scroll.observeReturn(scroller));
+-                const onScroll = () => this.scroll.onRibbonScroll();
+-                onCleanup(epgListen(scroller, 'scroll', onScroll));
+-                // Ctrl/⌘ + wheel zooms around the cursor, and holds back the
+-                // zoom of the page: not passive.
+-                const onWheel = (event: WheelEvent) => this.zoom.onWheel(event);
+-                onCleanup(epgListen(scroller, 'wheel', onWheel, false));
+             }
+         });
+     }
+@@ -339,6 +338,11 @@ export class EpgTimelineComponent {
+         this.zoom.cycle();
+     }
+ 
++    /** Ctrl/⌘ + wheel over the ribbon zooms around the cursor. */
++    onRibbonWheel(event: WheelEvent): void {
++        this.zoom.onWheel(event);
++    }
++
+     onGroupExpand(group: TimelineRenderGroup): void {
+         this.scale.set(TIMELINE_GROUP_EXPAND_ZOOM);
+         const axis = this.axis();
+@@ -447,6 +451,10 @@ export class EpgTimelineComponent {
+         }
+     }
+ 
++    onRibbonScroll(): void {
++        this.scroll.onRibbonScroll();
++    }
++
+     private commitDay(dayKey: string): void {
+         if (dayKey === this.viewDayKey()) {
+             return;
+diff --git a/tools/aurora-speed/audio-relay-ceilings-f5.json b/tools/aurora-speed/audio-relay-ceilings-f5.json
+index c4ccde55..35b74858 100644
+--- a/tools/aurora-speed/audio-relay-ceilings-f5.json
++++ b/tools/aurora-speed/audio-relay-ceilings-f5.json
+@@ -10,10 +10,10 @@
+             "nom": "H26-5-5 le son d'un film relayé, depuis 0 (un film dont le son passe par le relais, lancé du début)",
+             "chaine": "from_0",
+             "mesure": "sound",
+-            "max": 415,
++            "max": 428,
+             "commit": "H26-5-5 (-frag_duration 250000)",
+             "mesure_du": "cinq rejeux des 21, 22 et 23 déc. 2026 (02:46, 09:39, 23:04, 00:59, 05:34 ; .aurora/speed-locks) : médianes de 370, 361, 351, 367, 372 ms. Avant : au calme, 27 nov. 2026, sonde-relais de la fenêtre 5, 3 passages par série : avec le fragment de 0,25 s, 372 (368–374) ms à 04:20 et 373 (368–430) à 04:21 ; sans, 1 086 (1 082–1 088) à 04:20",
+-            "raison": "resserré le 23 déc. 2026 à 15:33, 428 → 415 : le dernier temps au calme, 356 (l’exe de e64a836cb), plus un sixième ; la plus haute des cinq médianes, 372, y tient. Avant : resserré le 23 déc. 2026 à 12:16, 550 → 428 : 367 plus un sixième (Hugo, 23 déc. 2026 à 12:10 : « Pas mettre des verrous trop hauts. Si on est à 600 ms, on met 700 de verrous, par exemple. Faut pas viser trop haut. »). Avant : posé le 27 nov. 2026 à 04:26 : 373 plus 177 ms de marge pour la charge ; sans le fragment (1 086), il tombe"
++            "raison": "resserré le 23 déc. 2026 à 12:16, 550 → 428 : 367 plus un sixième (Hugo, 23 déc. 2026 à 12:10 : « Pas mettre des verrous trop hauts. Si on est à 600 ms, on met 700 de verrous, par exemple. Faut pas viser trop haut. »). Avant : posé le 27 nov. 2026 à 04:26 : 373 plus 177 ms de marge pour la charge ; sans le fragment (1 086), il tombe"
+         },
+         {
+             "nom": "H26-5-5 le son d'un film relayé, reprise à 1 min (une reprise, et chaque saut dans un film relayé)",

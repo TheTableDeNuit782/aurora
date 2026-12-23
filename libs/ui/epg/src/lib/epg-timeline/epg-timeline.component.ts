@@ -14,7 +14,6 @@ import {
     linkedSignal,
     output,
     signal,
-    untracked,
     viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -31,6 +30,7 @@ import {
     shiftEpgDateKey,
 } from '../epg-date';
 import { EpgItemDialogAction } from '../epg-item-description/epg-item-description.component';
+import { epgListen } from '../epg-listen';
 import type { EpgProgramActivationEvent } from '../epg-program-activation-event';
 import { EpgProgrammeDialogService } from '../epg-programme-dialog.service';
 import {
@@ -157,6 +157,7 @@ export class EpgTimelineComponent {
         nowMs: () => this.nowMs(),
         viewDayKey: () => this.viewDayKey(),
         commitDay: (dayKey) => this.commitDay(dayKey),
+        channelKey: () => this.archiveContextKey(),
         hasProgramsForDay: (dayKey) =>
             hasProgramsForDateKey(
                 this.programs(),
@@ -312,19 +313,19 @@ export class EpgTimelineComponent {
 
         // Auto-focus the current programme whenever a channel's EPG (re)loads
         // or the ribbon (re)mounts — this is what makes selecting a channel land
-        // on "now" without the user pressing the Now button. Tracked deps are
-        // only `ribbon` + `programs`; the body runs untracked so 30s "now" ticks
-        // and zoom changes never re-trigger a jump.
-        effect(() => {
-            const scroller = this.ribbon()?.nativeElement;
-            const programs = this.programs();
-            untracked(() => this.scroll.maybeAutoFocus(scroller, programs));
-        });
+        // on "now" without the user pressing the Now button.
+        effect(() => this.scroll.followPrograms(this.programs()));
 
         effect((onCleanup) => {
             const scroller = this.ribbon()?.nativeElement;
             if (scroller) {
                 onCleanup(this.scroll.observeReturn(scroller));
+                const onScroll = () => this.scroll.onRibbonScroll();
+                onCleanup(epgListen(scroller, 'scroll', onScroll));
+                // Ctrl/⌘ + wheel zooms around the cursor, and holds back the
+                // zoom of the page: not passive.
+                const onWheel = (event: WheelEvent) => this.zoom.onWheel(event);
+                onCleanup(epgListen(scroller, 'wheel', onWheel, false));
             }
         });
     }
@@ -336,11 +337,6 @@ export class EpgTimelineComponent {
     /** Toolbar zoom button: next preset (day → hours → detail → day). */
     cycleZoom(): void {
         this.zoom.cycle();
-    }
-
-    /** Ctrl/⌘ + wheel over the ribbon zooms around the cursor. */
-    onRibbonWheel(event: WheelEvent): void {
-        this.zoom.onWheel(event);
     }
 
     onGroupExpand(group: TimelineRenderGroup): void {
@@ -449,10 +445,6 @@ export class EpgTimelineComponent {
             this.commitDay(nearest);
             this.scroll.scrollToDateKey(nearest, 0.5);
         }
-    }
-
-    onRibbonScroll(): void {
-        this.scroll.onRibbonScroll();
     }
 
     private commitDay(dayKey: string): void {
