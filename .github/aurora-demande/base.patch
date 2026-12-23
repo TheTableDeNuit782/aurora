@@ -1,0 +1,3435 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts b/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
+index 4635a629..c8f8eab7 100644
+--- a/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
+@@ -322,13 +322,6 @@ async function twoSecondsPlayed(
+     return { frames, rate: frames / (after.time - before.time) };
+ }
+ 
+-/** The film's own second, as the little window writes it (« 0:12 / 0:30 »). */
+-async function secondShown(float: Page): Promise<number> {
+-    const shown = await floatPart(float, 'mini-float-time').innerText();
+-    const [minutes, seconds] = shown.split(' / ')[0].split(':').map(Number);
+-    return minutes * 60 + seconds;
+-}
+-
+ /** What the main process sees of the little window and of Aurora's. */
+ interface FloatSeen {
+     readonly onTop: boolean;
+@@ -360,54 +353,6 @@ async function floatSeen(app: LaunchedElectronApp): Promise<FloatSeen> {
+     });
+ }
+ 
+-/**
+- * The little window pulled to 640 px wide, a few pixels too high, then let go
+- * (Electron's own event: the tests hold no real edge). Gives its size then.
+- */
+-async function pullFloatBigger(app: LaunchedElectronApp): Promise<Rect> {
+-    const inFloat = (step: 'pull' | 'let go') =>
+-        app.electronApp.evaluate(({ BrowserWindow }, what) => {
+-            const float = BrowserWindow.getAllWindows().find(
+-                (win) => win.webContents.getURL() === 'about:blank'
+-            );
+-            if (!float) {
+-                throw new Error('no little window');
+-            }
+-            const { x, y } = float.getBounds();
+-            if (what === 'pull') {
+-                float.setBounds({
+-                    x: x - 240,
+-                    y: y - 140,
+-                    width: 640,
+-                    height: 456,
+-                });
+-            } else {
+-                float.emit('resized');
+-            }
+-        }, step);
+-    await inFloat('pull');
+-    await expect
+-        .poll(async () => (await floatSeen(app)).bounds.width)
+-        .toBe(640);
+-    await inFloat('let go');
+-    await expect
+-        .poll(async () => (await floatSeen(app)).bounds.height)
+-        .toBe(449);
+-    return (await floatSeen(app)).bounds;
+-}
+-
+-/** The main process tells Aurora's page where the mouse is (idea 2). */
+-async function tellPointer(
+-    app: LaunchedElectronApp,
+-    over: boolean
+-): Promise<void> {
+-    await app.electronApp.evaluate(({ BrowserWindow }, told) => {
+-        BrowserWindow.getAllWindows()
+-            .find((win) => win.webContents.getURL() !== 'about:blank')
+-            ?.webContents.send('WINDOW:MINI_FLOAT_POINTER', told);
+-    }, over);
+-}
+-
+ /** Aurora's own window (the one that is not about:blank) is reduced. */
+ async function auroraReduced(app: LaunchedElectronApp): Promise<boolean> {
+     return app.electronApp.evaluate(({ BrowserWindow }) => {
+@@ -846,22 +791,6 @@ test.describe("The PC's mini-player (4b-1)", () => {
+                     test.info().outputPath('mini-pc-flottant.png'),
+             });
+ 
+-            // Idea 2: on its picture, ten seconds back and on, while the
+-            // mouse is over it; a film alone has nothing after it, and this
+-            // one no subtitles.
+-            const forward = floatPart(float, 'mini-float-forward');
+-            const extras = forward.locator('..');
+-            await expect(extras).toHaveCSS('opacity', '0');
+-            await tellPointer(app, true);
+-            await expect(extras).toHaveCSS('opacity', '1');
+-            await expect(floatPart(float, 'mini-float-next')).toBeHidden();
+-            await expect(floatPart(float, 'mini-float-subtitles')).toBeHidden();
+-            await float.screenshot({
+-                path: test.info().outputPath('mini-pc-flottant-souris.png'),
+-            });
+-            await tellPointer(app, false);
+-            await expect(extras).toHaveCSS('opacity', '0');
+-
+             // The pin: let go behind the other windows, then on top again.
+             const pin = floatPart(float, 'mini-float-pin');
+             await expect(pin).toHaveAttribute('aria-pressed', 'true');
+@@ -906,56 +835,6 @@ test.describe("The PC's mini-player (4b-1)", () => {
+             await expect.poll(async () => (await video()).muted).toBe(true);
+             await expect(sound).toHaveAttribute('aria-pressed', 'true');
+ 
+-            // Idea 2 — ten seconds on, then back, in Aurora's own film, by
+-            // the time the little window writes: the clip has no sound, so the
+-            // PC's relay plays the film, and each jump starts its <video>
+-            // again from 0.
+-            const at = () => secondShown(float);
+-            await page.evaluate(() => {
+-                const own = document.querySelector<HTMLVideoElement>(
+-                    'video[data-e2e-mini="same"]'
+-                );
+-                if (own) own.currentTime = 1;
+-            });
+-            await expect.poll(at).toBeLessThan(5);
+-            const start = await at();
+-            await forward.click();
+-            await expect
+-                .poll(at, { timeout: 15_000 })
+-                .toBeGreaterThanOrEqual(start + 10);
+-            const further = await at();
+-            await floatPart(float, 'mini-float-back').click();
+-            await expect
+-                .poll(at, { timeout: 15_000 })
+-                .toBeLessThan(further - 5);
+-            // Its sound cut and Aurora reduced, the film goes on from there.
+-            await expect
+-                .poll(async () => (await played(page)).time, {
+-                    timeout: 15_000,
+-                })
+-                .toBeGreaterThan(3);
+-            // The two jumps loaded it again; from here on, nothing may.
+-            await page.evaluate(() => Reflect.set(window, '__e2eEmptied', 0));
+-            // Pulled bigger: the picture alone grows, whole; the top and the
+-            // row stay as drawn.
+-            const pulled = await pullFloatBigger(app);
+-            const drawn = async () =>
+-                Promise.all(
+-                    [
+-                        float.locator('.haut'),
+-                        floatPart(float, 'mini-float-picture'),
+-                        float.locator('.rangee'),
+-                    ].map(async (part) =>
+-                        Math.round((await rectOf(part)).height)
+-                    )
+-                );
+-            await expect.poll(drawn).toEqual([38, 353, 56]);
+-            await forward.hover();
+-            await expect(extras).toHaveCSS('opacity', '1');
+-            await float.screenshot({
+-                path: test.info().outputPath('mini-pc-flottant-640.png'),
+-            });
+-
+             // « Open Aurora »: Aurora back in front, the little window gone,
+             // the mini back in the app, the same film going on.
+             const gone = float.waitForEvent('close');
+@@ -970,8 +849,6 @@ test.describe("The PC's mini-player (4b-1)", () => {
+             // mini left. Its own test before, from the same film in the mini:
+             // one launch less (the hunt for tests, 22 Dec 2026).
+             const again = await reduceAurora(app);
+-            // Idea 2: as big as he left it, and where.
+-            expect((await floatSeen(app)).bounds).toEqual(pulled);
+             const closed = again.waitForEvent('close');
+             await floatPart(again, 'mini-float-close').click();
+             await closed;
+diff --git a/apps/electron-backend/src/app/api/main.preload.spec.ts b/apps/electron-backend/src/app/api/main.preload.spec.ts
+index 1ebd636e..1807337b 100644
+--- a/apps/electron-backend/src/app/api/main.preload.spec.ts
++++ b/apps/electron-backend/src/app/api/main.preload.spec.ts
+@@ -8,7 +8,6 @@ import {
+     ANNOUNCE_PLAYLIST_OPEN_LISTENER,
+     OPEN_FILE,
+     WINDOW_BACK_REQUESTED,
+-    WINDOW_MINI_FLOAT_POINTER,
+ } from '@iptvnator/shared/interfaces';
+ import type {
+     DownloadMetadataSnapshot,
+@@ -378,28 +377,6 @@ describe('main preload DB IPC contract', () => {
+         );
+     });
+ 
+-    it('tells whether the mouse is over the little window, and only that (idea 2)', () => {
+-        const callback = jest.fn();
+-
+-        const unsubscribe = getExposedApi().onMiniFloatPointer?.(callback);
+-        const handler = mockIpcRenderer.on.mock.calls.at(-1)?.[1];
+-
+-        handler({}, true);
+-        handler({}, { over: true });
+-        handler({}, false);
+-        unsubscribe?.();
+-
+-        expect(mockIpcRenderer.on).toHaveBeenCalledWith(
+-            WINDOW_MINI_FLOAT_POINTER,
+-            expect.any(Function)
+-        );
+-        expect(callback.mock.calls).toEqual([[true], [false], [false]]);
+-        expect(mockIpcRenderer.off).toHaveBeenCalledWith(
+-            WINDOW_MINI_FLOAT_POINTER,
+-            handler
+-        );
+-    });
+-
+     it('forwards request-scoped DB operation events and unregisters the listener', () => {
+         const api = getExposedApi();
+         const callback = jest.fn();
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index bd015472..083233ec 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -36,7 +36,6 @@ import {
+     WINDOW_BACK_REQUESTED,
+     WINDOW_FOCUS_APP,
+     WINDOW_MINI_FLOAT_ON_TOP,
+-    WINDOW_MINI_FLOAT_POINTER,
+     WINDOW_SET_NATIVE_THEME,
+     FIREBASE_BACKUP_CONNECT,
+     FIREBASE_BACKUP_DISCONNECT,
+@@ -504,12 +503,6 @@ const electronApi: ElectronBridgeApi = {
+     focusAppWindow: () => ipcRenderer.invoke(WINDOW_FOCUS_APP),
+     setMiniFloatOnTop: (onTop: boolean) =>
+         ipcRenderer.invoke(WINDOW_MINI_FLOAT_ON_TOP, onTop === true),
+-    onMiniFloatPointer: (callback: (over: boolean) => void) => {
+-        const handler = (_event: Electron.IpcRendererEvent, over: unknown) =>
+-            callback(over === true);
+-        ipcRenderer.on(WINDOW_MINI_FLOAT_POINTER, handler);
+-        return () => ipcRenderer.off(WINDOW_MINI_FLOAT_POINTER, handler);
+-    },
+     toggleFullScreenWindow: () => ipcRenderer.invoke(WINDOW_TOGGLE_FULLSCREEN),
+     databaseCheckRunning: () => ipcRenderer.invoke(DATABASE_CHECK_RUNNING),
+     onWindowBackRequested: (
+diff --git a/apps/electron-backend/src/app/app.ts b/apps/electron-backend/src/app/app.ts
+index 384a3f7e..3e5dbeda 100644
+--- a/apps/electron-backend/src/app/app.ts
++++ b/apps/electron-backend/src/app/app.ts
+@@ -17,7 +17,6 @@ import {
+ } from './services/main-window-first-show';
+ import { attachMainWindowPerformanceCounters } from './services/performance-counters';
+ import {
+-    MINI_FLOAT_KEPT_WIDTH,
+     NATIVE_THEME_MODE,
+     STARTUP_WINDOW_MODE,
+     store,
+@@ -492,7 +491,6 @@ export default class App {
+                 areas: screen
+                     .getAllDisplays()
+                     .map((display) => display.workArea),
+-                width: store.get(MINI_FLOAT_KEPT_WIDTH),
+             }));
+             if (float) {
+                 return float;
+@@ -502,10 +500,7 @@ export default class App {
+             }
+             return { action: 'deny' };
+         });
+-        attachMiniFloat(mainWindow, {
+-            keepWidth: (width) => store.set(MINI_FLOAT_KEPT_WIDTH, width),
+-            pointer: () => screen.getCursorScreenPoint(),
+-        });
++        attachMiniFloat(mainWindow);
+ 
+         App.mainWindow.webContents.on(
+             'will-navigate',
+diff --git a/apps/electron-backend/src/app/events/window.events.spec.ts b/apps/electron-backend/src/app/events/window.events.spec.ts
+index 5b0bc1da..b3bcfb85 100644
+--- a/apps/electron-backend/src/app/events/window.events.spec.ts
++++ b/apps/electron-backend/src/app/events/window.events.spec.ts
+@@ -162,13 +162,10 @@ describe('WindowEvents', () => {
+             on: (event: string, listener: (...args: unknown[]) => void) =>
+                 handlers.set(event, listener),
+         };
+-        attachMiniFloat(
+-            {
+-                webContents: sender,
+-                on: jest.fn(),
+-            } as never,
+-            { keepWidth: jest.fn(), pointer: () => ({ x: 0, y: 0 }) }
+-        );
++        attachMiniFloat({
++            webContents: sender,
++            on: jest.fn(),
++        } as never);
+         let onTop = true;
+         const float = {
+             isDestroyed: () => false,
+diff --git a/apps/electron-backend/src/app/services/mini-float-window.spec.ts b/apps/electron-backend/src/app/services/mini-float-window.spec.ts
+index d15a5e6e..2f7cc2f3 100644
+--- a/apps/electron-backend/src/app/services/mini-float-window.spec.ts
++++ b/apps/electron-backend/src/app/services/mini-float-window.spec.ts
+@@ -1,12 +1,9 @@
+ import {
+     MINI_FLOAT_HEIGHT,
+-    MINI_FLOAT_POINTER_MS,
+     MINI_FLOAT_WIDTH,
+-    WM_NCMOUSEMOVE,
+     attachMiniFloat,
+     miniFloatBounds,
+     miniFloatOpenResponse,
+-    miniFloatShape,
+     miniFloatWindowOptions,
+     resetMiniFloatPlace,
+     setMiniFloatOnTop,
+@@ -20,21 +17,14 @@ const screens = { home: SCREEN, areas: [SCREEN, LEFT_SCREEN] };
+ function fakeOwner() {
+     const contents = new Map<string, (...args: unknown[]) => void>();
+     const own = new Map<string, () => void>();
+-    const desk = {
+-        keepWidth: jest.fn(),
+-        pointer: jest.fn(() => ({ x: 0, y: 0 })),
+-    };
+-    const send = jest.fn();
+     const owner = {
+         webContents: {
+-            isDestroyed: () => false,
+-            send,
+             on: (event: string, listener: (...args: unknown[]) => void) =>
+                 contents.set(event, listener),
+         },
+         on: (event: string, listener: () => void) => own.set(event, listener),
+     };
+-    attachMiniFloat(owner as never, desk);
++    attachMiniFloat(owner as never);
+     /** What `attachMiniFloat` listens to, or the essay falls. */
+     const listener = <T>(found: T | undefined, name: string): T => {
+         if (!found) {
+@@ -43,8 +33,6 @@ function fakeOwner() {
+         return found;
+     };
+     return {
+-        desk,
+-        send,
+         sender: owner.webContents,
+         create: (child: unknown, frameName = 'aurora-mini-float') =>
+             listener(contents.get('did-create-window'), 'did-create-window')(
+@@ -61,10 +49,7 @@ function fakeOwner() {
+ }
+ 
+ function fakeFloat(bounds = { x: 1496, y: 692, width: 400, height: 316 }) {
+-    const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
+-    const emit = (event: string, ...args: unknown[]) =>
+-        (listeners.get(event) ?? []).forEach((listener) => listener(...args));
+-    const hooks = new Map<number, () => void>();
++    const listeners = new Map<string, () => void>();
+     let onTop = true;
+     let destroyed = false;
+     const float = {
+@@ -76,21 +61,13 @@ function fakeFloat(bounds = { x: 1496, y: 692, width: 400, height: 316 }) {
+         }),
+         isAlwaysOnTop: () => onTop,
+         getBounds: () => float.bounds,
+-        setBounds: jest.fn((next: typeof bounds) => {
+-            float.bounds = next;
+-        }),
+-        setAspectRatio: jest.fn(),
+-        hookWindowMessage: (message: number, callback: () => void) =>
+-            hooks.set(message, callback),
+         close: jest.fn(() => {
+             destroyed = true;
+-            emit('closed');
++            listeners.get('closed')?.();
+         }),
+         on: (event: string, listener: () => void) =>
+-            listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+-        emit,
+-        /** The mouse moves where the window is dragged by. */
+-        mouseMoves: () => hooks.get(WM_NCMOUSEMOVE)?.(),
++            listeners.set(event, listener),
++        emit: (event: string) => listeners.get(event)?.(),
+     };
+     return float;
+ }
+@@ -136,127 +113,6 @@ describe('the mini out of the app (4b-1 b, mini.html frame 2)', () => {
+         ).toEqual(miniFloatBounds(screens, null));
+     });
+ 
+-    // Idea 2 (« tu tires un coin du petit lecteur pour l'agrandir, et il
+-    // garde sa taille »).
+-    it.each([
+-        ['the width it was given, its height following', 640, 640, 449],
+-        ['never wider than its screen holds', 5000, 1608, 984],
+-        ['never under the mock-up', 120, 400, 316],
+-    ])('opens at %s', (_, asked, width, height) => {
+-        expect(miniFloatBounds({ ...screens, width: asked })).toEqual({
+-            x: 1920 - width - 24,
+-            y: 1032 - height - 24,
+-            width,
+-            height,
+-        });
+-    });
+-
+-    it('goes back where it was left at the width it was given, if it still fits there', () => {
+-        const left = { x: 40, y: 60, width: 400, height: 316 };
+-        expect(miniFloatBounds({ ...screens, width: 640 }, left)).toEqual({
+-            x: 40,
+-            y: 60,
+-            width: 640,
+-            height: 449,
+-        });
+-        // Its bottom would leave the screen: the corner again.
+-        expect(
+-            miniFloatBounds({ ...screens, width: 640 }, { ...left, y: 700 })
+-        ).toEqual(miniFloatBounds({ ...screens, width: 640 }, null));
+-    });
+-
+-    // Windows counts 8 px it does not draw on the left, the right and the
+-    // bottom of the rectangle it asks about.
+-    it.each([
+-        ['right', { x: 992, y: 500, width: 616, height: 324 }, 600, 427],
+-        ['left', { x: 792, y: 500, width: 616, height: 324 }, 600, 427],
+-        ['top-left', { x: 792, y: 400, width: 616, height: 424 }, 600, 427],
+-        ['bottom', { x: 992, y: 500, width: 416, height: 524 }, 762, 516],
+-        ['bottom-right', { x: 992, y: 500, width: 700, height: 524 }, 762, 516],
+-        ['right', { x: 992, y: 500, width: 216, height: 324 }, 400, 316],
+-        ['top', { x: 992, y: 700, width: 416, height: 124 }, 400, 316],
+-    ])(
+-        'pulled by its %s edge, holds the shape that shows the picture whole',
+-        (edge, next, width, height) => {
+-            const now = { x: 1000, y: 500, width: 400, height: 316 };
+-            expect(miniFloatShape(now, next, edge)).toBeCloseTo(
+-                (width + 16) / (height + 8),
+-                10
+-            );
+-        }
+-    );
+-
+-    it('follows the pull step by step, then keeps its exact size for the next time', () => {
+-        const aurora = fakeOwner();
+-        const float = fakeFloat({ x: 1000, y: 500, width: 400, height: 316 });
+-        aurora.create(float);
+-        float.emit(
+-            'will-resize',
+-            {},
+-            { x: 992, y: 500, width: 616, height: 324 },
+-            { edge: 'right' }
+-        );
+-        expect(float.setAspectRatio).toHaveBeenCalledTimes(1);
+-        expect(float.setAspectRatio).toHaveBeenCalledWith(616 / 435);
+-        expect(aurora.desk.keepWidth).not.toHaveBeenCalled();
+-
+-        // Let go: Windows rounded one pixel away.
+-        float.bounds = { x: 100, y: 200, width: 640, height: 450 };
+-        float.emit('resized');
+-        const exact = { x: 100, y: 200, width: 640, height: 449 };
+-        expect(float.setBounds.mock.calls).toEqual([[exact]]);
+-        expect(aurora.desk.keepWidth.mock.calls).toEqual([[640]]);
+-        expect(miniFloatBounds({ ...screens, width: 640 })).toEqual(exact);
+-
+-        // Exact already: nothing to put right.
+-        float.emit('resized');
+-        expect(float.setBounds).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it('tells Aurora’s page when the mouse is over it, and when it leaves', () => {
+-        jest.useFakeTimers();
+-        try {
+-            const aurora = fakeOwner();
+-            const float = fakeFloat({
+-                x: 100,
+-                y: 100,
+-                width: 400,
+-                height: 316,
+-            });
+-            aurora.create(float);
+-            const mouse = (x: number, y: number) =>
+-                aurora.desk.pointer.mockReturnValue({ x, y });
+-            const told = () => aurora.send.mock.calls;
+-
+-            // On a border Windows does not draw: not over it.
+-            mouse(96, 200);
+-            float.mouseMoves();
+-            expect(told()).toEqual([]);
+-
+-            mouse(300, 200);
+-            float.mouseMoves();
+-            float.mouseMoves();
+-            expect(told()).toEqual([['WINDOW:MINI_FLOAT_POINTER', true]]);
+-            jest.advanceTimersByTime(MINI_FLOAT_POINTER_MS * 5);
+-            expect(told()).toHaveLength(1);
+-
+-            mouse(900, 200);
+-            jest.advanceTimersByTime(MINI_FLOAT_POINTER_MS);
+-            expect(told().slice(1)).toEqual([
+-                ['WINDOW:MINI_FLOAT_POINTER', false],
+-            ]);
+-            // Elsewhere, nothing runs; closed under the mouse, neither.
+-            expect(jest.getTimerCount()).toBe(0);
+-            mouse(300, 200);
+-            float.mouseMoves();
+-            expect(jest.getTimerCount()).toBe(1);
+-            float.close();
+-            expect(jest.getTimerCount()).toBe(0);
+-        } finally {
+-            jest.useRealTimers();
+-        }
+-    });
+-
+     it('is a frameless window over the others, out of the taskbar, shown later', () => {
+         const options = miniFloatWindowOptions({
+             x: 1,
+@@ -273,9 +129,7 @@ describe('the mini out of the app (4b-1 b, mini.html frame 2)', () => {
+                 frame: false,
+                 alwaysOnTop: true,
+                 skipTaskbar: true,
+-                resizable: true,
+-                minWidth: 400,
+-                minHeight: 316,
++                resizable: false,
+                 minimizable: false,
+                 maximizable: false,
+                 fullscreenable: false,
+diff --git a/apps/electron-backend/src/app/services/mini-float-window.ts b/apps/electron-backend/src/app/services/mini-float-window.ts
+index 9839bfcb..c65f3bc6 100644
+--- a/apps/electron-backend/src/app/services/mini-float-window.ts
++++ b/apps/electron-backend/src/app/services/mini-float-window.ts
+@@ -17,17 +17,11 @@
+  * without taking the focus from the application the user went to, keeps its
+  * place for the rest of the session (no data kept: mini.html:159), holds its
+  * pin, and closes it with Aurora.
+- *
+- * Idea 2 (Hugo, 22 Dec 2026: « tu tires un coin du petit lecteur pour
+- * l'agrandir, et il garde sa taille »): its edges pull it bigger, the picture
+- * alone growing, whole; the width is kept for the next times.
+  */
+ import {
+-    MINI_FLOAT_CHROME,
+     MINI_FLOAT_FRAME_NAME,
+     MINI_FLOAT_HEIGHT,
+     MINI_FLOAT_WIDTH,
+-    WINDOW_MINI_FLOAT_POINTER,
+ } from '@iptvnator/shared/interfaces';
+ import type {
+     BrowserWindowConstructorOptions,
+@@ -39,15 +33,6 @@ import type {
+ export { MINI_FLOAT_HEIGHT, MINI_FLOAT_WIDTH };
+ /** mini.html:154 — 24 px from the right edge and above the taskbar. */
+ export const MINI_FLOAT_MARGIN = 24;
+-/** mini.html:172 — the picture's own shape, inside the border: 398 × 220. */
+-const PICTURE_SHAPE =
+-    (MINI_FLOAT_HEIGHT - MINI_FLOAT_CHROME) / (MINI_FLOAT_WIDTH - 2);
+-/** The edges whose pull sets the width, the height following (Chromium's). */
+-const WIDTH_EDGES = new Set(['left', 'right', 'top-left', 'bottom-left']);
+-/** Windows' message: the mouse moves where the window is dragged by. */
+-export const WM_NCMOUSEMOVE = 0x00a0;
+-/** While the mouse is over it, whether it still is, this often. */
+-export const MINI_FLOAT_POINTER_MS = 200;
+ 
+ /** What the open handler is asked (Electron's `HandlerDetails`, narrowed). */
+ export interface MiniFloatOpenDetails {
+@@ -60,14 +45,6 @@ export interface MiniFloatScreens {
+     /** The work area (without the taskbar) of the screen Aurora is on. */
+     readonly home: Rectangle;
+     readonly areas: readonly Rectangle[];
+-    /** The width the user gave it, if ever. */
+-    readonly width?: number;
+-}
+-
+-/** What Aurora does for it: its width kept, the mouse's place on the screens. */
+-export interface MiniFloatDesk {
+-    keepWidth(width: number): void;
+-    pointer(): { readonly x: number; readonly y: number };
+ }
+ 
+ /** The little window, as far as this module touches it. */
+@@ -77,29 +54,14 @@ export interface MiniFloatWindow {
+     setAlwaysOnTop(flag: boolean): void;
+     isAlwaysOnTop(): boolean;
+     getBounds(): Rectangle;
+-    setBounds(bounds: Rectangle): void;
+-    setAspectRatio(ratio: number): void;
+     close(): void;
+-    /** On Windows only. */
+-    hookWindowMessage?(message: number, callback: () => void): void;
+     on(event: 'moved', listener: () => void): unknown;
+-    on(event: 'resized', listener: () => void): unknown;
+     on(event: 'closed', listener: () => void): unknown;
+-    on(
+-        event: 'will-resize',
+-        listener: (
+-            event: unknown,
+-            next: Rectangle,
+-            details: { edge: string }
+-        ) => void
+-    ): unknown;
+ }
+ 
+ /** Aurora's window, as far as this module touches it. */
+ export interface MiniFloatOwner {
+     readonly webContents: {
+-        isDestroyed(): boolean;
+-        send(channel: string, over: boolean): void;
+         on(
+             event: 'did-create-window',
+             listener: (
+@@ -132,34 +94,6 @@ function inside(rect: Rectangle, area: Rectangle): boolean {
+     );
+ }
+ 
+-/** The height that shows the picture whole, for this width; and back. */
+-function heightFor(width: number): number {
+-    return Math.round((width - 2) * PICTURE_SHAPE) + MINI_FLOAT_CHROME;
+-}
+-function widthFor(height: number): number {
+-    return Math.round((height - MINI_FLOAT_CHROME) / PICTURE_SHAPE) + 2;
+-}
+-
+-/**
+- * Its size on this screen: the width the user gave it, never under the
+- * mock-up's nor over what the screen holds, 24 px from its edges.
+- */
+-export function miniFloatSize(
+-    width: number | undefined,
+-    area: Rectangle
+-): { width: number; height: number } {
+-    const widest = Math.min(
+-        area.width - 2 * MINI_FLOAT_MARGIN,
+-        widthFor(area.height - 2 * MINI_FLOAT_MARGIN)
+-    );
+-    const asked = Number.isFinite(width) ? Number(width) : MINI_FLOAT_WIDTH;
+-    const fitted = Math.max(
+-        MINI_FLOAT_WIDTH,
+-        Math.round(Math.min(asked, widest))
+-    );
+-    return { width: fitted, height: heightFor(fitted) };
+-}
+-
+ /**
+  * Its place: where the user left it if that still lies whole on a screen,
+  * otherwise the bottom right of Aurora's screen, 24 px from the edges.
+@@ -168,57 +102,31 @@ export function miniFloatBounds(
+     screens: MiniFloatScreens,
+     last: Rectangle | null = kept
+ ): Rectangle {
++    const size = { width: MINI_FLOAT_WIDTH, height: MINI_FLOAT_HEIGHT };
+     if (last) {
+-        for (const area of screens.areas) {
+-            const size = miniFloatSize(screens.width, area);
+-            const rect = { x: last.x, y: last.y, ...size };
+-            if (inside(rect, area)) {
+-                return rect;
+-            }
++        const rect = { x: last.x, y: last.y, ...size };
++        if (screens.areas.some((area) => inside(rect, area))) {
++            return rect;
+         }
+     }
+     const { home } = screens;
+-    const size = miniFloatSize(screens.width, home);
+     return {
+-        x: Math.round(home.x + home.width - size.width - MINI_FLOAT_MARGIN),
+-        y: Math.round(home.y + home.height - size.height - MINI_FLOAT_MARGIN),
++        x: Math.round(
++            home.x + home.width - MINI_FLOAT_WIDTH - MINI_FLOAT_MARGIN
++        ),
++        y: Math.round(
++            home.y + home.height - MINI_FLOAT_HEIGHT - MINI_FLOAT_MARGIN
++        ),
+         ...size,
+     };
+ }
+ 
+-/**
+- * The shape Windows must hold at this step of a pull (`will-resize`): the
+- * picture keeps its own while the top and the row keep their height, so no
+- * one shape does for every size. `next` counts the borders Windows does not
+- * draw (left, right, bottom), `now` does not: the side that stays gives them.
+- */
+-export function miniFloatShape(
+-    now: Rectangle,
+-    next: Rectangle,
+-    edge: string
+-): number {
+-    const border = Math.max(
+-        0,
+-        edge.endsWith('left')
+-            ? next.x + next.width - now.x - now.width
+-            : now.x - next.x
+-    );
+-    let width = Math.max(MINI_FLOAT_WIDTH, next.width - 2 * border);
+-    let height = heightFor(width);
+-    if (!WIDTH_EDGES.has(edge)) {
+-        height = Math.max(MINI_FLOAT_HEIGHT, next.height - border);
+-        width = widthFor(height);
+-    }
+-    return (width + 2 * border) / (height + border);
+-}
+-
+ /**
+  * The little window: no frame (the renderer draws its top: « Aurora », the
+  * pin, ✕), over the other windows, out of the taskbar (the mockup's taskbar
+- * shows Aurora alone), never under the mock-up's size, never maximised, hidden
+- * until placed — then shown without the focus (`attachMiniFloat`). Its frames
+- * go on while Aurora is reduced (`backgroundThrottling: false`): they draw the
+- * picture.
++ * shows Aurora alone), neither resized nor maximised, hidden until placed —
++ * then shown without the focus (`attachMiniFloat`). Its frames go on while
++ * Aurora is reduced (`backgroundThrottling: false`): they draw the picture.
+  * Windows 11 rounds its corners and draws its shadow (`roundedCorners`).
+  */
+ export function miniFloatWindowOptions(
+@@ -229,9 +137,7 @@ export function miniFloatWindowOptions(
+         frame: false,
+         alwaysOnTop: true,
+         skipTaskbar: true,
+-        resizable: true,
+-        minWidth: MINI_FLOAT_WIDTH,
+-        minHeight: MINI_FLOAT_HEIGHT,
++        resizable: false,
+         minimizable: false,
+         maximizable: false,
+         fullscreenable: false,
+@@ -265,77 +171,13 @@ export function miniFloatOpenResponse(
+     };
+ }
+ 
+-/**
+- * Pulled by an edge: the picture whole at each step, then the exact size once
+- * let go (Windows rounds each step), its width kept for the next times.
+- */
+-function followSize(child: MiniFloatWindow, desk: MiniFloatDesk): void {
+-    child.on('will-resize', (_event, next, { edge }) =>
+-        child.setAspectRatio(miniFloatShape(child.getBounds(), next, edge))
+-    );
+-    child.on('resized', () => {
+-        if (child.isDestroyed()) {
+-            return;
+-        }
+-        const now = child.getBounds();
+-        kept = { ...now, height: heightFor(now.width) };
+-        if (kept.height !== now.height) {
+-            child.setBounds(kept);
+-        }
+-        desk.keepWidth(kept.width);
+-    });
+-}
+-
+-/**
+- * Tells Aurora's page when the mouse is over the little window, for the
+- * buttons on its picture. Its own page never sees it there: the picture is
+- * what the window is dragged by, and Windows keeps that mouse for itself.
+- * Nothing runs while the mouse is elsewhere.
+- */
+-function followPointer(
+-    contents: MiniFloatOwner['webContents'],
+-    child: MiniFloatWindow,
+-    desk: MiniFloatDesk
+-): void {
+-    let watch: ReturnType<typeof setInterval> | null = null;
+-    // Windows also sends its message from the borders it does not draw.
+-    const over = (): boolean =>
+-        !child.isDestroyed() &&
+-        inside({ ...desk.pointer(), width: 1, height: 1 }, child.getBounds());
+-    const stop = (): void => {
+-        if (watch) {
+-            clearInterval(watch);
+-            watch = null;
+-        }
+-    };
+-    child.hookWindowMessage?.(WM_NCMOUSEMOVE, () => {
+-        if (watch || !over()) {
+-            return;
+-        }
+-        contents.send(WINDOW_MINI_FLOAT_POINTER, true);
+-        watch = setInterval(() => {
+-            if (over()) {
+-                return;
+-            }
+-            stop();
+-            if (!contents.isDestroyed()) {
+-                contents.send(WINDOW_MINI_FLOAT_POINTER, false);
+-            }
+-        }, MINI_FLOAT_POINTER_MS);
+-    });
+-    child.on('closed', stop);
+-}
+-
+ /**
+  * Follows the little windows Aurora opens: shown without the focus (the
+- * application the user went to keeps it), its place kept when moved and its
+- * width when resized, closed with Aurora and with a reload of its page (the
+- * renderer that drew it is gone).
++ * application the user went to keeps it), its place kept when moved, closed
++ * with Aurora and with a reload of its page (the renderer that drew it is
++ * gone).
+  */
+-export function attachMiniFloat(
+-    owner: MiniFloatOwner,
+-    desk: MiniFloatDesk
+-): void {
++export function attachMiniFloat(owner: MiniFloatOwner): void {
+     const contents = owner.webContents;
+     const closeFloat = (): void => {
+         const float = floats.get(contents);
+@@ -363,8 +205,6 @@ export function attachMiniFloat(
+                 floats.delete(contents);
+             }
+         });
+-        followSize(child, desk);
+-        followPointer(contents, child, desk);
+         child.showInactive();
+     });
+     contents.on('did-start-navigation', (details) => {
+diff --git a/apps/electron-backend/src/app/services/store.service.ts b/apps/electron-backend/src/app/services/store.service.ts
+index 4e581b1e..cc2aeaeb 100644
+--- a/apps/electron-backend/src/app/services/store.service.ts
++++ b/apps/electron-backend/src/app/services/store.service.ts
+@@ -5,12 +5,6 @@ import type { NativeThemeMode } from './native-title-bar';
+ 
+ export const WINDOW_BOUNDS = 'WINDOW_BOUNDS';
+ 
+-/**
+- * Idea 2: the width the user gave the mini out of the app, its height
+- * following (`mini-float-window.ts`); absent means the mock-up's.
+- */
+-export const MINI_FLOAT_KEPT_WIDTH = 'MINI_FLOAT_KEPT_WIDTH';
+-
+ /**
+  * Window presentation at launch (`normal` / `maximized` / `fullscreen`).
+  * Mirrored here from the renderer's settings by the SETTINGS_UPDATE handler
+@@ -82,7 +76,6 @@ export type StoreType = {
+     [HOSTED_MIRROR_HOME_HIDDEN]: import('./hosted-mirror-home-hidden').HomeHiddenMirrorMemory;
+     [HOSTED_SERVER_ENABLED]: boolean;
+     [WINDOW_BOUNDS]: Electron.Rectangle;
+-    [MINI_FLOAT_KEPT_WIDTH]: number;
+     [STARTUP_WINDOW_MODE]: StartupWindowMode;
+     [PORTAL_CONNECTIVITY_GUARD]: boolean;
+     [FRENCH_CONTENT_ONLY]: boolean;
+diff --git a/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-paths.ts b/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-paths.ts
+index 9eb726f7..7ece658c 100644
+--- a/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-paths.ts
++++ b/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-paths.ts
+@@ -10,7 +10,7 @@ const KIND = '(?:movie|tv)';
+  * are digits only: no dot, slash, percent sign or letter can reach TMDB.
+  */
+ const TMDB_PROXY_PATHS: readonly RegExp[] = [
+-    new RegExp('^/search/(?:movie|tv|person)$'),
++    new RegExp(`^/search/${KIND}$`),
+     new RegExp(`^/${KIND}/${ID}$`),
+     new RegExp(`^/${KIND}/${ID}/images$`),
+     new RegExp(`^/movie/${ID}/credits$`),
+diff --git a/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-router.spec.ts b/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-router.spec.ts
+index e7a06442..cc461d41 100644
+--- a/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-router.spec.ts
++++ b/apps/web-backend/src/app/tmdb-proxy/tmdb-proxy-router.spec.ts
+@@ -138,8 +138,7 @@ describe('TMDB through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+                 '/tmdb/3/person/abc',
+                 '/tmdb/3/person/-1',
+                 '/tmdb/3/movie/1/account_states',
+-                '/tmdb/3/search/person/31',
+-                '/tmdb/3/search/company',
++                '/tmdb/3/search/person',
+                 '/tmdb/3',
+                 '/tmdb/4/list/1',
+                 '/tmdb/30/person/31',
+@@ -281,7 +280,6 @@ describe('TMDB through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+             const calls: Promise<unknown>[] = [
+                 api.searchMovie('Alien', 1979, 'fr-FR', k),
+                 api.searchTv('Lost', null, 'fr-FR', k),
+-                api.searchPerson('Jason Statham', 'fr-FR', k),
+                 api.getMovieDetails(603, 'fr-FR', k),
+                 api.getTvDetails(1399, 'fr-FR', k),
+                 api.getMovieWithCredits(603, k),
+@@ -303,7 +301,7 @@ describe('TMDB through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+         } finally {
+             spy.mockRestore();
+         }
+-        expect(asked.length).toBeGreaterThanOrEqual(19);
++        expect(asked.length).toBeGreaterThanOrEqual(18);
+         for (const url of asked) {
+             const { origin, pathname } = new URL(url);
+             expect(`${origin}/3`).toBe(TMDB_UPSTREAM);
+diff --git a/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
+index 2f7b51d3..e516b59b 100644
+--- a/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
+@@ -21,8 +21,6 @@ import {
+  *
+  * Capture (`CAPTURE_DIR`, `CAPTURE_TAG`) :
+  * 3R-TEL-ACTEUR-NOM-SOUS-AFFICHE-F6-<tag>.png, la rangée « Dans ton IPTV ».
+- * Et recherche-personne-<ecran>.png, rangées par l'essai : son nom tapé dans la
+- * Recherche (l'idée 116).
+  *
+  * Lancer : `pnpm nx run web-e2e:e2e -- --project=chromium --grep @telephone`.
+  */
+@@ -40,18 +38,6 @@ const BIO =
+     'Elle a aussi écrit le scénario de plusieurs films, dont un film d’horreur remarqué. ' +
+     'Elle vit entre Paris et Montréal.';
+ 
+-/** Qui TMDB trouve par son nom : la page garde celui que le mot tapé nomme. */
+-const TROUVES = [
+-    { id: PERSONNE, name: 'Mara Venn', connuPour: 'Black Harbor' },
+-    { id: 7001, name: 'Nadia Harbor', connuPour: 'Crimson Skylark' },
+-].map(({ id, name, connuPour }) => ({
+-    id,
+-    name,
+-    profile_path: '/photo.jpg',
+-    popularity: 8,
+-    known_for: [{ id: ORIGINE, title: connuPour, vote_count: 5000 }],
+-}));
+-
+ const film = (
+     id: number,
+     title: string,
+@@ -83,11 +69,7 @@ async function servirTmdb(page: Page): Promise<void> {
+     await page.route('https://api.themoviedb.org/**', (route) => {
+         const chemin = new URL(route.request().url()).pathname;
+         if (!chemin.includes('/person/'))
+-            return route.fulfill({
+-                json: {
+-                    results: chemin.endsWith('/search/person') ? TROUVES : [],
+-                },
+-            });
++            return route.fulfill({ json: { results: [] } });
+         return route.fulfill({
+             json: {
+                 id: PERSONNE,
+@@ -188,60 +170,6 @@ async function boite(locator: Locator) {
+     return b;
+ }
+ 
+-/**
+- * L'idée 116 : « tu tapes « Jason Statham » : sa photo sort en haut des
+- * résultats, et un clic ouvre sa fiche, avec ses films qui sont chez toi ».
+- * Une partie du nom, au-dessus des titres trouvés, son titre à `marge` px de
+- * leur bord ; puis le nom entier, sans « Aucun résultat », et sa fiche.
+- */
+-async function chercherParSonNom(
+-    page: Page,
+-    marge: number,
+-    ecran: 'telephone' | 'pc'
+-): Promise<void> {
+-    const recherche = page.url().replace(/\/actor\/.*$/, '/search');
+-    const rangee = page.getByTestId('search-people');
+-    const personnes = rangee.locator('.person');
+-
+-    await page.goto(`${recherche}?q=harbor`);
+-    const affiche = page
+-        .locator('app-search-results .results-grid app-content-card')
+-        .first();
+-    await expect(affiche).toBeVisible({ timeout: 30_000 });
+-    await expect(personnes).toHaveCount(1);
+-    await expect(personnes).toContainText('Nadia Harbor');
+-    await expect(personnes).toContainText('Crimson Skylark');
+-    const titre = rangee.getByRole('heading');
+-    await expect(titre).toHaveText('Acteurs et réalisateurs');
+-    const [t, r, a] = [
+-        await boite(titre),
+-        await boite(rangee),
+-        await boite(affiche),
+-    ];
+-    expect(Math.round(t.x - a.x)).toBe(marge);
+-    expect(r.y + r.height).toBeLessThan(a.y);
+-    // Une rangée de fiche va jusqu'aux bords : ici, la liste ne glisse pas.
+-    expect(
+-        await page
+-            .locator('app-search-results .results-container')
+-            .evaluate((liste) => liste.scrollWidth - liste.clientWidth)
+-    ).toBe(0);
+-    await page.screenshot({
+-        path: test.info().outputPath(`recherche-personne-${ecran}.png`),
+-    });
+-
+-    await page.goto(`${recherche}?q=mara%20venn`);
+-    await expect(personnes).toContainText('Mara Venn', { timeout: 30_000 });
+-    await expect(page.locator('app-search-results')).not.toContainText(
+-        'Aucun résultat'
+-    );
+-    await personnes.click();
+-    await expect(page).toHaveURL(new RegExp(`/actor/${PERSONNE}$`));
+-    await expect(page.locator('app-actor-view h1')).toHaveText('Mara Venn', {
+-        timeout: 20_000,
+-    });
+-}
+-
+ /** La capture de la case (avant : sur l'ancien code ; après : le neuf). */
+ async function capture(page: Page, rangee: Locator): Promise<void> {
+     const dir = process.env['CAPTURE_DIR'];
+@@ -435,14 +363,10 @@ test.describe('@telephone la fiche d’un acteur au téléphone tenu debout', ()
+             const derniere = await boite(grille.last());
+             expect(derniere.y + derniere.height).toBeLessThanOrEqual(onglet.y);
+         });
+-
+-        await test.step('son nom tapé dans la Recherche : sa photo au-dessus des titres, puis sa fiche', async () => {
+-            await chercherParSonNom(page, 0, 'telephone');
+-        });
+     });
+ });
+ 
+-test('@telephone sur le PC, la fiche d’un acteur ne change pas, et son nom tapé dans la Recherche l’ouvre', async ({
++test('@telephone sur le PC, la fiche d’un acteur ne change pas', async ({
+     page,
+ }) => {
+     test.setTimeout(90_000);
+@@ -458,5 +382,4 @@ test('@telephone sur le PC, la fiche d’un acteur ne change pas, et son nom tap
+         (await boite(vue.locator('.actor-view__row--iptv .actor-card').first()))
+             .width
+     ).toBe(132);
+-    await chercherParSonNom(page, 8, 'pc');
+ });
+diff --git a/apps/web-e2e/src/inline-player-image-fit.e2e.ts b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
+index f9f7983a..fdf064e6 100644
+--- a/apps/web-e2e/src/inline-player-image-fit.e2e.ts
++++ b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
+@@ -167,71 +167,6 @@ async function lightAtTheTop(page: Page): Promise<number> {
+     );
+ }
+ 
+-/** The PC has an RTX card, as Chromium names it (idea 1). */
+-async function withRtxCard(page: Page): Promise<void> {
+-    await page.addInitScript(() => {
+-        const card = {
+-            getExtension: (name: string) =>
+-                name === 'WEBGL_debug_renderer_info'
+-                    ? { UNMASKED_RENDERER_WEBGL: 0x9246 }
+-                    : null,
+-            getParameter: () =>
+-                'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti (0x00002803) Direct3D11 vs_5_0 ps_5_0, D3D11)',
+-        };
+-        const real = HTMLCanvasElement.prototype.getContext;
+-        Object.assign(HTMLCanvasElement.prototype, {
+-            getContext(this: HTMLCanvasElement, ...asked: [string]) {
+-                return asked[0] === 'webgl' ? card : real.apply(this, asked);
+-            },
+-        });
+-    });
+-}
+-
+-/**
+- * Idea 1: the graphics card sharpens a film only when Chromium hands it the
+- * picture as it is. An effect on the video or around it, or a blur of what
+- * lies behind laid over it, takes that away without a word (Chromium's
+- * `dc_layer_overlay.cc`; Electron's issue 40054).
+- */
+-function effectsOnThePicture(video: Locator): Promise<string[]> {
+-    return video.evaluate((element) => {
+-        const found: string[] = [];
+-        const name = (node: Element) =>
+-            `${node.localName}.${node.getAttribute('class') ?? ''}`;
+-        for (
+-            let node: Element | null = element;
+-            node;
+-            node = node.parentElement
+-        ) {
+-            const style = getComputedStyle(node);
+-            if (
+-                style.filter !== 'none' ||
+-                style.opacity !== '1' ||
+-                style.mixBlendMode !== 'normal' ||
+-                style.maskImage !== 'none'
+-            ) {
+-                found.push(`on ${name(node)}`);
+-            }
+-        }
+-        const picture = element.getBoundingClientRect();
+-        const screen = document.fullscreenElement ?? document.body;
+-        for (const node of screen.querySelectorAll('*')) {
+-            if (getComputedStyle(node).backdropFilter === 'none') continue;
+-            const box = node.getBoundingClientRect();
+-            if (
+-                node.checkVisibility({ visibilityProperty: true }) &&
+-                Math.min(box.right, picture.right) >
+-                    Math.max(box.left, picture.left) &&
+-                Math.min(box.bottom, picture.bottom) >
+-                    Math.max(box.top, picture.top)
+-            ) {
+-                found.push(`over it, ${name(node)}`);
+-            }
+-        }
+-        return found;
+-    });
+-}
+-
+ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)', () => {
+     test('@xtream a 2.39:1 episode fills its stage, centred, beside « À suivre » or alone; in fullscreen, the picture button takes the black bars away', async ({
+         page,
+@@ -240,7 +175,6 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+         test.setTimeout(90_000);
+         const identity = createPwaMockIdentity(testInfo.parallelIndex);
+         await resetPwaMockServers(request, identity);
+-        await withRtxCard(page);
+         await page.goto('/');
+         await interceptXtreamRequests(page);
+         await rewriteSeriesEpisodesToMp4(page);
+@@ -308,7 +242,6 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+         await stage.screenshot({
+             path: testInfo.outputPath('wide-with-rail.png'),
+         });
+-        expect(await effectsOnThePicture(video)).toEqual([]);
+ 
+         // 2. Wide, but too narrow for the rail: the picture fills the
+         // stage's height or width, centred.
+@@ -387,18 +320,6 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+                 return box ? box.width / box.height : 0;
+             })
+             .toBeCloseTo(4 / 3, 2);
+-        // Idea 1: the wheel says how the RTX card sharpens the film, and
+-        // nothing here, the wheel open, keeps the card from doing it.
+-        const card = page
+-            .getByTestId('player-settings-rtx')
+-            .getByRole('button', { name: 'Picture improved by your card' });
+-        await expect(card).toHaveAttribute('aria-expanded', 'false');
+-        await card.click();
+-        await expect(
+-            page.getByText('In the NVIDIA app, open System')
+-        ).toBeInViewport({ ratio: 1 });
+-        await page.screenshot({ path: testInfo.outputPath('rtx-card.png') });
+-        expect(await effectsOnThePicture(video)).toEqual([]);
+         await page.getByTestId('player-settings-close').click();
+         await format.click();
+         await expect(format).toHaveAccessibleName('Picture format: Whole');
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 04f249bc..7f743427 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -789,8 +789,6 @@
+             "ASPECT_FILLED": "Filled",
+             "ASPECT_ENLARGED": "Enlarged",
+             "ASPECT_STRETCHED": "Stretched",
+-            "RTX_VIDEO": "Picture improved by your card",
+-            "RTX_VIDEO_NOTE": "Your RTX card can make 720p and 1080p films sharper. In the NVIDIA app, open System, then Video, and turn on “Super Resolution”; “Show status indicator on video” shows you when it is at work.",
+             "ENTER_PICTURE_IN_PICTURE": "Enter picture-in-picture",
+             "EXIT_PICTURE_IN_PICTURE": "Exit picture-in-picture",
+             "ENTER_FULLSCREEN": "Enter fullscreen",
+@@ -1437,7 +1435,6 @@
+             "STALKER_INITIAL_DESCRIPTION": "Enter a movie or series title to search this playlist.",
+             "KINDS_LABEL": "Search movies or series",
+             "GROUP_CATALOG": "Live TV, Movies and Series",
+-            "GROUP_PEOPLE": "Actors and directors",
+             "GROUP_DOWNLOADS": "Downloads",
+             "GROUP_FAVORITES": "Favorites",
+             "GROUP_RECENT": "Recently viewed",
+@@ -1679,8 +1676,7 @@
+         },
+         "MINI_FLOAT": {
+             "ALWAYS_ON_TOP": "Always on top",
+-            "OPEN_APP": "Open Aurora",
+-            "NEXT_CHANNEL": "Next channel"
++            "OPEN_APP": "Open Aurora"
+         },
+         "REQUEST_ERRORS": {
+             "XTREAM": "Xtream request failed: {{message}}",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 31e957c9..eb73fadc 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -789,8 +789,6 @@
+             "ASPECT_FILLED": "Remplie",
+             "ASPECT_ENLARGED": "Agrandie",
+             "ASPECT_STRETCHED": "Étirée",
+-            "RTX_VIDEO": "Image améliorée par ta carte",
+-            "RTX_VIDEO_NOTE": "Ta carte RTX peut rendre plus nets les films en 720 et en 1080. Dans l'app NVIDIA, ouvre Système, puis Vidéo, et allume « Super Resolution » ; « Afficher l'indicateur d'état sur la vidéo » te montre quand elle agit.",
+             "ENTER_PICTURE_IN_PICTURE": "Activer le mode image dans l’image",
+             "EXIT_PICTURE_IN_PICTURE": "Quitter le mode image dans l’image",
+             "ENTER_FULLSCREEN": "Passer en plein écran",
+@@ -1437,7 +1435,6 @@
+             "STALKER_INITIAL_DESCRIPTION": "Saisis le titre d’un film ou d’une série pour rechercher dans ce compte.",
+             "KINDS_LABEL": "Chercher parmi les films ou les séries",
+             "GROUP_CATALOG": "Direct, Films et Séries",
+-            "GROUP_PEOPLE": "Acteurs et réalisateurs",
+             "GROUP_DOWNLOADS": "Téléchargements",
+             "GROUP_FAVORITES": "Favoris",
+             "GROUP_RECENT": "Historique",
+@@ -1679,8 +1676,7 @@
+         },
+         "MINI_FLOAT": {
+             "ALWAYS_ON_TOP": "Toujours au-dessus",
+-            "OPEN_APP": "Ouvrir Aurora",
+-            "NEXT_CHANNEL": "Chaîne suivante"
++            "OPEN_APP": "Ouvrir Aurora"
+         },
+         "REQUEST_ERRORS": {
+             "XTREAM": "Échec de la requête Xtream : {{message}}",
+diff --git a/apps/xtream-mock-server/src/app/tmdb-fixtures.spec.ts b/apps/xtream-mock-server/src/app/tmdb-fixtures.spec.ts
+index 2888a3e2..3b08f04c 100644
+--- a/apps/xtream-mock-server/src/app/tmdb-fixtures.spec.ts
++++ b/apps/xtream-mock-server/src/app/tmdb-fixtures.spec.ts
+@@ -86,20 +86,6 @@ describe('fictional TMDB fixture', () => {
+         const actor = movieDetails.credits.cast[0];
+         const person = await json(`/person/${actor.id}`);
+         expect(person.name).toBe(actor.name);
+-        // Idea 116: found by a part of the name, with what they are known for.
+-        const part = encodeURIComponent(actor.name.slice(0, -1).toUpperCase());
+-        const found = await json(`/search/person?query=${part}`);
+-        expect(found.results).toEqual([
+-            expect.objectContaining({
+-                id: actor.id,
+-                name: actor.name,
+-                profile_path: actor.profile_path,
+-                known_for: expect.arrayContaining([
+-                    expect.objectContaining({ id: movie.stream_id }),
+-                ]),
+-            }),
+-        ]);
+-        expect((await json('/search/person?query=')).results).toEqual([]);
+         expect(person.combined_credits.cast).toEqual(
+             expect.arrayContaining([
+                 expect.objectContaining({ id: movie.stream_id }),
+diff --git a/apps/xtream-mock-server/src/app/tmdb-fixtures.ts b/apps/xtream-mock-server/src/app/tmdb-fixtures.ts
+index b1d79856..9ab6d808 100644
+--- a/apps/xtream-mock-server/src/app/tmdb-fixtures.ts
++++ b/apps/xtream-mock-server/src/app/tmdb-fixtures.ts
+@@ -117,27 +117,6 @@ export function installTmdbFixtures(app: Express): void {
+         const query = String(request.query['query'] ?? '')
+             .trim()
+             .toLowerCase();
+-        if (request.params['kind'] === 'person') {
+-            const found = [...people.values()].filter(
+-                (member) => query && member.name.toLowerCase().includes(query)
+-            );
+-            response.json({
+-                page: 1,
+-                total_pages: 1,
+-                results: found.map((member) => ({
+-                    ...member,
+-                    popularity: 5,
+-                    known_for: entries.filter((entry) =>
+-                        [
+-                            ...entry.credits.cast,
+-                            ...entry.credits.crew,
+-                            ...entry.created_by,
+-                        ].some(({ id }) => id === member.id)
+-                    ),
+-                })),
+-            });
+-            return;
+-        }
+         response.json({
+             page: 1,
+             total_pages: 1,
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+index 528cad0d..37648779 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+@@ -668,7 +668,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+         });
+ 
+         it('plays the channel after or before the playing one, looping at both ends', () => {
+-            expect(component.canZap()).toBe(true);
+             expect(component.zapChannel('next')).toBe(true);
+             expect(storeMock.dispatch).toHaveBeenLastCalledWith(
+                 setActiveChannelDispatch(nextChannel)
+@@ -700,14 +699,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+                 },
+             ],
+             ['a single channel', () => channels.set([sampleChannel])],
+-            [
+-                'the playing channel alone, listed twice',
+-                () =>
+-                    channels.set([
+-                        sampleChannel,
+-                        { ...sampleChannel, id: 'channel-1-again' } as Channel,
+-                    ]),
+-            ],
+             ['no playing channel', () => activeChannel.set(null)],
+             [
+                 'a playing channel outside the list',
+@@ -716,7 +707,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+         ])('leaves the key to its fallback for %s', (_label, arrange) => {
+             arrange();
+ 
+-            expect(component.canZap()).toBe(false);
+             expect(component.zapChannel('next')).toBe(false);
+             expect(component.zapChannel('previous')).toBe(false);
+             expect(storeMock.dispatch).not.toHaveBeenCalled();
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+index 098c58b1..6666712f 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+@@ -898,44 +898,27 @@ export class VideoPlayerComponent
+      * fewer than two channels, or when the playing one is not in the list.
+      */
+     zapChannel(direction: 'next' | 'previous'): boolean {
+-        const next = this.channelBeside(
+-            this.isLivePlayerFullscreen()
+-                ? this.fullscreenPanelChannels()
+-                : this.channels(),
+-            direction
+-        );
+-        if (!next) {
++        const active = this.activeChannel();
++        if (!active || this.activePlaybackUrl() || isLikelyM3uVod(active)) {
+             return false;
+         }
+-        this.store.dispatch(createM3uChannelPlaybackRequest(next));
+-        return true;
+-    }
+-
+-    /** ⏭ has a channel to play (idea 2: read from outside fullscreen only). */
+-    canZap(): boolean {
+-        return !!this.channelBeside(this.channels(), 'next');
+-    }
+-
+-    private channelBeside(
+-        channels: readonly Channel[],
+-        direction: 'next' | 'previous'
+-    ): Channel | null {
+-        const active = this.activeChannel();
+-        if (
+-            !active ||
+-            this.activePlaybackUrl() ||
+-            isLikelyM3uVod(active) ||
+-            channels.length < 2
+-        ) {
+-            return null;
++        const channels = this.isLivePlayerFullscreen()
++            ? this.fullscreenPanelChannels()
++            : this.channels();
++        if (channels.length < 2) {
++            return false;
+         }
+-        const beside = getAdjacentChannelItem(
++        const next = getAdjacentChannelItem(
+             channels,
+             active.url,
+             direction === 'next' ? 'down' : 'up',
+             (channel) => channel.url
+         );
+-        return beside && beside.url !== active.url ? beside : null;
++        if (!next || next.url === active.url) {
++            return false;
++        }
++        this.store.dispatch(createM3uChannelPlaybackRequest(next));
++        return true;
+     }
+ 
+     onSidebarWidthChange(width: number): void {
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-navigation.ts b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-navigation.ts
+index 4ee890d6..eddd8a73 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-navigation.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-navigation.ts
+@@ -221,14 +221,6 @@ export class StalkerLiveNavigation {
+      * other channel to go to, so the key keeps its fallback.
+      */
+     zap(direction: 'up' | 'down'): boolean {
+-        const next = this.beside(direction);
+-        if (!next) return false;
+-        this.options.play(next);
+-        return true;
+-    }
+-
+-    /** The channel `zap` would play; null when there is no other. */
+-    beside(direction: 'up' | 'down'): StalkerItvChannel | null {
+         const active = this.activeItem();
+         const next = getAdjacentChannelItem(
+             this.channels(),
+@@ -236,7 +228,9 @@ export class StalkerLiveNavigation {
+             direction,
+             (item) => item.id
+         );
+-        return next && this.id(next) !== this.id(active) ? next : null;
++        if (!next || this.id(next) === this.id(active)) return false;
++        this.options.play(next);
++        return true;
+     }
+ 
+     async reveal(): Promise<void> {
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.spec.ts
+index db55ad0b..2d66387c 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.spec.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.spec.ts
+@@ -539,7 +539,6 @@ describe('StalkerLiveStreamLayoutComponent', () => {
+             streamUrl: 'https://example.com/beta.m3u8',
+         });
+ 
+-        expect(component.canZap()).toBe(true);
+         expect(component.zapChannel('next')).toBe(true);
+         await fixture.whenStable();
+ 
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.ts b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.ts
+index edac4e98..02379190 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-live-stream-layout/stalker-live-stream-layout.component.ts
+@@ -1749,11 +1749,6 @@ export class StalkerLiveStreamLayoutComponent
+         return this.navigation.zap(direction === 'next' ? 'down' : 'up');
+     }
+ 
+-    /** `zapChannel('next')` has a channel to play (idea 2). */
+-    canZap(): boolean {
+-        return !!this.navigation.beside('down');
+-    }
+-
+     private navigationRows(
+         term?: Signal<string>
+     ): readonly StalkerItvChannel[] {
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 0a564159..c485e3f4 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -1693,27 +1693,13 @@ export class LiveStreamLayoutComponent
+      * channels, or none playing in the list: the key then does what it did.
+      */
+     zapChannel(direction: PlayerChannelZapDirection): boolean {
+-        if (!this.canZap()) return false;
++        if (this.activePlayback()?.isLive === false) return false;
++        if (this.getVisibleChannels().length < 2) return false;
+         return this.handleRemoteChannelChange(
+             direction === 'next' ? 'down' : 'up'
+         );
+     }
+ 
+-    /** `zapChannel` has a channel to tune (idea 2). */
+-    canZap(): boolean {
+-        if (this.activePlayback()?.isLive === false) return false;
+-        const channels = this.channelNavigation.remoteChannels();
+-        return (
+-            channels.length > 1 &&
+-            !!getAdjacentChannelItem(
+-                channels,
+-                this.selectedLiveItem()?.xtream_id,
+-                'down',
+-                (item) => item.xtream_id
+-            )
+-        );
+-    }
+-
+     /** True when a channel was tuned (or the one playing tried again). */
+     private handleRemoteChannelChange(direction: 'up' | 'down'): boolean {
+         const activeItem = this.selectedLiveItem();
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
+index 11c76de8..b9e7d0f7 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
+@@ -160,7 +160,6 @@ describe('Xtream live playback in the app', () => {
+         it('tunes the next channel of the list and the one before, round at its ends', () => {
+             const { component } = playingInList();
+ 
+-            expect(component.canZap()).toBe(true);
+             expect(component.zapChannel('next')).toBe(true);
+             expect(tuned()).toBe(102);
+             expect(component.zapChannel('next')).toBe(true);
+@@ -180,7 +179,6 @@ describe('Xtream live playback in the app', () => {
+             ).componentInstance as StubWebPlayerViewComponent;
+             const calls = xtreamStore.constructStreamUrl.mock.calls.length;
+ 
+-            expect(component.canZap()).toBe(false);
+             expect(component.zapChannel('next')).toBe(false);
+             expect(component.zapChannel('previous')).toBe(false);
+             expect(xtreamStore.constructStreamUrl).toHaveBeenCalledTimes(calls);
+@@ -203,7 +201,6 @@ describe('Xtream live playback in the app', () => {
+                 },
+             });
+             expect(component.activePlayback()?.isLive).toBe(false);
+-            expect(component.canZap()).toBe(false);
+             const calls = xtreamStore.constructStreamUrl.mock.calls.length;
+ 
+             expect(component.zapChannel('next')).toBe(false);
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.scss b/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.scss
+index f46e8d60..b4c5a695 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.scss
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.scss
+@@ -87,15 +87,6 @@ $gutter: var(--search-layout-gutter, 16px);
+         padding-top: 24px;
+     }
+ 
+-    // Three people at most: they fit, and the row stays inside the margin
+-    // (a sheet's runs to the screen's edges; here the list would slide).
+-    :host .search-people {
+-        --detail-gutter: 0px;
+-
+-        margin: 0;
+-        padding: 24px 0 0;
+-    }
+-
+     :host .search-group .search-group__title {
+         align-items: baseline;
+         gap: 8px;
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+index 3f157b37..e36364d3 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+@@ -20,11 +20,8 @@ import {
+     LazySnackBar,
+     RuntimeCapabilitiesService,
+     SettingsStore,
+-    TmdbEnrichmentService,
+ } from '@iptvnator/services';
+-import { CastCrewRowComponent } from '@iptvnator/ui/components';
+ import { SEARCH_HOLD_MS } from './search-held-answer';
+-import { PEOPLE_PAUSE_MS } from './search-people';
+ import { SearchResultsComponent } from './search-results.component';
+ import { SearchWaitComponent } from './search-wait.component';
+ 
+@@ -38,19 +35,8 @@ import { SearchWaitComponent } from './search-wait.component';
+ 
+ const TERM = 'zorglub introuvable';
+ 
+-jest.mock('../actor/xtream-actor-route.component', () => ({}));
+-
+-/** Idea 116: who TMDB finds under a name typed. */
+-const tmdb = {
+-    isEnabled: signal(true),
+-    findPeople: jest.fn(),
+-    askPersonAhead: jest.fn(),
+-};
+-const navigate = jest.fn();
+-
+ class MockXtreamStore {
+     readonly playlistId = signal<string | null>('p1');
+-    readonly currentPlaylist = signal({ id: 'p1' });
+     readonly searchTerm = signal(TERM);
+     readonly searchFilters = signal<SearchFilters>({
+         live: true,
+@@ -77,13 +63,6 @@ class MockXtreamStore {
+ describe('SearchResultsComponent — where the layout puts each part', () => {
+     let fixture: ComponentFixture<SearchResultsComponent>;
+ 
+-    beforeEach(() => {
+-        navigate.mockReset();
+-        tmdb.isEnabled.set(true);
+-        tmdb.findPeople.mockReset().mockResolvedValue([]);
+-        tmdb.askPersonAhead.mockReset();
+-    });
+-
+     function render(): HTMLElement {
+         const params = convertToParamMap({ q: TERM });
+         TestBed.configureTestingModule({
+@@ -93,7 +72,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                 {
+                     provide: Router,
+                     useValue: {
+-                        navigate,
++                        navigate: jest.fn(),
+                         url: '/workspace/xtreams/p1/search',
+                     },
+                 },
+@@ -120,13 +99,11 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                     },
+                 },
+                 { provide: LazySnackBar, useValue: { open: jest.fn() } },
+-                { provide: TmdbEnrichmentService, useValue: tmdb },
+             ],
+         });
+         TestBed.overrideComponent(SearchResultsComponent, {
+             set: {
+                 imports: [
+-                    CastCrewRowComponent,
+                     FormsModule,
+                     MatCheckboxModule,
+                     MatIcon,
+@@ -198,12 +175,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+         function shown(page: HTMLElement): string {
+             const area = page.querySelector('.results-container') as Element;
+             const empty = area.querySelector('app-empty-state')?.textContent;
+-            const people = [...area.querySelectorAll('.person')].map(
+-                (person) =>
+-                    `${person.querySelector('.person__name')?.textContent} (${person.querySelector('.person__role')?.textContent})`
+-            );
+             const parts = [
+-                ...people,
+                 area.querySelector('.loading-state') && 'spinner',
+                 empty?.includes('SEARCH_VIEW.INITIAL_TITLE') && 'start',
+                 empty?.includes('SEARCH_VIEW.NO_RESULTS_FOR') &&
+@@ -269,143 +241,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+             expect(type(page, 'amelie')).toBe('1 cards for « ameli »');
+         });
+ 
+-        // Idea 116: « tu tapes « Jason Statham » : sa photo sort en haut des
+-        // résultats, et un clic ouvre sa fiche, avec ses films qui sont chez
+-        // toi ».
+-        describe('whoever’s name is typed', () => {
+-            const STATHAM = {
+-                id: 976,
+-                name: 'Jason Statham',
+-                profile_path: '/jason.jpg',
+-                popularity: 10.3,
+-                known_for: [{ id: 107, title: 'Snatch', vote_count: 10623 }],
+-            };
+-            const HIM = 'Jason Statham (Snatch)';
+-
+-            /** The typing pauses for `ms`; TMDB answers at once. */
+-            async function pause(page: HTMLElement, ms = PEOPLE_PAUSE_MS) {
+-                await jest.advanceTimersByTimeAsync(ms);
+-                fixture.detectChanges();
+-                return shown(page);
+-            }
+-
+-            /** The page opened, its own term asked, then `typed` answered. */
+-            async function search(typed: string, titles: string[]) {
+-                const page = render();
+-                await pause(page, 0);
+-                tmdb.findPeople.mockClear().mockResolvedValue([STATHAM]);
+-                type(page, typed);
+-                answer(page, titles);
+-                return page;
+-            }
+-
+-            it('shows their photo above the titles once the typing pauses, never « Aucun résultat », and opens their page', async () => {
+-                const page = await search('jason stath', []);
+-                expect(shown(page)).toBe(
+-                    'nothing found + alert for « jason stath »'
+-                );
+-                type(page, 'jason statham');
+-                answer(page, []);
+-                await pause(page, PEOPLE_PAUSE_MS - 1);
+-                expect(tmdb.findPeople).not.toHaveBeenCalled();
+-                expect(await pause(page, 1)).toBe(
+-                    `${HIM} + 0 cards for « jason statham »`
+-                );
+-                expect(tmdb.findPeople.mock.calls).toEqual([['jason statham']]);
+-                const row = page.querySelector(
+-                    '[data-test-id="search-people"]'
+-                ) as Element;
+-                expect(row.querySelector('h3')?.textContent).toContain(
+-                    'PORTALS.SEARCH_VIEW.GROUP_PEOPLE'
+-                );
+-                expect(row.querySelector('img')?.src).toBe(
+-                    'https://image.tmdb.org/t/p/w185/jason.jpg'
+-                );
+-                expect(
+-                    row.compareDocumentPosition(
+-                        page.querySelector('.results-grid') as Element
+-                    ) & Node.DOCUMENT_POSITION_FOLLOWING
+-                ).toBeTruthy();
+-
+-                const him = row.querySelector('.person') as HTMLElement;
+-                him.dispatchEvent(
+-                    Object.assign(new Event('pointerdown'), {
+-                        button: 0,
+-                        isPrimary: true,
+-                    })
+-                );
+-                expect(tmdb.askPersonAhead).toHaveBeenCalledWith(976);
+-                him.click();
+-                expect(navigate).toHaveBeenCalledWith([
+-                    '/workspace/xtreams',
+-                    'p1',
+-                    'actor',
+-                    976,
+-                ]);
+-            });
+-
+-            it('keeps them from letter to letter, and lets them go with their name, without asking', async () => {
+-                const page = await search('jason statham', ['Jason Bourne']);
+-                await pause(page);
+-                tmdb.findPeople.mockClear();
+-
+-                expect(type(page, 'jason stat')).toBe(
+-                    `${HIM} + 1 cards for « jason statham »`
+-                );
+-                expect(answer(page, ['Jason Bourne'])).toBe(
+-                    `${HIM} + 1 cards for « jason stat »`
+-                );
+-                type(page, 'avatar');
+-                expect(answer(page, ['Avatar'])).toBe('1 cards for « avatar »');
+-                expect(tmdb.findPeople).not.toHaveBeenCalled();
+-            });
+-
+-            it('asks the page’s own term at once, or once TMDB is there: Back from their page finds them there', async () => {
+-                // A phone whose PC has not lent its TMDB yet.
+-                tmdb.isEnabled.set(false);
+-                const page = render();
+-                await pause(page);
+-                expect(tmdb.findPeople).not.toHaveBeenCalled();
+-                tmdb.isEnabled.set(true);
+-                fixture.detectChanges();
+-                await pause(page, 0);
+-                expect(tmdb.findPeople.mock.calls).toEqual([[TERM]]);
+-            });
+-
+-            it('never pushes a list already scrolled', async () => {
+-                const page = await search('jason statham', ['A', 'B']);
+-                Object.defineProperty(
+-                    page.querySelector('.results-container'),
+-                    'scrollTop',
+-                    { value: 400 }
+-                );
+-                expect(await pause(page)).toBe('2 cards for « jason statham »');
+-                expect(tmdb.findPeople).toHaveBeenCalledTimes(1);
+-            });
+-
+-            it('asks for nobody among the channels alone, and leaves the search as it is when TMDB fails', async () => {
+-                const page = await search('jason statham', ['A']);
+-                tmdb.findPeople.mockRejectedValue(new Error('offline'));
+-                expect(await pause(page)).toBe('1 cards for « jason statham »');
+-
+-                tmdb.findPeople.mockClear().mockResolvedValue([STATHAM]);
+-                const store = TestBed.inject(
+-                    XtreamStore
+-                ) as unknown as MockXtreamStore;
+-                store.searchFilters.set({
+-                    live: true,
+-                    movie: false,
+-                    series: false,
+-                });
+-                type(page, 'jason stat');
+-                answer(page, []);
+-                expect(await pause(page)).toBe(
+-                    'nothing found + alert for « jason stat »'
+-                );
+-                expect(tmdb.findPeople).not.toHaveBeenCalled();
+-            });
+-        });
+-
+         it('waits at once when nothing was answered yet', () => {
+             expect(type(render(), 'ame')).toBe('spinner for « ame »');
+         });
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
+index 933f6558..a45ecf90 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
+@@ -2,11 +2,7 @@
+ <app-search-layout
+     [nearEndThresholdPx]="640"
+     [searchTerm]="shownTerm()"
+-    [resultsCount]="
+-        shownSearchResults().length +
+-        extraResultsCount() +
+-        people.shown().length
+-    "
++    [resultsCount]="shownSearchResults().length + extraResultsCount()"
+     [isLoading]="isWaitShown() && extraResultsCount() === 0"
+     [hasError]="xtreamStore.searchError()"
+     (retryClick)="executeSearch()"
+@@ -84,21 +80,6 @@
+         }
+     </ng-container>
+ 
+-    <!-- Idea 116: whoever's name is typed, above the titles found -->
+-    <ng-container results-prefix>
+-        @if (people.shown().length > 0) {
+-            <app-cast-crew-row
+-                class="search-people"
+-                data-test-id="search-people"
+-                heading="PORTALS.SEARCH_VIEW.GROUP_PEOPLE"
+-                [headingId]="null"
+-                [cast]="people.shown()"
+-                (personPrefetch)="people.page.prefetch($event.tmdbPersonId)"
+-                (personSelected)="people.page.open($event.tmdbPersonId)"
+-            />
+-        }
+-    </ng-container>
+-
+     <!-- Results -->
+     <ng-container results>
+         <!-- C200: the page the search came from leads with its group -->
+@@ -229,11 +210,7 @@
+         [playlistId]="xtreamStore.playlistId()"
+         [filters]="filters()"
+         [excludeHidden]="excludeHidden()"
+-        [results]="
+-            foundSearchResults().length +
+-            extraResultsCount() +
+-            people.shown().length
+-        "
++        [results]="foundSearchResults().length + extraResultsCount()"
+         [busy]="isWaitShown() || xtreamStore.searchError()"
+         [minLength]="minNotFoundLength"
+     />
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.scss b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.scss
+index c86b29bf..3640c8af 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.scss
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.scss
+@@ -24,12 +24,6 @@
+     margin-bottom: 1.5rem;
+ }
+ 
+-// Idea 116: whoever's name is typed, a group of its own over the others.
+-.search-people {
+-    margin-bottom: 1.5rem;
+-    padding: 0 8px;
+-}
+-
+ .search-group__title {
+     display: flex;
+     align-items: baseline;
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+index 8bd3925c..3b9c19b7 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+@@ -55,7 +55,6 @@ import {
+ } from '@iptvnator/portal/xtream/data-access';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import { ContentType } from '@iptvnator/portal/xtream/data-access';
+-import { CastCrewRowComponent } from '@iptvnator/ui/components';
+ import {
+     GLOBAL_SEARCH_MIN_LENGTH,
+     withoutForeignLanguageTitles,
+@@ -65,7 +64,6 @@ import { phoneUpright } from '@iptvnator/ui/components';
+ import { type SearchCard, type SearchExtraCard } from './search-card';
+ import { injectHeldAnswer, withoutUntickedTypes } from './search-held-answer';
+ import { orderedForPhone, searchPhoneGroups } from './search-phone';
+-import { injectSearchPeople } from './search-people';
+ import { SearchWaitComponent } from './search-wait.component';
+ 
+ import {
+@@ -123,7 +121,6 @@ const IN_PORTAL_RESULTS_CHUNK = 60;
+     selector: 'app-search-results',
+     changeDetection: ChangeDetectionStrategy.OnPush,
+     imports: [
+-        CastCrewRowComponent,
+         ContentCardComponent,
+         FormsModule,
+         MatCheckboxModule,
+@@ -396,15 +393,6 @@ export class SearchResultsComponent implements AfterViewInit {
+     );
+     private readonly layout = viewChild(SearchLayoutComponent);
+ 
+-    /** Idea 116: whoever's name is typed, their photo above the titles. */
+-    readonly people = injectSearchPeople({
+-        term: this.searchTerm,
+-        answeredTerm: this.xtreamStore.searchResultsTerm,
+-        found: this.foundSearchResults,
+-        filters: this.filters,
+-        isScrolled: () => (this.layout()?.getResultsScrollTop() ?? 0) > 0,
+-    });
+-
+     /** Resets to the first chunk whenever a new result set replaces the old. */
+     private readonly inPortalVisibleCount = linkedSignal({
+         source: () => this.shownSearchResults(),
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-detail-navigation.ts b/libs/portal/xtream/feature/src/lib/xtream-detail-navigation.ts
+index 3562283f..4f53358f 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-detail-navigation.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-detail-navigation.ts
+@@ -2,18 +2,21 @@ import { inject, Injector } from '@angular/core';
+ import { ActivatedRoute, Router } from '@angular/router';
+ import { workspacePortalCommands } from '@iptvnator/portal/shared/util';
+ import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
+-import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
++import {
++    XTREAM_DATA_SOURCE,
++    XtreamStore,
++} from '@iptvnator/portal/xtream/data-access';
+ import {
+     CrossPortalSimilarItem,
+     CrossPortalSimilarService,
+     RuntimeCapabilitiesService,
++    TmdbEnrichmentService,
+ } from '@iptvnator/services';
+ import type { TmdbEnrichedCastMember } from '@iptvnator/shared/interfaces';
+ import {
+     ACTOR_ORIGIN_PARAM,
+     actorOriginParam,
+ } from '@iptvnator/ui/shared-portals';
+-import { injectActorPageLink } from './actor/actor-page-link';
+ import type { SimilarCatalogItem } from './tmdb-similar.util';
+ 
+ /** Where an Xtream movie or series details page can send the viewer. */
+@@ -50,7 +53,7 @@ export function injectXtreamDetailNavigation(
+     const backNavigation = inject(WorkspaceBackNavigationService);
+     const injector = inject(Injector);
+     const runtime = inject(RuntimeCapabilitiesService);
+-    const actorPage = injectActorPageLink();
++    const xtreamStore = inject(XtreamStore);
+     const crossPortalSimilar = inject(CrossPortalSimilarService);
+ 
+     return {
+@@ -115,15 +118,34 @@ export function injectXtreamDetailNavigation(
+             });
+         },
+         openActor(member, tmdbId) {
++            const playlistId = xtreamStore.currentPlaylist()?.id;
++            if (!playlistId || !member.tmdbPersonId) {
++                return;
++            }
++            const commands = [
++                '/workspace/xtreams',
++                playlistId,
++                'actor',
++                member.tmdbPersonId,
++            ];
+             // A5: the actor page keeps the title the viewer came from.
+             const from = actorOriginParam(mediaType, tmdbId);
+-            actorPage.open(
+-                member.tmdbPersonId,
+-                from ? { [ACTOR_ORIGIN_PARAM]: from } : undefined
+-            );
++            void (from
++                ? router.navigate(commands, {
++                      queryParams: { [ACTOR_ORIGIN_PARAM]: from },
++                  })
++                : router.navigate(commands));
+         },
+         prefetchActor({ tmdbPersonId }) {
+-            actorPage.prefetch(tmdbPersonId);
++            if (!xtreamStore.currentPlaylist()?.id || !tmdbPersonId) {
++                return;
++            }
++            // Asked for only here: a sheet opens without it.
++            injector.get(TmdbEnrichmentService).askPersonAhead(tmdbPersonId);
++            // The very chunk its route loads; a failure is left to the click.
++            void import('./actor/xtream-actor-route.component').catch(
++                () => undefined
++            );
+         },
+         openSimilar(item) {
+             void router.navigate(['../..', item.categoryId, item.id], {
+diff --git a/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts b/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
+index 958fc44c..0abefe8a 100644
+--- a/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
++++ b/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
+@@ -4,7 +4,6 @@ import { TmdbCacheService } from './tmdb-cache.service';
+ import { TmdbCollectionService } from './tmdb-collection.service';
+ import { TmdbEnrichmentService } from './tmdb-enrichment.service';
+ import { TmdbIdResolverService } from './tmdb-id-resolver.service';
+-import { TmdbPeopleService } from './tmdb-people.service';
+ import { TmdbPersonService } from './tmdb-person.service';
+ import { TmdbRuntimeService } from './tmdb-runtime.service';
+ import { TmdbSeasonService } from './tmdb-season.service';
+@@ -38,8 +37,6 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+ 
+     let getMovieDetails: jest.Mock;
+     let getTvDetails: jest.Mock;
+-    let searchPerson: jest.Mock;
+-    let enabled: boolean;
+     let resolveBySearch: jest.Mock;
+     let isKnownBadProviderId: jest.Mock;
+     let rememberBadProviderId: jest.Mock;
+@@ -59,7 +56,7 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+                 {
+                     provide: TmdbRuntimeService,
+                     useValue: {
+-                        isEnabled: () => enabled,
++                        isEnabled: () => true,
+                         apiKey: () => 'key',
+                         language: () => 'en-US',
+                         appLanguage: () => 'en',
+@@ -67,7 +64,7 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+                 },
+                 {
+                     provide: TmdbApiService,
+-                    useValue: { getMovieDetails, getTvDetails, searchPerson },
++                    useValue: { getMovieDetails, getTvDetails },
+                 },
+                 {
+                     provide: TmdbCacheService,
+@@ -86,10 +83,6 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+                     },
+                 },
+                 { provide: TmdbPersonService, useValue: person },
+-                {
+-                    provide: TmdbPeopleService,
+-                    useFactory: () => new TmdbPeopleService(),
+-                },
+                 { provide: TmdbCollectionService, useValue: saga },
+                 { provide: TmdbSeasonService, useFactory: seasonFactory },
+                 { provide: TmdbTrendingService, useValue: {} },
+@@ -104,8 +97,6 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+     beforeEach(() => {
+         getMovieDetails = jest.fn().mockResolvedValue(matrix);
+         getTvDetails = jest.fn();
+-        searchPerson = jest.fn();
+-        enabled = true;
+         resolveBySearch = jest.fn().mockResolvedValue(null);
+         isKnownBadProviderId = jest.fn().mockResolvedValue(false);
+         rememberBadProviderId = jest.fn().mockResolvedValue(undefined);
+@@ -125,32 +116,6 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
+         expect(season.getSeason).toHaveBeenCalledWith(100, 2);
+     });
+ 
+-    // Idea 116: « tu tapes « Jason Statham » : sa photo sort en haut ».
+-    it('asks a name typed once, again after a failure or twenty others, and never without TMDB', async () => {
+-        const statham = { id: 976, name: 'Jason Statham' };
+-        searchPerson
+-            .mockRejectedValueOnce(new Error('offline'))
+-            .mockResolvedValue([statham]);
+-        const service = createService();
+-
+-        expect(await service.findPeople('Jason Statham')).toEqual([]);
+-        expect(await service.findPeople('Jason Statham')).toEqual([statham]);
+-        expect(await service.findPeople(' jason statham ')).toEqual([statham]);
+-        const asked = ['Jason Statham', 'en-US', 'key'];
+-        expect(searchPerson.mock.calls).toEqual([asked, asked]);
+-
+-        for (let other = 0; other < 20; other++) {
+-            await service.findPeople(`somebody ${other}`);
+-        }
+-        await service.findPeople('Jason Statham');
+-        expect(searchPerson).toHaveBeenCalledTimes(23);
+-
+-        enabled = false;
+-        expect(await service.findPeople('Jason Statham')).toEqual([]);
+-        expect(await service.findPeople('Omar Sy')).toEqual([]);
+-        expect(searchPerson).toHaveBeenCalledTimes(23);
+-    });
+-
+     it('uses a valid provider id without searching at all', async () => {
+         const service = createService();
+ 
+diff --git a/libs/services/src/lib/tmdb/tmdb-enrichment.service.ts b/libs/services/src/lib/tmdb/tmdb-enrichment.service.ts
+index 98262888..e31c2df5 100644
+--- a/libs/services/src/lib/tmdb/tmdb-enrichment.service.ts
++++ b/libs/services/src/lib/tmdb/tmdb-enrichment.service.ts
+@@ -14,7 +14,6 @@ import { tellTmdbSheetName } from './tmdb-sheet-names';
+ import { TmdbTrendingService } from './tmdb-trending.service';
+ import {
+     TmdbPersonDetails,
+-    TmdbPersonSearchResult,
+     TmdbSeasonDetails,
+     TmdbTrendingEntry,
+     TmdbEnrichmentQuery,
+@@ -148,14 +147,4 @@ export class TmdbEnrichmentService extends TmdbMetadataClient {
+     ): Promise<TmdbPersonDetails | null> {
+         return this.person.getPersonDetails(personId);
+     }
+-
+-    /**
+-     * Idea 116: the people of a name typed in the search, nobody without
+-     * TMDB; the code that asks comes with the first name, off startup.
+-     */
+-    async findPeople(name: string): Promise<TmdbPersonSearchResult[]> {
+-        if (!this.isEnabled()) return [];
+-        const { TmdbPeopleService } = await import('./tmdb-people.service');
+-        return this.injector.get(TmdbPeopleService).findPeople(name);
+-    }
+ }
+diff --git a/libs/services/src/lib/tmdb/tmdb.types.ts b/libs/services/src/lib/tmdb/tmdb.types.ts
+index 209e1a67..d1bc80dc 100644
+--- a/libs/services/src/lib/tmdb/tmdb.types.ts
++++ b/libs/services/src/lib/tmdb/tmdb.types.ts
+@@ -10,7 +10,6 @@ export type {
+     TmdbSeasonDetails,
+     TmdbPersonCredit,
+     TmdbPersonDetails,
+-    TmdbPersonSearchResult,
+     TmdbDetails,
+     TmdbEnrichmentQuery,
+ } from '@iptvnator/shared/tmdb';
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index 0fefc39f..e5dfa849 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -966,12 +966,6 @@ export interface ElectronBridgeApi
+      * the state the little window is in (`false` when there is none).
+      */
+     setMiniFloatOnTop?: (onTop: boolean) => Promise<boolean>;
+-    /**
+-     * Idea 2 — the mouse comes over the mini out of the app (`true`) or
+-     * leaves it: its page does not see it where the window is dragged by.
+-     * Returns the unsubscribe.
+-     */
+-    onMiniFloatPointer?: (callback: (over: boolean) => void) => () => void;
+     /**
+      * Platform Back gestures the window receives, forwarded from the main
+      * process. Subscribe-only: the renderer runs the workspace Back (or
+diff --git a/libs/shared/interfaces/src/lib/ipc-commands.ts b/libs/shared/interfaces/src/lib/ipc-commands.ts
+index a935e252..adee7176 100644
+--- a/libs/shared/interfaces/src/lib/ipc-commands.ts
++++ b/libs/shared/interfaces/src/lib/ipc-commands.ts
+@@ -99,14 +99,8 @@ export const MINI_FLOAT_FRAME_NAME = 'aurora-mini-float';
+ // border: the window the main process makes, the page the renderer draws.
+ export const MINI_FLOAT_WIDTH = 400;
+ export const MINI_FLOAT_HEIGHT = 316;
+-// Idea 2 — its top (38), its row (56) and its border (2) keep their height when
+-// it is pulled bigger: the picture alone grows.
+-export const MINI_FLOAT_CHROME = 96;
+ export const WINDOW_FOCUS_APP = 'WINDOW:FOCUS_APP';
+ export const WINDOW_MINI_FLOAT_ON_TOP = 'WINDOW:MINI_FLOAT_ON_TOP';
+-// To Aurora's page: whether the mouse is over the little window, whose own page
+-// never sees it where the window is dragged by (idea 2).
+-export const WINDOW_MINI_FLOAT_POINTER = 'WINDOW:MINI_FLOAT_POINTER';
+ 
+ // Close guard: while active, closing/quitting the app is intercepted in the
+ // main process and handed to the renderer for a save/discard/stay decision
+diff --git a/libs/shared/interfaces/src/lib/tmdb.interface.ts b/libs/shared/interfaces/src/lib/tmdb.interface.ts
+index 48da2d4d..3336534d 100644
+--- a/libs/shared/interfaces/src/lib/tmdb.interface.ts
++++ b/libs/shared/interfaces/src/lib/tmdb.interface.ts
+@@ -40,7 +40,12 @@ export const DEFAULT_TMDB_SETTINGS: TmdbSettings = {
+  * through translated labels.
+  */
+ export type TmdbSeriesStatus =
+-    'returning' | 'planned' | 'in-production' | 'ended' | 'canceled' | 'pilot';
++    | 'returning'
++    | 'planned'
++    | 'in-production'
++    | 'ended'
++    | 'canceled'
++    | 'pilot';
+ 
+ const SERIES_STATUS_TOKENS: Record<string, TmdbSeriesStatus> = {
+     'returning series': 'returning',
+@@ -76,11 +81,6 @@ export function seriesStatusLabelKey(status: TmdbSeriesStatus): string {
+ export interface TmdbEnrichedCastMember {
+     name: string;
+     character?: string;
+-    /**
+-     * Their best-known title, for a person found by name (idea 116): it says
+-     * who they are, and tells two people of one name apart.
+-     */
+-    knownFor?: string;
+     /** Full TMDB profile image URL, `null` when the actor has no photo */
+     profileUrl: string | null;
+     /** TMDB person id — makes the cast chip clickable (actor page) */
+diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
+index cd412b08..7bea9b7e 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-api-client.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
+@@ -8,7 +8,6 @@ import {
+     TmdbCollectionResponse,
+     TmdbMovieDetails,
+     TmdbPersonDetails,
+-    TmdbPersonSearchResult,
+     TmdbSearchResponse,
+     TmdbSearchResult,
+     TmdbSeasonDetails,
+@@ -77,18 +76,6 @@ export class TmdbApiClient {
+         return response.results ?? [];
+     }
+ 
+-    /** The people of a name typed in the search (idea 116). */
+-    async searchPerson(
+-        query: string,
+-        language: string,
+-        apiKey: string
+-    ): Promise<TmdbPersonSearchResult[]> {
+-        const response = await this.request<{
+-            results?: TmdbPersonSearchResult[];
+-        }>('/search/person', { query, language }, apiKey);
+-        return response.results ?? [];
+-    }
+-
+     async getMovieDetails(
+         tmdbId: number,
+         language: string,
+diff --git a/libs/shared/tmdb/src/lib/tmdb.types.ts b/libs/shared/tmdb/src/lib/tmdb.types.ts
+index abb42ee9..65ca8de5 100644
+--- a/libs/shared/tmdb/src/lib/tmdb.types.ts
++++ b/libs/shared/tmdb/src/lib/tmdb.types.ts
+@@ -23,15 +23,6 @@ export interface TmdbSearchResult {
+     poster_path?: string | null;
+ }
+ 
+-/** A person found by their name (idea 116), with what they are known for. */
+-export interface TmdbPersonSearchResult {
+-    id: number;
+-    name: string;
+-    profile_path?: string | null;
+-    popularity?: number;
+-    known_for?: TmdbSearchResult[];
+-}
+-
+ /** One dashboard-ready trending title (movie or series) */
+ export interface TmdbTrendingEntry {
+     tmdbId: number;
+diff --git a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.html b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.html
+index 86757240..3f358524 100644
+--- a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.html
++++ b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.html
+@@ -1,6 +1,6 @@
+ @if (entries().length) {
+     <app-detail-rail
+-        [title]="heading() | translate"
++        [title]="'PORTALS.DETAIL.CAST_AND_CREW' | translate"
+         [count]="entries().length"
+         [headingId]="headingId()"
+         data-test-id="detail-cast-crew"
+diff --git a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.spec.ts b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.spec.ts
+index fe9034df..51ad7e36 100644
+--- a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.spec.ts
++++ b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.spec.ts
+@@ -39,21 +39,6 @@ describe('CastCrewRowComponent', () => {
+         expect(personSelected).toHaveBeenCalledWith(ACTOR);
+     });
+ 
+-    it('is « Distribution et équipe » on a sheet, and what its host says elsewhere', () => {
+-        const title = () => {
+-            fixture.detectChanges();
+-            return (fixture.nativeElement as HTMLElement)
+-                .querySelector('h3')
+-                ?.textContent?.trim();
+-        };
+-        expect(title()).toBe('PORTALS.DETAIL.CAST_AND_CREW');
+-        fixture.componentRef.setInput(
+-            'heading',
+-            'PORTALS.SEARCH_VIEW.GROUP_PEOPLE'
+-        );
+-        expect(title()).toBe('PORTALS.SEARCH_VIEW.GROUP_PEOPLE');
+-    });
+-
+     // 5-FICHES-ACTEUR-AVANT-LE-CLIC-F4: the actor page waited for TMDB after
+     // the click; the person is told before it, as a card's sheet is.
+     describe('a person asked before the click', () => {
+diff --git a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.ts b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.ts
+index de28aeb0..f5046cf2 100644
+--- a/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.ts
++++ b/libs/ui/components/src/lib/detail-ui/cast-crew-row.component.ts
+@@ -36,8 +36,6 @@ export function scrollToCastCrewRow(): void {
+ export class CastCrewRowComponent {
+     readonly cast = input<readonly TmdbEnrichedCastMember[]>([]);
+     readonly directors = input<readonly TmdbEnrichedCastMember[]>([]);
+-    /** The translation key of its title. */
+-    readonly heading = input('PORTALS.DETAIL.CAST_AND_CREW');
+     readonly headingId = input<string | null>('detail-cast-crew');
+     /** False when the host has no actor page: nobody becomes a button that does nothing. */
+     readonly interactive = input(true);
+diff --git a/libs/ui/components/src/lib/detail-ui/cast-crew.util.spec.ts b/libs/ui/components/src/lib/detail-ui/cast-crew.util.spec.ts
+index 08f13bfb..7850ede9 100644
+--- a/libs/ui/components/src/lib/detail-ui/cast-crew.util.spec.ts
++++ b/libs/ui/components/src/lib/detail-ui/cast-crew.util.spec.ts
+@@ -64,31 +64,6 @@ describe('buildCastCrewEntries', () => {
+         expect(roles()).toEqual(['Uncle Jules', 'Self (voice)']);
+     });
+ 
+-    // Idea 116: the search finds people by their name alone.
+-    it('keeps two people of one name, each with the title they are known for, as it is written', () => {
+-        const found = [
+-            ['Steve McQueen', 'La Grande Évasion', 13565],
+-            ['Steve McQueen', 'Uncle Jules', 72983],
+-        ] as const;
+-        const entries = buildCastCrewEntries(
+-            found.map(([name, knownFor, tmdbPersonId]) => ({
+-                name,
+-                knownFor,
+-                tmdbPersonId,
+-                profileUrl: null,
+-            })),
+-            [],
+-            'Réalisation',
+-            'fr'
+-        );
+-        expect(entries.map(({ key, name, role }) => [key, name, role])).toEqual(
+-            [
+-                ['p13565', 'Steve McQueen', 'La Grande Évasion'],
+-                ['p72983', 'Steve McQueen', 'Uncle Jules'],
+-            ]
+-        );
+-    });
+-
+     it('wraps provider names without photos', () => {
+         expect(castMembersFromNames(['A B'])).toEqual([
+             { name: 'A B', profileUrl: null },
+diff --git a/libs/ui/components/src/lib/detail-ui/cast-crew.util.ts b/libs/ui/components/src/lib/detail-ui/cast-crew.util.ts
+index 3971652e..1ade3dc5 100644
+--- a/libs/ui/components/src/lib/detail-ui/cast-crew.util.ts
++++ b/libs/ui/components/src/lib/detail-ui/cast-crew.util.ts
+@@ -5,10 +5,7 @@ import type { TmdbEnrichedCastMember } from '@iptvnator/shared/interfaces';
+ export interface CastCrewEntry {
+     readonly key: string;
+     readonly name: string;
+-    /**
+-     * Character for actors, a translated "Director" for crew, the title a
+-     * person found by name is known for, else null.
+-     */
++    /** Character for actors, a translated "Director" for crew, else null. */
+     readonly role: string | null;
+     readonly profileUrl: string | null;
+     readonly initials: string;
+@@ -48,8 +45,7 @@ export function castMembersFromNames(
+ /**
+  * Director first, then the cast, one entry per person: a director who also
+  * acts keeps the single "Director" avatar. A role is TMDB's, its own words
+- * worded in `language` (S2-16: « Uncle Jules » in a French app). People found
+- * by name (`knownFor`) are each their own, namesakes included.
++ * worded in `language` (S2-16: « Uncle Jules » in a French app).
+  */
+ export function buildCastCrewEntries(
+     cast: readonly TmdbEnrichedCastMember[],
+@@ -60,9 +56,7 @@ export function buildCastCrewEntries(
+     const seen = new Set<string>();
+     const entries: CastCrewEntry[] = [];
+     const push = (member: TmdbEnrichedCastMember, role: string | null) => {
+-        const name = normalizePersonName(member.name);
+-        const key =
+-            name && member.knownFor ? `${name}|${member.tmdbPersonId}` : name;
++        const key = normalizePersonName(member.name);
+         if (!key || seen.has(key)) {
+             return;
+         }
+@@ -79,12 +73,7 @@ export function buildCastCrewEntries(
+     directors.forEach((member) => push(member, directorRole));
+     cast.forEach((member) => {
+         const character = member.character?.trim();
+-        push(
+-            member,
+-            character
+-                ? sheetRoleName(character, language)
+-                : (member.knownFor ?? null)
+-        );
++        push(member, character ? sheetRoleName(character, language) : null);
+     });
+     return entries;
+ }
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-settings.spec.ts b/libs/ui/playback/src/lib/player-controls/controls-settings.spec.ts
+index 2737c973..809f80ff 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-settings.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-settings.spec.ts
+@@ -247,27 +247,6 @@ describe('ControlsSettings', () => {
+         expect(commands.setSubtitleTrack).toHaveBeenLastCalledWith(-1);
+     });
+ 
+-    it('turns the same subtitles on again, not the first ones, while the title still has them', () => {
+-        setCapabilities({ subtitles: true });
+-        const tracks = (shown: number | null, second = 'Français') => ({
+-            subtitleTracks: [
+-                { id: 7, label: 'English', selected: shown === 7 },
+-                { id: 8, label: second, selected: shown === 8 },
+-            ],
+-            subtitlesEnabled: shown !== null,
+-        });
+-        setState(tracks(8));
+-        settings.toggleSubtitles();
+-        setState(tracks(null));
+-        settings.toggleSubtitles();
+-        expect(commands.setSubtitleTrack.mock.calls).toEqual([[-1], [8]]);
+-
+-        // Another film, whose number 8 is another language.
+-        setState(tracks(null, 'Deutsch'));
+-        settings.toggleSubtitles();
+-        expect(commands.setSubtitleTrack).toHaveBeenLastCalledWith(7);
+-    });
+-
+     it('opens the subtitles group instead when there is no track to turn on', () => {
+         setCapabilities({ externalSubtitles: true });
+ 
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-settings.ts b/libs/ui/playback/src/lib/player-controls/controls-settings.ts
+index 47d16f47..2822c9de 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-settings.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-settings.ts
+@@ -10,7 +10,6 @@ import type {
+     PlayerControlsCapabilities,
+     PlayerControlsCommands,
+     PlayerControlsState,
+-    PlayerTrack,
+ } from './player-controls.model';
+ 
+ export interface ControlsSettingsDeps {
+@@ -28,9 +27,6 @@ export interface ControlsSettingsDeps {
+  * open/close/toggle transitions. The panel itself only renders.
+  */
+ export class ControlsSettings {
+-    /** The subtitles last turned off here: turned on again, the same ones. */
+-    private lastSubtitles: PlayerTrack | null = null;
+-
+     constructor(private readonly deps: ControlsSettingsDeps) {}
+ 
+     readonly groups = computed(() =>
+@@ -148,24 +144,17 @@ export class ControlsSettings {
+             return;
+         }
+         const state = this.deps.state();
+-        const tracks = state.subtitleTracks;
+         if (state.subtitlesEnabled) {
+-            this.lastSubtitles = tracks.find((track) => track.selected) ?? null;
+             this.deps.reveal();
+             this.deps.commands().setSubtitleTrack(-1);
+             return;
+         }
+-        // Its name too: another film gives the same number to another one.
+-        const last = this.lastSubtitles;
+-        const track =
+-            tracks.find(
+-                ({ id, label }) => id === last?.id && label === last.label
+-            ) ?? tracks[0];
+-        if (!track) {
++        const first = state.subtitleTracks[0];
++        if (!first) {
+             this.open('subtitles');
+             return;
+         }
+         this.deps.reveal();
+-        this.deps.commands().setSubtitleTrack(track.id);
++        this.deps.commands().setSubtitleTrack(first.id);
+     }
+ }
+diff --git a/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts b/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
+index 0e19fe83..e42f19ac 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
+@@ -24,12 +24,6 @@ export interface PlayerChannelZapHost {
+      * it did before.
+      */
+     zapChannel(direction: PlayerChannelZapDirection): boolean;
+-    /**
+-     * Whether `zapChannel('next')` has a channel to tune: the little window
+-     * over Windows draws its button only then (idea 2). Signals only, read at
+-     * each of its frames; without it, no button.
+-     */
+-    canZap?(): boolean;
+ }
+ 
+ export const PLAYER_CHANNEL_ZAP = new InjectionToken<PlayerChannelZapHost>(
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.media-keys.spec.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.media-keys.spec.ts
+index 58a76824..38ec8491 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.component.media-keys.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.media-keys.spec.ts
+@@ -15,7 +15,6 @@ import {
+     createEmptyControlsState,
+ } from './player-controls-defaults';
+ import { PlayerControlsComponent } from './player-controls.component';
+-import { playerRemoteIn } from './player-remote';
+ import type {
+     PlayerControlsCapabilities,
+     PlayerControlsCommands,
+@@ -281,33 +280,6 @@ describe('PlayerControlsComponent — the keyboard media keys (idea 38)', () =>
+         expect(fake.commands.seekBy.mock.calls).toEqual([[15], [-15]]);
+     });
+ 
+-    // Idea 2: the little window over Windows drives the player by it.
+-    it('lends its commands to the little window while it lives', async () => {
+-        const zapChannel = jest.fn(() => true);
+-        await render(
+-            { isLive: false, canSeek: true, canNextEpisode: true },
+-            { zap: { zapChannel, canZap: () => true } }
+-        );
+-        const page = fixture.nativeElement.parentElement as HTMLElement;
+-        const remote = playerRemoteIn(page);
+-
+-        expect(remote?.canSeek()).toBe(true);
+-        remote?.seekBy(-10);
+-        expect(fake.commands.seekBy.mock.calls).toEqual([[-10]]);
+-        expect(remote?.next()).toBe('episode');
+-        // No subtitle in this title: no button for them.
+-        expect(remote?.subtitles()).toBeNull();
+-        fake.state.update((state) => ({ ...state, canNextEpisode: false }));
+-        expect(remote?.next()).toBe('channel');
+-        remote?.playNext();
+-        expect(zapChannel.mock.calls).toEqual([['next']]);
+-
+-        // Another player's page has none of it, nor this one once closed.
+-        expect(playerRemoteIn(surface)).toBeNull();
+-        fixture.destroy();
+-        expect(playerRemoteIn(page)).toBeNull();
+-    });
+-
+     it('gives the keys back when the player closes', async () => {
+         await render({ isLive: true });
+         expect(session.handlers.size).toBe(4);
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
+index ac34cd4e..071dbf3b 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
+@@ -141,8 +141,6 @@ describe('PlayerControlsComponent settings panel', () => {
+                     AUDIO_TRACKS: 'Audio tracks',
+                     ASPECT_RATIO: 'Aspect ratio',
+                     ASPECT_DEFAULT: 'Default',
+-                    RTX_VIDEO: 'Picture improved by your card',
+-                    RTX_VIDEO_NOTE: 'In the NVIDIA app, open System',
+                     ENTER_PICTURE_IN_PICTURE: 'Enter picture-in-picture',
+                     ENTER_FULLSCREEN: 'Enter fullscreen',
+                 },
+@@ -318,99 +316,6 @@ describe('PlayerControlsComponent settings panel', () => {
+                 query('[data-test-id="player-controls-settings-panel"]')
+             ).toBeNull();
+         });
+-
+-        // Idea 1: an RTX card can sharpen the film, once turned on in
+-        // NVIDIA's app; the panel says how.
+-        describe('and the graphics card of the PC', () => {
+-            const WINDOWS = 'Windows NT 10.0; Win64; x64';
+-            const RTX = 'NVIDIA GeForce RTX 4060 Ti (0x00002803)';
+-            const line = () =>
+-                query('[data-test-id="player-settings-rtx"] button');
+-            const note = () => query('[data-test-id="player-settings-rtx"] p');
+-            let waiting: (() => void)[];
+-            let loseContext: jest.Mock;
+-
+-            const withCard = (card: string, system: string) => {
+-                jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+-                    `Mozilla/5.0 (${system}) Chrome/150.0.0.0`
+-                );
+-                return jest
+-                    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+-                    .mockReturnValue({
+-                        getExtension: (name: string) =>
+-                            name === 'WEBGL_lose_context'
+-                                ? { loseContext }
+-                                : { UNMASKED_RENDERER_WEBGL: 0x9246 },
+-                        getParameter: (name: number) =>
+-                            name === 0x9246
+-                                ? `ANGLE (NVIDIA, ${card} Direct3D11, D3D11)`
+-                                : 'WebKit WebGL',
+-                    } as unknown as RenderingContext);
+-            };
+-            const openPanel = () => {
+-                component.settings.open();
+-                fixture.detectChanges();
+-            };
+-            const idle = () => {
+-                waiting.splice(0).forEach((read) => read());
+-                fixture.detectChanges();
+-            };
+-
+-            beforeEach(() => {
+-                waiting = [];
+-                loseContext = jest.fn();
+-                Object.assign(globalThis, {
+-                    requestIdleCallback: (read: () => void) =>
+-                        waiting.push(read),
+-                });
+-            });
+-
+-            afterEach(() => {
+-                Reflect.deleteProperty(globalThis, 'requestIdleCallback');
+-                jest.restoreAllMocks();
+-            });
+-
+-            it('says how an RTX card sharpens the film, folded; the card is read once, never at the click', () => {
+-                const read = withCard(RTX, WINDOWS);
+-                openPanel();
+-                expect(read).not.toHaveBeenCalled();
+-                expect(line()).toBeNull();
+-
+-                idle();
+-                expect(line()?.textContent).toContain(
+-                    'Picture improved by your card'
+-                );
+-                expect(line()?.getAttribute('aria-expanded')).toBe('false');
+-                expect(note()).toBeNull();
+-                expect(loseContext).toHaveBeenCalledTimes(1);
+-
+-                line()?.click();
+-                fixture.detectChanges();
+-                expect(line()?.getAttribute('aria-expanded')).toBe('true');
+-                expect(note()?.textContent).toContain('In the NVIDIA app');
+-                line()?.click();
+-                fixture.detectChanges();
+-                expect(note()).toBeNull();
+-
+-                component.settings.close();
+-                fixture.detectChanges();
+-                openPanel();
+-                expect(line()).not.toBeNull();
+-                expect(waiting).toHaveLength(0);
+-                expect(read).toHaveBeenCalledTimes(1);
+-            });
+-
+-            it.each([
+-                ['another NVIDIA card', 'NVIDIA GeForce GTX 1660', WINDOWS],
+-                ['another make', 'AMD Radeon RX 7600', WINDOWS],
+-                ['another system than Windows', RTX, 'X11; Linux x86_64'],
+-            ])('says nothing with %s', (_, card, system) => {
+-                withCard(card, system);
+-                openPanel();
+-                idle();
+-                expect(line()).toBeNull();
+-            });
+-        });
+     });
+ 
+     describe('wide dock without room for extras', () => {
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
+index 67b40caa..414b434a 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
+@@ -46,7 +46,6 @@ import { ControlsEndTime, endTimeOf } from './controls-end-time';
+ import { ControlsMediaKeys, mediaKeysOf } from './controls-media-keys';
+ import { pictureFormatOf } from './controls-picture-format';
+ import { PLAYER_CHANNEL_ZAP } from './player-channel-zap';
+-import { lendRemote } from './player-remote';
+ import { tellSoundsHeard } from './controls-sounds-heard';
+ import { followPhoneApp } from './controls-phone-app';
+ import { ControlsTitleMemory } from './controls-title-memory';
+@@ -325,7 +324,6 @@ export class PlayerControlsComponent implements OnDestroy {
+         hideCursorOnSurface(this);
+         liftCaptionsAboveDock(this);
+         tellSoundsHeard(this.controller);
+-        lendRemote(this, this.host);
+         followPhoneApp(this, () => this.closePopovers());
+         effect(() => {
+             const state = this.state();
+@@ -362,7 +360,9 @@ export class PlayerControlsComponent implements OnDestroy {
+     }
+     seekBy(deltaSeconds: number): void {
+         this.reveal();
+-        if (this.jumps.refuse() || !this.canSeek()) return;
++        if (this.jumps.refuse() || !this.canSeek()) {
++            return;
++        }
+         this.controller().commands.seekBy(deltaSeconds);
+         this.feedback.flash(
+             deltaSeconds >= 0 ? 'forward_10' : 'replay_10',
+diff --git a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
+index 17132220..06718abc 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
++++ b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
+@@ -539,29 +539,4 @@
+             </div>
+         </section>
+     }
+-
+-    <!-- Idea 1: folded, since nothing tells whether it is on already. -->
+-    @if (rtxCard()) {
+-        <section
+-            class="player-settings__group"
+-            data-test-id="player-settings-rtx"
+-        >
+-            <button
+-                type="button"
+-                class="player-settings__option"
+-                [attr.aria-expanded]="rtxNoteOpen()"
+-                (click)="rtxNoteOpen.set(!rtxNoteOpen())"
+-            >
+-                <span>{{ 'EMBEDDED_MPV.PLAYER.RTX_VIDEO' | translate }}</span>
+-                <mat-icon
+-                    [svgIcon]="rtxNoteOpen() ? 'expand_less' : 'expand_more'"
+-                />
+-            </button>
+-            @if (rtxNoteOpen()) {
+-                <p #rtxNote class="player-settings__note">
+-                    {{ 'EMBEDDED_MPV.PLAYER.RTX_VIDEO_NOTE' | translate }}
+-                </p>
+-            }
+-        </section>
+-    }
+ </div>
+diff --git a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
+index 4f729334..9e4a537f 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
+@@ -9,8 +9,6 @@ import {
+     inject,
+     input,
+     output,
+-    signal,
+-    viewChild,
+ } from '@angular/core';
+ import { MatButtonModule } from '@angular/material/button';
+ import { MatIconModule } from '@angular/material/icon';
+@@ -22,7 +20,6 @@ import type { SettingsGroup } from './controls-settings-groups';
+ import type { ControlsSubtitleSettings } from './controls-subtitle-settings';
+ import { pictureFormatLabelKey } from './picture-format';
+ import type { PlayerController, PlayerTrack } from './player-controls.model';
+-import { RtxVideoCardService } from './rtx-video-card.service';
+ import {
+     SettingsRadioDirective,
+     SettingsRadioGroupDirective,
+@@ -93,12 +90,6 @@ export class PlayerSettingsPanelComponent implements OnDestroy {
+     readonly subtitleDelayLabel = subtitleDelayLabel;
+     readonly aspectLabelKey = pictureFormatLabelKey;
+ 
+-    /** Idea 1: this PC's card can sharpen the film; how, once unfolded. */
+-    private readonly videoCard = inject(RtxVideoCardService);
+-    readonly rtxCard = this.videoCard.present;
+-    readonly rtxNoteOpen = signal(false);
+-    private readonly rtxNote = viewChild<ElementRef<HTMLElement>>('rtxNote');
+-
+     /** The control that opened the panel, and whether the keyboard did. */
+     private readonly opener = document.activeElement;
+     private readonly openedByKeyboard =
+@@ -129,11 +120,6 @@ export class PlayerSettingsPanelComponent implements OnDestroy {
+             }
+             queueMicrotask(() => this.scrollGroupIntoView(group));
+         });
+-        this.videoCard.look();
+-        // The last line of the panel: what it unfolds would stay below.
+-        effect(() =>
+-            this.rtxNote()?.nativeElement.scrollIntoView?.({ block: 'nearest' })
+-        );
+     }
+ 
+     onFocusOut(event: FocusEvent): void {
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.component.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.component.ts
+index a9ca8a24..c883d069 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.component.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.component.ts
+@@ -14,7 +14,6 @@ import {
+ } from '@angular/core';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import { formatTime } from '../player-controls/controls-format.utils';
+-import { playerRemoteIn } from '../player-controls/player-remote';
+ import { AppAway } from './app-away';
+ import { MiniFloat } from './inline-player-mini-float';
+ import {
+@@ -285,8 +284,6 @@ export class InlinePlayerMiniDesktopComponent {
+         }
+         const text = (key: string): string => this.translate.instant(key);
+         const style = view.getComputedStyle(this.host);
+-        // Idea 2: the big player's commands, whichever it is by then.
+-        const remote = () => playerRemoteIn(this.service.element);
+         this.float = MiniFloat.open({
+             opener: view,
+             video: () => this.service.element?.querySelector('video') ?? null,
+@@ -297,9 +294,6 @@ export class InlinePlayerMiniDesktopComponent {
+                 showProgress: this.showProgress(),
+                 progress: this.progress(),
+                 time: this.timeText(),
+-                canSeek: remote()?.canSeek() ?? false,
+-                next: remote()?.next() ?? null,
+-                subtitles: remote()?.subtitles() ?? null,
+             }),
+             texts: {
+                 live: text('WORKSPACE.DASHBOARD.TYPE_LIVE'),
+@@ -310,11 +304,6 @@ export class InlinePlayerMiniDesktopComponent {
+                 onTop: text('PORTALS.MINI_FLOAT.ALWAYS_ON_TOP'),
+                 openApp: text('PORTALS.MINI_FLOAT.OPEN_APP'),
+                 close: text('PORTALS.CLOSE_PLAYER'),
+-                back: text('EMBEDDED_MPV.PLAYER.BACK_10_SECONDS'),
+-                forward: text('EMBEDDED_MPV.PLAYER.FORWARD_10_SECONDS'),
+-                nextEpisode: text('EMBEDDED_MPV.PLAYER.NEXT_EPISODE'),
+-                nextChannel: text('PORTALS.MINI_FLOAT.NEXT_CHANNEL'),
+-                subtitles: text('EMBEDDED_MPV.PLAYER.SUBTITLES'),
+             },
+             actions: {
+                 togglePlay: () => this.service.togglePlay(),
+@@ -323,11 +312,7 @@ export class InlinePlayerMiniDesktopComponent {
+                 pin: (onTop) =>
+                     electron.setMiniFloatOnTop?.(onTop) ??
+                     Promise.resolve(false),
+-                seekBy: (seconds) => remote()?.seekBy(seconds),
+-                next: () => remote()?.playNext(),
+-                toggleSubtitles: () => remote()?.toggleSubtitles(),
+             },
+-            onPointer: electron.onMiniFloatPointer ?? null,
+             progressColor: style.getPropertyValue('--pc-progress'),
+             fontFamily: style.fontFamily,
+         });
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.float.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.float.spec.ts
+index bf1d5a20..03cf6678 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.float.spec.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-desktop.float.spec.ts
+@@ -1,10 +1,8 @@
+-import { Component, ElementRef, inject, signal } from '@angular/core';
++import { Component, signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { provideRouter } from '@angular/router';
+ import { MINI_FLOAT_FRAME_NAME } from '@iptvnator/shared/interfaces';
+ import { TranslateModule } from '@ngx-translate/core';
+-import { createEmptyControlsState } from '../player-controls/player-controls-defaults';
+-import { lendRemote } from '../player-controls/player-remote';
+ import { APP_AWAY_SETTLE_MS } from './app-away';
+ import { InlinePlayerMiniDesktopComponent } from './inline-player-mini-desktop.component';
+ import { InlinePlayerMiniLink } from './inline-player-mini-link';
+@@ -38,33 +36,6 @@ class MiniFloatHostComponent {
+         () => 'http://fournisseur/film-1',
+         () => this.closed()
+     );
+-    /** The big player's controls, as far as their remote goes (idea 2). */
+-    readonly controls = {
+-        state: signal({
+-            ...createEmptyControlsState(),
+-            canNextEpisode: true,
+-            subtitleTracks: [{ id: 1, label: 'Français', selected: true }],
+-            subtitlesEnabled: true,
+-        }),
+-        canSeek: signal(true),
+-        settings: {
+-            groups: signal({
+-                audio: false,
+-                subtitles: true,
+-                quality: false,
+-                speed: false,
+-                aspect: false,
+-            }),
+-            toggleSubtitles: jest.fn(),
+-        },
+-        channelZap: { canZap: signal(true), zapChannel: jest.fn(() => true) },
+-        seekBy: jest.fn(),
+-        requestNextEpisode: jest.fn(),
+-    };
+-
+-    constructor() {
+-        lendRemote(this.controls, inject(ElementRef).nativeElement);
+-    }
+ }
+ 
+ /** The little window `window.open` hands back: its frames run by hand. */
+@@ -74,7 +45,6 @@ function fakeChild() {
+         document: document.implementation.createHTMLDocument(''),
+         closed: false,
+         innerWidth: 400,
+-        innerHeight: 316,
+         devicePixelRatio: 1,
+         requestAnimationFrame: (callback: FrameRequestCallback) =>
+             frames.push(callback),
+@@ -103,7 +73,6 @@ describe('InlinePlayerMiniDesktopComponent out of the app (4b-1 b, mini.html fra
+     let electron: {
+         focusAppWindow: jest.Mock;
+         setMiniFloatOnTop: jest.Mock;
+-        onMiniFloatPointer: jest.Mock;
+     } | null;
+     const getContext = HTMLCanvasElement.prototype.getContext;
+ 
+@@ -170,7 +139,6 @@ describe('InlinePlayerMiniDesktopComponent out of the app (4b-1 b, mini.html fra
+         electron = {
+             focusAppWindow: jest.fn(async () => undefined),
+             setMiniFloatOnTop: jest.fn(async (onTop: boolean) => onTop),
+-            onMiniFloatPointer: jest.fn(() => () => undefined),
+         };
+     });
+ 
+@@ -257,44 +225,6 @@ describe('InlinePlayerMiniDesktopComponent out of the app (4b-1 b, mini.html fra
+         expect(child.close).toHaveBeenCalledTimes(1);
+     });
+ 
+-    // Idea 2: whatever a button of the big player does, its own does.
+-    it('its buttons on the picture are the big player’s own commands', () => {
+-        make();
+-        reduce();
+-        const { controls } = fixture.componentInstance;
+-        child.part('mini-float-back')?.click();
+-        child.part('mini-float-forward')?.click();
+-        expect(controls.seekBy.mock.calls).toEqual([[-10], [10]]);
+-        const subtitles = child.part('mini-float-subtitles');
+-        expect(subtitles?.getAttribute('aria-pressed')).toBe('true');
+-        subtitles?.click();
+-        expect(controls.settings.toggleSubtitles).toHaveBeenCalledTimes(1);
+-
+-        const next = child.part('mini-float-next');
+-        next?.click();
+-        expect(controls.requestNextEpisode).toHaveBeenCalledTimes(1);
+-        expect(controls.channelZap.zapChannel).not.toHaveBeenCalled();
+-        // A channel: the next one of its list, while there is one.
+-        controls.state.set(createEmptyControlsState());
+-        controls.canSeek.set(false);
+-        child.frame();
+-        expect(next?.getAttribute('aria-label')).toBe(
+-            'PORTALS.MINI_FLOAT.NEXT_CHANNEL'
+-        );
+-        next?.click();
+-        expect(controls.channelZap.zapChannel.mock.calls).toEqual([['next']]);
+-        expect(child.part('mini-float-back')?.hidden).toBe(true);
+-        expect(subtitles?.hidden).toBe(true);
+-        controls.channelZap.canZap.set(false);
+-        child.frame();
+-        expect(next?.hidden).toBe(true);
+-
+-        // The mouse over it, as the main process tells.
+-        const tell = electron?.onMiniFloatPointer.mock.calls[0]?.[0];
+-        tell(true);
+-        expect(child.document.documentElement.classList).toContain('souris');
+-    });
+-
+     it('closes with the mini', () => {
+         make();
+         reduce();
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float-page.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float-page.ts
+index 456c1477..224f73b5 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float-page.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float-page.ts
+@@ -1,3 +1,8 @@
++import {
++    MINI_FLOAT_HEIGHT,
++    MINI_FLOAT_WIDTH,
++} from '@iptvnator/shared/interfaces';
++
+ /**
+  * 4b-1 b — the page of the PC's mini out of the app
+  * (`notes/maquettes-validees/mini.html`, frame 2, l. 154-184), built in the
+@@ -6,12 +11,12 @@
+  * « Direct » pill, its title, its line and its thin bar; then pause, the
+  * sound, the time and « Ouvrir Aurora ». Only fixed markup goes through
+  * `innerHTML` (the icons); every word is text.
+- *
+- * Idea 2 — the window pulled bigger, the picture takes all the room; on it,
+- * while the mouse is over the window: ten seconds back and on, what comes
+- * next, the subtitles. The mock-up is untouched the rest of the time.
+  */
+ 
++/** mini.html:172 — the picture: the window's width inside its border. */
++export const MINI_FLOAT_PICTURE_WIDTH = MINI_FLOAT_WIDTH - 2;
++export const MINI_FLOAT_PICTURE_HEIGHT = 220;
++
+ /** Its words, already translated. */
+ export interface MiniFloatTexts {
+     readonly live: string;
+@@ -22,15 +27,12 @@ export interface MiniFloatTexts {
+     readonly onTop: string;
+     readonly openApp: string;
+     readonly close: string;
+-    readonly back: string;
+-    readonly forward: string;
+-    readonly nextEpisode: string;
+-    readonly nextChannel: string;
+-    readonly subtitles: string;
+ }
+ 
+ /** What the page is made of: the parts the little window writes. */
+ export interface MiniFloatParts {
++    /** The page's zoom undone: its own rule, rewritten when it changes. */
++    readonly zoom: HTMLStyleElement;
+     readonly pin: HTMLButtonElement;
+     readonly canvas: HTMLCanvasElement;
+     readonly live: HTMLElement;
+@@ -41,17 +43,8 @@ export interface MiniFloatParts {
+     readonly toggle: HTMLButtonElement;
+     readonly sound: HTMLButtonElement;
+     readonly time: HTMLElement;
+-    /** The subtitle lines, over the picture (`MiniFloatLines`). */
+-    readonly lines: HTMLElement;
+-    readonly back: HTMLButtonElement;
+-    readonly forward: HTMLButtonElement;
+-    readonly next: HTMLButtonElement;
+-    readonly subtitles: HTMLButtonElement;
+ }
+ 
+-/** On the page's root while the mouse is over the window: its buttons show. */
+-export const MINI_FLOAT_POINTER_CLASS = 'souris';
+-
+ export interface MiniFloatPageOptions {
+     readonly texts: MiniFloatTexts;
+     /** Aurora's font (`font-family` of the mini); empty: the mock-up's. */
+@@ -65,10 +58,6 @@ export interface MiniFloatPageOptions {
+         readonly toggle: () => void;
+         readonly sound: () => void;
+         readonly openApp: () => void;
+-        readonly back: () => void;
+-        readonly forward: () => void;
+-        readonly next: () => void;
+-        readonly subtitles: () => void;
+     };
+ }
+ 
+@@ -111,26 +100,6 @@ const ICON_OPEN = svg(
+     '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/>'
+ );
+ 
+-/** The app's own ten seconds (`inline-player-mini.component.html`). */
+-const tenSeconds = (arrow: string, x: number): string =>
+-    svg(
+-        22,
+-        `<path ${SOUND_STROKE} d="${arrow}"/><text x="${x}" y="15" fill="currentColor" font-size="6.5" font-weight="700" text-anchor="middle">10</text>`
+-    );
+-const ICON_BACK = tenSeconds('M5 12a7 7 0 1 0 2.05-4.95M6.5 3.5v4h4', 12.2);
+-const ICON_FORWARD = tenSeconds(
+-    'M19 12a7 7 0 1 1-2.05-4.95M17.5 3.5v4h-4',
+-    11.8
+-);
+-const ICON_NEXT = svg(
+-    18,
+-    '<path fill="currentColor" d="M6 5v14l9.5-7zM16 5h2.5v14H16z"/>'
+-);
+-const ICON_SUBTITLES = svg(
+-    18,
+-    `<path ${SOUND_STROKE} d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5zM7 11h4M14 11h3M7 15h2M12 15h5"/>`
+-);
+-
+ /**
+  * mini.html:10, 32-33, 37, 40-41, 52-54, 61-62, 154-156, 171-183, at the
+  * pixel; the bar takes the player's colour (`--pc-progress`, as the frame 1).
+@@ -140,8 +109,8 @@ const ICON_SUBTITLES = svg(
+  */
+ const STYLE = `
+ *{box-sizing:border-box}
+-html,body{height:100%;margin:0;overflow:hidden}
+-body{display:flex;flex-direction:column;border:1px solid #3a3a47;background:#131318;color:#eeeef2;user-select:none;-webkit-user-select:none}
++html,body{margin:0;overflow:hidden}
++body{width:${MINI_FLOAT_WIDTH}px;height:${MINI_FLOAT_HEIGHT}px;display:flex;flex-direction:column;border:1px solid #3a3a47;background:#131318;color:#eeeef2;user-select:none;-webkit-user-select:none}
+ button{-webkit-app-region:no-drag;app-region:no-drag}
+ button:focus-visible{outline:2px solid #957bff;outline-offset:2px}
+ .haut{display:flex;flex-shrink:0;align-items:center;gap:8px;height:38px;padding:0 8px 0 14px;border-bottom:1px solid rgba(238,238,242,0.05);color:#b6b6c4;font-size:12.5px;-webkit-app-region:drag;app-region:drag}
+@@ -153,7 +122,7 @@ button:focus-visible{outline:2px solid #957bff;outline-offset:2px}
+ .rond{display:inline-flex;flex-shrink:0;align-items:center;justify-content:center;width:36px;height:36px;margin:0;padding:0;border:1px solid #3a3a47;border-radius:999px;background:rgba(14,14,18,0.5);color:#eeeef2;cursor:pointer;transition:background .2s,border-color .2s}
+ .rond:hover,.rond:focus-visible{border-color:#957bff;background:#1a1a22}
+ .rond.petit{width:28px;height:28px}
+-.image{position:relative;flex:1;min-height:0;container-type:size;overflow:hidden;background:#000;-webkit-app-region:drag;app-region:drag}
++.image{position:relative;flex-shrink:0;height:${MINI_FLOAT_PICTURE_HEIGHT}px;overflow:hidden;background:#000;-webkit-app-region:drag;app-region:drag}
+ .image canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+ .direct{position:absolute;left:14px;top:13px;display:inline-flex;align-items:center;gap:7px;padding:4px 11px 4px 9px;border-radius:999px;background:rgba(14,14,18,0.7);font-size:11.5px;font-weight:600;letter-spacing:.04em}
+ .direct i{width:7px;height:7px;border-radius:999px;background:#957bff;box-shadow:0 0 0 3px rgba(149,123,255,0.25)}
+@@ -163,19 +132,12 @@ button:focus-visible{outline:2px solid #957bff;outline-offset:2px}
+ .quoi span{display:block;margin-top:2px;overflow:hidden;color:#9494a4;font-size:12.5px;white-space:nowrap;text-overflow:ellipsis}
+ .barre{position:absolute;left:14px;right:14px;bottom:14px;display:block;height:3px;overflow:hidden;border-radius:999px;background:rgba(238,238,242,0.14)}
+ .barre span{display:block;width:100%;height:100%;border-radius:999px;background:var(--pc-progress,linear-gradient(90deg,#6a5cff,#ff6cab));transform-origin:left center}
+-.lignes{position:absolute;left:14px;right:14px;bottom:72px;font-size:calc(max(13px,5cqh)*var(--taille,1));line-height:1.3;text-align:center;white-space:pre-line;pointer-events:none}
+-.lignes>span{display:table;margin:0 auto 2px;padding:1px 6px;background:rgba(8,8,8,0.8);color:var(--couleur,#fff)}
+-.gestes{position:absolute;left:0;right:0;top:50%;display:flex;justify-content:center;gap:12px;transform:translateY(-50%);opacity:0;transition:opacity .2s}
+-.${MINI_FLOAT_POINTER_CLASS} .gestes,body:hover .gestes,.gestes:focus-within{opacity:1}
+-.gestes .rond{width:40px;height:40px;background:rgba(14,14,18,0.72)}
+-.gestes .rond:hover,.gestes .rond:focus-visible{background:#1a1a22}
+-.gestes .rond[aria-pressed="true"]{border-color:transparent;background:linear-gradient(120deg,#6a5cff,#914ff1)}
+ .rangee{display:flex;flex-shrink:0;align-items:center;gap:8px;height:56px;padding:10px 12px}
+ .temps{flex-grow:1;min-width:0;overflow:hidden;color:#9494a4;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+ .ouvrir{display:inline-flex;flex-shrink:0;align-items:center;gap:9px;margin:0;padding:8px 14px;border:1px solid #3a3a47;border-radius:999px;background:#1a1a22;color:#eeeef2;font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .2s}
+ .ouvrir:hover{background:#24242e}
+ [hidden]{display:none!important}
+-@media (prefers-reduced-motion: reduce){.rond,.ouvrir,.gestes{transition:none}}
++@media (prefers-reduced-motion: reduce){.rond,.ouvrir{transition:none}}
+ `;
+ 
+ const URL_IN_CSS = /url\((['"]?)([^'")]+)\1\)/g;
+@@ -275,6 +237,7 @@ export function buildMiniFloatPage(
+     doc.documentElement.lang = aurora.documentElement.lang;
+     make('style', '', doc.head).textContent =
+         `${miniFloatFontFaces(aurora)}\n${STYLE}`;
++    const zoom = make('style', '', doc.head, 'mini-float-zoom');
+     const root = doc.body;
+     root.style.fontFamily =
+         options.fontFamily.trim() || "'Familjen Grotesk', sans-serif";
+@@ -309,25 +272,6 @@ export function buildMiniFloatPage(
+     bar.setAttribute('aria-hidden', 'true');
+     const fill = make('span', '', bar, 'mini-float-progress');
+ 
+-    // Idea 2 — the subtitle lines, and the buttons over them.
+-    const lines = make('span', 'lignes', picture, 'mini-float-lines');
+-    const extras = make('span', 'gestes', picture);
+-    const extra = (
+-        name: 'back' | 'forward' | 'next' | 'subtitles',
+-        icon: string,
+-        label: string
+-    ): HTMLButtonElement => {
+-        const made = button('rond', extras, name, `mini-float-${name}`);
+-        made.innerHTML = icon;
+-        made.setAttribute('aria-label', label);
+-        made.hidden = true;
+-        return made;
+-    };
+-    const back = extra('back', ICON_BACK, texts.back);
+-    const forward = extra('forward', ICON_FORWARD, texts.forward);
+-    const next = extra('next', ICON_NEXT, texts.nextEpisode);
+-    const subtitles = extra('subtitles', ICON_SUBTITLES, texts.subtitles);
+-
+     // mini.html:178-183 — pause, the sound, the time, « Ouvrir Aurora ».
+     const row = make('div', 'rangee', root);
+     const toggle = button('rond', row, 'toggle', 'mini-float-toggle');
+@@ -338,6 +282,7 @@ export function buildMiniFloatPage(
+     open.append(texts.openApp);
+ 
+     return {
++        zoom,
+         pin,
+         canvas,
+         live,
+@@ -348,10 +293,5 @@ export function buildMiniFloatPage(
+         toggle,
+         sound,
+         time,
+-        lines,
+-        back,
+-        forward,
+-        next,
+-        subtitles,
+     };
+ }
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.spec.ts
+index 0470373e..15b4d560 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.spec.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.spec.ts
+@@ -21,7 +21,6 @@ function fakeChild() {
+         document: doc,
+         closed: false,
+         innerWidth: 400,
+-        innerHeight: 316,
+         devicePixelRatio: 1,
+         requestAnimationFrame: jest.fn((callback: FrameRequestCallback) => {
+             frames.push(callback);
+@@ -72,11 +71,6 @@ const TEXTS: MiniFloatTexts = {
+     onTop: 'Toujours au-dessus',
+     openApp: 'Ouvrir Aurora',
+     close: 'Fermer le lecteur',
+-    back: 'Reculer de 10 secondes',
+-    forward: 'Avancer de 10 secondes',
+-    nextEpisode: 'Épisode suivant',
+-    nextChannel: 'Chaîne suivante',
+-    subtitles: 'Sous-titres',
+ };
+ 
+ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+@@ -89,10 +83,7 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+         readyState: number;
+         videoWidth: number;
+         videoHeight: number;
+-        textTracks?: { mode: string; cues: object[] }[];
+     };
+-    let tellPointer: ((over: boolean) => void) | null;
+-    const stopPointer = jest.fn();
+     let actions: jest.Mocked<MiniFloatActions>;
+     let context: { clearRect: jest.Mock; drawImage: jest.Mock };
+     let opener: { open: jest.Mock; document: Document };
+@@ -107,12 +98,7 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+             showProgress: true,
+             progress: 0.47,
+             time: '58:12 / 2:05:00',
+-            canSeek: true,
+-            next: 'episode',
+-            subtitles: false,
+         };
+-        tellPointer = null;
+-        stopPointer.mockClear();
+         video = {
+             paused: false,
+             muted: false,
+@@ -126,9 +112,6 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+             close: jest.fn(),
+             openApp: jest.fn(),
+             pin: jest.fn(async (onTop: boolean) => onTop),
+-            seekBy: jest.fn(),
+-            next: jest.fn(),
+-            toggleSubtitles: jest.fn(),
+         };
+         context = { clearRect: jest.fn(), drawImage: jest.fn() };
+         HTMLCanvasElement.prototype.getContext = jest.fn(
+@@ -153,10 +136,6 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+             actions,
+             progressColor,
+             fontFamily,
+-            onPointer: (tell) => {
+-                tellPointer = tell;
+-                return stopPointer;
+-            },
+         });
+ 
+     it('opens about:blank under its name and size, and nothing when refused', () => {
+@@ -212,11 +191,10 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+         );
+         expect(doc.body.style.fontFamily).toContain('Familjen Grotesk');
+         const style = doc.head.querySelector('style')?.textContent ?? '';
++        expect(style).toContain('width:400px;height:316px');
+         expect(style).toContain('height:38px');
++        expect(style).toContain('height:220px');
+         expect(style).toContain('height:56px');
+-        // Idea 2: the picture takes the rest, whatever the window's size.
+-        expect(style).toMatch(/\.image\{[^}]*flex:1;/);
+-        expect(style).not.toContain('height:220px');
+     });
+ 
+     it('shows the « Direct » pill, and neither bar, time nor line when there are none', () => {
+@@ -274,14 +252,6 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+         child.frame();
+         expect([canvas.width, canvas.height]).toEqual([796, 440]);
+         expect(context.drawImage).toHaveBeenCalledTimes(3);
+-
+-        // Idea 2 — the window pulled bigger: the picture alone grows.
+-        child.devicePixelRatio = 1;
+-        child.innerWidth = 640;
+-        child.innerHeight = 449;
+-        child.frame();
+-        expect([canvas.width, canvas.height]).toEqual([638, 353]);
+-        expect(context.drawImage).toHaveBeenCalledTimes(4);
+     });
+ 
+     it('draws a paused film again every 2 s: Chromium drops the picture of one left undrawn for 5 s', () => {
+@@ -319,123 +289,15 @@ describe('MiniFloat (4b-1 b, mini.html frame 2)', () => {
+         expect(context.drawImage).not.toHaveBeenCalled();
+     });
+ 
+-    // Idea 2 (« Dessus : reculer et avancer de 10 secondes, la chaîne ou
+-    // l'épisode d'après, et les sous-titres »).
+-    it('draws four more buttons on its picture, each only while it serves', () => {
++    it('undoes the page zoom: the mock-up at the pixel', () => {
++        child.innerWidth = 320;
+         start();
+-        const extras = Array.from(
+-            child.document.querySelectorAll<HTMLElement>('.image button')
++        expect(child.part('mini-float-zoom').textContent).toBe(
++            'html{zoom:0.8}'
+         );
+-        const shown = () =>
+-            extras
+-                .filter((button) => !button.hidden)
+-                .map((button) => button.getAttribute('aria-label'));
+-        expect(shown()).toEqual([
+-            'Reculer de 10 secondes',
+-            'Avancer de 10 secondes',
+-            'Épisode suivant',
+-            'Sous-titres',
+-        ]);
+-        extras.forEach((button) => button.click());
+-        expect(actions.seekBy.mock.calls).toEqual([[-10], [10]]);
+-        expect(actions.next).toHaveBeenCalledTimes(1);
+-        expect(actions.toggleSubtitles).toHaveBeenCalledTimes(1);
+-
+-        const subtitles = child.part('mini-float-subtitles');
+-        expect(subtitles.getAttribute('aria-pressed')).toBe('false');
+-        view = { ...view, canSeek: false, next: 'channel', subtitles: true };
++        child.innerWidth = 400;
+         child.frame();
+-        expect(shown()).toEqual(['Chaîne suivante', 'Sous-titres']);
+-        expect(subtitles.getAttribute('aria-pressed')).toBe('true');
+-
+-        view = { ...view, next: null, subtitles: null };
+-        child.frame();
+-        expect(shown()).toEqual([]);
+-    });
+-
+-    it('shows them while the mouse is over the window, told from outside, until it is gone', () => {
+-        const float = start();
+-        const root = child.document.documentElement;
+-        const style =
+-            child.document.head.querySelector('style')?.textContent ?? '';
+-        expect(style).toMatch(/\.gestes\{[^}]*opacity:0/);
+-        expect(style).toMatch(/\.souris \.gestes,[^}]*\{opacity:1\}/);
+-        expect(root.classList).not.toContain('souris');
+-        tellPointer?.(true);
+-        expect(root.classList).toContain('souris');
+-        tellPointer?.(false);
+-        expect(root.classList).not.toContain('souris');
+-
+-        expect(stopPointer).not.toHaveBeenCalled();
+-        float?.close();
+-        child.fire('pagehide');
+-        expect(stopPointer).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it('writes the subtitles shown over the picture, at the film’s own time and in the style chosen', () => {
+-        localStorage.setItem(
+-            'subtitleStyle',
+-            JSON.stringify({ sizePercent: 150, color: '#ffe94f' })
+-        );
+-        let now = 1_000;
+-        const clock = jest
+-            .spyOn(performance, 'now')
+-            .mockImplementation(() => now);
+-        const at = (seconds: number) => {
+-            video.currentTime = seconds;
+-            now += 100;
+-            child.frame();
+-        };
+-        const said = document.createElement('i');
+-        said.textContent = 'Où es-tu ?';
+-        const cue = (startTime: number, endTime: number, text: string) => ({
+-            startTime,
+-            endTime,
+-            text,
+-        });
+-        video.textTracks = [
+-            { mode: 'hidden', cues: [cue(0, 99, 'Where are you?')] },
+-            {
+-                mode: 'showing',
+-                cues: [
+-                    cue(8, 11, '— Bonjour.'),
+-                    {
+-                        ...cue(9, 12, '<i>Où es-tu ?</i>'),
+-                        getCueAsHTML: () => {
+-                            const lines = document.createDocumentFragment();
+-                            lines.append(said.cloneNode(true));
+-                            return lines;
+-                        },
+-                    },
+-                    cue(20, 22, 'Plus tard.'),
+-                ],
+-            },
+-        ];
+-        try {
+-            start();
+-            const lines = child.part('mini-float-lines');
+-            const read = () =>
+-                Array.from(lines.children).map((line) => line.innerHTML);
+-            expect(read()).toEqual(['— Bonjour.', '<i>Où es-tu ?</i>']);
+-            expect(lines.style.getPropertyValue('--taille')).toBe('1.5');
+-            expect(lines.style.getPropertyValue('--couleur')).toBe('#ffe94f');
+-
+-            const first = lines.firstChild;
+-            at(10.5);
+-            // The same lines: the page is not touched.
+-            expect(lines.firstChild).toBe(first);
+-            at(11);
+-            expect(read()).toEqual(['<i>Où es-tu ?</i>']);
+-            at(21);
+-            expect(read()).toEqual(['Plus tard.']);
+-            // Turned off in Aurora: gone here too.
+-            video.textTracks[1].mode = 'disabled';
+-            at(21.2);
+-            expect(read()).toEqual([]);
+-        } finally {
+-            clock.mockRestore();
+-            localStorage.removeItem('subtitleStyle');
+-        }
++        expect(child.part('mini-float-zoom').textContent).toBe('html{zoom:1}');
+     });
+ 
+     it('reads pause and sound straight from the video, and its buttons act', () => {
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.ts
+index 03729933..52f420aa 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-mini-float.ts
+@@ -1,17 +1,15 @@
+ import {
+-    MINI_FLOAT_CHROME,
+     MINI_FLOAT_FRAME_NAME,
+     MINI_FLOAT_HEIGHT,
+     MINI_FLOAT_WIDTH,
+ } from '@iptvnator/shared/interfaces';
+-import type { PlayerRemoteNext } from '../player-controls/player-remote';
+-import { MiniFloatLines } from './inline-player-mini-float-lines';
+ import {
+     MINI_FLOAT_ICON_MUTED,
+     MINI_FLOAT_ICON_PAUSE,
+     MINI_FLOAT_ICON_PLAY,
+     MINI_FLOAT_ICON_SOUND,
+-    MINI_FLOAT_POINTER_CLASS,
++    MINI_FLOAT_PICTURE_HEIGHT,
++    MINI_FLOAT_PICTURE_WIDTH,
+     MiniFloatParts,
+     MiniFloatTexts,
+     buildMiniFloatPage,
+@@ -51,12 +49,6 @@ export interface MiniFloatView {
+     readonly progress: number;
+     /** « 58:12 / 2:05:00 », or nothing yet. */
+     readonly time: string;
+-    /** Ten seconds back and on. */
+-    readonly canSeek: boolean;
+-    /** The next episode or channel; `null`: nothing after. */
+-    readonly next: PlayerRemoteNext | null;
+-    /** Shown or not; `null`: this title gives none. */
+-    readonly subtitles: boolean | null;
+ }
+ 
+ export interface MiniFloatActions {
+@@ -68,10 +60,6 @@ export interface MiniFloatActions {
+     openApp(): void;
+     /** The pin: the state the little window is in afterwards. */
+     pin(onTop: boolean): Promise<boolean>;
+-    /** The big player's own commands (idea 2, `player-remote.ts`). */
+-    seekBy(seconds: number): void;
+-    next(): void;
+-    toggleSubtitles(): void;
+ }
+ 
+ export interface MiniFloatSource {
+@@ -86,11 +74,6 @@ export interface MiniFloatSource {
+     readonly progressColor: string;
+     /** Aurora's font (`font-family` of the mini); empty: the mock-up's. */
+     readonly fontFamily: string;
+-    /**
+-     * Whether the mouse is over the window, told by the main process: its
+-     * page does not see it where the window is dragged by. Gives its end.
+-     */
+-    readonly onPointer: ((tell: (over: boolean) => void) => () => void) | null;
+ }
+ 
+ export const MINI_FLOAT_FEATURES = `popup,width=${MINI_FLOAT_WIDTH},height=${MINI_FLOAT_HEIGHT}`;
+@@ -114,8 +97,7 @@ export class MiniFloat {
+     private view: MiniFloatView | null = null;
+     private paused: boolean | null = null;
+     private muted: boolean | null = null;
+-    private readonly lines: MiniFloatLines;
+-    private stopPointer: (() => void) | null = null;
++    private zoom = 0;
+     private pixels = '';
+     private frameVideo: HTMLVideoElement | null = null;
+     private frameTime = NaN;
+@@ -163,21 +145,9 @@ export class MiniFloat {
+                         }
+                     },
+                     openApp: () => actions.openApp(),
+-                    back: () => actions.seekBy(-10),
+-                    forward: () => actions.seekBy(10),
+-                    next: () => actions.next(),
+-                    subtitles: () => actions.toggleSubtitles(),
+                 },
+             }
+         );
+-        this.lines = new MiniFloatLines(this.parts.lines);
+-        this.stopPointer =
+-            source.onPointer?.((over) =>
+-                child.document.documentElement.classList.toggle(
+-                    MINI_FLOAT_POINTER_CLASS,
+-                    over
+-                )
+-            ) ?? null;
+         child.addEventListener('pagehide', this.onPageHide);
+         this.frame();
+     }
+@@ -192,7 +162,8 @@ export class MiniFloat {
+         if (this.done) {
+             return;
+         }
+-        this.letGo();
++        this.done = true;
++        this.child.removeEventListener('pagehide', this.onPageHide);
+         try {
+             this.child.close();
+         } catch {
+@@ -205,17 +176,10 @@ export class MiniFloat {
+         if (this.done) {
+             return;
+         }
+-        this.letGo();
++        this.done = true;
+         this.source.actions.close();
+     };
+ 
+-    private letGo(): void {
+-        this.done = true;
+-        this.child.removeEventListener('pagehide', this.onPageHide);
+-        this.stopPointer?.();
+-        this.stopPointer = null;
+-    }
+-
+     private readonly frame = (): void => {
+         if (this.done) {
+             return;
+@@ -224,10 +188,10 @@ export class MiniFloat {
+             this.onPageHide();
+             return;
+         }
++        this.fitZoom();
+         this.writeView(this.source.read());
+         const video = this.source.video();
+         this.writeButtons(video);
+-        this.lines.write(video, performance.now());
+         this.drawPicture(video);
+         this.child.requestAnimationFrame(this.frame);
+     };
+@@ -254,6 +218,20 @@ export class MiniFloat {
+             });
+     }
+ 
++    /**
++     * About:blank may take the page's zoom: the root is scaled back
++     * (`innerWidth / 400`), the mock-up at the pixel whatever Hugo's zoom.
++     * Written in its own `<style>` (the CSP lets inline styles through).
++     */
++    private fitZoom(): void {
++        const inner = this.child.innerWidth;
++        const zoom = inner > 0 ? inner / MINI_FLOAT_WIDTH : 1;
++        if (zoom !== this.zoom) {
++            this.zoom = zoom;
++            this.parts.zoom.textContent = `html{zoom:${zoom}}`;
++        }
++    }
++
+     private writeView(view: MiniFloatView): void {
+         const before = this.view;
+         this.view = view;
+@@ -279,25 +257,6 @@ export class MiniFloat {
+         if (parts.time.textContent !== time) {
+             parts.time.textContent = time;
+         }
+-        if (before?.canSeek !== view.canSeek) {
+-            parts.back.hidden = !view.canSeek;
+-            parts.forward.hidden = !view.canSeek;
+-        }
+-        if (before?.next !== view.next) {
+-            const { nextChannel, nextEpisode } = this.source.texts;
+-            parts.next.hidden = !view.next;
+-            parts.next.setAttribute(
+-                'aria-label',
+-                view.next === 'channel' ? nextChannel : nextEpisode
+-            );
+-        }
+-        if (before?.subtitles !== view.subtitles) {
+-            parts.subtitles.hidden = view.subtitles === null;
+-            parts.subtitles.setAttribute(
+-                'aria-pressed',
+-                String(view.subtitles === true)
+-            );
+-        }
+     }
+ 
+     private writeButtons(video: HTMLVideoElement | null): void {
+@@ -332,13 +291,12 @@ export class MiniFloat {
+      */
+     private drawPicture(video: HTMLVideoElement | null): void {
+         const canvas = this.parts.canvas;
+-        // All the window but its border, its top and its row (idea 2).
+-        const { innerWidth, innerHeight, devicePixelRatio } = this.child;
+-        const scale = devicePixelRatio || 1;
+-        const width = Math.max(1, Math.round((innerWidth - 2) * scale));
++        // The page's zoom and the root's undone: the screen's own scale.
++        const scale = (this.child.devicePixelRatio || 1) * (this.zoom || 1);
++        const width = Math.max(1, Math.round(MINI_FLOAT_PICTURE_WIDTH * scale));
+         const height = Math.max(
+             1,
+-            Math.round((innerHeight - MINI_FLOAT_CHROME) * scale)
++            Math.round(MINI_FLOAT_PICTURE_HEIGHT * scale)
+         );
+         const pixels = `${width}x${height}`;
+         const resized = pixels !== this.pixels;

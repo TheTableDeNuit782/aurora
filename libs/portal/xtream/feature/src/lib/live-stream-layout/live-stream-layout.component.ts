@@ -1693,10 +1693,24 @@ export class LiveStreamLayoutComponent
      * channels, or none playing in the list: the key then does what it did.
      */
     zapChannel(direction: PlayerChannelZapDirection): boolean {
-        if (this.activePlayback()?.isLive === false) return false;
-        if (this.getVisibleChannels().length < 2) return false;
+        if (!this.canZap()) return false;
         return this.handleRemoteChannelChange(
             direction === 'next' ? 'down' : 'up'
+        );
+    }
+
+    /** `zapChannel` has a channel to tune (idea 2). */
+    canZap(): boolean {
+        if (this.activePlayback()?.isLive === false) return false;
+        const channels = this.channelNavigation.remoteChannels();
+        return (
+            channels.length > 1 &&
+            !!getAdjacentChannelItem(
+                channels,
+                this.selectedLiveItem()?.xtream_id,
+                'down',
+                (item) => item.xtream_id
+            )
         );
     }
 
