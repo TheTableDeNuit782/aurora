@@ -28,9 +28,10 @@ export interface PlayingGesture {
     /**
      * One step per frame, there and back: `longest` is then the longest
      * frame of the way, not a delay. A scroll along an axis, or a key held
-     * down (`key` there, `back` on the way back).
+     * down (`key` there, `back` on the way back), or the mouse across `on`,
+     * which has to show `effect`.
      */
-    steps?: { count: number; axis?: 'x' | 'y'; back?: string };
+    steps?: { count: number; axis?: 'x' | 'y'; back?: string; mouse?: true };
     /** With `steps` along an axis: what fills the list, to count the empty frames. */
     rows?: string;
     /** With a scroll, none: the list has to move. */
@@ -100,7 +101,7 @@ export function runGesture(gesture: PlayingGesture): Promise<GestureTime> {
     };
 
     if (steps) {
-        const { count, axis, back } = steps;
+        const { count, axis, back, mouse } = steps;
         const half = count / 2;
         const place = () =>
             axis === 'x' ? target.scrollLeft : target.scrollTop;
@@ -142,7 +143,9 @@ export function runGesture(gesture: PlayingGesture): Promise<GestureTime> {
                     const now = chosen();
                     changed =
                         !!now &&
-                        (now !== before || now.textContent !== beforeText);
+                        (mouse ||
+                            now !== before ||
+                            now.textContent !== beforeText);
                 }
                 if (step === count) {
                     const sorted = [...frames].sort((a, b) => a - b);
@@ -168,6 +171,16 @@ export function runGesture(gesture: PlayingGesture): Promise<GestureTime> {
                             ? { left: to, behavior: 'instant' }
                             : { top: to, behavior: 'instant' }
                     );
+                } else if (mouse) {
+                    const box = target.getBoundingClientRect();
+                    const at = {
+                        bubbles: true,
+                        clientX: box.left + (box.width * step) / (count + 1),
+                        clientY: box.top + box.height / 2,
+                        pointerType: 'mouse',
+                    };
+                    target.dispatchEvent(new PointerEvent('pointermove', at));
+                    target.dispatchEvent(new MouseEvent('mousemove', at));
                 } else {
                     press((step > half ? back : key) ?? '');
                 }
@@ -334,8 +347,9 @@ export function judge(
     ceilings: PlayingCeilings | null,
     played: boolean
 ): { verdict: string; fallen: string[] } {
-    if (!ceilings) return { verdict: 'mesure seule', fallen: [] };
+    // Said first: ceilings drawn from his game would be too high for ever.
     if (played) return { verdict: 'Hugo joue', fallen: [] };
+    if (!ceilings) return { verdict: 'mesure seule', fallen: [] };
     if (witness > ceilings.temoin.max)
         return { verdict: 'machine chargée', fallen: [] };
     const fallen = ceilings.verrous.flatMap((lock) => {

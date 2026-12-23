@@ -45,10 +45,12 @@ describe('The speed locks of Direct while a channel plays, judged (aurora-live-p
             verdict: 'machine chargée',
             fallen: [],
         });
-        assert.deepEqual(judge(slow, 20, ceilings, true), {
-            verdict: 'Hugo joue',
-            fallen: [],
-        });
+        // Nor are ceilings drawn from his game, before there are any.
+        for (const none of [ceilings, null])
+            assert.deepEqual(judge(slow, 20, none, true), {
+                verdict: 'Hugo joue',
+                fallen: [],
+            });
         assert.deepEqual(judge(slow, 20, null, false), {
             verdict: 'mesure seule',
             fallen: [],

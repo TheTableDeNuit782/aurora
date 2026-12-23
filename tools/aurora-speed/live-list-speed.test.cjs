@@ -148,7 +148,7 @@ test('a run again on the same code does not build again; an edit, a commit, anot
 
         /** The list as told, on the build already there: the exit code, and whether Direct playing was measured. */
         let outs = 0;
-        const then = async (want, measured, extra) => {
+        const then = async (want, measured, extra, last = 'verdict : ') => {
             const child = spawn(
                 'bash',
                 [
@@ -166,6 +166,8 @@ test('a run again on the same code does not build again; an edit, a commit, anot
             const why = `${JSON.stringify(extra)}: ${out}`;
             assert.equal(code, want, why);
             assert.equal(/guide : 8 ms/.test(out), measured, why);
+            // The alert after a new exe reads the last line alone.
+            assert.ok(out.trim().split(/\r?\n/).pop().startsWith(last), why);
         };
         const list = { STANDIN_LIST: 'tient' };
         const both = { ...list, STANDIN_PLAYING: 'tient' };
@@ -182,13 +184,28 @@ test('a run again on the same code does not build again; an edit, a commit, anot
             then(0, true, both),
             then(0, false, { ...both, LIVE_PLAYING: '0' }),
             then(3, true, list),
-            then(6, true, { ...list, STANDIN_PLAYING: 'Hugo joue' }),
+            then(
+                6,
+                true,
+                { ...list, STANDIN_PLAYING: 'Hugo joue' },
+                'Hugo a joué'
+            ),
         ]);
         // A list that falls keeps its code, the rest is measured all the same; his game stops there.
         await Promise.all([
             then(1, true, { ...list, STANDIN_PLAYING: 'tombe' }),
-            then(1, true, { ...both, STANDIN_LIST: 'tombe' }),
-            then(6, false, { ...both, STANDIN_LIST: 'Hugo joue' }),
+            then(
+                1,
+                true,
+                { ...both, STANDIN_LIST: 'tombe' },
+                'verdict : tombe ; liste'
+            ),
+            then(
+                6,
+                false,
+                { ...both, STANDIN_LIST: 'Hugo joue' },
+                'Hugo a joué'
+            ),
         ]);
     } finally {
         fs.rmSync(top, { recursive: true, force: true });

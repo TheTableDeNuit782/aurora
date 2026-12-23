@@ -79,26 +79,32 @@ verdict() {
     grep -q '"verdict": "Hugo joue"' "$1" && { echo "Hugo a joué pendant la mesure : jetée"; return 6; }
     return 0
 }
+# The last line told is a « verdict : » one, whatever is measured: the alert after a new exe reads that line alone
+# (notes/a-deux-outils/verrous-ecran.cjs, lireBanc). So what is left out is said first, and the gestures before their verdict.
+follows=1
+if [ "${LIVE_PLAYING:-}" = 0 ] || { [ ! -f "$HERE/live-playing-ceilings-f7.json" ] && [ "${LIVE_PLAYING:-}" != 1 ]; }; then
+    follows=0
+    echo "Direct pendant qu'une chaîne joue : pas mesuré (LIVE_PLAYING=1 le mesure ; ses plafonds : live-playing-ceilings-f7.json)"
+fi
 echo "liste de Direct : $(date +%T) ; ports $MOCK_PORT/$XTREAM_MOCK_PORT ; charge : $(tasklist //NH 2>/dev/null | grep -ciE '^(node|electron)\.exe') node/electron en route"
 essay aurora-live-list-speed "$OUT/live-list.txt"
 code=$?
 JSON="$OUT/live-list-liste-vitesse.json"
 [ -f "$JSON" ] || { echo "aucune mesure écrite"; exit 1; }
-node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`verdict : ${r.verdict} ; liste, attente (ms) normal ${r.attente.normal}, sans animations ${r.attente.reduit}, images au plus ${r.imagesMax} ; tuiles, attente (ms) normal ${r.attenteTuile ? r.attenteTuile.normal : "-"}, sans animations ${r.attenteTuile ? r.attenteTuile.reduit : "-"} ; témoin sans animations ${r.temoin.reduit} ms`)' "$JSON"
+told=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`verdict : ${r.verdict} ; liste, attente (ms) normal ${r.attente.normal}, sans animations ${r.attente.reduit}, images au plus ${r.imagesMax} ; tuiles, attente (ms) normal ${r.attenteTuile ? r.attenteTuile.normal : "-"}, sans animations ${r.attenteTuile ? r.attenteTuile.reduit : "-"} ; témoin sans animations ${r.temoin.reduit} ms`)' "$JSON")
+echo "$told"
 verdict "$JSON" "$code"
 list=$?
 case "$list" in 3 | 6) exit "$list" ;; esac
-if [ "${LIVE_PLAYING:-}" = 0 ] || { [ ! -f "$HERE/live-playing-ceilings-f7.json" ] && [ "${LIVE_PLAYING:-}" != 1 ]; }; then
-    echo "Direct pendant qu'une chaîne joue : pas mesuré (LIVE_PLAYING=1 le mesure ; ses plafonds : live-playing-ceilings-f7.json)"
-    exit "$list"
-fi
+[ "$follows" = 1 ] || exit "$list"
 echo "Direct pendant qu'une chaîne joue : $(date +%T)"
 essay aurora-live-playing-speed "$OUT/direct-joue.txt"
 code=$?
 PLAYING="$OUT/live-list-direct-joue.json"
 [ -f "$PLAYING" ] || { echo "aucune mesure écrite"; exit 1; }
-node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`verdict : ${r.verdict} ; témoin ${r.temoin} ms`);for(const [n,t] of Object.entries(r.times))console.log(`  ${n} : ${t.reduit} ms sans animations, ${t.normal} avec`);for(const f of r.fallen)console.log(`  TOMBE ${f}`)' "$PLAYING"
+node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const [n,t] of Object.entries(r.times))console.log(`  ${n} : ${t.reduit} ms sans animations, ${t.normal} avec`);console.log([`verdict : ${r.verdict}`,"Direct, une chaîne joue",...r.fallen.map((f)=>`TOMBE ${f}`),`témoin ${r.temoin} ms`].join(" ; "))' "$PLAYING"
 verdict "$PLAYING" "$code"
 playing=$?
-[ "$list" = 0 ] || exit "$list"
+# The list fell: its own verdict is the last word.
+[ "$list" = 0 ] || { echo "$told"; exit "$list"; }
 exit "$playing"

@@ -36,11 +36,12 @@ import {
 } from './xtream-live-format.fixture';
 
 // ---------------------------------------------------------------------------
-// The speed locks of Direct while a channel plays (series 5, lines 74, 85, 110
-// and 111 of its inventory; Hugo, 23 Dec 2026 at 12:10: « N'oublie pas de
-// mettre des verrous, surtout sur les chiffres. Pas mettre des verrous trop
-// hauts. »): the side list scrolled and searched, the guide scrolled and
-// walked with the arrows, the channels in full screen (open, search, choose),
+// The speed locks of Direct while a channel plays (series 5, lines 74, 85, 91,
+// 107, 110 and 111 of its inventory; Hugo, 23 Dec 2026 at 12:10: « N'oublie pas
+// de mettre des verrous, surtout sur les chiffres. Pas mettre des verrous trop
+// hauts. »): the side list scrolled and searched, the ribbon under the player
+// scrolled, the mouse across the player's bar, the guide scrolled and walked
+// with the arrows, the channels in full screen (open, search, choose),
 // the previous channel, the programme from its start and the way back to the
 // broadcast. Jest holds the cause of each; it cannot see the milliseconds.
 //
@@ -68,6 +69,9 @@ const ROW = '[data-test-id="channel-item"]';
 const SIDE = 'app-live-stream-layout .sidebar app-portal-channels-list';
 const PANEL = '.fullscreen-channel-panel--open';
 const GUIDE = 'app-epg-guide';
+const RIBBON =
+    'app-live-stream-layout app-epg-timeline .epg-timeline__ribbon:not(.epg-timeline__ribbon--skeleton)';
+const BAR = 'app-web-player-view .player-controls__bar';
 const control = (id: string) => `[data-test-id="player-controls-${id}"]`;
 
 const { hugoPlays } = require('./hugo-plays.cjs') as {
@@ -240,6 +244,34 @@ test.describe('Aurora: Direct while a channel plays, its speed locks (series 5)'
                             text: '',
                             effect: listed,
                         });
+
+                        await expect(
+                            page
+                                .locator(`${RIBBON} .epg-timeline__block`)
+                                .first()
+                        ).toBeVisible({ timeout: 20_000 });
+                        await run({
+                            name: 'guide-direct-defiler',
+                            on: RIBBON,
+                            steps: { count: 60, axis: 'x' },
+                        });
+                        // From hidden: the first move shows the bar, the others ask for nothing.
+                        await page.locator(field).hover();
+                        await expect(page.locator(BAR)).not.toHaveClass(
+                            /player-controls__bar--visible/u,
+                            { timeout: 10_000 }
+                        );
+                        await run({
+                            name: 'souris-lecteur',
+                            on: BAR,
+                            steps: { count: 60, mouse: true },
+                            effect: {
+                                kind: 'seen',
+                                on: `${BAR}.player-controls__bar--visible`,
+                            },
+                        });
+                        // Left, or the bar would stay for the next round.
+                        await page.locator(BAR).dispatchEvent('pointerleave');
 
                         const sought = await another();
                         await page.getByTestId('xtream-epg-guide').click();
