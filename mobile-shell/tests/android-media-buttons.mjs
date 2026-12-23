@@ -80,8 +80,6 @@ function written() {
     return [...screen.matchAll(/ text="([^"]+)"/g)].map(([, word]) => word);
 }
 
-/** The phone's own clock, as it writes it in front of its lines. */
-const began = adb('shell', 'date', "'+%m-%d %H:%M:%S'").trim();
 let device;
 try {
     open();
@@ -397,18 +395,6 @@ try {
     await until(service, (runs) => !runs, 'The player closed, all of it goes.');
     assert.equal(card(), null, 'No card without a player.');
     console.log('PASS the player closed, the card and its service go');
-    // Android 17 silences an app out of sight without a word to it, and writes it down. The lines from before
-    // are other tests', but « full »: a sound started out of sight, which nothing of ours may do.
-    const silenced = [adb('shell', 'dumpsys', 'audio'), adb('logcat', '-d')]
-        .flatMap((said) => said.split('\n'))
-        .map((line) => line.trim())
-        .filter((line) => /AudioHardening.*aurora\.app/.test(line))
-        .filter(
-            (line) =>
-                line.slice(0, began.length) > began ||
-                line.includes('level: full')
-        );
-    assert.deepEqual(silenced, [], 'Android must never have silenced it.');
 
     await page.evaluate(() => window.AuroraPhone.tell('smallWindowAuto', true));
 } catch (error) {

@@ -310,7 +310,6 @@ async function checkHushed({ name }) {
     assert.ok(lasts >= 1000 && lasts <= HUSH_MS, `it waited ${lasts} ms`);
     await shoot('95 essai du lecteur, ce qui a sauté.png');
 
-    console.log(`SEEN ${await clock()} SLEEP`);
     await adb('shell', 'input', 'keyevent', 'SLEEP');
     await wait(1500);
     await adb('shell', 'input', 'keyevent', 'WAKEUP');
@@ -324,7 +323,6 @@ async function checkHushed({ name }) {
     assert.equal(after.jumps, 0, 'a return is no move');
     assert.ok(after.skips.some(({ kind }) => kind === 'RETURN'));
 
-    console.log(`SEEN ${await clock()} HOME`);
     await adb('shell', 'input', 'keyevent', 'HOME');
     await wait(1500);
     await adb('shell', 'am', 'force-stop', APP);
@@ -647,7 +645,6 @@ async function checkCopied(port) {
     }, `http://127.0.0.1:${port}/${film.name}`);
     assert.ok(before.copied, 'the page could not copy the link');
 
-    console.log(`SEEN ${await clock()} HOME`);
     await adb('shell', 'input', 'keyevent', 'HOME');
     await wait(1500);
     await adb('shell', 'am', 'start', '-W', ...shortcut);
@@ -675,38 +672,6 @@ async function shoot(name) {
     );
     writeFileSync(join(process.env.SHOTS, name), stdout);
 }
-
-
-/** A probe (4.1): what the phone wrote of its decoder, its first words first, each once. */
-async function codecSaid() {
-    const lines = (
-        await adb('logcat', '-d', '-b', 'main,system,crash', '-v', 'time')
-    ).split('\n');
-    const names = new Set(
-        lines.flatMap((line) => line.match(/\bc2\.[a-z0-9]+\.[a-z0-9.]+/g) ?? [])
-    );
-    const seen = new Set();
-    const kept = [];
-    for (const line of lines) {
-        const [, level, tag] = /^\S+ \S+ ([VDIWEF])\/(.+?)\s*\(/.exec(line) ?? [];
-        const ours = /codec|c2|goldfish|exo|DecoderTest|gralloc|mapper/i.test(tag);
-        const dead = /^(DEBUG|libc|AndroidRuntime|crash_dump\d*|init|lowmemorykiller|lmkd)$/.test(tag);
-        if (!(/[EF]/.test(level) && (ours || dead)) && !(level === 'W' && ours)) continue;
-        const same = line.slice(19).replace(/0x[0-9a-f]+|\d+/g, '#');
-        if (seen.has(same) || kept.length >= 14) continue;
-        seen.add(same);
-        kept.push(line.slice(6, 226));
-    }
-    return ['decoders ' + [...names].join(' '), ...kept];
-}
-/** When the phone thinks it is: Android's own clock, the one of its notes. */
-const clock = async () =>
-    (await adb('shell', 'date', "'+%m-%d %H:%M:%S'")).trim();
-const hardened = async () =>
-    (await adb('shell', 'dumpsys', 'audio'))
-        .split('\n')
-        .filter((line) => /AudioHardening.*aurora\.app/.test(line))
-        .map((line) => line.trim());
 
 let failed = 0;
 let port;
@@ -751,18 +716,16 @@ try {
     checks.push(['a link copied in the page', () => checkCopied(port)]);
     for (const [name, one] of checks) {
         try {
-            console.log(`SEEN ${await clock()} ${name}`);
             const seen = await one();
-            console.log(`PASS ${name}${seen ? '' : ' (says nothing)'}`);
+            console.log(`PASS ${name} ${JSON.stringify(seen ?? '')}`);
         } catch (error) {
             failed++;
             const crash = await adb(
                 ...['logcat', '-d', '-t', '40', '-s', 'AndroidRuntime:E']
             ).catch(() => '');
-            console.log(`FAIL ${name}: ${error.message.slice(0, 160)} ${crash.slice(0, 200)}`);
+            console.log(`FAIL ${name}: ${error.message}\n${crash}`);
         }
     }
-    for (const line of await hardened()) console.log(`SEEN silenced ${line}`);
 } finally {
     await adb('shell', 'am', 'force-stop', APP).catch(() => {});
     if (port) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
