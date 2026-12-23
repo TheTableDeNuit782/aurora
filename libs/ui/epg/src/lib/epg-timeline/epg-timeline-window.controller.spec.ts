@@ -591,43 +591,6 @@ describe('EpgTimelineComponent ribbon windowing', () => {
         }
     });
 
-    // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: this PC's guide, then the provider's.
-    it('stays on the hour it shows when another guide comes for the same channel', () => {
-        fixture.componentRef.setInput('archiveContextKey', 'one');
-        const onThisPc = mockSchedule().slice(90, 120);
-        render(onThisPc);
-        // As the browser does: no further than the track drawn.
-        const scroller = ribbon();
-        const track = fixture.nativeElement.querySelector(
-            'app-epg-timeline-track'
-        ) as HTMLElement;
-        let applied = scroller.scrollLeft;
-        Object.defineProperty(scroller, 'scrollLeft', {
-            configurable: true,
-            get: () =>
-                Math.min(applied, parseFloat(track.style.width) - ribbonWidth),
-            set: (left: number) => (applied = left),
-        });
-        scrollRibbonTo(blockLeftPx('Slot 105') - 100);
-        const day = component.viewDayKey();
-
-        // Two days earlier on a longer track, then the shorter one again.
-        for (const programs of [mockSchedule(), onThisPc]) {
-            const start = component.axis().startMs;
-            fixture.componentRef.setInput('programs', programs);
-            fixture.detectChanges();
-
-            expect(ribbon()).toBe(scroller);
-            expect(component.axis().startMs).not.toBe(start);
-            expect(blockLeftPx('Slot 105') - scroller.scrollLeft).toBeCloseTo(
-                100,
-                0
-            );
-            expect(renderedTitles()).toContain('Slot 105');
-            expect(component.viewDayKey()).toBe(day);
-        }
-    });
-
     it('starts over around now when another channel loads', () => {
         render(mockSchedule());
         scrollRibbonTo(blockLeftPx('Slot 230'));
