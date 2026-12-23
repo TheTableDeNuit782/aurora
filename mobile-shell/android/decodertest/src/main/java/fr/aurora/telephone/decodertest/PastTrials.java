@@ -54,7 +54,6 @@ final class PastTrials {
             if (characters > MOST_CHARACTERS) break;
         }
         trials = new JSONArray(kept.subList(from, kept.size()));
-        write();
     }
 
     /** The oldest first, without the one of that start: the screen says it itself. */
