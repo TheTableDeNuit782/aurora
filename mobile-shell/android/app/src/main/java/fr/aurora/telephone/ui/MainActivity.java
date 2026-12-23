@@ -39,7 +39,6 @@ import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
-import fr.aurora.telephone.Crashes;
 import fr.aurora.telephone.Prefs;
 import fr.aurora.telephone.R;
 import fr.aurora.telephone.ShellApp;
@@ -73,15 +72,10 @@ public class MainActivity extends ComponentActivity {
     private static long lastRendererDeathAt;
 
     private final Reopen reopen = new Reopen(this);
-    private final CrashScreen crashScreen = new CrashScreen(this);
     private final WebLinks webLinks = new WebLinks(this);
-    private final AppPage appPage = new AppPage(this);
-    private final SettingsCopy settingsCopy = new SettingsCopy(this);
-    private final PhoneScreen screen = new PhoneScreen(this);
-    private final List<PhonePart> parts = Arrays.asList(screen, new PhoneLock(this, screen), new PhoneBack(this),
-        new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), settingsCopy,
-        crashScreen, new CalmMode(this), new PosterCache(this), webLinks, new Secrets(this), appPage,
-        new TextSize(this));
+    private final List<PhonePart> parts = Arrays.asList(new PhoneScreen(this), new PhoneBack(this),
+        new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), new SettingsCopy(this),
+        new CrashScreen(this), new CalmMode(this), new PosterCache(this), webLinks);
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -147,6 +141,7 @@ public class MainActivity extends ComponentActivity {
         errorPanel = findViewById(R.id.error_panel);
         errorText = findViewById(R.id.error_text);
         findViewById(R.id.error_retry).setOnClickListener(v -> load());
+        findViewById(R.id.error_settings).setOnClickListener(v -> openSettings());
         for (PhonePart part : parts) part.onCreate(saved);
 
         // The page is made once the waiting picture is on the screen and its engine has started beside
@@ -157,14 +152,11 @@ public class MainActivity extends ComponentActivity {
             engineReady = true;
             show();
         });
-        boolean pageLoops = rendererDeaths >= RENDERER_DEATH_LIMIT
-            && SystemClock.uptimeMillis() - lastRendererDeathAt < RENDERER_DEATH_WINDOW_MS;
-        if (pageLoops || reopen.loops()) {
+        if (rendererDeaths >= RENDERER_DEATH_LIMIT
+            && SystemClock.uptimeMillis() - lastRendererDeathAt < RENDERER_DEATH_WINDOW_MS) {
             rendererDeaths = 0;
-            reopen.forget(); // « Réessayer » opens the first screen, not what the page dies of
             server = ShellApp.currentServer(); // so the diagnostics show the port
-            crashScreen.onLoop();
-            showError(getString(pageLoops ? R.string.renderer_gone_loop : R.string.app_closed_loop));
+            showError(getString(R.string.renderer_gone_loop));
         } else {
             load();
         }
@@ -218,7 +210,7 @@ public class MainActivity extends ComponentActivity {
         // Every time: « Effacer les données » takes it away. Written before this returns, so the very
         // first request carries it.
         CookieManager.getInstance().setCookie(server.baseUrl(), server.pageCookie());
-        reopen.open(webView, server.baseUrl());
+        webView.loadUrl(reopen.address(server.baseUrl()));
         webView.requestFocus(View.FOCUS_DOWN);
     }
 
@@ -230,7 +222,7 @@ public class MainActivity extends ComponentActivity {
         final WebView page;
         try {
             page = new WebView(this);
-            applyWebDebug();
+            WebView.setWebContentsDebuggingEnabled(prefs.webDebug() || isDebugBuild());
         } catch (RuntimeException e) {
             Log.e(ShellApp.TAG, "WebView unavailable", e);
             webViewUnavailable = true;
@@ -248,6 +240,7 @@ public class MainActivity extends ComponentActivity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true); // the page's own <meta name="viewport"> counts
         s.setSupportZoom(false);
+        s.setTextZoom(100);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -295,29 +288,6 @@ public class MainActivity extends ComponentActivity {
         for (PhonePart part : parts) part.onPageReady();
     }
 
-    /** « Effacer les données »: the page goes before what it wrote; {@link AppPage} then opens another. */
-    void dropPage() {
-        loadTurn++; // an answer of the server still on its way opens nothing
-        server = null;
-        pageReady = false;
-        pageOrigin = null; // or onResume() would open another before the data is gone
-        handler.removeCallbacks(readyWatchdog);
-        handler.removeCallbacks(loadRetry);
-        handler.removeCallbacks(sleep);
-        errorPanel.setVisibility(View.GONE);
-        splash.setVisibility(View.VISIBLE);
-        reopen.forget();
-        settingsCopy.forget();
-        if (webView == null) return;
-        onPlaying(false);
-        for (PhonePart part : parts) part.onRendererGone(false, visible);
-        if (asleep) webView.resumeTimers();
-        asleep = false;
-        pageFrame.removeView(webView);
-        webView.destroy();
-        webView = null;
-    }
-
     // ------------------------------------------------------- hidden, and back
     @Override
     protected void onStart() {
@@ -332,7 +302,11 @@ public class MainActivity extends ComponentActivity {
         }
         if (!pageReady && !errorShown()) armWatchdog();
         for (PhonePart part : parts) part.onStart();
-        if (server != null && ShellApp.onFallbackPort()) {
+        if (SettingsActivity.dataCleared) {
+            SettingsActivity.dataCleared = false;
+            if (webView != null) webView.clearCache(true);
+            load();
+        } else if (server != null && ShellApp.onFallbackPort()) {
             // The saved port may be free again: back to the address that holds the user's data.
             ((ShellApp) getApplication()).withServer(found -> {
                 if (found != null && found != server && !isDestroyed()) load();
@@ -356,6 +330,7 @@ public class MainActivity extends ComponentActivity {
         visible = false;
         handler.removeCallbacks(readyWatchdog);
         if (webView != null) {
+            reopen.leaving(pageReady ? webView.getUrl() : null);
             leaving++;
             tell("leave", leaving);
             webView.onPause(); // the page is told it is hidden; its timers still run
@@ -452,10 +427,6 @@ public class MainActivity extends ComponentActivity {
         for (PhonePart part : parts) part.onPlaying(playing);
     }
 
-    void onPausePressed() {
-        for (PhonePart part : parts) part.onPausePressed();
-    }
-
     void js(String script) {
         if (webView != null) webView.evaluateJavascript(script, null);
     }
@@ -469,11 +440,6 @@ public class MainActivity extends ComponentActivity {
         return pageReady && webView != null && !errorShown();
     }
 
-    /** The page being opened has no step of the user's yet ({@link Reopen}). */
-    boolean openedByAddress() {
-        return reopen.byAddress();
-    }
-
     boolean fullscreen() {
         return customView != null;
     }
@@ -481,6 +447,10 @@ public class MainActivity extends ComponentActivity {
     private void setKeepScreenOn(boolean on) {
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    void openSettings() {
+        startActivity(new Intent(this, SettingsActivity.class));
     }
 
     void toast(String message) {
@@ -528,7 +498,6 @@ public class MainActivity extends ComponentActivity {
         }
         String message = getString(R.string.load_timeout);
         if (lastConsoleError != null) message += "\n" + lastConsoleError;
-        crashScreen.offerPageBefore();
         showError(message);
     }
 
@@ -537,11 +506,6 @@ public class MainActivity extends ComponentActivity {
         splash.setVisibility(View.GONE);
         errorText.setText(message + "\n\n" + diagnostics());
         errorPanel.setVisibility(View.VISIBLE);
-    }
-
-    /** Without any address; since the page was last opened, or null. */
-    String lastPageError() {
-        return lastConsoleError;
     }
 
     /** "1080×2340 px, density 2.8125 → 384 px CSS". */
@@ -569,15 +533,11 @@ public class MainActivity extends ComponentActivity {
         }
         String port = server == null ? "-" : String.valueOf(server.port());
         if (server != null && ShellApp.onFallbackPort()) port += " (temporary, saved data on " + prefs.serverPort() + ")";
-        String page = ShellApp.pages() == null ? "-" : String.valueOf(ShellApp.pages().shownVersion());
-        return getString(R.string.diagnostics, chrome, webViewPackage, Build.MODEL, Build.VERSION.RELEASE, port, screenInfo(this), page)
-            + Crashes.summary(this);
+        return getString(R.string.diagnostics, chrome, webViewPackage, Build.MODEL, Build.VERSION.RELEASE, port, screenInfo(this));
     }
 
-    /** chrome://inspect, from a PC, by ADB. */
-    void applyWebDebug() {
-        boolean debugBuild = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        WebView.setWebContentsDebuggingEnabled(prefs.webDebug() || debugBuild);
+    private boolean isDebugBuild() {
+        return (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
 
     private final class PageClient extends WebViewClient {

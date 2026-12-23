@@ -27,10 +27,8 @@ import {
     DetailTitleSuffixTemplateDirective,
     MetaChipComponent,
     PortalDetailShellComponent,
-    SheetPrefetchDirective,
     SimilarRailComponent,
     type SimilarRailItem,
-    VOD_SOURCE_AHEAD,
     VodDiskActionsService,
     VodMoreMenuComponent,
     scrollToCastCrewRow,
@@ -93,7 +91,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
         VodDetailsPlaybackService,
         VodDetailsTvCastService,
         VodMultiSourceHostService,
-        { provide: VOD_SOURCE_AHEAD, useExisting: VodMultiSourceHostService },
         VodDetailsMultiSourceUiService,
         VodDetailsSimilarService,
         VodDetailsSagaService,
@@ -122,7 +119,6 @@ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
         DetailIconButtonComponent,
         MetaChipComponent,
         SheetCategoryLineComponent,
-        SheetPrefetchDirective,
         SimilarRailComponent,
         VodMoreMenuComponent,
     ],
@@ -269,6 +265,7 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
     /** The old « Dans la file » and « Ajout… » (4.3, MovieDetailPage.tsx:534-537). */
     readonly isQueuedDownload = this.downloads.isQueued;
     readonly isAddingDownload = this.downloads.isAdding;
+    readonly downloadSize = this.downloads.sizeText;
     readonly downloadPercent = this.downloads.downloadPercent;
     readonly isOfflinePrimary = this.isDownloaded;
 

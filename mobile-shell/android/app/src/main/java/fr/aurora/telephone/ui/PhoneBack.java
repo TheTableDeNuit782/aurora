@@ -1,12 +1,9 @@
 package fr.aurora.telephone.ui;
 
 import android.graphics.Rect;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
-import android.window.OnBackInvokedDispatcher;
-import android.window.SystemOnBackInvokedCallbacks;
 
 import androidx.activity.OnBackPressedCallback;
 
@@ -20,14 +17,10 @@ import java.util.List;
  * player's lock holds it there), the full screen, one step back, then the phone's home screen.
  *
  * Android asks before the gesture whether the app has a use for it. When it has none, the callback is
- * off: Android shows the home screen behind the finger and puts the app aside, still open. It must be
- * told so: by itself, it closes an app that the home screen did not open (its installer's « Ouvrir »,
- * « Gérer l'espace »). Before Android 16 it cannot be told: the callback stays on, without that picture.
+ * off: Android shows the home screen behind the finger and puts the app aside by itself, still open.
  */
 final class PhoneBack extends PhonePart {
-    private static final boolean PUTS_ASIDE = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA;
-
-    private final OnBackPressedCallback callback = new OnBackPressedCallback(!PUTS_ASIDE) {
+    private final OnBackPressedCallback callback = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
             back();
@@ -36,11 +29,6 @@ final class PhoneBack extends PhonePart {
     private View root;
     /** Something is open in the page, and Back is for it ({@code takePhoneBack}, phone-app-back.ts). */
     private boolean taken;
-    /**
-     * Steps the page took again by itself (phone-steps.ts): until a finger touches it, its engine counts
-     * none of them, and only the page can go back.
-     */
-    private boolean stepsBehind;
 
     PhoneBack(MainActivity app) {
         super(app);
@@ -49,11 +37,6 @@ final class PhoneBack extends PhonePart {
     @Override
     void onCreate(Bundle saved) {
         root = app.findViewById(R.id.root);
-        // First, so that it comes last: the callback goes before it whenever it is on.
-        if (PUTS_ASIDE) {
-            app.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                SystemOnBackInvokedCallbacks.moveTaskToBackCallback(app));
-        }
         app.getOnBackPressedDispatcher().addCallback(app, callback);
     }
 
@@ -68,23 +51,18 @@ final class PhoneBack extends PhonePart {
                 app.page().goBack();
                 return;
             }
-            if (stepsBehind) {
-                app.tell("stepBack");
-                return;
-            }
         }
         app.moveTaskToBack(true);
     }
 
     private void follow() {
-        callback.setEnabled(!PUTS_ASIDE
-            || app.pageReady() && (taken || app.fullscreen() || stepsBehind || app.page().canGoBack()));
+        callback.setEnabled(app.pageReady() && (taken || app.fullscreen() || app.page().canGoBack()));
     }
 
-    /** What the opening itself went through is no way back; the steps of a page opened again are ({@link Reopen}). */
+    /** What the opening itself went through is no way back. Android's own copy of the steps, once restored, would be. */
     @Override
     void onPageReady() {
-        if (app.openedByAddress()) app.page().clearHistory();
+        app.page().clearHistory();
         follow();
     }
 
@@ -110,8 +88,7 @@ final class PhoneBack extends PhonePart {
 
     private void forget() {
         taken = false;
-        stepsBehind = false;
-        callback.setEnabled(!PUTS_ASIDE);
+        callback.setEnabled(false);
         keepEdges(Collections.emptyList());
     }
 
@@ -120,10 +97,6 @@ final class PhoneBack extends PhonePart {
         switch (order) {
             case "takesBack":
                 taken = !args.isEmpty() && Boolean.TRUE.equals(args.get(0));
-                follow();
-                return true;
-            case "stepsBehind":
-                stepsBehind = !args.isEmpty() && Boolean.TRUE.equals(args.get(0));
                 follow();
                 return true;
             case "keepEdges":
