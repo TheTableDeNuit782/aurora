@@ -77,6 +77,7 @@ import {
     take,
 } from 'rxjs';
 import {
+    CATALOG_LIST_SEARCH,
     getAdjacentChannelItem,
     getChannelItemByNumber,
     isTypingInInput,
@@ -615,13 +616,12 @@ export class VideoPlayerComponent
             this.channelsLoading() ||
             (this.activeView() === 'groups' && !this.groupTold())
     );
-    /** The bar's search, which filters the tiles as it does the list. */
-    readonly barSearch = toSignal(
-        this.activatedRoute.queryParams.pipe(
-            map((params): string => params['q'] ?? '')
-        ),
-        { initialValue: '' }
-    );
+    private readonly listSearch = inject(CATALOG_LIST_SEARCH);
+    /**
+     * The bar's search, which filters the tiles as it does the list: each
+     * letter as it is typed, the address has it 0.3 s after the last one.
+     */
+    readonly barSearch = computed(() => this.listSearch?.query().trim() ?? '');
 
     playTile(channel: Channel): void {
         this.store.dispatch(createM3uChannelPlaybackRequest(channel));
@@ -637,6 +637,8 @@ export class VideoPlayerComponent
     readonly channelNumberInput = signal('');
     readonly showChannelNumberOverlay = signal(false);
     private channelNumberTimeout?: number;
+    /** The number on screen already started its channel. */
+    private channelNumberPlayed = false;
 
     /**
      * Volume handed to each new player instance, re-read from the shared
@@ -664,6 +666,10 @@ export class VideoPlayerComponent
     });
 
     constructor() {
+        // A number still waiting for its next digit starts nothing elsewhere.
+        inject(DestroyRef).onDestroy(() =>
+            clearTimeout(this.channelNumberTimeout)
+        );
         // The bar's « hide the list » leaves with the list.
         effect((onCleanup) => {
             if (!this.columnless()) return;
@@ -892,27 +898,44 @@ export class VideoPlayerComponent
      * fewer than two channels, or when the playing one is not in the list.
      */
     zapChannel(direction: 'next' | 'previous'): boolean {
+        const next = this.channelBeside(
+            this.isLivePlayerFullscreen()
+                ? this.fullscreenPanelChannels()
+                : this.channels(),
+            direction
+        );
+        if (!next) {
+            return false;
+        }
+        this.store.dispatch(createM3uChannelPlaybackRequest(next));
+        return true;
+    }
+
+    /** ⏭ has a channel to play (idea 2: read from outside fullscreen only). */
+    canZap(): boolean {
+        return !!this.channelBeside(this.channels(), 'next');
+    }
+
+    private channelBeside(
+        channels: readonly Channel[],
+        direction: 'next' | 'previous'
+    ): Channel | null {
         const active = this.activeChannel();
-        if (!active || this.activePlaybackUrl() || isLikelyM3uVod(active)) {
-            return false;
+        if (
+            !active ||
+            this.activePlaybackUrl() ||
+            isLikelyM3uVod(active) ||
+            channels.length < 2
+        ) {
+            return null;
         }
-        const channels = this.isLivePlayerFullscreen()
-            ? this.fullscreenPanelChannels()
-            : this.channels();
-        if (channels.length < 2) {
-            return false;
-        }
-        const next = getAdjacentChannelItem(
+        const beside = getAdjacentChannelItem(
             channels,
             active.url,
             direction === 'next' ? 'down' : 'up',
             (channel) => channel.url
         );
-        if (!next || next.url === active.url) {
-            return false;
-        }
-        this.store.dispatch(createM3uChannelPlaybackRequest(next));
-        return true;
+        return beside && beside.url !== active.url ? beside : null;
     }
 
     onSidebarWidthChange(width: number): void {
@@ -1244,13 +1267,15 @@ export class VideoPlayerComponent
         // Only handle digit keys (0-9)
         if (event.key >= '0' && event.key <= '9') {
             event.preventDefault();
-            this.handleChannelNumberInput(event.key);
+            // Kept down, a digit counts once: it would restart its channel.
+            if (!event.repeat) this.handleChannelNumberInput(event.key);
         }
     }
 
     /**
-     * Handle channel number input from keyboard
-     * Debounces input to allow multi-digit channel numbers
+     * Handle channel number input from keyboard. The channel starts within
+     * the key press once no channel has a longer number; until then, 2 s
+     * without a digit settle it. The overlay stays those 2 s either way.
      */
     handleChannelNumberInput(digit: string): void {
         // Clear existing timeout
@@ -1258,15 +1283,22 @@ export class VideoPlayerComponent
             clearTimeout(this.channelNumberTimeout);
         }
 
-        // Add digit to current input
-        this.channelNumberInput.update((input) => input + digit);
+        // Add digit to current input; a number already played starts anew.
+        const input = this.channelNumberPlayed
+            ? digit
+            : this.channelNumberInput() + digit;
+        const channelNumber = parseInt(input, 10);
+        this.channelNumberInput.set(input);
         this.showChannelNumberOverlay.set(true);
 
-        // Set timeout to switch channel after 2 seconds of no input
+        this.channelNumberPlayed = channelNumber * 10 > this.channels().length;
+        if (this.channelNumberPlayed) {
+            this.switchToChannelByNumber(channelNumber);
+        }
         this.channelNumberTimeout = window.setTimeout(() => {
-            this.switchToChannelByNumber(
-                parseInt(this.channelNumberInput(), 10)
-            );
+            if (!this.channelNumberPlayed) {
+                this.switchToChannelByNumber(channelNumber);
+            }
             this.clearChannelNumberInput();
         }, 2000);
     }
@@ -1320,6 +1352,7 @@ export class VideoPlayerComponent
      * Clear channel number input and hide overlay
      */
     clearChannelNumberInput(): void {
+        this.channelNumberPlayed = false;
         this.channelNumberInput.set('');
         this.showChannelNumberOverlay.set(false);
         if (this.channelNumberTimeout) {
