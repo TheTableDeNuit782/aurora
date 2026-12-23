@@ -113,6 +113,11 @@ plein écran se couche d'elle-même. L'heure se voit partout sauf dans le grand 
 le lecteur couché (`_phone-notch.scss`) ; celle du bas et du clavier est à la page. Un moteur de page d'avant le 144 ne lui en dit
 rien : l'app garde alors tout elle-même.
 
+**Une liste du fournisseur est gardée une seule fois** (la plus grosse de Hugo : 106 623 films, 44 Mo) : dans les morceaux où
+elle est arrivée, vérifiée au passage (`JsonCheck`), servie à la page depuis eux. Chacune a droit au quart de la mémoire de
+l'app ; une liste M3U, lue comme un texte, au huitième. La page qui n'attend plus (« Arrêter la synchronisation ») ferme sa
+connexion : le téléchargement s'arrête aussi chez le fournisseur (`Caller`).
+
 **Le petit serveur ne répond qu'à sa page** : toute app du téléphone peut joindre `127.0.0.1`. Un code neuf à chaque
 lancement (`PageKey`) est posé en cookie juste avant d'ouvrir la page (`MainActivity.show()`) ; sans lui, tout est refusé (403),
 les fichiers de la page compris. Un essai qui parle au serveur passe donc par la page.
@@ -164,8 +169,11 @@ feuilles dans la classe `phone-calm` : plus de flou, la vitrine à l'arrêt, auc
 
 **Le réseau** (`PhoneNetwork`) : la page sait seulement qu'il y en a un. L'app lui dit (« network »), quand ça change et à chaque
 page neuve : s'il mène à Internet (`none`, `signIn` pour un Wi-Fi d'hôtel pas encore ouvert, `unproven`, `internet`), s'il est
-compté, si c'est celui d'un autre pays, si « Économiseur de données » est allumé. Un VPN sur un Wi-Fi n'est pas compté, une 5G
-illimitée non plus. La page le lit par `onCountedNetwork()` et `savesData()` (`phone-network.ts`), jamais « Wi-Fi ou pas ».
+compté, si c'est celui d'un autre pays, si « Économiseur de données » est allumé, et si les gros envois attendent (`waits`). Un VPN
+sur un Wi-Fi n'est pas compté, une 5G illimitée non plus. La page le lit par `heavyWaits()` et `savesData()` (`phone-network.ts`),
+jamais « Wi-Fi ou pas ». « Mettre à jour en Wi-Fi seulement » (Réglages, L'app ; allumé d'origine) fait attendre les listes du
+catalogue et une page neuve sur un réseau compté ; éteint, elles n'attendent plus qu'à l'étranger et sous l'économiseur. Ce que Hugo
+demande lui-même (un film, « Préparer », la première ouverture d'un compte) n'attend jamais.
 
 Un second processus (`android:process`) relancerait `ShellApp`, donc un second serveur, sur un autre port, sans les données.
 
@@ -173,7 +181,8 @@ Un second processus (`android:process`) relancerait `ShellApp`, donc un second s
 
 - `android/app` : la page, l'écran, les réglages ; `android/backend` : le serveur, en Java pur, essayé sans Android.
 - `android/decodertest` : l'écran d'essai du lecteur de Google (Media3) : ce que le téléphone sait lire, puis un film ou une
-  chaîne, et qui décode l'image et le son (appui long sur l'icône d'Aurora) ; `android/decoders` : le décodeur des sons qu'un téléphone n'a pas.
+  chaîne, qui décode l'image et le son, et chaque saut à son heure (`Skips.java`, essayé dans `backend`), gardé
+  d'une ouverture à l'autre (appui long sur l'icône d'Aurora) ; `android/decoders` : le décodeur des sons qu'un téléphone n'a pas.
 - `devserver` : le même serveur en Node et un faux fournisseur ; `tests` : les essais ; `tools`, `scripts` : ce qui
   fabrique les listes d'essai, et copie la page dans l'app.
 
