@@ -195,6 +195,20 @@ describe('Direct’s player on a phone: its sheet', () => {
         ).toContain('display: none');
     });
 
+    it('draws ‹ as a 44 px round that alone takes a tap in its row', () => {
+        const back = declarations(sheet.both, '.live-player-phone__back');
+        expect(back).toContain('width: 44px');
+        expect(back).toContain('height: 44px');
+        expect(back).toContain('border-radius: 50%');
+        expect(back).toContain('pointer-events: auto');
+        // No blur: over a film, it would be made again at each image.
+        expect(back).toContain('background: rgba(20, 20, 28, 0.84)');
+        expect(back).not.toContain('backdrop-filter');
+        expect(declarations(sheet.both, '.live-player-phone__top')).toContain(
+            'pointer-events: none'
+        );
+    });
+
     it('puts what is on and what comes next on two lines upright, on the name’s own turned, each cut (3.35)', () => {
         const guide = '.live-player-phone__guide';
         expect(declarations(sheet.upright, guide)).toBe(
@@ -221,17 +235,6 @@ describe('Direct’s player on a phone: its sheet', () => {
         expect(name).toContain('grid-area: title');
         expect(name).toContain('min-width: 0');
         expect(name).toContain('pointer-events: none');
-    });
-
-    it('draws ‹ as a 44 px glass round that alone takes a tap in its row', () => {
-        const back = declarations(sheet.both, '.live-player-phone__back');
-        expect(back).toContain('width: 44px');
-        expect(back).toContain('height: 44px');
-        expect(back).toContain('border-radius: 50%');
-        expect(back).toContain('pointer-events: auto');
-        expect(declarations(sheet.both, '.live-player-phone__top')).toContain(
-            'pointer-events: none'
-        );
     });
 
     it('locks as the fiches do, only under Direct’s player: the layer over all, the controls hidden, the round fading in', () => {
