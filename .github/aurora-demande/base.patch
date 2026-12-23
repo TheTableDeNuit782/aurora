@@ -1,361 +1,234 @@
-diff --git a/apps/electron-backend/src/app/util/host-connectivity-guard.slow-host.spec.ts b/apps/electron-backend/src/app/util/host-connectivity-guard.slow-host.spec.ts
-index 58e6c2ee..f756c0f7 100644
---- a/apps/electron-backend/src/app/util/host-connectivity-guard.slow-host.spec.ts
-+++ b/apps/electron-backend/src/app/util/host-connectivity-guard.slow-host.spec.ts
-@@ -2,11 +2,10 @@
-  * The guard against a real socket: a panel that accepts the connection and
-  * then never answers (the "connection keeps dropping" reports) versus a port
-  * nothing listens on. Real axios, real loopback servers, short timeouts.
-- * And, on the same kind of socket, the connection portal requests share.
-  */
- 
- import { createServer, Server } from 'node:http';
--import { AddressInfo, Socket } from 'node:net';
-+import { AddressInfo } from 'node:net';
- import {
-     beginGuardedHostRequest,
-     releaseGuardedHostRequest,
-@@ -22,9 +21,7 @@ async function withSilentServer<T>(
-     run: (origin: string) => Promise<T>
- ): Promise<T> {
-     const server: Server = createServer(() => undefined);
--    await new Promise<void>((resolve) =>
--        server.listen(0, '127.0.0.1', resolve)
--    );
-+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-     try {
-         return await run(
-             `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-@@ -152,104 +149,3 @@ describe('host connectivity guard against a real socket', () => {
-         );
-     });
- });
--
--describe('the connection portal requests share', () => {
--    /** Answers every request, except those `drops` closes the connection on. */
--    async function withPanel(
--        drops: (onThisConnection: number) => boolean,
--        run: (
--            ask: (method?: string) => Promise<number>,
--            seen: { connections: number; requests: number }
--        ) => Promise<void>
--    ): Promise<void> {
--        const seen = { connections: 0, requests: 0 };
--        const asked = new WeakMap<object, number>();
--        const server = createServer((request, response) => {
--            const onThisConnection = (asked.get(request.socket) ?? 0) + 1;
--            asked.set(request.socket, onThisConnection);
--            seen.requests += 1;
--            if (drops(onThisConnection)) request.socket.destroy();
--            else response.end('{}');
--        });
--        server.on('connection', () => (seen.connections += 1));
--        server.keepAliveTimeout = 60_000;
--        await new Promise<void>((resolve) =>
--            server.listen(0, '127.0.0.1', resolve)
--        );
--        const { port } = server.address() as AddressInfo;
--        const ask = async (method = 'GET') => {
--            const onConnect = jest.fn();
--            await requestWithValidatedRedirects(
--                `http://127.0.0.1:${port}/player_api.php`,
--                { method, timeout: 2_000, onConnect },
--                { allowPrivateNetworks: true }
--            );
--            return onConnect.mock.calls.length;
--        };
--        try {
--            await run(ask, seen);
--        } finally {
--            server.closeAllConnections();
--            await new Promise<void>((resolve) => server.close(() => resolve()));
--        }
--    }
--
--    it('is opened once for requests that follow each other, each still told it is connected', async () => {
--        await withPanel(
--            () => false,
--            async (ask, seen) => {
--                expect([await ask(), await ask(), await ask()]).toEqual([
--                    1, 1, 1,
--                ]);
--                expect(seen).toEqual({ connections: 1, requests: 3 });
--            }
--        );
--    });
--
--    it('is closed after 15 s of rest, a clock that never runs while it is being opened', async () => {
--        const clocks = jest.spyOn(Socket.prototype, 'setTimeout');
--        try {
--            await withPanel(
--                () => false,
--                async (ask) => {
--                    await ask();
--                    expect(
--                        clocks.mock.calls
--                            .map(([ms]) => ms)
--                            .filter((ms) => ms === 2_000 || ms === 15_000)
--                    ).toEqual([2_000, 15_000]);
--                }
--            );
--        } finally {
--            clocks.mockRestore();
--        }
--    });
--
--    it('is replaced without a word when the panel closed it meanwhile, for a read only', async () => {
--        await withPanel(
--            (onThisConnection) => onThisConnection > 1,
--            async (ask, seen) => {
--                await ask();
--                await expect(ask()).resolves.toBeGreaterThan(0);
--                expect(seen).toEqual({ connections: 2, requests: 3 });
--
--                await ask();
--                await expect(ask('POST')).rejects.toMatchObject({
--                    code: 'ECONNRESET',
--                });
--            }
--        );
--    });
--
--    it('is not asked twice when a fresh one is closed too', async () => {
--        await withPanel(
--            () => true,
--            async (ask, seen) => {
--                await expect(ask()).rejects.toMatchObject({
--                    code: 'ECONNRESET',
--                });
--                expect(seen).toEqual({ connections: 1, requests: 1 });
--            }
--        );
--    });
--});
-diff --git a/apps/electron-backend/src/app/util/validated-axios.spec.ts b/apps/electron-backend/src/app/util/validated-axios.spec.ts
-index 6e340906..8e06aee6 100644
---- a/apps/electron-backend/src/app/util/validated-axios.spec.ts
-+++ b/apps/electron-backend/src/app/util/validated-axios.spec.ts
-@@ -270,10 +270,6 @@ describe('requestWithValidatedRedirects', () => {
-                 'addRequest'
-             )
-         ).toBe(true);
--        // Its connection was opened for the addresses validated for THIS
--        // request: it is never kept for another one.
--        expect(requestConfig.httpsAgent.options.lookup).toBeDefined();
--        expect(requestConfig.httpsAgent.options.keepAlive).toBeFalsy();
-     });
- 
-     it('observes the agent an explicit factory supplies instead of replacing it', async () => {
-diff --git a/apps/electron-backend/src/app/util/validated-axios.ts b/apps/electron-backend/src/app/util/validated-axios.ts
-index 8573a265..f7041d06 100644
---- a/apps/electron-backend/src/app/util/validated-axios.ts
-+++ b/apps/electron-backend/src/app/util/validated-axios.ts
-@@ -8,10 +8,7 @@ import type { LookupAddress } from 'node:dns';
- import { Agent as HttpAgent, type ClientRequest } from 'node:http';
- import { Agent as HttpsAgent } from 'node:https';
- import { isIP, LookupFunction, SocketAddress } from 'node:net';
--import {
--    observeAgentSocketConnections,
--    oneRequestViewOfAgent,
--} from '@iptvnator/shared/host-health';
-+import { observeAgentSocketConnections } from '@iptvnator/shared/host-health';
- import { getProxyForUrl } from 'proxy-from-env';
- import {
-     RemoteUrlPolicy,
-@@ -26,37 +23,6 @@ const SENSITIVE_HEADERS = new Set([
-     'proxy-authorization',
- ]);
- 
--/**
-- * Portal API requests come in runs (the guide of each visible row, a sheet
-- * then the next one): opening a connection for each cost a full round trip
-- * every time, 27 ms out of 48 on a short guide. The idle time stays well under
-- * the 40 s a panel was seen keeping its side open, so this side closes first,
-- * and the few connections kept match what the screens ask at once.
-- */
--const KEPT_CONNECTIONS = {
--    keepAlive: true,
--    maxFreeSockets: 4,
--    scheduling: 'lifo',
--    timeout: 15_000,
--} as const;
--const keptHttpAgent = timedOnlyWhileIdle(new HttpAgent(KEPT_CONNECTIONS));
--const keptHttpsAgent = timedOnlyWhileIdle(new HttpsAgent(KEPT_CONNECTIONS));
--const LOST_CONNECTION_CODES = new Set(['ECONNRESET', 'EPIPE', 'ECONNABORTED']);
--
--/**
-- * Node also starts an agent's `timeout` on a connection being opened, which
-- * would cut a panel slow to accept it before the request's own budget.
-- */
--function timedOnlyWhileIdle<TAgent extends HttpAgent>(agent: TAgent): TAgent {
--    const target = agent as unknown as {
--        createConnection(options: object, ...rest: unknown[]): unknown;
--    };
--    const open = target.createConnection;
--    target.createConnection = (options, ...rest) =>
--        open.call(agent, { ...options, timeout: undefined }, ...rest);
--    return agent;
--}
--
- export interface ValidatedRequestAgentFactory {
-     createHttpAgent?(lookup?: LookupFunction): HttpAgent;
-     createHttpsAgent?(lookup?: LookupFunction, url?: URL): HttpsAgent;
-@@ -75,12 +41,11 @@ export type ValidatedAxiosRequestConfig = Omit<
-      * Called once a hop's TCP connection is established (or a pooled, already
-      * connected socket was handed to it). Lets the host connectivity guard
-      * tell a panel that never accepted the connection from one that accepted
--     * it and then went silent. The observer is per request and must never be
--     * installed on a shared agent: an unpinned request carries its own view of
--     * the kept-connection agent, a pinned one its own agent, whose lookup only
--     * ever connects to the addresses validated for it. Not honoured while an
--     * environment proxy applies to the URL: the socket would be the proxy's,
--     * and its handshake proves nothing about the portal.
-+     * it and then went silent. Requesting it gives the request its own agent
-+     * instead of the shared keep-alive `globalAgent`, since the observer is
-+     * per request and must never be installed on a shared agent. Not honoured
-+     * while an environment proxy applies to the URL: the socket would be the
-+     * proxy's, and its handshake proves nothing about the portal.
-      */
-     onConnect?: () => void;
- };
-@@ -202,32 +167,10 @@ function environmentProxiesUrl(url: URL): boolean {
-     return getProxyForUrl(url.href) !== '';
+diff --git a/apps/electron-backend-e2e/src/epg-guide.e2e.ts b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
+index 0ebfa6e9..2dfad2ad 100644
+--- a/apps/electron-backend-e2e/src/epg-guide.e2e.ts
++++ b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
+@@ -45,13 +45,6 @@ function xmltvWithCurrentProgramme(
+ `;
  }
  
--/**
-- * A kept connection the server closed just as the request left on it: nothing
-- * was answered, and only a read may be sent again. axios' own timeouts and
-- * cancellations carry no `cause`, so neither is mistaken for one.
-- */
--function lostItsKeptConnection(
--    error: unknown,
--    method: string | undefined
--): boolean {
--    const { cause, request } = (error ?? {}) as {
--        cause?: { code?: string };
--        request?: { res?: unknown; reusedSocket?: boolean };
--    };
--    return (
--        /^(GET|HEAD)$/i.test(method ?? 'GET') &&
--        request?.reusedSocket === true &&
--        !request.res &&
--        LOST_CONNECTION_CODES.has(cause?.code ?? '')
--    );
--}
+-/** One transparent pixel: letters left under this logo would show. */
+-const PIXEL = Buffer.from(
+-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+-    'base64'
+-);
+-const LATE_LOGO = 'https://example.com/late-logo.png';
 -
- function observeHopConnections(
-     config: AxiosRequestConfig,
-     url: URL,
--    onConnect: (() => void) | undefined,
--    freshConnection = false
-+    onConnect: (() => void) | undefined
- ): AxiosRequestConfig {
-     if (!onConnect) {
-         return config;
-@@ -245,10 +188,7 @@ function observeHopConnections(
-         return {
-             ...config,
-             httpsAgent: observeAgentSocketConnections(
--                config.httpsAgent ??
--                    (freshConnection
--                        ? new HttpsAgent()
--                        : oneRequestViewOfAgent(keptHttpsAgent)),
-+                config.httpsAgent ?? new HttpsAgent(),
-                 onConnect
-             ),
-         };
-@@ -257,10 +197,7 @@ function observeHopConnections(
-     return {
-         ...config,
-         httpAgent: observeAgentSocketConnections(
--            config.httpAgent ??
--                (freshConnection
--                    ? new HttpAgent()
--                    : oneRequestViewOfAgent(keptHttpAgent)),
-+            config.httpAgent ?? new HttpAgent(),
-             onConnect
-         ),
-     };
-@@ -335,33 +272,21 @@ export async function requestWithValidatedRedirects<T = unknown>(
-             validatedUrl.origin === initialOrigin
-                 ? initialAddresses
-                 : validatedTarget.addresses;
--        const pinnedConfig = pinRequestToValidatedAddresses(
--            requestConfig,
-+        const pinnedConfig = observeHopConnections(
-+            pinRequestToValidatedAddresses(
-+                requestConfig,
-+                validatedUrl,
-+                addresses
-+            ),
-             validatedUrl,
--            addresses
-+            onConnect
+ /** True when the now-line is painted inside the visible programme lane. */
+ function nowLineInLane(page: Page): Promise<boolean> {
+     return page.evaluate(() => {
+@@ -110,7 +103,6 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
+             {
+                 name: 'Guide Silent',
+                 tvgId: 'guide-silent',
+-                logo: LATE_LOGO,
+                 url: 'https://example.com/live/guide-silent.m3u8',
+             },
+         ]).replace('#EXTM3U', `#EXTM3U x-tvg-url="${epgServer.resourceUrl}"`),
+@@ -147,12 +139,6 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
+         await app.mainWindow.route('https://example.com/**', (route) =>
+             route.abort()
          );
--        const send = (freshConnection: boolean) =>
--            axios<T>({
--                ...observeHopConnections(
--                    pinnedConfig,
--                    validatedUrl,
--                    onConnect,
--                    freshConnection
--                ),
--                maxRedirects: 0,
--                url: validatedUrl.toString(),
--                validateStatus: (status) =>
--                    REDIRECT_STATUSES.has(status) ||
--                    originalValidateStatus(status),
--            });
--        const response = await send(false).catch((error: unknown) => {
--            if (
--                !onConnect ||
--                !lostItsKeptConnection(error, requestConfig.method)
--            ) {
--                throw error;
--            }
--            return send(true);
-+        const response = await axios<T>({
-+            ...pinnedConfig,
-+            maxRedirects: 0,
-+            url: validatedUrl.toString(),
-+            validateStatus: (status) =>
-+                REDIRECT_STATUSES.has(status) || originalValidateStatus(status),
+-        let sendLogo = (): void => undefined;
+-        const logoSent = new Promise<void>((resolve) => (sendLogo = resolve));
+-        await app.mainWindow.route(LATE_LOGO, async (route) => {
+-            await logoSent;
+-            await route.fulfill({ contentType: 'image/png', body: PIXEL });
+-        });
+ 
+         await watchGuideImports(app.mainWindow);
+         await importM3uPlaylistFromUrl(
+@@ -204,30 +190,16 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
+             timeout: 20000,
          });
  
-         if (!REDIRECT_STATUSES.has(response.status)) {
-diff --git a/libs/shared/host-health/src/lib/socket-connect-observer.ts b/libs/shared/host-health/src/lib/socket-connect-observer.ts
-index 7438e7bb..49f89372 100644
---- a/libs/shared/host-health/src/lib/socket-connect-observer.ts
-+++ b/libs/shared/host-health/src/lib/socket-connect-observer.ts
-@@ -40,7 +40,6 @@ export function observeRequestSocketConnect(
-  * axios config. Never install this on a shared agent such as
-  * `http.globalAgent`: the callback belongs to one request, and a second
-  * install on the same agent stacks on the first rather than replacing it.
-- * Install it on {@link oneRequestViewOfAgent} of that agent instead.
-  */
- export function observeAgentSocketConnections<TAgent extends object>(
-     agent: TAgent,
-@@ -58,23 +57,3 @@ export function observeAgentSocketConnections<TAgent extends object>(
-     };
-     return agent;
- }
+-        // 3R-GUIDE-CHAINE-SANS-LOGO-INITIALES-F1: the playlist gives the
+-        // first channel no logo, so it shows its letters (`guide-tv.html`
+-        // `.logo.l28`, the Direct list's rule), not a TV icon.
+-        const noLogo = rows.nth(0).locator('.epg-guide-row__logo');
+-        await expect(noLogo).toHaveText('GU');
+-        await expect(noLogo.locator('mat-icon')).toHaveCount(0);
+-        // 5-GUIDE-LETTRES-AVANT-LOGO-F5: the second one's is on its way, its
+-        // letters show until it has painted, then the logo alone.
+-        const lateLogo = rows.nth(1).locator('.epg-guide-row__logo');
+-        const letters = lateLogo.locator('.epg-guide-row__initials');
+-        await expect(letters).toBeVisible();
+-        expect(
+-            await letters.evaluate(
+-                (element) => getComputedStyle(element, '::before').content
+-            )
+-        ).toBe('"GU"');
+-        await app.mainWindow.screenshot({
+-            path: test.info().outputPath('guide-logo-en-attente.png'),
+-        });
+-        sendLogo();
+-        await expect(letters).toBeHidden();
+-        await expect(lateLogo.locator('img')).toBeVisible();
++        // 3R-GUIDE-CHAINE-SANS-LOGO-INITIALES-F1: the playlist gives no
++        // logo, so each channel shows its letters (`guide-tv.html`
++        // `.logo.l28`, the Direct list's rule), not the same TV icon.
++        for (const row of [rows.nth(0), rows.nth(1)]) {
++            const logo = row.locator('.epg-guide-row__logo');
++            await expect(logo).toHaveText('GU');
++            await expect(logo.locator('mat-icon')).toHaveCount(0);
++        }
+         await app.mainWindow.screenshot({
+-            path: test.info().outputPath('guide-logo-arrive.png'),
++            path: test.info().outputPath('guide-sans-logo-initiales.png'),
+         });
+ 
+         // The guide opens on "now", and the Now button and N jump back to it
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
+index 2de1736b..fdaaf1bb 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
+@@ -12,24 +12,16 @@
+     >
+         <!-- Its letters, not a TV icon (`guide-tv.html` `.logo.l28`, as the
+              Direct list): a hundred identical icons tell no channel apart.
+-             A logo that fails to load leaves its letters too, and one on its
+-             way shows them until it has painted. One picture per address:
+-             the guide reuses its rows, and the last channel's logo stayed
+-             under the new name until the new one came. -->
++             A logo that fails to load leaves its letters too. -->
+         <span class="epg-guide-row__logo">
+-            @for (address of logoAddresses(); track address) {
++            @if (logoUrl(); as logo) {
+                 <img
+-                    appLogoLoaded
+-                    [src]="address"
++                    [src]="logo"
+                     alt=""
+                     loading="lazy"
+-                    (error)="onLogoError(address)"
++                    (error)="onLogoError(logo)"
+                 />
+-                <span
+-                    class="epg-guide-row__initials is-waiting"
+-                    [attr.data-initials]="initials()"
+-                ></span>
+-            } @empty {
++            } @else {
+                 <span class="epg-guide-row__initials">{{ initials() }}</span>
+             }
+         </span>
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
+index 43b25fbc..ed844ef5 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
+@@ -80,11 +80,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
+     background: $surface-1;
+     color: $faint;
+ 
+-    // The logo and its letters, one over the other.
+-    > * {
+-        grid-area: 1 / 1;
+-    }
 -
--/**
-- * A stand-in for `shared` that one request can carry and an observer can be
-- * installed on: it reads everything from the shared agent and hands the
-- * request over to it, so the connection comes from, and goes back to, the
-- * shared pool while the shared agent itself is never modified.
-- */
--export function oneRequestViewOfAgent<TAgent extends object>(
--    shared: TAgent
--): TAgent {
--    const target = shared as unknown as RequestAcceptingAgent;
--    return Object.create(shared, {
--        addRequest: {
--            configurable: true,
--            writable: true,
--            value: (request: ClientRequest, ...rest: unknown[]) =>
--                target.addRequest(request, ...rest),
--        },
--    }) as TAgent;
+     img {
+         width: 100%;
+         height: 100%;
+@@ -102,27 +97,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
+     white-space: nowrap;
+     color: $text-primary;
+     opacity: 0.72;
+-
+-    // Until the logo has painted (`LogoLoadedDirective`): a site that no
+-    // longer answers left an empty square for seconds. After 300 ms, as the
+-    // Direct list's: nothing flashes under a logo already on the disk.
+-    &.is-waiting {
+-        animation: epg-guide-row-initials-in 0s 300ms both;
+-
+-        &::before {
+-            content: attr(data-initials);
+-        }
+-
+-        img.is-loaded + & {
+-            display: none;
+-        }
+-    }
 -}
+-
+-@keyframes epg-guide-row-initials-in {
+-    from {
+-        visibility: hidden;
+-    }
+ }
+ 
+ .epg-guide-row__name {
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
+index 08f7e87d..26f3fc34 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
+@@ -341,27 +341,13 @@ describe('EpgGuideRowComponent', () => {
+             expect(slot().textContent?.trim()).toBe('DA1');
+         });
+ 
+-        // 5-GUIDE-LETTRES-AVANT-LOGO-F5: the style hides the letters that
+-        // come right after a painted logo.
+-        it('shows the letters until the logo has painted, then the logo alone', () => {
++        it('shows the logo alone when the channel has one', () => {
+             showChannel({ name: 'TF1', logoUrl: 'https://logo.test/tf1.png' });
+-            const logo = slot().querySelector('img') as HTMLImageElement;
+-            const letters = slot().querySelector('.epg-guide-row__initials');
+ 
+-            expect(logo.getAttribute('src')).toBe('https://logo.test/tf1.png');
+-            expect(letters?.getAttribute('data-initials')).toBe('TF1');
+-            expect(logo.matches('.is-loaded')).toBe(false);
+-
+-            logo.dispatchEvent(new Event('load'));
+-            expect(slot().querySelector('img.is-loaded + .is-waiting')).toBe(
+-                letters
++            expect(slot().querySelector('img')?.getAttribute('src')).toBe(
++                'https://logo.test/tf1.png'
+             );
+-
+-            // The guide reuses the row: not this logo under the next name.
+-            showChannel({ name: 'C8', logoUrl: 'https://logo.test/c8.png' });
+-            expect(slot().querySelectorAll('img')).toHaveLength(1);
+-            expect(slot().querySelector('img')).not.toBe(logo);
+-            expect(slot().querySelector('img.is-loaded')).toBeNull();
++            expect(slot().querySelector('.epg-guide-row__initials')).toBeNull();
+         });
+ 
+         it('shows the letters when the logo fails to load, and the next channel its own logo', () => {
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
+index 75d6199a..5d507c8a 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
+@@ -12,7 +12,6 @@ import { MatIconModule } from '@angular/material/icon';
+ import { MatTooltipModule } from '@angular/material/tooltip';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { channelInitials } from '@iptvnator/shared/m3u-utils';
+-import { LogoLoadedDirective } from '@iptvnator/pipes';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { TimelineRenderBlock } from '../epg-timeline/epg-timeline-render.util';
+ import {
+@@ -34,13 +33,7 @@ import { EpgGuideCatchUp, EpgGuideChannel } from './epg-guide-source';
+  */
+ @Component({
+     selector: 'app-epg-guide-row',
+-    imports: [
+-        DatePipe,
+-        LogoLoadedDirective,
+-        MatIconModule,
+-        MatTooltipModule,
+-        TranslatePipe,
+-    ],
++    imports: [DatePipe, MatIconModule, MatTooltipModule, TranslatePipe],
+     templateUrl: './epg-guide-row.component.html',
+     styleUrl: './epg-guide-row.component.scss',
+     changeDetection: ChangeDetectionStrategy.OnPush,
+@@ -97,10 +90,10 @@ export class EpgGuideRowComponent {
+      * to reset.
+      */
+     private readonly failedLogo = signal<string | null>(null);
+-    /** The channel's logo; none if it failed to load: then its letters. */
+-    readonly logoAddresses = computed(() => {
++    /** The channel's logo, unless it failed to load: then its letters. */
++    readonly logoUrl = computed(() => {
+         const url = this.channel().logoUrl;
+-        return url && url !== this.failedLogo() ? [url] : [];
++        return url && url !== this.failedLogo() ? url : null;
+     });
+     /** « TF1 », « DA1 », « EU » — the Direct list's rule (`channelInitials`). */
+     readonly initials = computed(() => channelInitials(this.channel().name));

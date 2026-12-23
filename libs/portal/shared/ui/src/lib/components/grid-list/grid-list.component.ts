@@ -31,6 +31,7 @@ import {
     isXtreamCatchupAvailable,
 } from '@iptvnator/portal/shared/util';
 import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
+import { LogoLoadedDirective } from '@iptvnator/pipes';
 import { PosterFlight, PosterTwins } from '@iptvnator/ui/components';
 import {
     ProgressCapsuleComponent,
@@ -56,7 +57,6 @@ import { createGridTopTitleKeeper } from './grid-top-title-keeper';
 import { createGridFirstScreen } from './grid-first-screen';
 import { watchGridVisibleItems } from './grid-visible-items';
 import { createGridRows } from './grid-near-rows.controller';
-import { LogoLoadedDirective } from './logo-loaded.directive';
 import { PosterDrawnDirective } from './poster-drawn.directive';
 
 export interface GridListItem {
