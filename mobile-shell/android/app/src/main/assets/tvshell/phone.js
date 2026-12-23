@@ -5,7 +5,6 @@
  * only there: `window.AuroraPhone` is also how the page knows it is in the app.
  *
  *   AuroraPhone.tell(order, ...args)   page → app (TvShellBridge.java, then each PhonePart.onOrder)
- *   AuroraPhone.film(url, sound)       where the player asks for a film (TvShellServer.java, /film)
  *   window 'aurora:app' event          app → page, detail { order, args } (MainActivity.tell)
  *                                      preventDefault(): the page has carried the order out
  *   window 'aurora:leave' event        the app is hidden: detail.waitUntil(promise) keeps the page
@@ -452,12 +451,7 @@
     document.addEventListener('iptvnator:playback-issue', function (event) {
         var issue = event.detail || {};
         if (issue.url && UNREADABLE.indexOf(issue.code) >= 0)
-            tell(
-                'onPlaybackError',
-                issue.url,
-                issue.title || '',
-                issue.startTime || 0
-            );
+            tell('onPlaybackError', issue.url, issue.title || '');
     });
 
     // ---------------------------------------------------- an address copied
@@ -491,18 +485,6 @@
                 ? Promise.resolve()
                 : writeText.call(clipboard, text);
         };
-    }
-
-    // --------------------------------------------------- a film by the app
-    /**
-     * Chrome 161 no longer knows how long a piece of Vorbis sound lasts, and throws away those whose
-     * film does not say it: read through the app, it does (VorbisLength.java). Said here, not in the
-     * page's code: a newer page may run over an older app.
-     */
-    function film(url, sound) {
-        return /^vorbis$/i.test(sound) && /^https?:/i.test(url)
-            ? location.origin + '/film?u=' + encodeURIComponent(url)
-            : url;
     }
 
     // -------------------------------------------------------------- opening
@@ -544,7 +526,6 @@
     tell('keepEdges');
     tell('media', null);
     tell('video', null);
-    window.AuroraPhone.film = film;
     if (document.body) init();
     else document.addEventListener('DOMContentLoaded', init);
 })();
