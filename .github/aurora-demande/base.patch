@@ -1,631 +1,133 @@
-diff --git a/apps/electron-backend/build-phone-worker.js b/apps/electron-backend/build-phone-worker.js
-index 25c7b72c..01d4c2cb 100644
---- a/apps/electron-backend/build-phone-worker.js
-+++ b/apps/electron-backend/build-phone-worker.js
-@@ -17,17 +17,13 @@ const phonePieces = {
-             }));
-         give(/\/database\.worker-connection$/, 'phone-worker-connection.ts');
-         give(
--            /\/(database-check\.worker-ops|backup-heard-apart|legacy-profile-recovery|validated-axios)$/,
-+            /\/(database-check\.worker-ops|backup-heard-apart)$/,
-             'phone-pc-only.ts'
-         );
-         give(
-             /^(node:)?(crypto|perf_hooks|v8|worker_threads)$|^better-sqlite3$/,
-             'phone-node.ts'
-         );
--        give(
--            /^electron$|\/services\/database-worker-client$|\/database\/connection$/,
--            'phone-main-process.ts'
--        );
-         // The shared schema's files also open, copy and check a file on the
-         // PC's disk. Nothing of that is asked here: the app holds the file.
-         build.onResolve({ filter: /^(node:)?(fs|os|path)$/ }, (asked) =>
-@@ -42,14 +38,13 @@ const phonePieces = {
- };
- 
- /**
-- * The PC's database worker for the page of the phone's app (4.12), with the
-- * PC's handlers of the page's requests: the same operations, on the database
-- * the app keeps. Apart from build-worker.js, so that a piece missing on the
-- * phone never stops a build of the PC's app.
-+ * The PC's database worker for the page of the phone's app (4.12): the same
-+ * operations, on the database the app keeps. Apart from build-worker.js, so
-+ * that a piece missing on the phone never stops a build of the PC's app.
-  */
- function buildPhoneWorker(outfile) {
-     return esbuild.build({
--        entryPoints: [path.join(workers, 'phone/phone-worker.ts')],
-+        entryPoints: [path.join(workers, 'database.worker.ts')],
-         outfile,
-         bundle: true,
-         platform: 'browser',
-diff --git a/apps/electron-backend/src/app/api/main.preload.spec.ts b/apps/electron-backend/src/app/api/main.preload.spec.ts
-index f62d761b..52a3c36b 100644
---- a/apps/electron-backend/src/app/api/main.preload.spec.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.spec.ts
-@@ -6,7 +6,6 @@ import {
-     APP_MENU_OPEN,
-     ACKNOWLEDGE_PLAYLIST_OPEN_REQUEST,
-     ANNOUNCE_PLAYLIST_OPEN_LISTENER,
--    databaseChannel,
-     OPEN_FILE,
-     WINDOW_BACK_REQUESTED,
-     WINDOW_MINI_FLOAT_POINTER,
-@@ -108,10 +107,6 @@ describe('main preload DB IPC contract', () => {
-                 channel,
-                 ...forwardedArgs
-             );
--            // The phone's page has no bridge: it asks by this rule (4.12).
--            if (!method.startsWith('db')) return;
--            expect(databaseChannel(method)).toBe(channel);
--            expect(args.slice(0, forwardedArgs.length)).toEqual(forwardedArgs);
-         }
-     );
- 
-diff --git a/apps/electron-backend/src/app/workers/phone/phone-node-globals.ts b/apps/electron-backend/src/app/workers/phone/phone-node-globals.ts
-index 67d70114..10980bec 100644
---- a/apps/electron-backend/src/app/workers/phone/phone-node-globals.ts
-+++ b/apps/electron-backend/src/app/workers/phone/phone-node-globals.ts
-@@ -1,4 +1,4 @@
--/** In the phone's worker, the names of Node its operations use as they are. */
-+/** In the phone's worker, the two names of Node its operations use as they are. */
- const process = { env: {} as Record<string, string>, on: () => process };
- 
- const turn = new MessageChannel();
-@@ -11,32 +11,4 @@ function setImmediate(work: () => void): void {
-     turn.port2.postMessage(null);
- }
- 
--/** Node's timer is an object: one is put off, and never keeps a worker alive. */
--class Timer {
--    private id = 0;
--    constructor(
--        private readonly work: () => void,
--        private readonly delay?: number
--    ) {
--        this.refresh();
--    }
--    refresh(): this {
--        browser.clearTimeout(this.id);
--        this.id = browser.setTimeout(this.work, this.delay);
--        return this;
--    }
--    unref(): this {
--        return this;
--    }
--    stop(): void {
--        browser.clearTimeout(this.id);
--    }
--}
--const browser = globalThis as unknown as {
--    setTimeout(work: () => void, delay?: number): number;
--    clearTimeout(id: number): void;
--};
--const setTimeout = (work: () => void, delay?: number) => new Timer(work, delay);
--const clearTimeout = (timer?: Timer) => timer?.stop();
--
--export { clearTimeout, process, setImmediate, setTimeout };
-+export { process, setImmediate };
-diff --git a/apps/electron-backend/src/app/workers/phone/phone-node.ts b/apps/electron-backend/src/app/workers/phone/phone-node.ts
-index a55b0a30..3b40ab64 100644
---- a/apps/electron-backend/src/app/workers/phone/phone-node.ts
-+++ b/apps/electron-backend/src/app/workers/phone/phone-node.ts
-@@ -1,28 +1,27 @@
- import { sha1 } from '@noble/hashes/legacy.js';
- import { sha256 } from '@noble/hashes/sha2.js';
- import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
--import type {
--    DbWorkerIncomingMessage,
--    DbWorkerMessage,
--} from '../database-worker.types';
- 
- /**
-  * In the phone's worker, what the PC's database worker takes from Node
-  * (build-phone-worker.js puts this file in place of each of its modules).
-  */
--
--/** `worker_threads`: what asks the worker (phone-main-process.ts) is beside it. */
--export let askWorker: (message: DbWorkerIncomingMessage) => void;
--let heardFromWorker: (message: DbWorkerMessage) => void = () => undefined;
--export function hearWorker(heard: typeof heardFromWorker): void {
--    heardFromWorker = heard;
-+interface WorkerScope {
-+    addEventListener(
-+        kind: 'message',
-+        heard: (event: { data: unknown }) => void
-+    ): void;
-+    postMessage(message: unknown, handedOver: ArrayBuffer[]): void;
- }
-+declare const self: WorkerScope;
-+
-+/** `worker_threads` */
- export const parentPort = {
--    on(_kind: 'message', heard: typeof askWorker): void {
--        askWorker = heard;
-+    on(_kind: 'message', heard: (message: unknown) => void): void {
-+        self.addEventListener('message', ({ data }) => heard(data));
-     },
--    postMessage(message: DbWorkerMessage): void {
--        heardFromWorker(message);
-+    postMessage(message: unknown, handedOver: ArrayBuffer[] = []): void {
-+        self.postMessage(message, handedOver);
-     },
- };
- export const workerData = undefined;
-diff --git a/apps/electron-backend/src/app/workers/phone/phone-pc-only.ts b/apps/electron-backend/src/app/workers/phone/phone-pc-only.ts
-index e01c975b..4d683ff9 100644
---- a/apps/electron-backend/src/app/workers/phone/phone-pc-only.ts
-+++ b/apps/electron-backend/src/app/workers/phone/phone-pc-only.ts
-@@ -1,10 +1,8 @@
- /**
-  * In the phone's worker, in place of what only the PC's main process asks for
-  * (build-phone-worker.js): the checks of the file on its disk
-- * (`database-check.worker-ops.ts`), the titles heard read back from Firebase
-- * (`backup-heard-apart.ts`), whose bytes come from the main process, and the
-- * accounts of the Aurora before this one (`legacy-profile-recovery.ts`). The
-- * provider's lists (`validated-axios.ts`) are not asked from here yet (4.13).
-+ * (`database-check.worker-ops.ts`), and the titles heard read back from
-+ * Firebase (`backup-heard-apart.ts`), whose bytes come from the main process.
-  */
- export function isDatabaseCheckOperation(): boolean {
-     return false;
-@@ -15,5 +13,3 @@ function onlyOnThePc(): never {
- }
- export const runDatabaseCheckOperation = onlyOnThePc;
- export const readBackHeard = onlyOnThePc;
--export const recoverLegacyProfile = onlyOnThePc;
--export const requestWithValidatedRedirects = onlyOnThePc;
 diff --git a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-index 6a3356c2..e977063c 100644
+index 3603ab66..6a3356c2 100644
 --- a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
 +++ b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-@@ -9,22 +9,19 @@ import {
+@@ -9,11 +9,9 @@ import {
      initDatabase,
      SCHEMA_GENERATION,
  } from '@iptvnator/shared/database';
--import type {
--    PhoneDatabaseMessage,
--    PhoneDatabaseQuestion,
--} from '@iptvnator/shared/interfaces';
+-import {
+-    databaseChannel,
+-    PHONE_DATABASE_REQUESTS,
+-    type PhoneDatabaseMessage,
+-    type PhoneDatabaseQuestion,
++import type {
++    PhoneDatabaseMessage,
++    PhoneDatabaseQuestion,
+ } from '@iptvnator/shared/interfaces';
  import { buildPhoneWorker } from '../../../../build-phone-worker';
  import type {
-     DbOperationEvent,
-     DbWorkerIncomingMessage,
-     DbWorkerMessage,
-+    DbWorkerOperation,
- } from '../database-worker.types';
- import { createParentPortHarness } from '../worker-performance-cancellation.test-helpers';
- 
- /**
-  * 4.12: the worker of the phone's page, as build-phone-worker.js makes it, and
-- * the PC's own are asked the same things, as the page asks them: same answers,
-- * same tables. The phone's runs with the names of a browser's worker only — anything left of
-+ * the PC's own are asked the same things: same answers, same tables. The
-+ * phone's runs with the names of a browser's worker only — anything left of
-  * Node falls here — on a stand-in of the app's server (PhoneBase.java).
-  */
- describe("the phone's database worker", () => {
-@@ -46,7 +43,6 @@ describe("the phone's database worker", () => {
-     }, 60_000);
- 
-     afterAll(() => {
--        timers.forEach((id) => clearTimeout(id));
-         phone?.base.close();
-         if (dataDirectory === undefined)
-             delete process.env['IPTVNATOR_E2E_DATA_DIR'];
-@@ -69,54 +65,51 @@ describe("the phone's database worker", () => {
-     });
- 
-     it('answers as the PC does, and holds nothing open once stopped', async () => {
--        const pc = await pcApp();
-+        const pc = await pcWorker();
-         const page = phonePage(bundle, phone);
-         try {
--            for (const [channel, ...args] of ASKED) {
--                const onThePc = comparable(await pc.ask(channel, ...args));
--                const onThePhone = comparable(await page.ask(channel, ...args));
-+            for (const [operation, payload] of ASKED) {
-+                const onThePc = comparable(await pc.ask(operation, payload));
-+                const onThePhone = comparable(
-+                    await page.ask(operation, payload)
-+                );
-                 // Left open, it would hold back the app's own writes.
-                 const open = phone.base.inTransaction;
--                expect({ channel, open, ...onThePhone }).toEqual({
--                    channel,
-+                expect({ operation, open, ...onThePhone }).toEqual({
-+                    operation,
-                     open: false,
-                     ...onThePc,
-                 });
-             }
--            // A long operation tells its page the same steps.
--            expect(page.told).toEqual(pc.told);
--            expect(page.told.map(({ status }) => status)).toEqual(
--                expect.arrayContaining(['started', 'progress', 'completed'])
--            );
-         } finally {
-             pc.close();
-         }
- 
-         // Stopped between two batches: nothing left open, and the next goes on.
--        page.stopOnceStarted('long');
--        expect(
--            await page.ask(
--                'DB_SAVE_CONTENT',
--                'b',
--                films(4000, 10_000),
--                'movie',
--                'long'
--            )
--        ).toMatchObject({ success: false, error: { name: 'AbortError' } });
--        expect(page.told.at(-1)).toMatchObject({ status: 'cancelled' });
-+        const stopped = await page.ask(
-+            'DB_SAVE_CONTENT',
-+            {
-+                playlistId: 'b',
-+                type: 'movie',
-+                streams: films(4000, 10_000),
-+                operationId: 'long',
-+            },
-+            'long'
-+        );
-+        expect(stopped).toMatchObject({
-+            success: false,
-+            error: { name: 'AbortError' },
-+        });
-         expect(phone.base.inTransaction).toBe(false);
--        await page.ask('DB_SET_APP_STATE', 'after', 'written');
--        expect(await page.ask('DB_GET_APP_STATE', 'after')).toMatchObject({
--            success: true,
--            result: 'written',
-+        await page.ask('DB_SET_APP_STATE', { key: 'after', value: 'written' });
-+        expect(
-+            await page.ask('DB_GET_APP_STATE', { key: 'after' })
-+        ).toMatchObject({ success: true, result: 'written' });
-+        const { result } = await page.ask('DB_COUNT_CONTENT_BY_TYPE', {
-+            playlistId: 'b',
-         });
--        const { result } = await page.ask('DB_COUNT_CONTENT_BY_TYPE', 'b');
+@@ -116,16 +114,8 @@ describe("the phone's database worker", () => {
          expect((result as { movie: number }).movie).toBeLessThan(4000);
  
--        // What only the PC has is refused, never left without an answer.
--        for (const channel of ['DB_RECOVER_LEGACY_PLAYLISTS', 'DB_NOT_ONE'])
--            expect(await page.ask(channel)).toMatchObject({ success: false });
--
+         // What only the PC has is refused, never left without an answer.
+-        const pcOnly = [
+-            'DB_RECOVER_LEGACY_PLAYLISTS',
+-            'DB_SEARCH_PROGRAMMES',
+-            'XTREAM_UPDATE_CATALOG',
+-        ];
+-        for (const channel of [...pcOnly, 'DB_NOT_ONE'])
++        for (const channel of ['DB_RECOVER_LEGACY_PLAYLISTS', 'DB_NOT_ONE'])
+             expect(await page.ask(channel)).toMatchObject({ success: false });
+-        // The page is offered all the rest.
+-        const offered = PHONE_DATABASE_REQUESTS.map(databaseChannel);
+-        expect([...offered, ...pcOnly].sort()).toEqual(pc.channels.sort());
+ 
          const made = new Database(getDatabasePath(), { readonly: true });
          try {
-             expect(tables(phone.base)).toEqual(tables(made));
-@@ -180,68 +173,80 @@ const CATEGORIES = [
-     { category_name: 'Été', category_id: '2' },
- ];
- 
--const ASKED: [channel: string, ...args: unknown[]][] = [
-+const ASKED: [operation: DbWorkerOperation, payload?: object][] = [
-     ['DB_GET_APP_PLAYLIST_METAS'],
-     ['DB_CREATE_PLAYLIST', account('a')],
-     ['DB_CREATE_PLAYLIST', account('b')],
--    ['DB_GET_PLAYLIST', 'a'],
--    ['DB_SAVE_CATEGORIES', 'a', CATEGORIES, 'movies'],
--    ['DB_SAVE_CATEGORIES', 'b', CATEGORIES, 'movies'],
--    ['DB_GET_CATEGORIES', 'a', 'movies'],
--    ['DB_SAVE_CONTENT', 'a', films(300), 'movie', 'saved'],
--    ['DB_GET_CONTENT', 'a', 'movie'],
--    ['DB_GET_CONTENT', 'a', 'movie', 'columns'],
-+    ['DB_GET_PLAYLIST', { playlistId: 'a' }],
-+    [
-+        'DB_SAVE_CATEGORIES',
-+        { playlistId: 'a', type: 'movies', categories: CATEGORIES },
-+    ],
-+    [
-+        'DB_SAVE_CATEGORIES',
-+        { playlistId: 'b', type: 'movies', categories: CATEGORIES },
-+    ],
-+    ['DB_GET_CATEGORIES', { playlistId: 'a', type: 'movies' }],
-+    [
-+        'DB_SAVE_CONTENT',
-+        { playlistId: 'a', type: 'movie', streams: films(300) },
-+    ],
-+    ['DB_GET_CONTENT', { playlistId: 'a', type: 'movie' }],
-+    ['DB_GET_CONTENT', { playlistId: 'a', type: 'movie', form: 'columns' }],
-     // The folded index of the titles: « ete » finds « Été ».
--    ['DB_SEARCH_CONTENT', 'a', 'ete', ['movie']],
--    ['DB_GET_GLOBAL_RECENTLY_ADDED', 'vod', 20],
--    ['DB_ADD_FAVORITE', 3, 'a'],
--    ['DB_GET_FAVORITES', 'a'],
-+    [
-+        'DB_SEARCH_CONTENT',
-+        { playlistId: 'a', searchTerm: 'ete', types: ['movie'] },
-+    ],
-+    ['DB_GET_GLOBAL_RECENTLY_ADDED', { kind: 'vod', limit: 20 }],
-+    ['DB_ADD_FAVORITE', { contentId: 3, playlistId: 'a' }],
-+    ['DB_GET_FAVORITES', { playlistId: 'a' }],
-     // Refused by the base, in the same words.
--    ['DB_ADD_FAVORITE', 999_999, 'a'],
--    ['DB_ADD_RECENT_ITEM', 9, 'a'],
--    ['DB_GET_RECENT_ITEMS', 'a'],
-+    ['DB_ADD_FAVORITE', { contentId: 999_999, playlistId: 'a' }],
-+    ['DB_ADD_RECENT_ITEM', { contentId: 9, playlistId: 'a' }],
-+    ['DB_GET_RECENT_ITEMS', { playlistId: 'a' }],
-     [
-         'DB_SAVE_PLAYBACK_POSITION',
--        'a',
-         {
--            contentXtreamId: 12,
--            contentType: 'vod',
--            positionSeconds: 61.5,
--            durationSeconds: 5400,
-+            playlistId: 'a',
-+            data: {
-+                contentXtreamId: 12,
-+                contentType: 'vod',
-+                positionSeconds: 61.5,
-+                durationSeconds: 5400,
-+            },
-         },
-     ],
-     // Refused by SQLite after a first row was written: neither is kept.
-     [
-         'DB_SAVE_PLAYBACK_POSITIONS_BATCH',
--        'a',
--        [70, null].map((contentXtreamId) => ({
--            contentXtreamId,
--            contentType: 'vod',
--            positionSeconds: 30,
--        })),
-+        {
-+            playlistId: 'a',
-+            items: [70, null].map((contentXtreamId) => ({
-+                contentXtreamId,
-+                contentType: 'vod',
-+                positionSeconds: 30,
-+            })),
-+        },
-     ],
--    ['DB_GET_ALL_PLAYBACK_POSITIONS', 'a'],
-+    ['DB_GET_ALL_PLAYBACK_POSITIONS', { playlistId: 'a' }],
-     // Its receipt is named by a hash (`receipts`).
-     [
-         'DB_RESTORE_XTREAM_FAVORITES',
--        'a',
--        [
--            {
--                xtreamId: 20,
--                contentType: 'movie',
--                addedAt: '2026-12-01T10:00:00.000Z',
--            },
--        ],
-+        {
-+            playlistId: 'a',
-+            favorites: [
-+                {
-+                    xtreamId: 20,
-+                    contentType: 'movie',
-+                    addedAt: '2026-12-01T10:00:00.000Z',
-+                },
-+            ],
-+        },
-     ],
--    ['DB_GET_FAVORITES', 'a'],
--    ['DB_SET_APP_STATE', 'synthetic', 'été ✓'],
--    ['DB_GET_APP_STATE', 'synthetic'],
--    ['DB_GET_XTREAM_DETAIL_ANSWERS', 'a'],
--    ['DB_UPDATE_CATEGORY_VISIBILITY', [1], true],
--    ['DB_GET_CATEGORIES', 'a', 'movies'],
--    ['DB_GET_ALL_CATEGORIES', 'a', 'movies'],
--    ['DB_DELETE_XTREAM_CONTENT', 'a', 'emptied', ['vod']],
--    ['DB_COUNT_CONTENT_BY_TYPE', 'a'],
-+    ['DB_GET_FAVORITES', { playlistId: 'a' }],
-+    ['DB_SET_APP_STATE', { key: 'synthetic', value: 'été ✓' }],
-+    ['DB_GET_APP_STATE', { key: 'synthetic' }],
- ];
- 
- interface Answer {
-@@ -275,88 +280,50 @@ function receipts(base: Database.Database): unknown[] {
-         .all();
- }
- 
--const answered = (result: unknown): Answer => ({ success: true, result });
--const refused = ({ name, message }: Error): Answer => ({
--    success: false,
--    error: { name, message },
--});
-+/** One side's questions and answers; `stop` ends that operation as soon as it starts. */
-+function talk(post: (message: DbWorkerIncomingMessage) => void) {
-+    const waiting = new Map<string, (answer: Answer) => void>();
-+    let toStop: string | undefined;
-+    const heard = (message: DbWorkerMessage): void => {
-+        if (message.type === 'response')
-+            waiting.get(message.requestId)?.(message as Answer);
-+        if (message.type !== 'event') return;
-+        const { operationId, status } = message.event as DbOperationEvent;
-+        if (toStop && operationId === toStop && status === 'started')
-+            post({ type: 'cancel', operationId: toStop });
-+    };
-+    const ask = (
-+        operation: DbWorkerOperation,
-+        payload: object = {},
-+        stop?: string
-+    ): Promise<Answer> => {
-+        toStop = stop;
-+        const requestId = `request-${waiting.size}`;
-+        return new Promise((resolve) => {
-+            waiting.set(requestId, resolve);
-+            post({ type: 'request', requestId, operation, payload });
-+        });
-+    };
-+    return { ask, heard };
-+}
- 
--/** The PC's handlers and its worker as they are, in this process. */
--async function pcApp() {
--    type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
--    const handlers = new Map<string, Handler>();
--    const told: DbOperationEvent[] = [];
-+/** The PC's worker as it is, in this process. */
-+async function pcWorker() {
-     const port = createParentPortHarness<
-         DbWorkerIncomingMessage,
-         DbWorkerMessage
-     >();
--    const waiting = new Map<string, (message: DbWorkerMessage) => void>();
--    port.postMessage.mockImplementation((message) => {
--        if ('requestId' in message) waiting.get(message.requestId)?.(message);
--    });
-     jest.doMock('worker_threads', () => ({
-         ...jest.requireActual('worker_threads'),
-         parentPort: port.parentPort,
-         workerData: {},
-     }));
--    jest.doMock('electron', () => ({
--        ipcMain: {
--            handle: (channel: string, handler: Handler) =>
--                handlers.set(channel, handler),
--        },
--    }));
--    // Its tables are made (`beforeAll`).
--    jest.doMock('../../database/connection', () => ({
--        getDatabase: async () => undefined,
--    }));
--    jest.doMock('../../services/database-worker-client', () => ({
--        databaseWorkerClient: {
--            request: (
--                operation: never,
--                payload: unknown,
--                options?: { onEvent?: (event: DbOperationEvent) => void }
--            ) =>
--                new Promise((resolve, reject) => {
--                    const requestId = `request-${waiting.size}`;
--                    waiting.set(requestId, (message) => {
--                        if (message.type === 'event')
--                            options?.onEvent?.(message.event);
--                        if (message.type !== 'response') return;
--                        if (message.success) resolve(message.result);
--                        else reject(message.error);
--                    });
--                    void port.getMessageHandler()({
--                        type: 'request',
--                        requestId,
--                        operation,
--                        payload,
--                    });
--                }),
--        },
--    }));
-+    const side = talk((message) => void port.getMessageHandler()(message));
-+    port.postMessage.mockImplementation((message) => side.heard(message));
-     await import('../database.worker');
--    await import('../../events/database/category.events');
--    await import('../../events/database/content.events');
--    await import('../../events/database/favorites.events');
--    await import('../../events/database/playback-position.events');
--    await import('../../events/database/playlist.events');
--    await import('../../events/database/recently-viewed.events');
--    await import('../../events/database/xtream.events');
-     const { closeWorkerDatabase } =
-         await import('../database.worker-connection');
--    const event = {
--        sender: {
--            isDestroyed: () => false,
--            send: (_channel: string, step: DbOperationEvent) => told.push(step),
--            session: { flushStorageData: () => undefined },
--        },
--    };
--    const ask = (channel: string, ...args: unknown[]): Promise<Answer> =>
--        (handlers.get(channel) as Handler)(event, ...args).then(
--            answered,
--            refused
--        );
--    return { ask, told, close: closeWorkerDatabase };
-+    return { ask: side.ask, close: closeWorkerDatabase };
+@@ -366,8 +356,7 @@ async function pcApp() {
+             answered,
+             refused
+         );
+-    const channels = [...handlers.keys()];
+-    return { ask, told, channels, close: closeWorkerDatabase };
++    return { ask, told, close: closeWorkerDatabase };
  }
  
  /** PhoneBase.java's part: one statement asked, one answer, all in JSON. */
-@@ -412,41 +379,14 @@ class OneQueueChannel {
-     };
- }
+diff --git a/libs/shared/interfaces/src/lib/phone-database.ts b/libs/shared/interfaces/src/lib/phone-database.ts
+index 63312de9..a5bbbadf 100644
+--- a/libs/shared/interfaces/src/lib/phone-database.ts
++++ b/libs/shared/interfaces/src/lib/phone-database.ts
+@@ -1,7 +1,4 @@
+-import type {
+-    ElectronBridgeApi,
+-    ElectronBridgeDbOperationEvent,
+-} from './electron-api.interface';
++import type { ElectronBridgeDbOperationEvent } from './electron-api.interface';
  
--/** What the pages' workers left for later. */
--const timers: number[] = [];
+ /**
+  * What the page of the phone's app says to the worker of its database (4.12,
+@@ -30,72 +27,3 @@ export type PhoneDatabaseMessage =
+ export function databaseChannel(method: string): string {
+     return method.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
+ }
 -
- function phonePage(bundle: string, server: ReturnType<typeof phoneServer>) {
-     let toWorker: (event: { data: unknown }) => void = () => undefined;
--    const waiting = new Map<number, (answer: Answer) => void>();
--    const told: DbOperationEvent[] = [];
--    let toStop: string | undefined;
--    const ask = (channel: string, ...args: unknown[]): Promise<Answer> => {
--        const question: PhoneDatabaseQuestion = {
--            id: waiting.size,
--            channel,
--            args,
--        };
--        return new Promise((resolve) => {
--            waiting.set(question.id, resolve);
--            setImmediate(() => toWorker({ data: structuredClone(question) }));
--        });
--    };
--    const heard = (message: PhoneDatabaseMessage): void => {
--        if ('event' in message) {
--            const step = message.event as DbOperationEvent;
--            told.push(step);
--            if (toStop && step.operationId === toStop) {
--                void ask('DB_CANCEL_OPERATION', toStop);
--                toStop = undefined;
--            }
--            return;
--        }
--        waiting.get(message.id)?.(
--            'error' in message
--                ? refused(message.error)
--                : answered(message.result)
--        );
--    };
-+    const side = talk(
-+        (message) =>
-+            void setImmediate(() =>
-+                toWorker({ data: structuredClone(message) })
-+            )
-+    );
-     class WaitedRequest {
-         status = 0;
-         responseText = '';
-@@ -466,21 +406,16 @@ function phonePage(bundle: string, server: ReturnType<typeof phoneServer>) {
-         crypto: globalThis.crypto,
-         performance: globalThis.performance,
-         console,
--        // A browser's timer is a number, without Node's `unref` and `refresh`.
--        setTimeout: (work: () => void, delay?: number) => {
--            timers.push(Number(setTimeout(work, delay)));
--            return timers.at(-1);
--        },
--        clearTimeout: (id: number) => clearTimeout(id),
-+        setTimeout,
-+        clearTimeout,
-         structuredClone,
-         addEventListener: (_kind: string, heard: typeof toWorker) => {
-             toWorker = heard;
-         },
--        postMessage: (message: PhoneDatabaseMessage) =>
--            heard(structuredClone(message)),
-+        postMessage: (message: DbWorkerMessage) =>
-+            side.heard(structuredClone(message)),
-     };
-     scope['self'] = scope;
-     runInContext(bundle, createContext(scope));
--    const stopOnceStarted = (operationId: string) => (toStop = operationId);
--    return { ask, told, stopOnceStarted };
-+    return { ask: side.ask };
- }
-diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
-index c0fa66e9..4bacf794 100644
---- a/libs/shared/interfaces/src/index.ts
-+++ b/libs/shared/interfaces/src/index.ts
-@@ -155,7 +155,6 @@ export * from './lib/phone-app';
- export * from './lib/phone-app-back';
- export * from './lib/phone-app-film';
- export * from './lib/phone-app-place';
--export * from './lib/phone-database';
- export * from './lib/phone-network';
- 
- export * from './lib/playlist-source-identity.util';
+-/**
+- * All that this worker answers: what the PC's handlers in it do, but a repair
+- * of the PC app's past, and the programmes, kept in another file there
+- * (`phone-worker.spec.ts` holds the list to them).
+- */
+-export const PHONE_DATABASE_REQUESTS = [
+-    'dbAddFavorite',
+-    'dbAddRecentItem',
+-    'dbCancelOperation',
+-    'dbCheckXtreamCatalogConnection',
+-    'dbClearPlaybackPosition',
+-    'dbClearPlaybackPositionsBatch',
+-    'dbClearPlaylistRecentItems',
+-    'dbClearRecentlyViewed',
+-    'dbClearXtreamImportCache',
+-    'dbCountContentByType',
+-    'dbCreatePlaylist',
+-    'dbDeleteAllPlaylists',
+-    'dbDeletePlaylist',
+-    'dbDeleteXtreamContent',
+-    'dbGetAllCategories',
+-    'dbGetAllGlobalFavorites',
+-    'dbGetAllPlaybackPositions',
+-    'dbGetAppPlaylist',
+-    'dbGetAppPlaylistFavoriteChannels',
+-    'dbGetAppPlaylistMetas',
+-    'dbGetAppPlaylists',
+-    'dbGetAppState',
+-    'dbGetCategories',
+-    'dbGetContent',
+-    'dbGetContentByXtreamId',
+-    'dbGetContentByXtreamIds',
+-    'dbGetFavorites',
+-    'dbGetFavoritesForBackup',
+-    'dbGetGlobalRecentlyAdded',
+-    'dbGetPlaybackPosition',
+-    'dbGetPlaylist',
+-    'dbGetRecentItems',
+-    'dbGetRecentPlaybackPositions',
+-    'dbGetRecentlyViewed',
+-    'dbGetSeriesPlaybackPositions',
+-    'dbGetXtreamDetailAnswers',
+-    'dbHasCategories',
+-    'dbHasContent',
+-    'dbIsFavorite',
+-    'dbKeepXtreamDetailAnswer',
+-    'dbMigrateAppPlaylists',
+-    'dbRemoveFavorite',
+-    'dbRemoveRecentItem',
+-    'dbRemoveRecentItemsBatch',
+-    'dbReorderGlobalFavorites',
+-    'dbReplaceAllPlaybackPositions',
+-    'dbRestoreXtreamFavorites',
+-    'dbRestoreXtreamUserData',
+-    'dbSaveCategories',
+-    'dbSaveContent',
+-    'dbSavePlaybackPosition',
+-    'dbSavePlaybackPositionsBatch',
+-    'dbSearchContent',
+-    'dbSetAppState',
+-    'dbSetContentMetadataIfMissing',
+-    'dbSetPlaylistServerTimezone',
+-    'dbTitlesToldApartByCountry',
+-    'dbUpdateCategoryVisibility',
+-    'dbUpdatePlaylist',
+-    'dbUpsertAppPlaylist',
+-    'dbUpsertAppPlaylists',
+-] as const satisfies readonly (keyof ElectronBridgeApi)[];
