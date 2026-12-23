@@ -11,7 +11,10 @@ import { provideTranslateService, TranslatePipe } from '@ngx-translate/core';
 import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
 import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
 import type { GridListItem } from '@iptvnator/portal/shared/ui';
-import type { WorkspaceBackTarget } from '@iptvnator/portal/shared/util';
+import {
+    PORTAL_SHEET_PREFETCH,
+    type WorkspaceBackTarget,
+} from '@iptvnator/portal/shared/util';
 import {
     DatabaseService,
     XTREAM_NEW_TITLES_LIST_KEY,
@@ -42,6 +45,7 @@ class GridStub {
     readonly auroraCards = input(false);
     readonly categoryNames = input<ReadonlyMap<string, string> | null>(null);
     readonly itemClicked = output<GridListItem>();
+    readonly itemPrefetch = output<{ item: GridListItem; urgent: boolean }>();
 }
 
 function row(xtreamId: number, categoryId: number) {
@@ -65,6 +69,7 @@ const ACCOUNT = {
 
 describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
     let navigate: jest.Mock;
+    let prefetch: jest.Mock;
     let back: jest.Mock;
     let register: jest.Mock;
     let registered: WorkspaceBackTarget[];
@@ -136,6 +141,10 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
                 // « Français seul » off unless a test says otherwise (C372).
                 { provide: XtreamNewTitlesLanguage, useValue: { rule } },
             ],
+        });
+        prefetch = jest.fn();
+        TestBed.overrideProvider(PORTAL_SHEET_PREFETCH, {
+            useValue: { prefetch },
         });
         TestBed.overrideComponent(XtreamNewTitlesPageComponent, {
             set: {
@@ -264,6 +273,17 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             { 3: row(3, 40), 21: row(21, 50) }
         );
         const [movies, series] = grids();
+        // Rested on, then pressed: the sheet its click opens, asked ahead.
+        movies.itemPrefetch.emit({ item: movies.items()[0], urgent: false });
+        series.itemPrefetch.emit({ item: series.items()[0], urgent: true });
+        expect(prefetch.mock.calls).toEqual([
+            [{ kind: 'vod', id: 3, categoryId: 40, playlistId: 'acc' }, false],
+            [
+                { kind: 'series', id: 21, categoryId: 50, playlistId: 'acc' },
+                true,
+            ],
+        ]);
+        expect(navigate).not.toHaveBeenCalled();
         movies.itemClicked.emit(movies.items()[0]);
         series.itemClicked.emit(series.items()[0]);
 
