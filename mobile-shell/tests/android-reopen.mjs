@@ -47,6 +47,8 @@ const front = () =>
         'activity',
         'activities'
     )[0];
+/** The window Android hands its keys to, Back among them. */
+const keysGoTo = () => lines(/mCurrentFocus/, 'dumpsys', 'window')[0];
 const running = () => adb('shell', 'pidof aurora.app || true').trim();
 /** By its number: under its name, Android takes the last process of the app, the page's own. */
 const crash = () => adb('shell', 'am', 'crash', running());
@@ -81,6 +83,7 @@ const SHARE = 'Share the report|Partager le rapport';
 /** For a failure: why Android says the app was closed, and what the app said. */
 const why = () =>
     [
+        keysGoTo(),
         ...lines(
             /timestamp=|reason=/,
             'dumpsys',
@@ -193,6 +196,24 @@ const go = async (path, mark) => {
     await delay(1500);
 };
 const closed = (message) => until(running, (pid) => !pid, message);
+/**
+ * Closes the sheet Android laid over the app. Android says that the app is no
+ * longer in front a little before the sheet takes the keys: a Back sent in
+ * between is the app's own, which leaves for the home screen. And a sheet may
+ * fold at the first Back, then close at the second.
+ */
+async function closeSheet() {
+    for (let attempt = 0; attempt < 3 && !front(); attempt++) {
+        await until(
+            keysGoTo,
+            (to) => to?.includes('Window{') && !to.includes('aurora.app/'),
+            "Android's own sheet must take the keys."
+        );
+        back();
+        for (let wait = 0; wait < 12 && !front(); wait++) await delay(250);
+    }
+    await until(front, Boolean, 'The app must be back.');
+}
 
 const HOME = '/workspace/dashboard';
 const SETTINGS = '/workspace/settings/overview';
@@ -274,8 +295,7 @@ try {
     );
     await touch(SHARE);
     await until(front, (on) => !on, "Android's own sheet must show.");
-    back();
-    await until(front, Boolean, 'The app must be back.');
+    await closeSheet();
     await touch(RETRY);
     await opened('Asked for, the app must open.');
     await isAt(HOME, null, 'On its first page.');
