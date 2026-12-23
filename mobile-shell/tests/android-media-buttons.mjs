@@ -395,6 +395,14 @@ try {
     await until(service, (runs) => !runs, 'The player closed, all of it goes.');
     assert.equal(card(), null, 'No card without a player.');
     console.log('PASS the player closed, the card and its service go');
+    // Android 17 silences an app out of sight without a word to it, and writes it down.
+    assert.deepEqual(
+        [adb('shell', 'dumpsys', 'audio'), adb('logcat', '-d')]
+            .flatMap((said) => said.split('\n'))
+            .filter((line) => /AudioHardening.*aurora\.app/.test(line)),
+        [],
+        'Android must never have silenced it.'
+    );
 
     await page.evaluate(() => window.AuroraPhone.tell('smallWindowAuto', true));
 } catch (error) {
