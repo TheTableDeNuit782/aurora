@@ -31,6 +31,11 @@ import {
 import type { WebPlayerViewComponent as WebPlayerViewComponentInstance } from './web-player-view.component';
 
 const FILM = 'https://example.com/movie/u/p/42.mkv';
+const page = window as unknown as {
+    electron?: {
+        onFilmRedemand: (asked: (url: string) => Promise<boolean>) => void;
+    };
+};
 
 /**
  * 3R-FILM-COUPE-REPART-SEUL-F1 and 3R-COMPTE-PLEIN-MUET-APRES-COUPURE-F1
@@ -44,6 +49,8 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
     let place: PlaceAfterCut | Error;
     let failures: string[];
     let notes: PlaybackCut[];
+    /** What the PC asks before Chromium's own request leaves. */
+    let redemand: (url: string) => Promise<boolean>;
     const ask = jest.fn(() =>
         place instanceof Error ? Promise.reject(place) : Promise.resolve(place)
     );
@@ -59,6 +66,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         failures = [];
         notes = [];
         ask.mockClear();
+        page.electron = { onFilmRedemand: (asked) => (redemand = asked) };
         await TestBed.configureTestingModule({
             deferBlockBehavior: DeferBlockBehavior.Playthrough,
             imports: [WebPlayerViewComponent, TranslateModule.forRoot()],
@@ -112,6 +120,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
 
     afterEach(() => {
         fixture.destroy();
+        delete page.electron;
         jest.useRealTimers();
         jest.restoreAllMocks();
     });
@@ -121,8 +130,6 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         cut();
         expect(shown()).toEqual({ round: true, panel: false });
         expect(component.playbackInteractionEnabled()).toBe(false);
-        // The player knows why, and keeps the full screen.
-        expect(player().reconnecting()).toBe(true);
         expect(component.reloadToken()).toBe(0);
 
         await after(1_000);
@@ -152,45 +159,6 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         expect(failures).toEqual([]);
     });
 
-    // 3R-RELAIS-COUPE-RELANCE-SANS-COMPTE-F1: the PC converts its sound; the
-    // relay restarts in the same player, what he chose there with it.
-    it('a film cut in the relay goes on in the same player, once the account has a place', async () => {
-        const restartCut = jest.fn(() => true);
-        const same = player();
-        same.restartCut = restartCut;
-        plays(2918);
-        cut();
-        await after(999);
-        expect(restartCut).not.toHaveBeenCalled();
-        place = 'full';
-        await after(1);
-        expect(shown()).toEqual({ round: false, panel: true });
-        expect(restartCut).not.toHaveBeenCalled();
-
-        // The place is free again: the panel goes, the film comes.
-        place = 'free';
-        await after(10_000);
-        expect(restartCut).toHaveBeenCalledTimes(1);
-        expect(shown()).toEqual({ round: true, panel: false });
-        expect(player()).toBe(same);
-        expect(component.reloadToken()).toBe(0);
-
-        plays(2918);
-        expect(shown()).toEqual({ round: false, panel: false });
-        expect(ends()).toEqual([['full', 'full', 1]]);
-    });
-
-    it('started again on a file with nothing left, the film is over', async () => {
-        plays(8000);
-        cut();
-        await after(1_000);
-        expect(shown()).toEqual({ round: true, panel: false });
-        player().playbackEnded.emit();
-        await after(20_000);
-        expect(shown()).toEqual({ round: false, panel: false });
-        expect(failures).toEqual([]);
-    });
-
     it('tries three times, then shows the failure it had', async () => {
         plays(60);
         for (const [tries, wait] of [1_000, 2_000, 3_000].entries()) {
@@ -202,7 +170,6 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         }
         cut();
         expect(shown()).toEqual({ round: false, panel: true });
-        expect(player().reconnecting()).toBe(false);
         expect(failures).toEqual([PlaybackDiagnosticCode.NetworkError]);
         // One cut, whatever its tries; the copied diagnostic says the same.
         expect(ends()).toEqual([['failed', 'free', 3]]);
@@ -469,6 +436,165 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         expect(streams.placesHeld()).toEqual([FILM]);
         fixture.destroy();
         expect(streams.stoppedWithin(360_000, Date.now())).toEqual([FILM]);
+    });
+
+    // 3R-LECTEUR-REPREND-LA-PLACE-SEUL-F1: Chromium asks for the rest of a cut
+    // film by itself, 0.3 s later; the PC holds that request and asks here.
+    describe('the request Chromium makes by itself after a cut', () => {
+        it('leaves once the account has a place, the cut unseen but noted', async () => {
+            plays(2918);
+            expect(await redemand(`${FILM}#t=5`)).toBe(true);
+            expect(ask).toHaveBeenCalledTimes(1);
+            fixture.detectChanges();
+            expect(shown()).toEqual({ round: false, panel: false });
+            expect(component.reloadToken()).toBe(0);
+            expect(notes).toEqual([
+                {
+                    at: expect.any(Number),
+                    positionSeconds: 2918,
+                    durationSeconds: 8861,
+                    place: 'free',
+                    attempts: 0,
+                    end: 'restarted',
+                },
+            ]);
+            // His place again, and the next cut asks again.
+            const streams = TestBed.inject(PlayingStreamsService);
+            expect(streams.placesHeld()).toEqual([FILM]);
+            plays(2920);
+            await redemand(FILM);
+            expect(ask).toHaveBeenCalledTimes(2);
+        });
+
+        it('is dropped while somebody holds the place: « Compte plein » at once', async () => {
+            place = 'full';
+            plays(2918);
+            expect(await redemand(FILM)).toBe(false);
+            const streams = TestBed.inject(PlayingStreamsService);
+            expect(streams.lostUrls()).toEqual([FILM]);
+
+            // The failure of the request dropped: nothing to wait for.
+            cut();
+            expect(shown()).toEqual({ round: false, panel: true });
+            expect(component.accountFull()).toBe(true);
+            expect(ends()).toEqual([['full', 'full', 0]]);
+            expect(await redemand(FILM)).toBe(false);
+            expect(ask).toHaveBeenCalledTimes(1);
+
+            // The place is free: started again, its first request unasked.
+            place = 'free';
+            await after(10_000);
+            expect(component.reloadToken()).toBe(1);
+            expect(ask).toHaveBeenCalledTimes(2);
+            expect(await redemand(FILM)).toBe(true);
+            expect(ask).toHaveBeenCalledTimes(2);
+            // Cut once more before its first picture: asked.
+            place = 'full';
+            expect(await redemand(FILM)).toBe(false);
+        });
+
+        it('« Réessayer » leaves unasked: his own choice', async () => {
+            place = 'full';
+            plays(2918);
+            await redemand(FILM);
+            cut();
+            component.retryPlayback();
+            await after(0);
+            expect(await redemand(FILM)).toBe(true);
+            expect(ask).toHaveBeenCalledTimes(1);
+
+            // Started again long after the cut, the PC held nothing: its
+            // picture ends the leave, and the next cut asks.
+            plays(2920);
+            await redemand(FILM);
+            cut();
+            component.retryPlayback();
+            await after(0);
+            plays(2921);
+            expect(await redemand(FILM)).toBe(false);
+            expect(ask).toHaveBeenCalledTimes(3);
+        });
+
+        it('says « Compte plein » of a film he had paused, and never starts it', async () => {
+            place = 'full';
+            plays(60);
+            await redemand(FILM);
+            cut({
+                moment: {
+                    phase: 'play',
+                    positionSeconds: 60,
+                    durationSeconds: 120,
+                    positionBuffered: false,
+                    paused: true,
+                },
+            });
+            expect(component.accountFull()).toBe(true);
+            place = 'free';
+            await after(120_000);
+            expect(component.reloadToken()).toBe(0);
+        });
+
+        it('waits for an account that does not answer, thirty seconds, the film playing on', async () => {
+            place = 'unreachable';
+            plays(60);
+            const said = jest.fn();
+            void redemand(FILM).then(said);
+            await after(10_000);
+            expect(said).not.toHaveBeenCalled();
+            expect(shown()).toEqual({ round: false, panel: false });
+            place = 'free';
+            await after(1_000);
+            expect(said).toHaveBeenCalledWith(true);
+
+            plays(90);
+            place = 'unreachable';
+            void redemand(FILM).then(said);
+            await after(31_000);
+            expect(said).toHaveBeenLastCalledWith(false);
+            expect(component.accountFull()).toBe(false);
+        });
+
+        it('is dropped once the film is left, or shown as cut meanwhile', async () => {
+            place = 'unreachable';
+            plays(60);
+            const said = jest.fn();
+            void redemand(FILM).then(said);
+            await after(500);
+            // Nothing left to play: the player's own count says it.
+            cut();
+            expect(shown()).toEqual({ round: true, panel: false });
+            place = 'free';
+            await after(600);
+            expect(said).toHaveBeenCalledWith(false);
+            expect(await redemand(FILM)).toBe(false);
+            await after(400);
+            expect(component.reloadToken()).toBe(1);
+        });
+
+        it.each<[string, () => void]>([
+            ['a film that never played', () => undefined],
+            ['another address', () => show(`${FILM}?other`)],
+            [
+                'Direct',
+                () => {
+                    show(FILM, true);
+                    fixture.detectChanges();
+                    plays(5);
+                },
+            ],
+            [
+                'a player closed',
+                () => {
+                    plays(5);
+                    fixture.destroy();
+                },
+            ],
+        ])('goes on as before for %s', async (_, given) => {
+            place = 'full';
+            given();
+            expect(await redemand(FILM)).toBe(true);
+            expect(ask).not.toHaveBeenCalled();
+        });
     });
 
     function show(streamUrl: string, isLive = false): void {
