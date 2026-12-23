@@ -11,7 +11,7 @@
 # (refresh-speed.sh, window 5's R5-mesure, 30 Nov), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
 # Nouveautés at its end). One heavy command at a time.
 # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
-# ecrans, series, son, lecteur, liste, import, fond, actualiser, guide, gestes, direct, chaine, noms; a part not asked for counts as held. Without it: all of them, as before.
+# ecrans, series, son, lecteur, liste, import, fond, actualiser, guide, gestes, direct, chaine, noms, moteur; a part not asked for counts as held. Without it: all of them, as before.
 # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
 # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
 # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
@@ -21,7 +21,7 @@
 # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
 # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
 set -u
-ALL_PARTS=ecrans,series,son,lecteur,liste,import,fond,actualiser,guide,gestes,direct,chaine,noms
+ALL_PARTS=ecrans,series,son,lecteur,liste,import,fond,actualiser,guide,gestes,direct,chaine,noms,moteur
 PARTS=$ALL_PARTS
 case "${1:-}" in
     --parties=*)
@@ -47,7 +47,7 @@ OUT=$MAIN/.aurora/speed-locks/$(date +%Y%m%d-%H%M)-${2:-exe}
 mkdir -p "$OUT"
 echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
 failed=0
-code=0 premiere=0 son=0 lecteur=0 liste=0 import=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0
+code=0 premiere=0 son=0 lecteur=0 liste=0 import=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0 moteur=0
 if wanted ecrans; then
     for n in 1 2 3; do
         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
@@ -163,6 +163,15 @@ elif wanted noms; then
     bash "$HERE/card-titles-speed.sh" "$OUT/noms" | tee "$OUT/noms-verrou.txt"
     noms=${PIPESTATUS[0]}
 fi
+# The engine's gestures without a screen (window 5's 5-PLAFONDS-DU-MOTEUR-F5, 23 Dec 2026): a full guide decoded, five requests in a
+# row, 600 titles read at once, what 500 channels show now, the phone's search and its catalog — this copy's Electron as node, a portal
+# of this PC and a database file in the temporary folder. No window, no network. Without its ceilings (set on the first measure) the part says so and measures nothing.
+if wanted moteur && [ ! -f "$HERE/engine-ceilings-f5.json" ]; then
+    echo "partie moteur : pas encore de plafonds (engine-ceilings-f5.json) — rien mesuré"
+elif wanted moteur; then
+    bash "$HERE/engine-speed.sh" "$OUT/moteur" | tee "$OUT/moteur-verrou.txt"
+    moteur=${PIPESTATUS[0]}
+fi
 [ "$code" = 0 ] && code=$son
 [ "$code" = 0 ] && code=$lecteur
 [ "$code" = 0 ] && code=$liste
@@ -174,5 +183,6 @@ fi
 [ "$code" = 0 ] && code=$direct
 [ "$code" = 0 ] && code=$chaine
 [ "$code" = 0 ] && code=$noms
+[ "$code" = 0 ] && code=$moteur
 [ $failed = 1 ] && { echo "UN PASSAGE A RATÉ : voir $OUT/*/passage-*.txt"; exit 4; }
 exit $code

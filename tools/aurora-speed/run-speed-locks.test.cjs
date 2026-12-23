@@ -26,6 +26,7 @@ const BENCHES = {
     'refresh-speed.sh': 'actualiser',
     'epg-refresh-speed.sh': 'guide',
     'card-titles-speed.sh': 'noms',
+    'engine-speed.sh': 'moteur',
 };
 const SIX_PASSES = Array(6).fill('passage');
 const THREE_PASSES = Array(3).fill('passage-series');
@@ -49,6 +50,7 @@ const EVERYTHING = [
     ...DIRECT,
     ...CHANNEL,
     'noms',
+    'moteur',
 ];
 
 const CEILINGS = [
@@ -57,6 +59,7 @@ const CEILINGS = [
     'card-titles-ceilings-f5.json',
     'lecteur-ceilings-f5.json',
     'chaine-ceilings-f5.json',
+    'engine-ceilings-f5.json',
 ];
 
 /** Runs the script on stand-ins; `codes` gives the exit code of a part by its name, `ceilings` the ceilings already here. */
@@ -150,13 +153,21 @@ test('the code of a part that fell comes out, alone or among all', () => {
     assert.equal(run([], { 'juge-chaine': 1 }).code, 1);
     assert.equal(run(['--parties=chaine'], { 'passages-chaine': 1 }).code, 4);
     assert.equal(run([], { noms: 1 }).code, 1);
+    assert.equal(run([], { moteur: 1 }).code, 1);
     assert.equal(run([], { 'juge-lecteur': 1 }).code, 1);
     assert.equal(run(['--parties=lecteur'], { 'passages-lecteur': 1 }).code, 4);
     assert.equal(run(['--parties=ecrans'], { passage: 6 }).code, 4);
 });
 
 test('a part without its ceilings says so, measures nothing and holds no other part back', () => {
-    for (const part of ['gestes', 'direct', 'chaine', 'noms', 'lecteur']) {
+    for (const part of [
+        'gestes',
+        'direct',
+        'chaine',
+        'noms',
+        'lecteur',
+        'moteur',
+    ]) {
         const r = run([`--parties=import,${part}`], { import: 1 }, []);
         assert.deepEqual(r.ran, ['import'], r.out);
         assert.equal(r.code, 1);
