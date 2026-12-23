@@ -27,3 +27,4 @@ export { heardStaysHere, readHeardTitles } from './lib/backup-kind-heard';
 export * from './lib/backup-kind-heard-link';
 export * from './lib/heard-read-back';
 export * from './lib/backup-lists';
+export * from './lib/playback-cuts-file';
