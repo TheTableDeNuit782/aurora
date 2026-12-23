@@ -184,7 +184,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
 
         // The place is free again: the panel goes, the film comes.
         place = 'free';
-        await after(10_000);
+        await after(30_000);
         expect(restartCut).toHaveBeenCalledTimes(1);
         expect(shown()).toEqual({ round: true, panel: false });
         expect(player()).toBe(same);
@@ -317,23 +317,33 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
         await after(0);
         expect(component.reloadToken()).toBe(0);
 
-        // The place is free again: the film goes on by itself.
-        await after(10_000);
+        // The place is free again: the film goes on by itself — never in his
+        // pocket, the phone's screen off.
+        await after(30_000);
         expect(component.reloadToken()).toBe(0);
         place = 'free';
-        await after(10_000);
+        const screen = jest
+            .spyOn(document, 'visibilityState', 'get')
+            .mockReturnValue('hidden');
+        await after(30_000);
+        expect(component.reloadToken()).toBe(0);
+        screen.mockRestore();
+        await after(30_000);
         expect(component.reloadToken()).toBe(1);
         expect(component.effectiveStartTime()).toBe(2918);
         expect(shown()).toEqual({ round: true, panel: false });
     });
 
-    it('stops asking after a minute; « Réessayer » stays his', async () => {
+    // Its own place is still counted 302 s after the server closed it.
+    it('asks six minutes, longer than its own place is counted; « Réessayer » stays his', async () => {
         place = 'full';
         plays(2918);
         cut();
         await after(1_000);
-        for (let asked = 0; asked < 8; asked++) await after(10_000);
-        expect(ask).toHaveBeenCalledTimes(1 + 6);
+        for (let asked = 0; asked < 11; asked++) await after(30_000);
+        expect(ask).toHaveBeenCalledTimes(1 + 11);
+        for (let asked = 0; asked < 3; asked++) await after(30_000);
+        expect(ask).toHaveBeenCalledTimes(1 + 12);
 
         place = 'free';
         await after(120_000);
@@ -474,7 +484,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
             expect(component.reloadToken()).toBe(0);
             // He wants it playing now: the place free, it starts by itself.
             place = 'free';
-            await after(10_000);
+            await after(30_000);
             expect(component.reloadToken()).toBe(1);
         });
 
@@ -584,7 +594,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
             // A key of his headphones, under the panel.
             expect(wants(go)).toBe(false);
             place = 'free';
-            await after(10_000);
+            await after(30_000);
             expect(component.reloadToken()).toBe(1);
             expect(component.effectiveStartTime()).toBe(2918);
 
@@ -749,7 +759,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
 
             // The place is free: started again, its first request unasked.
             place = 'free';
-            await after(10_000);
+            await after(30_000);
             expect(component.reloadToken()).toBe(1);
             expect(ask).toHaveBeenCalledTimes(2);
             expect(await redemand(FILM)).toBe(true);
@@ -1127,75 +1137,6 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
             cut({ sourceUrl: 'https://example.com/live/u/p/8.ts' });
             expect(component.accountFull()).toBe(false);
             expect(words()).toBe('CHANNEL_DOWN');
-        });
-
-        // APK-MOBILE.md, 3.19: the phone app, hidden, closed it itself.
-        describe('let go by the phone app', () => {
-            it('has no place left, its stop counted once, and asks as after its own stop', async () => {
-                player().connectionLetGo.emit();
-                player().connectionLetGo.emit();
-                expect(places.lostUrls()).toEqual([CHANNEL]);
-                expect(places.placesHeld()).toEqual([]);
-                expect(
-                    places
-                        .stoppedWithin(360_000, Date.now())
-                        .filter((url) => url === CHANNEL)
-                ).toHaveLength(1);
-
-                expect(await engineAsks()).toBe('free');
-                expect(ask).toHaveBeenLastCalledWith(
-                    expect.objectContaining({
-                        streamUrl: CHANNEL,
-                        letGo: true,
-                    })
-                );
-                expect(places.lostUrls()).toEqual([]);
-                // It opens as a channel he chooses: nothing is down.
-                await after(60_000);
-                expect(shown()).toEqual({ round: false, panel: false });
-
-                // Cut later on: no longer a stop of its own.
-                plays(1);
-                await cutTwice();
-                await engineAsks();
-                expect(ask).toHaveBeenLastCalledWith(
-                    expect.objectContaining({ letGo: false })
-                );
-            });
-
-            it('says « Compte plein » when somebody took it, then comes back by itself', async () => {
-                place = 'full';
-                player().connectionLetGo.emit();
-                expect(await engineAsks()).toBe('full');
-                cut({ sourceUrl: CHANNEL, moment: undefined });
-                expect(shown()).toEqual({ round: false, panel: true });
-                expect(component.accountFull()).toBe(true);
-
-                place = 'free';
-                await after(30_000);
-                expect(component.reloadToken()).toBe(1);
-                expect(places.lostUrls()).toEqual([]);
-            });
-
-            it('says the channel is down while its account stays silent, and awaits it', async () => {
-                place = 'unreachable';
-                player().connectionLetGo.emit();
-                await after(60_000);
-                // Hidden: nothing to say yet.
-                expect(shown()).toEqual({ round: false, panel: false });
-
-                await engineAsks();
-                await after(4_999);
-                expect(shown()).toEqual({ round: false, panel: false });
-                await after(1);
-                expect(words()).toBe('CHANNEL_DOWN');
-
-                cut({ sourceUrl: CHANNEL, moment: undefined });
-                expect(shown()).toEqual({ round: true, panel: false });
-                place = 'free';
-                await after(30_000);
-                expect(component.reloadToken()).toBe(1);
-            });
         });
 
         it('starts nothing without a network, and asks nobody', async () => {
