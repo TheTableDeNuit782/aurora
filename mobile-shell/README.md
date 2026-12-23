@@ -100,6 +100,20 @@ l'app répond « vaultKept » une fois qu'elle l'a relu) et le redemande au dém
 téléphones, Android perd cette clé : l'app répond qu'il n'y a rien, et les Réglages disent « Reconnecte ta sauvegarde » ; les
 comptes, eux, sont toujours là. « Effacer les données » vide le coffre et jette sa clé.
 
+**Les titres que les PC ont trouvés français** (« N'afficher que le français ») viennent de la même sauvegarde, lue par la page :
+le téléphone ne refait pas cette écoute, ce seraient des heures de batterie. Une fois par jour au plus, en Wi-Fi, quand rien ne joue et que
+personne ne touche l'écran, elle lit la branche `heard` (environ 10 Mo) un compte et un type à la fois (`phone-heard.ts`), et n'en
+garde que les titres français, sous la ligne même du PC (`HEARD_FRENCH_PREFIX`). Les listes du fournisseur les montrent alors comme
+celles du PC : sous « Aussi en français » si leur catégorie est d'une autre langue, jamais à côté de leur copie française
+(`provider-heard-rows.ts`). Une lecture ratée laisse ceux d'avant et recommence une heure après. Un compte supprimé emporte les siens.
+
+Les titres arrivés depuis, que le PC éteint n'a pas vus, l'app les écoute elle-même (4.8, `provider-listening.ts`), juste après cette
+lecture du jour et par la règle du PC : un nom qui dit « français » se montre aussitôt, puis la fiche du titre est lue chez le
+fournisseur, jamais son flux ; deux à la fois, 400 ms après chacune. Ses limites à elle : les titres arrivés depuis 30 jours au plus,
+200 par jour et par compte, les plus neufs d'abord ; en Wi-Fi, l'app à l'écran, rien ne joue, revu avant chaque fiche ; après un échec,
+une seule à la fois et deux minutes d'attente (la garde du petit serveur se ferme à deux silences en deux minutes), et plus rien après
+cinq de suite. Ce qu'elle a lu tient dans `aurora:phone-listened:<compte>` jusqu'à ce qu'un PC l'ait lu.
+
 **Une adresse porte le mot de passe du compte** (`Secrets`) : copiée dans la page, elle passe par l'app (« copySecret »), qui la
 marque « sensible » ; la bulle d'Android montre des points. Dans les récentes, l'image de l'app est vide sur Comptes et sur
 Sauvegarde, et là seulement. Les captures d'écran marchent partout.
@@ -180,7 +194,8 @@ Un second processus (`android:process`) relancerait `ShellApp`, donc un second s
 
 ## Les dossiers
 
-- `android/app` : la page, l'écran, les réglages ; `android/backend` : le serveur, en Java pur, essayé sans Android.
+- `android/app` : la page, l'écran, les réglages ; `android/backend` : le serveur et la base de données du téléphone (`PhoneBase`, le SQLite que
+  Google livre pour les apps), sans rien d’Android, essayés au PC.
 - `android/decodertest` : l'écran d'essai du lecteur de Google (Media3) : ce que le téléphone sait lire, puis un film ou une
   chaîne, qui décode l'image et le son, et chaque saut à son heure (`Skips.java`, essayé dans `backend`), gardé
   d'une ouverture à l'autre (appui long sur l'icône d'Aurora) ; `android/decoders` : le décodeur des sons qu'un téléphone n'a pas.
