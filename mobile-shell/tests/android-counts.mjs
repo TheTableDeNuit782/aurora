@@ -12,10 +12,10 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import { _android } from '@playwright/test';
@@ -42,6 +42,17 @@ const adb = (...args) =>
         { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }
     ).trim();
 const key = (code) => adb('shell', 'input', 'keyevent', String(code));
+/** From Android 17, this computer is on the phone's local network, which only the trial app may ask for
+ * (android/app/src/trial). Ours never does: no other test gives it. */
+const localNetwork = (verb) =>
+    Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 37 &&
+    adb(
+        'shell',
+        'pm',
+        verb,
+        'aurora.app',
+        'android.permission.ACCESS_LOCAL_NETWORK'
+    );
 const HOME_KEY = 3;
 const BACK = 4;
 const WAKE = 224;
@@ -520,6 +531,7 @@ try {
     key(WAKE);
     adb('shell', 'wm', 'dismiss-keyguard');
     adb('shell', 'am', 'force-stop', 'aurora.app');
+    localNetwork('grant');
     // Plugged in, Android counts no byte.
     adb('shell', 'dumpsys', 'battery', 'unplug');
     reversed = adb('reverse', 'tcp:0', `tcp:${provider.address().port}`);
@@ -602,42 +614,9 @@ try {
         const titles = new Set();
         const seen = { titles: 0, cards: 0, top: 0, end: false, on: true };
         window.syntheticList = seen;
-        const told = (window.syntheticTold = []);
-        const begun = performance.now();
-        const tell = (what) =>
-            told.length < 60 &&
-            told.push(`${((performance.now() - begun) / 1000).toFixed(1)} ${what}`);
-        const touches = { down: 0, up: 0, cancel: 0, move: 0 };
-        window.syntheticTouches = touches;
-        for (const kind of ['down', 'up', 'cancel', 'move'])
-            document.addEventListener(`pointer${kind}`, () => touches[kind]++, {
-                capture: true,
-                passive: true,
-            });
-        document.addEventListener(
-            'click',
-            ({ target }) =>
-                tell(`click ${target.tagName}.${String(target.className).slice(0, 40)}`),
-            true
-        );
-        document.addEventListener('visibilitychange', () =>
-            tell(`page ${document.visibilityState}`)
-        );
-        let was = { path: '', list: null, top: 0, size: 0 };
         const look = () => {
             if (!seen.on) return;
             const list = document.querySelector('app-grid-list');
-            const now = {
-                path: location.pathname.replace(/synthetic-\d+/, 'ID'),
-                list: Boolean(list),
-                top: Math.round(list?.scrollTop ?? -1),
-                size: list?.scrollHeight ?? -1,
-            };
-            if (now.path !== was.path) tell(`path ${now.path}`);
-            if (now.list !== was.list) tell(`list ${now.list}`);
-            if (now.size !== was.size) tell(`height ${now.size} top ${now.top}`);
-            if (now.top < was.top - 200) tell(`top ${was.top} -> ${now.top}`);
-            was = now;
             const cards = document.querySelectorAll(
                 'app-grid-list .grid-list__grid > mat-card'
             );
@@ -668,41 +647,12 @@ try {
         window.syntheticList.on = false;
     });
     const wentBy = `${JSON.stringify(down)} in ${flicks} flicks`;
-    const told = await page.evaluate(() => ({
-        touches: window.syntheticTouches,
-        told: window.syntheticTold,
-        left: document.querySelector('app-grid-list')?.scrollTop ?? 'no list',
-        room: document.querySelector('app-grid-list')?.clientHeight ?? 'no list',
-        front: document
-            .elementsFromPoint(innerWidth / 2, innerHeight * 0.6)
-            .slice(0, 4)
-            .map((box) => `${box.tagName}.${String(box.className).slice(0, 30)}`),
-    }));
-    console.log(`SEEN went by ${wentBy}`);
-    console.log(`SEEN told ${JSON.stringify(told).slice(0, 2400)}`);
-    console.log(
-        `SEEN focus ${adb('shell', 'dumpsys', 'window')
-            .split('\n')
-            .filter((line) => /mCurrentFocus|mFocusedApp/.test(line))
-            .map((line) => line.trim())
-            .join(' ; ')}`
-    );
-    if (process.env.SHOTS && down.titles < TITLES_SEEN)
-        writeFileSync(
-            join(process.env.SHOTS, `95 ${basename(import.meta.url, '.mjs')}.png`),
-            execFileSync(
-                join(process.env.ANDROID_HOME, 'platform-tools/adb'),
-                ['-s', process.argv[2], 'exec-out', 'screencap', '-p'],
-                { maxBuffer: 64 * 1024 * 1024 }
-            )
-        );
     assert.ok(down.titles >= TITLES_SEEN, `The list must go by: ${wentBy}`);
     assert.ok(down.cards < CARDS_BELOW, `Too many cards are kept: ${wentBy}`);
     console.log(
         `PASS ${down.titles} titles went by, ${down.cards} cards at most in the page (${flicks} flicks)`
     );
 
-    throw Object.assign(new Error('DIAG END'), { diag: true });
     // ----------------------------------- nobody touches it: nothing is drawn
     // First, that Android sees what the page draws: a mark that moves on purpose.
     forgetPictures();
@@ -815,8 +765,6 @@ try {
         'In airplane mode, Home must be the same.'
     );
     console.log(`PASS Home opened in airplane mode is the same: ${said}`);
-} catch (left) {
-    if (!left.diag) throw left;
 } finally {
     for (const back of [
         () => airplane(false),
@@ -829,6 +777,7 @@ try {
         () => adb('shell', 'dumpsys', 'battery', 'reset'),
         () => reversed && adb('reverse', '--remove', `tcp:${reversed}`),
         () => device?.close(),
+        () => localNetwork('revoke'),
         () => provider.close(),
         () => provider.closeAllConnections(),
     ]) {
