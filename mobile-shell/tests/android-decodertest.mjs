@@ -673,76 +673,6 @@ async function shoot(name) {
     writeFileSync(join(process.env.SHOTS, name), stdout);
 }
 
-
-/** A probe (4.1): what the phone wrote of its decoder, its first words first, each once. */
-async function codecSaid() {
-    const lines = (
-        await adb('logcat', '-d', '-b', 'main,system,crash', '-v', 'time')
-    ).split('\n');
-    const names = new Set(
-        lines.flatMap((line) => line.match(/\bc2\.[a-z0-9]+\.[a-z0-9.]+/g) ?? [])
-    );
-    const seen = new Set();
-    const kept = [];
-    for (const line of lines) {
-        const [, level, tag] = /^\S+ \S+ ([VDIWEF])\/(.+?)\s*\(/.exec(line) ?? [];
-        const ours = /codec|c2|goldfish|exo|DecoderTest|gralloc|mapper/i.test(tag);
-        const dead = /^(DEBUG|libc|AndroidRuntime|crash_dump\d*|init|lowmemorykiller|lmkd)$/.test(tag);
-        if (!(/[EF]/.test(level) && (ours || dead)) && !(level === 'W' && ours)) continue;
-        const same = line.slice(19).replace(/0x[0-9a-f]+|\d+/g, '#');
-        if (seen.has(same) || kept.length >= 14) continue;
-        seen.add(same);
-        kept.push(line.slice(6, 226));
-    }
-    return ['decoders ' + [...names].join(' '), ...kept];
-}
-/** When the phone thinks it is: Android's own clock, the one of its notes. */
-const clock = async () =>
-    (await adb('shell', 'date', "'+%m-%d %H:%M:%S'")).trim();
-const hardened = async () =>
-    (await adb('shell', 'dumpsys', 'audio'))
-        .split('\n')
-        .filter((line) => /AudioHardening.*aurora\.app/.test(line))
-        .map((line) => line.trim());
-
-/** When this round began, by the phone's own clock. */
-let since;
-/** A probe (4.1): what the security of the phone refused since the film began, in full, each once. */
-async function refused() {
-    const seen = new Set();
-    const kept = [];
-    const wrote = await adb('shell', `logcat -d -b all -T '${since}.000' | grep 'avc: *denied'; true`);
-    for (const line of wrote.split('\n')) {
-        const [denied] = /avc: +denied.*/.exec(line) ?? [];
-        if (!denied) continue;
-        const clear = denied.trim().replace(/path=([0-9A-F]{8,})/, (all, hex) => 'path=' + Buffer.from(hex, 'hex').toString());
-        const same = clear.replace(/ino=\d+|pid=\d+/g, '');
-        if (seen.has(same) || kept.length >= 12) continue;
-        seen.add(same);
-        kept.push(clear.slice(0, 420));
-    }
-    return kept;
-}
-/** A probe (4.1): the shared memory the player holds, by its name, and what it sees of the mark. */
-async function memory() {
-    const pid = (await adb('shell', 'pidof', APP).catch(() => '')).split(' ')[0];
-    if (!pid) return ['no process'];
-    const maps = await adb('shell', `grep -o -E '(/memfd:|/dev/ashmem)[^ ]*' /proc/${pid}/maps | sort | uniq -c`).catch(() => '');
-    const marks = await adb('shell', `ls /proc/${pid}/root/sys/fs/selinux/policy_capabilities`).catch((error) => error.message);
-    return [`sees the mark ${marks.includes('memfd_class')}`, ...maps.split('\n').map((line) => line.trim()).filter((line) => /MessageQueue/.test(line)).slice(0, 6)];
-}
-const enforced = () => adb('shell', 'getenforce');
-
-/** A probe (4.1): the mark by which Android 17 chooses the new memory (libcutils, ashmem-dev.cpp), hidden from every app. */
-const MARKS = '/sys/fs/selinux/policy_capabilities';
-const unhide = () => adb('shell', `umount ${MARKS} 2>/dev/null; true`);
-/** An older Android has no such mark: nothing to hide there. */
-let had;
-const hide = async () => {
-    await unhide();
-    await adb('shell', `mkdir -p /data/local/tmp/no-marks && mount --bind /data/local/tmp/no-marks ${MARKS}`);
-};
-
 let failed = 0;
 let port;
 try {
@@ -765,12 +695,7 @@ try {
         .map(Number)
         .sort((a, b) => a - b);
     screen = { short, long };
-    console.log(`SEEN phone ${await adb('shell', 'getprop', 'ro.build.fingerprint').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
-    console.log(`SEEN app ${/targetSdk=\d+/.exec(await adb('shell', 'dumpsys', 'package', APP))?.[0]}`);
-    console.log(`SEEN vendor ${await adb('shell', 'getprop', 'ro.vendor.api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
-    console.log(`SEEN first ${await adb('shell', 'getprop', 'ro.product.first_api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
-    console.log(`SEEN memfd_class ${await adb('shell', 'cat', '/sys/fs/selinux/policy_capabilities/memfd_class').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
-    const checks = CASES.slice(0, 2).map((one) => [
+    const checks = CASES.map((one) => [
         one.name,
         async () => {
             const seen = await check(one, port);
@@ -785,28 +710,16 @@ try {
             return seen;
         },
     ]);
-    const rounds = ["new","older","new","older"].flatMap((mode) => checks.map((check) => [...check, mode]));
-    for (const [name, one, mode] of rounds) {
-        since = await clock();
-        await adb('shell', 'setenforce', '1');
-        had ??= (await adb('shell', 'ls', MARKS)).includes('memfd_class');
-        await (mode === 'older' ? hide() : unhide());
-        const marks = await adb('shell', 'ls', MARKS);
-        assert.equal(marks.includes('memfd_class'), had && mode === 'new', marks);
-        const now = `${mode} ${await enforced()}`;
+    checks.push(['a channel cut, the phone lying', () => checkCut(port)]);
+    checks.push(['a decoder slow to close', () => checkSlowDecoder(port)]);
+    checks.push(['the shortcut of the icon', checkShortcut]);
+    checks.push(['a link copied in the page', () => checkCopied(port)]);
+    for (const [name, one] of checks) {
         try {
             const seen = await one();
-            console.log(`SEEN ${now} PLAYED ${name} ${JSON.stringify(seen ?? '').slice(0, 260)}`);
-            for (const line of await memory()) console.log('SEEN memory ' + line);
-            for (const line of await refused()) console.log('SEEN refused ' + line);
-            for (const line of (await codecSaid()).slice(0, 5)) console.log('SEEN ' + line);
+            console.log(`PASS ${name} ${JSON.stringify(seen ?? '')}`);
         } catch (error) {
             failed++;
-            console.log(`SEEN ${now} NOT PLAYED ${name} ${error.message.slice(0, 260).replace(/\s+/g, ' ')}`);
-            for (const line of await memory()) console.log('SEEN memory ' + line);
-            for (const line of await refused()) console.log('SEEN refused ' + line);
-            for (const line of (await codecSaid()).slice(0, 5)) console.log('SEEN ' + line);
-            continue;
             const crash = await adb(
                 ...['logcat', '-d', '-t', '40', '-s', 'AndroidRuntime:E']
             ).catch(() => '');
@@ -814,12 +727,10 @@ try {
         }
     }
 } finally {
-    await unhide().catch(() => {});
-    console.log(`SEEN left ${(await adb('shell', 'ls', MARKS).catch(() => 'unknown')).includes('memfd_class')}`);
     await adb('shell', 'am', 'force-stop', APP).catch(() => {});
     if (port) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
     server.closeAllConnections();
     server.close();
     rmSync(folder, { recursive: true, force: true });
 }
-process.exitCode = 0;
+process.exitCode = failed ? 1 : 0;

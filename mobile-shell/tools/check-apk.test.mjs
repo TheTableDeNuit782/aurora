@@ -69,12 +69,6 @@ const component = (tag, name) =>
     `          E: ${tag} (line=60)\n            A: http://schemas.android.com/apk/res/android:name(0x01010003)="${name}" (Raw: "${name}")\n`;
 const asking = (name) =>
     MANIFEST.replace('      E: queries', permission(name) + '      E: queries');
-/** The same, looking for a newer one where the simulated phone does. */
-const trial = (manifest) =>
-    manifest.replaceAll(
-        /https:\/\/github\.com\/[^"]+/g,
-        'http://127.0.0.1:43390/aurora.json'
-    );
 
 const picture = await sharp({
     create: { width: 60, height: 60, channels: 4, background: '#101418' },
@@ -182,13 +176,12 @@ test('refuses an app that looks for a newer one anywhere else', async () => {
         /ailleurs : nulle part/
     );
     // The simulated phone's own (tests/android-page-update.mjs).
-    await refusedFor({ manifest: trial(MANIFEST) });
-});
-
-test('lets the simulated phone’s app alone ask for the local network', async () => {
-    const manifest = asking('android.permission.ACCESS_LOCAL_NETWORK');
-    await refusedFor({ manifest: trial(manifest) });
-    await refusedFor({ manifest }, /ACCESS_LOCAL_NETWORK : pas dans/);
+    await refusedFor({
+        manifest: MANIFEST.replaceAll(
+            /https:\/\/github\.com\/[^"]+/g,
+            'http://10.0.2.2:43390/aurora.json'
+        ),
+    });
 });
 
 test('refuses a right nobody chose, and some whatever the list says', async () => {
