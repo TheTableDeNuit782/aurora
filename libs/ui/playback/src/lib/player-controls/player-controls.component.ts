@@ -60,6 +60,7 @@ import type {
 } from './player-controls.model';
 import { PlayerPauseScreenComponent } from './player-pause-screen.component';
 import { PlayerResumeOfferComponent } from './player-resume-offer.component';
+import { ControlsDownload, PLAYER_DISK_PARTS } from './player-download';
 import { PlayerSettingsPanelComponent } from './player-settings-panel.component';
 import { PlayerTimelineComponent } from './player-timeline.component';
 import { PlayerUpNextCardComponent } from './player-up-next-card.component';
@@ -79,6 +80,7 @@ import { isTouchPhone } from './touch-phone';
         MatProgressSpinnerModule,
         MatTooltipModule,
         TranslatePipe,
+        PLAYER_DISK_PARTS,
         PlayerPauseScreenComponent,
         PlayerResumeOfferComponent,
         PlayerSettingsPanelComponent,
@@ -203,6 +205,8 @@ export class PlayerControlsComponent implements OnDestroy {
         commands: () => this.titleMemory.controller().commands,
         reveal: (options) => this.reveal(options),
     });
+    /** « Télécharger », without leaving the film (idea 146). */
+    readonly download = new ControlsDownload();
     /** The picture button and its key, Z (3R-FORMAT-IMAGE-LECTEUR-F1). */
     readonly pictureFormat = pictureFormatOf(this, this.host, this.translate);
     readonly upNextCard = new ControlsUpNext(upNextOf(this));

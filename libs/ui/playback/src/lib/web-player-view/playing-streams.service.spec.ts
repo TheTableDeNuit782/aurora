@@ -936,6 +936,23 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
             [{ url: channel, at: T + 2 * PC_STOPS_SEND_MS }],
         ]);
         expect(send).toHaveBeenCalledTimes(3);
+
+        // Refused, lost or taken back once it was said: said again, or a
+        // download would wait behind a film without a place (idea 146).
+        // A place lost is said with the rest, and stays known.
+        const lost = [{ url: FILM, at: T + 6 * PC_STOPS_SEND_MS }];
+        for (const [happens, said] of [
+            [() => streams.begin(channel), [[channel]]],
+            [() => streams.refused(channel), []],
+            [() => streams.begin(FILM), [[FILM]]],
+            [() => streams.placeLost(FILM), [[], lost]],
+            [() => streams.placeBack(FILM), [[FILM], lost]],
+        ] as const) {
+            happens();
+            TestBed.tick();
+            jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+            expect(send.mock.lastCall?.slice(1)).toEqual(said);
+        }
     });
 
     it('gives its downloads running with what its players read, each address once — none queued, paused or done, their progress waking nothing (4-IDEE-13 téléchargements)', () => {
@@ -957,7 +974,8 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
         TestBed.tick();
         jest.advanceTimersByTime(PC_STOPS_SEND_MS);
         // A download alone wakes it: the phone hears « ton PC » for it too.
-        expect(send.mock.calls[1]).toEqual([[], [pulled]]);
+        // Its players apart, none here (idea 146).
+        expect(send.mock.calls[1]).toEqual([[], [pulled], [], []]);
 
         // Its progress: a new list, the same addresses — nothing sent.
         downloads.set([
@@ -973,7 +991,8 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
         const stopFilm = streams.begin(FILM);
         TestBed.tick();
         jest.advanceTimersByTime(PC_STOPS_SEND_MS);
-        expect(send.mock.calls[2]).toEqual([[], [pulled, FILM]]);
+        const both = [pulled, FILM];
+        expect(send.mock.calls[2]).toEqual([[], both, [], both]);
 
         // The players stopped, the download done: the stops alone.
         stopPulled();

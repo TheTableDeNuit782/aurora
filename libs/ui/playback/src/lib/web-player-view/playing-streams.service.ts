@@ -176,19 +176,22 @@ export class PlayingStreamsService {
                     AURORA_PLAYING_STOPPED_MS,
                     Date.now()
                 ).slice(-AURORA_PLAYING_MAX_STOPPED);
-                const playing = [
-                    ...new Set([...this.placesHeld(), ...pulling()]),
-                ];
+                const players = this.placesHeld();
+                const running = pulling();
+                const playing = [...new Set([...players, ...running])];
                 const lost = this.losses.within(
                     AURORA_PLAYING_STOPPED_MS,
                     Date.now()
                 );
+                // The film playing may be the one downloading: one address.
                 void (
-                    lost.length
-                        ? tellServer(stops, playing, lost)
-                        : playing.length
-                          ? tellServer(stops, playing)
-                          : tellServer(stops)
+                    running.length
+                        ? tellServer(stops, playing, lost, players)
+                        : lost.length
+                          ? tellServer(stops, playing, lost)
+                          : playing.length
+                            ? tellServer(stops, playing)
+                            : tellServer(stops)
                 )
                     // Its answer: the downloads the provider cut.
                     .then((cut) =>
@@ -198,12 +201,18 @@ export class PlayingStreamsService {
                     )
                     .catch(() => undefined);
             };
-            const readingKey = computed(() => this.reading().join('\n'));
+            // A place refused, lost or taken back is said too: the engine
+            // starts no download on one it takes for held (idea 146).
+            const heldKey = computed(() => {
+                this.reading();
+                this.withoutPlace();
+                return this.placesHeld().join('\n');
+            });
             const pullingKey = computed(() => pulling().join('\n'));
             effect(() => {
                 this.stopCount();
                 this.probes.streamsOpened();
-                readingKey();
+                heldKey();
                 pullingKey();
                 untracked(() => {
                     if (sending === null)
