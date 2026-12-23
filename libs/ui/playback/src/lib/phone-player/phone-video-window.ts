@@ -36,7 +36,7 @@ html[${PAGE}='mini'] app-root::before {
 }
 html[${PAGE}='alone'] body,
 html[${PAGE}='alone'] body * { visibility: hidden !important; }
-html[${PAGE}='alone'] .${PHONE_LINES_CLASS} * { visibility: visible !important; }
+html[${PAGE}='alone'] .${PHONE_LINES_CLASS} * { visibility: hidden !important; }
 `;
 
 type Frame = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
