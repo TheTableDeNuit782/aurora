@@ -52,7 +52,6 @@ final class PhonePlayer {
     private static ExoPlayer create(Context context, LoadErrorHandlingPolicy onCut, int patienceMs) {
         // The page's own identity, and a provider that sends from https to http is followed: refused by default.
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-            .setUserAgent(WebSettings.getDefaultUserAgent(context))
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(patienceMs)
             .setReadTimeoutMs(patienceMs);
