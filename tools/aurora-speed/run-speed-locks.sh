@@ -11,7 +11,7 @@
 # (refresh-speed.sh, window 5's R5-mesure, 30 Nov), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
 # Nouveautés at its end). One heavy command at a time.
 # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
-# ecrans, series, son, lecteur, liste, import, fond, actualiser, guide, gestes, direct, chaine, noms; a part not asked for counts as held. Without it: all of them, as before.
+# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, direct, chaine, noms; a part not asked for counts as held. Without it: all of them, as before.
 # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
 # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
 # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
@@ -21,7 +21,7 @@
 # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
 # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
 set -u
-ALL_PARTS=ecrans,series,son,lecteur,liste,import,fond,actualiser,guide,gestes,direct,chaine,noms
+ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,direct,chaine,noms
 PARTS=$ALL_PARTS
 case "${1:-}" in
     --parties=*)
@@ -47,7 +47,7 @@ OUT=$MAIN/.aurora/speed-locks/$(date +%Y%m%d-%H%M)-${2:-exe}
 mkdir -p "$OUT"
 echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
 failed=0
-code=0 premiere=0 son=0 lecteur=0 liste=0 import=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0
+code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0
 if wanted ecrans; then
     for n in 1 2 3; do
         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
@@ -84,6 +84,35 @@ elif wanted lecteur; then
         tee "$OUT/lecteur.txt"
     lecteur=${PIPESTATUS[0]}
 fi
+# The app's frame, « Mauvaise fiche ? » and a big M3U source (window 6's 5-DEUX-VERROUS-CONTROLE-F1, 23 Dec 2026): a tab, the hero's arrows, a
+# rail, a column, a filter, a wrong sheet corrected, 10 000 channels in 100 groups — from the gesture to what it changes on the screen, in the exe.
+# The channels are written into the pass's copy before the exe opens, every address dead on this PC: nothing leaves for the provider.
+# Judged on cadre-ceilings-f6.json (no ceilings-*.json glob takes it); until it is here the part says so and measures nothing.
+if wanted cadre && [ ! -f "$HERE/cadre-ceilings-f6.json" ]; then
+    echo "partie cadre : pas encore de plafonds (cadre-ceilings-f6.json) — rien mesuré"
+elif wanted cadre; then
+    for n in 1 2 3; do
+        SPEED_PROBE=gestures-f6/measure-suite-4.cjs SPEED_BEFORE_EXE=gestures-f6/semer.cjs bash "$HERE/pass.sh" $n "$OUT/cadre-normal" "$EXE" || failed=1
+        SPEED_PROBE=gestures-f6/measure-suite-4.cjs SPEED_BEFORE_EXE=gestures-f6/semer.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/cadre-reduit" "$EXE" || failed=1
+    done
+    node "$HERE/check-speed-locks.mjs" "$OUT/cadre-normal" "$OUT/cadre-reduit" "$HERE/cadre-ceilings-f6.json" |
+        tee "$OUT/cadre.txt"
+    cadre=${PIPESTATUS[0]}
+fi
+# Searching Direct's column, the channel list in full screen, the TV guide with the arrows (window 6's 5-DEUX-VERROUS-CONTROLE-F1, 23 Dec 2026). A
+# channel is chosen, its stream stopped before it leaves (direct-guide-flux.cjs), like the « direct » part.
+# Judged on colonne-ceilings-f6.json (no ceilings-*.json glob takes it); until it is here the part says so and measures nothing.
+if wanted colonne && [ ! -f "$HERE/colonne-ceilings-f6.json" ]; then
+    echo "partie colonne : pas encore de plafonds (colonne-ceilings-f6.json) — rien mesuré"
+elif wanted colonne; then
+    for n in 1 2 3; do
+        SPEED_PROBE=gestures-f6/measure-suite-5.cjs bash "$HERE/pass.sh" $n "$OUT/colonne-normal" "$EXE" || failed=1
+        SPEED_PROBE=gestures-f6/measure-suite-5.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/colonne-reduit" "$EXE" || failed=1
+    done
+    node "$HERE/check-speed-locks.mjs" "$OUT/colonne-normal" "$OUT/colonne-reduit" "$HERE/colonne-ceilings-f6.json" |
+        tee "$OUT/colonne.txt"
+    colonne=${PIPESTATUS[0]}
+fi
 if wanted liste; then
     bash "$HERE/live-list-speed.sh" "$OUT/liste" | tee "$OUT/liste.txt"
     liste=${PIPESTATUS[0]}
@@ -93,6 +122,35 @@ fi
 if wanted import; then
     bash "$HERE/import-speed.sh" "$OUT/import" | tee "$OUT/import-verrou.txt"
     import=${PIPESTATUS[0]}
+fi
+# Two gestures on an M3U source (window 8's 5-M3U-NUMERO-TOUT-DE-SUITE-F8, 23 Dec 2026): a channel started by its number, a film's link copied
+# from the player — from the key to what it changes on the screen, in the exe. The source of the copy becomes a made-up list first
+# (semer-m3u.cjs): every address is dead, nothing is asked of Hugo's provider. Judged on m3u-ceilings-f8.json; until it is here the part
+# says so and measures nothing, like the gestures below.
+if wanted m3u && [ ! -f "$HERE/m3u-ceilings-f8.json" ]; then
+    echo "partie m3u : pas encore de plafonds (m3u-ceilings-f8.json) — rien mesuré"
+elif wanted m3u; then
+    for n in 1 2 3; do
+        SPEED_BEFORE_EXE=semer-m3u.cjs SPEED_PROBE=measure-m3u.cjs bash "$HERE/pass.sh" $n "$OUT/m3u-normal" "$EXE" || failed=1
+        SPEED_BEFORE_EXE=semer-m3u.cjs SPEED_PROBE=measure-m3u.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/m3u-reduit" "$EXE" || failed=1
+    done
+    node "$HERE/check-speed-locks.mjs" "$OUT/m3u-normal" "$OUT/m3u-reduit" "$HERE/m3u-ceilings-f8.json" |
+        tee "$OUT/m3u.txt"
+    m3u=${PIPESTATUS[0]}
+fi
+# The phone's gestures (window 8, 23 Dec 2026): this copy's built web app in the PC's browser at a phone's size, slowed down four times
+# (telephone-gestes.sh) — no exe, no real account. Judged on telephone-ceilings-f8.json, its witness a loop that runs none of the app's code;
+# until it is here the part says so and measures nothing, like the gestures below. A gesture that failed: 4, nothing judged.
+if wanted telephone && [ ! -f "$HERE/telephone-ceilings-f8.json" ]; then
+    echo "partie telephone : pas encore de plafonds (telephone-ceilings-f8.json) — rien mesuré"
+elif wanted telephone; then
+    bash "$HERE/telephone-gestes.sh" "$OUT" | tee "$OUT/telephone-mesure.txt"
+    telephone=${PIPESTATUS[0]}
+    if [ "$telephone" = 0 ]; then
+        node "$HERE/check-speed-locks.mjs" "$OUT/telephone-normal" "$OUT/telephone-reduit" "$HERE/telephone-ceilings-f8.json" |
+            tee "$OUT/telephone.txt"
+        telephone=${PIPESTATUS[0]}
+    fi
 fi
 # The series backdrop fill (window 4's C158 a, 27 Nov 2026): the database worker's longest block while it fills the backdrops
 # once per account, the same way, judged on backdrop-fill-ceilings-f4.json. About 30 s more.
@@ -165,8 +223,12 @@ elif wanted noms; then
 fi
 [ "$code" = 0 ] && code=$son
 [ "$code" = 0 ] && code=$lecteur
+[ "$code" = 0 ] && code=$cadre
+[ "$code" = 0 ] && code=$colonne
 [ "$code" = 0 ] && code=$liste
 [ "$code" = 0 ] && code=$import
+[ "$code" = 0 ] && code=$m3u
+[ "$code" = 0 ] && code=$telephone
 [ "$code" = 0 ] && code=$fond
 [ "$code" = 0 ] && code=$actualiser
 [ "$code" = 0 ] && code=$guide
