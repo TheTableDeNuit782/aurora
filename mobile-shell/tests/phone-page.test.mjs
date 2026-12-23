@@ -553,7 +553,11 @@ test('offers another player what ours cannot read, never a lost connection', () 
             })
         );
     };
-    const film = { url: 'http://provider.example/film.mkv', title: 'Film' };
+    const film = {
+        url: 'http://provider.example/film.mkv',
+        title: 'Film',
+        startTime: 754.2,
+    };
     const unreadable = [
         'unsupported-codec',
         'unsupported-container',
@@ -562,10 +566,29 @@ test('offers another player what ours cannot read, never a lost connection', () 
     for (const code of unreadable) issue(code, film);
     issue('network-error', film);
     issue('unsupported-codec', {});
-    assert.deepEqual(
-        page.told,
-        unreadable.map(() => ['onPlaybackError', film.url, film.title])
-    );
+    // A channel, or a page older than the app: no second to go back to.
+    issue('unsupported-codec', { url: film.url });
+    assert.deepEqual(page.told, [
+        ...unreadable.map(() => [
+            'onPlaybackError',
+            film.url,
+            film.title,
+            754.2,
+        ]),
+        ['onPlaybackError', film.url, '', 0],
+    ]);
+});
+
+test('a film in Vorbis is asked to the app, every other to its provider', () => {
+    const { film } = open('').window.AuroraPhone;
+    const url = 'http://provider.example/movie/a b/c&d/1.mkv?x=1+2';
+    const asked = new URL(film(url, 'vorbis'));
+    assert.equal(asked.origin + asked.pathname, `${HOME}film`);
+    assert.equal(asked.searchParams.get('u'), url);
+    for (const sound of ['aac', 'opus', '', null, undefined])
+        assert.equal(film(url, sound), url);
+    // Kept on the phone: nothing to ask of anyone.
+    assert.equal(film('blob:kept', 'vorbis'), 'blob:kept');
 });
 
 test('the page keeps a phone’s width, and hears the app before its own code', () => {

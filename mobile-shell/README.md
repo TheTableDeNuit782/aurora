@@ -32,12 +32,13 @@ SA classe, sans toucher `MainActivity` ni `TvShellBridge` :
 - `MediaButtons` (et son `MediaButtonsService`) : les boutons d'un casque et de l'écran verrouillé ; `SmallWindow` : la petite
   fenêtre par-dessus les autres apps ;
 - `Reopen` : où la page se rouvre ; `SettingsCopy` : la copie des réglages hors de la page ; `CrashScreen` : pourquoi l'app
-  s'est fermée ;
+  s'est fermée ; `Vault` : le coffre ;
 - `AppPage` : la page « L'app » des Réglages ;
 - `AppUpdate` : une version plus neuve, de la page ou de l'app ; `CalmMode` : la page calmée quand le téléphone chauffe ou se vide ;
 - `PhoneNetwork` : le réseau du téléphone, le seul endroit qui le connaît ;
 - `PosterCache` : la place des affiches gardées (100 Mo, dès la version 151 de la page d'Android) ;
 - `TextSize` : la taille des caractères du téléphone, suivie jusqu'à 130 % (le texte seul, jamais les cadres ni les icônes) ;
+- `SaveFile` : un fichier de la page, écrit où on veut par la fenêtre « Enregistrer » d'Android (la sauvegarde, `phone-save-file.ts`) ;
 - `WebLinks` : une adresse hors de l'app (un lien touché, ou « openLink ») ; « openTrailer », une bande-annonce que YouTube
   refuse à la page : elle s'ouvre chez lui, ou la recherche des autres quand il ne la lit pas non plus (`YouTubeVideo`).
 
@@ -86,11 +87,18 @@ lieu de tout effacer. « clearData » efface tout, après une question posée pa
 vivante, elle les réécrirait. L'écran d'erreur a le même bouton : quand la page ne s'ouvre plus, « Gérer l'espace » n'y mène pas.
 
 **Android peut vider la page** quand la place manque, d'un bloc et sans le dire, et une page dans une app n'a pas le droit de
-demander à garder ses données. L'app en tient donc une copie dans ses fichiers (`SettingsCopy`, `phone-copy.ts`) : les comptes, les
-réglages, les favoris, l'historique ; le catalogue se retélécharge, et une liste de chaînes trop grosse pour un message (4 Mo) n'y est
+demander à garder ses données. L'app en tient donc une copie dans ses fichiers, scellée par le coffre (`SettingsCopy`, `Vault`,
+`phone-copy.ts`) : les comptes, les réglages, les favoris, l'historique ; le catalogue et les fiches TMDB se redemandent, et une liste de chaînes trop grosse pour un message (4 Mo) n'y est
 pas. Elle est refaite chaque fois que l'app est cachée (« keepCopy »). La page qui s'ouvre sans ce qu'elle avait la demande
 (« askCopy »), remet ce qui manque avant de démarrer, et recommence ; une copie qu'elle n'a pas pu lire n'est jamais écrasée.
 Sur un port de secours, la page se remplit de la copie, sans y écrire. « Effacer les données » l'efface avec le reste.
+
+**La connexion à la sauvegarde Firebase reste dans le coffre d'Android** (`Vault`, `phone-vault.ts`), jamais son mot de passe :
+un seul fichier, scellé par une clé qu'Android garde et ne donne à personne, pas même à l'app. La clé d'Android n'en scelle
+jamais qu'une autre, faite pour ce fichier : la puce est lente, et la copie de la page peut peser 4 Mo. La page le remplit (« keepVault »,
+l'app répond « vaultKept » une fois qu'elle l'a relu) et le redemande au démarrage (« askVault », réponse « vault »). Sur de rares
+téléphones, Android perd cette clé : l'app répond qu'il n'y a rien, et les Réglages disent « Reconnecte ta sauvegarde » ; les
+comptes, eux, sont toujours là. « Effacer les données » vide le coffre et jette sa clé.
 
 **Une adresse porte le mot de passe du compte** (`Secrets`) : copiée dans la page, elle passe par l'app (« copySecret »), qui la
 marque « sensible » ; la bulle d'Android montre des points. Dans les récentes, l'image de l'app est vide sur Comptes et sur
@@ -113,6 +121,13 @@ connexion : le téléchargement s'arrête aussi chez le fournisseur (`Caller`).
 **Le petit serveur ne répond qu'à sa page** : toute app du téléphone peut joindre `127.0.0.1`. Un code neuf à chaque
 lancement (`PageKey`) est posé en cookie juste avant d'ouvrir la page (`MainActivity.show()`) ; sans lui, tout est refusé (403),
 les fichiers de la page compris. Un essai qui parle au serveur passe donc par la page.
+
+**Un film au son Vorbis passe par le petit serveur** (`/film`, `FilmRelay` et `VorbisLength`) : Chrome 161 ne sait plus combien
+dure un morceau de ce son, et jette ceux dont le film ne le dit pas (sept sur huit dans un film de mkvmerge). L'app écrit cette
+durée au début du film, dans la place vide qui suit ses pistes ; le reste passe tel quel, sur une seule connexion à la fois.
+
+**Pourquoi un titre ne se lit pas** : après un échec, et seulement là, la page le demande au petit serveur, qui demande au
+fournisseur (`StreamProbe`, sans le PC) : personne ne laisse entrer, un refus, un film sans un octet, ou rien de su.
 
 **Une version plus neuve** (`AppUpdate`, et `PageStore` dans `android/backend`) : dix secondes après l'ouverture, puis une fois
 par heure au plus, l'app lit `aurora.json` sur GitHub, signé par la clé de l'app ; signé par une autre, il est refusé
@@ -177,10 +192,10 @@ cd mobile-shell/android && ./gradlew :backend:check :app:assembleRelease -PtestK
 `-PtestKey` signe avec la clé d'essai publique (`app/debug.keystore`), et la version finit par « -essai ». Sans lui, il
 faut la vraie clé, par quatre variables : `TVSHELL_KEYSTORE_PATH`, `TVSHELL_KEYSTORE_PASSWORD`, `TVSHELL_KEY_ALIAS`,
 `TVSHELL_KEY_PASSWORD` ; sinon la fabrication s'arrête. L'app d'essai se ferme dès que son écran attend le réseau ou
-une base de données (`ScreenThread.java`) : un essai la voit alors tomber, et sa panne dit où. L'app vise Android 16, accepte Android 14 et plus, pour une
+une base de données (`ScreenThread.java`) : un essai la voit alors tomber, et sa panne dit où. L'app vise Android 17, accepte Android 14 et plus, pour une
 seule puce (`arm64-v8a`).
 
-- `./gradlew :backend:check` : les suites du serveur.
+- `./gradlew :backend:check` : les suites du serveur (`TestMain`).
 - `node mobile-shell/tests/release-key.mjs` : la fabrication refuse sans la clé.
 - `node mobile-shell/tools/check-apk.mjs <app.apk>` : lit l'app construite et la refuse si elle demande un accord ou
   porte un service qui n'est pas dans `tools/apk-rights.json`, si elle dit ou montre « IPTVnator », s'il manque une
