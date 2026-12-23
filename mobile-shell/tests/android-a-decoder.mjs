@@ -720,7 +720,25 @@ async function refused() {
     }
     return kept;
 }
+/** A probe (4.1): the shared memory the player holds, by its name, and what it sees of the mark. */
+async function memory() {
+    const pid = (await adb('shell', 'pidof', APP).catch(() => '')).split(' ')[0];
+    if (!pid) return ['no process'];
+    const maps = await adb('shell', `grep -o -E '(/memfd:|/dev/ashmem)[^ ]*' /proc/${pid}/maps | sort | uniq -c`).catch(() => '');
+    const marks = await adb('shell', `ls /proc/${pid}/root/sys/fs/selinux/policy_capabilities`).catch((error) => error.message);
+    return [`sees the mark ${marks.includes('memfd_class')}`, ...maps.split('\n').map((line) => line.trim()).filter((line) => /MessageQueue/.test(line)).slice(0, 6)];
+}
 const enforced = () => adb('shell', 'getenforce');
+
+/** A probe (4.1): the mark by which Android 17 chooses the new memory (libcutils, ashmem-dev.cpp), hidden from every app. */
+const MARKS = '/sys/fs/selinux/policy_capabilities';
+const unhide = () => adb('shell', `umount ${MARKS} 2>/dev/null; true`);
+/** An older Android has no such mark: nothing to hide there. */
+let had;
+const hide = async () => {
+    await unhide();
+    await adb('shell', `mkdir -p /data/local/tmp/no-marks && mount --bind /data/local/tmp/no-marks ${MARKS}`);
+};
 
 let failed = 0;
 let port;
@@ -744,7 +762,7 @@ try {
         .map(Number)
         .sort((a, b) => a - b);
     screen = { short, long };
-    console.log(`SEEN phone ${await adb('shell', 'getprop', 'ro.build.fingerprint')}`);
+    console.log(`SEEN phone ${await adb('shell', 'getprop', 'ro.build.fingerprint').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
     console.log(`SEEN app ${/targetSdk=\d+/.exec(await adb('shell', 'dumpsys', 'package', APP))?.[0]}`);
     console.log(`SEEN vendor ${await adb('shell', 'getprop', 'ro.vendor.api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
     console.log(`SEEN first ${await adb('shell', 'getprop', 'ro.product.first_api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
@@ -764,19 +782,24 @@ try {
             return seen;
         },
     ]);
-    const rounds = ['1', '0', '1', '0'].flatMap((mode) => checks.map((check) => [...check, mode]));
+    const rounds = ["new","older","new","older"].flatMap((mode) => checks.map((check) => [...check, mode]));
     for (const [name, one, mode] of rounds) {
-        await adb('shell', 'setenforce', mode);
-        const now = await enforced();
-        assert.equal(now, mode === '1' ? 'Enforcing' : 'Permissive');
+        await adb('shell', 'setenforce', '1');
+        had ??= (await adb('shell', 'ls', MARKS)).includes('memfd_class');
+        await (mode === 'older' ? hide() : unhide());
+        const marks = await adb('shell', 'ls', MARKS);
+        assert.equal(marks.includes('memfd_class'), had && mode === 'new', marks);
+        const now = `${mode} ${await enforced()}`;
         try {
             const seen = await one();
             console.log(`SEEN ${now} PLAYED ${name} ${JSON.stringify(seen ?? '').slice(0, 260)}`);
+            for (const line of await memory()) console.log('SEEN memory ' + line);
             for (const line of await refused()) console.log('SEEN refused ' + line);
             for (const line of (await codecSaid()).slice(0, 5)) console.log('SEEN ' + line);
         } catch (error) {
             failed++;
             console.log(`SEEN ${now} NOT PLAYED ${name} ${error.message.slice(0, 260).replace(/\s+/g, ' ')}`);
+            for (const line of await memory()) console.log('SEEN memory ' + line);
             for (const line of await refused()) console.log('SEEN refused ' + line);
             for (const line of (await codecSaid()).slice(0, 5)) console.log('SEEN ' + line);
             continue;
@@ -787,8 +810,8 @@ try {
         }
     }
 } finally {
-    await adb('shell', 'setenforce', '1').catch(() => {});
-    console.log(`SEEN left ${await enforced().catch(() => 'unknown')}`);
+    await unhide().catch(() => {});
+    console.log(`SEEN left ${(await adb('shell', 'ls', MARKS).catch(() => 'unknown')).includes('memfd_class')}`);
     await adb('shell', 'am', 'force-stop', APP).catch(() => {});
     if (port) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
     server.closeAllConnections();
