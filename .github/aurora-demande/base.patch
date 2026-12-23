@@ -1,234 +1,55 @@
-diff --git a/apps/electron-backend-e2e/src/epg-guide.e2e.ts b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
-index 0ebfa6e9..2dfad2ad 100644
---- a/apps/electron-backend-e2e/src/epg-guide.e2e.ts
-+++ b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
-@@ -45,13 +45,6 @@ function xmltvWithCurrentProgramme(
- `;
- }
- 
--/** One transparent pixel: letters left under this logo would show. */
--const PIXEL = Buffer.from(
--    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
--    'base64'
--);
--const LATE_LOGO = 'https://example.com/late-logo.png';
--
- /** True when the now-line is painted inside the visible programme lane. */
- function nowLineInLane(page: Page): Promise<boolean> {
-     return page.evaluate(() => {
-@@ -110,7 +103,6 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
-             {
-                 name: 'Guide Silent',
-                 tvgId: 'guide-silent',
--                logo: LATE_LOGO,
-                 url: 'https://example.com/live/guide-silent.m3u8',
-             },
-         ]).replace('#EXTM3U', `#EXTM3U x-tvg-url="${epgServer.resourceUrl}"`),
-@@ -147,12 +139,6 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
-         await app.mainWindow.route('https://example.com/**', (route) =>
-             route.abort()
-         );
--        let sendLogo = (): void => undefined;
--        const logoSent = new Promise<void>((resolve) => (sendLogo = resolve));
--        await app.mainWindow.route(LATE_LOGO, async (route) => {
--            await logoSent;
--            await route.fulfill({ contentType: 'image/png', body: PIXEL });
--        });
- 
-         await watchGuideImports(app.mainWindow);
-         await importM3uPlaylistFromUrl(
-@@ -204,30 +190,16 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
-             timeout: 20000,
-         });
- 
--        // 3R-GUIDE-CHAINE-SANS-LOGO-INITIALES-F1: the playlist gives the
--        // first channel no logo, so it shows its letters (`guide-tv.html`
--        // `.logo.l28`, the Direct list's rule), not a TV icon.
--        const noLogo = rows.nth(0).locator('.epg-guide-row__logo');
--        await expect(noLogo).toHaveText('GU');
--        await expect(noLogo.locator('mat-icon')).toHaveCount(0);
--        // 5-GUIDE-LETTRES-AVANT-LOGO-F5: the second one's is on its way, its
--        // letters show until it has painted, then the logo alone.
--        const lateLogo = rows.nth(1).locator('.epg-guide-row__logo');
--        const letters = lateLogo.locator('.epg-guide-row__initials');
--        await expect(letters).toBeVisible();
--        expect(
--            await letters.evaluate(
--                (element) => getComputedStyle(element, '::before').content
--            )
--        ).toBe('"GU"');
--        await app.mainWindow.screenshot({
--            path: test.info().outputPath('guide-logo-en-attente.png'),
--        });
--        sendLogo();
--        await expect(letters).toBeHidden();
--        await expect(lateLogo.locator('img')).toBeVisible();
-+        // 3R-GUIDE-CHAINE-SANS-LOGO-INITIALES-F1: the playlist gives no
-+        // logo, so each channel shows its letters (`guide-tv.html`
-+        // `.logo.l28`, the Direct list's rule), not the same TV icon.
-+        for (const row of [rows.nth(0), rows.nth(1)]) {
-+            const logo = row.locator('.epg-guide-row__logo');
-+            await expect(logo).toHaveText('GU');
-+            await expect(logo.locator('mat-icon')).toHaveCount(0);
-+        }
-         await app.mainWindow.screenshot({
--            path: test.info().outputPath('guide-logo-arrive.png'),
-+            path: test.info().outputPath('guide-sans-logo-initiales.png'),
-         });
- 
-         // The guide opens on "now", and the Now button and N jump back to it
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
-index 2de1736b..fdaaf1bb 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.html
-@@ -12,24 +12,16 @@
-     >
-         <!-- Its letters, not a TV icon (`guide-tv.html` `.logo.l28`, as the
-              Direct list): a hundred identical icons tell no channel apart.
--             A logo that fails to load leaves its letters too, and one on its
--             way shows them until it has painted. One picture per address:
--             the guide reuses its rows, and the last channel's logo stayed
--             under the new name until the new one came. -->
-+             A logo that fails to load leaves its letters too. -->
-         <span class="epg-guide-row__logo">
--            @for (address of logoAddresses(); track address) {
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.html b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.html
+index 55448282..006a2b53 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.html
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.html
+@@ -8,9 +8,7 @@
+ >
+     <div class="now-playing__body">
+         <div class="now-playing__eyebrow">
+-            <!-- One picture per address: the last channel's logo stayed beside
+-                 the next one's name until the new one came. -->
+-            @for (logo of logoAddresses(); track logo) {
 +            @if (logoUrl(); as logo) {
                  <img
--                    appLogoLoaded
--                    [src]="address"
-+                    [src]="logo"
-                     alt=""
-                     loading="lazy"
--                    (error)="onLogoError(address)"
-+                    (error)="onLogoError(logo)"
-                 />
--                <span
--                    class="epg-guide-row__initials is-waiting"
--                    [attr.data-initials]="initials()"
--                ></span>
--            } @empty {
-+            } @else {
-                 <span class="epg-guide-row__initials">{{ initials() }}</span>
-             }
-         </span>
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
-index 43b25fbc..ed844ef5 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.scss
-@@ -80,11 +80,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
-     background: $surface-1;
-     color: $faint;
+                     class="now-playing__logo"
+                     [src]="logo"
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
+index 99238e30..fadbfdca 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
+@@ -254,17 +254,7 @@ describe('EpgGuideNowPlayingComponent, Idée 2', () => {
+         expect(logo.getAttribute('alt')).toBe('');
+         // The channel name is still the first span (the e2e reads it so).
+         expect(text(eyebrow.querySelector(':scope > span'))).toBe('Nova Info');
+-        // 5-GUIDE-BANDEAU-LOGO-D-AVANT-F5: another channel, another picture;
+-        // the same one kept the last logo beside the new name.
+-        fixture.componentRef.setInput(
+-            'channelLogo',
+-            'https://logos.example.test/orbit.png'
+-        );
+-        fixture.detectChanges();
+-        const next = host.querySelector('.now-playing__logo')!;
+-        expect(next).not.toBe(logo);
+-        expect(host.querySelectorAll('.now-playing__logo')).toHaveLength(1);
+-        next.dispatchEvent(new Event('error'));
++        logo.dispatchEvent(new Event('error'));
+         fixture.detectChanges();
+         expect(host.querySelector('.now-playing__logo')).toBeNull();
+         TestBed.resetTestingModule();
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
+index 5ffd9020..76df9911 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
+@@ -116,10 +116,9 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
+         () => this.entry()?.schedule ?? this.schedule()
+     );
  
--    // The logo and its letters, one over the other.
--    > * {
--        grid-area: 1 / 1;
--    }
--
-     img {
-         width: 100%;
-         height: 100%;
-@@ -102,27 +97,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
-     white-space: nowrap;
-     color: $text-primary;
-     opacity: 0.72;
--
--    // Until the logo has painted (`LogoLoadedDirective`): a site that no
--    // longer answers left an empty square for seconds. After 300 ms, as the
--    // Direct list's: nothing flashes under a logo already on the disk.
--    &.is-waiting {
--        animation: epg-guide-row-initials-in 0s 300ms both;
--
--        &::before {
--            content: attr(data-initials);
--        }
--
--        img.is-loaded + & {
--            display: none;
--        }
--    }
--}
--
--@keyframes epg-guide-row-initials-in {
--    from {
--        visibility: hidden;
--    }
- }
- 
- .epg-guide-row__name {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-index 08f7e87d..26f3fc34 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-@@ -341,27 +341,13 @@ describe('EpgGuideRowComponent', () => {
-             expect(slot().textContent?.trim()).toBe('DA1');
-         });
- 
--        // 5-GUIDE-LETTRES-AVANT-LOGO-F5: the style hides the letters that
--        // come right after a painted logo.
--        it('shows the letters until the logo has painted, then the logo alone', () => {
-+        it('shows the logo alone when the channel has one', () => {
-             showChannel({ name: 'TF1', logoUrl: 'https://logo.test/tf1.png' });
--            const logo = slot().querySelector('img') as HTMLImageElement;
--            const letters = slot().querySelector('.epg-guide-row__initials');
- 
--            expect(logo.getAttribute('src')).toBe('https://logo.test/tf1.png');
--            expect(letters?.getAttribute('data-initials')).toBe('TF1');
--            expect(logo.matches('.is-loaded')).toBe(false);
--
--            logo.dispatchEvent(new Event('load'));
--            expect(slot().querySelector('img.is-loaded + .is-waiting')).toBe(
--                letters
-+            expect(slot().querySelector('img')?.getAttribute('src')).toBe(
-+                'https://logo.test/tf1.png'
-             );
--
--            // The guide reuses the row: not this logo under the next name.
--            showChannel({ name: 'C8', logoUrl: 'https://logo.test/c8.png' });
--            expect(slot().querySelectorAll('img')).toHaveLength(1);
--            expect(slot().querySelector('img')).not.toBe(logo);
--            expect(slot().querySelector('img.is-loaded')).toBeNull();
-+            expect(slot().querySelector('.epg-guide-row__initials')).toBeNull();
-         });
- 
-         it('shows the letters when the logo fails to load, and the next channel its own logo', () => {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-index 75d6199a..5d507c8a 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-@@ -12,7 +12,6 @@ import { MatIconModule } from '@angular/material/icon';
- import { MatTooltipModule } from '@angular/material/tooltip';
- import { EpgProgram } from '@iptvnator/shared/interfaces';
- import { channelInitials } from '@iptvnator/shared/m3u-utils';
--import { LogoLoadedDirective } from '@iptvnator/pipes';
- import { TranslatePipe } from '@ngx-translate/core';
- import { TimelineRenderBlock } from '../epg-timeline/epg-timeline-render.util';
- import {
-@@ -34,13 +33,7 @@ import { EpgGuideCatchUp, EpgGuideChannel } from './epg-guide-source';
-  */
- @Component({
-     selector: 'app-epg-guide-row',
--    imports: [
--        DatePipe,
--        LogoLoadedDirective,
--        MatIconModule,
--        MatTooltipModule,
--        TranslatePipe,
--    ],
-+    imports: [DatePipe, MatIconModule, MatTooltipModule, TranslatePipe],
-     templateUrl: './epg-guide-row.component.html',
-     styleUrl: './epg-guide-row.component.scss',
-     changeDetection: ChangeDetectionStrategy.OnPush,
-@@ -97,10 +90,10 @@ export class EpgGuideRowComponent {
-      * to reset.
-      */
-     private readonly failedLogo = signal<string | null>(null);
--    /** The channel's logo; none if it failed to load: then its letters. */
+-    /** The shown channel's logo; none if it has none or it failed to load. */
 -    readonly logoAddresses = computed(() => {
-+    /** The channel's logo, unless it failed to load: then its letters. */
 +    readonly logoUrl = computed(() => {
-         const url = this.channel().logoUrl;
--        return url && url !== this.failedLogo() ? [url] : [];
-+        return url && url !== this.failedLogo() ? url : null;
+         const url = this.shownLogo();
+-        return url && url !== this.brokenLogo() ? [url] : [];
++        return url && url !== this.brokenLogo() ? url : '';
      });
-     /** « TF1 », « DA1 », « EU » — the Direct list's rule (`channelInitials`). */
-     readonly initials = computed(() => channelInitials(this.channel().name));
+     readonly currentLocale = computed(() => {
+         this.languageTick();
