@@ -201,8 +201,10 @@ async function checkPicture() {
     await page.evaluate((place) => {
         const style = document.createElement('style');
         style.id = 'film-test';
+        // As strong as the app's own `body.dark-theme`, and after it.
         style.textContent =
-            'html,body{background:none!important}body>*{visibility:hidden!important}';
+            'html:root,html:root body{background:none!important}' +
+            'body>*{visibility:hidden!important}';
         document.head.append(style);
         const { x, y, w, h } = place;
         const video = { width: w, height: h, x, y, w, h, playing: true };
@@ -285,9 +287,11 @@ async function checkCut() {
 async function checkHidden() {
     // With a picture that plays in the page, HOME would open the small window: the app would still be seen.
     await page.evaluate(() => window.AuroraPhone.tell('video', null));
-    await start('film.mkv', { at: 10 });
+    // The one that stops halfway: read whole at once, the other would have no connection left to give back.
+    await start('cut.mkv', { at: 6 });
     await tell('play');
     await hears(plays, 'the film to hide');
+    assert.ok(open.size, 'no connection to give back');
     await adb('shell', 'input', 'keyevent', 'HOME');
     for (let tries = 0; tries < 30 && open.size; tries++) await wait(100);
     assert.equal(open.size, 0, 'its connection is still open 3 s after');
@@ -296,7 +300,8 @@ async function checkHidden() {
         (one) => one.state === 'ready' && !one.wanted,
         'its picture, back'
     );
-    assert.ok(back.at >= 10 && back.at < 20, `its place is lost: ${back.at}`);
+    assert.ok(back.at >= 6 && back.at < 14, `its place is lost: ${back.at}`);
+    assert.ok(open.size, 'back, it reads nothing');
     await page.evaluate(() => window.AuroraPhone.tell('engine', 'reset'));
     await wait(1000);
     assert.equal(open.size, 0, 'a page read again keeps the film before it');

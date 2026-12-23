@@ -74,7 +74,7 @@ final class FilmPlayer extends PhonePart {
 
     private void seeThrough(boolean on) {
         WebView page = app.page();
-        if (page != null) page.setBackgroundColor(on ? Color.TRANSPARENT : Color.BLACK);
+        if (page != null) page.setBackgroundColor(Color.BLACK);
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
@@ -137,7 +137,6 @@ final class FilmPlayer extends PhonePart {
 
     @Override
     void onStop() {
-        if (film != null) film.hide();
     }
 
     /** Another page numbers its films from 1 again. */
