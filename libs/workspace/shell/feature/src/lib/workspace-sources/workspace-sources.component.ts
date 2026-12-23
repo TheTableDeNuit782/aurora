@@ -366,6 +366,24 @@ export class WorkspaceSourcesComponent {
         this.injector.get(PlaylistRefreshActionService).refresh(account);
     }
 
+    /**
+     * Idea 159: the open account goes on with what he had on another one.
+     * The box comes with its click: « Comptes » opens without its code.
+     */
+    async takeOver(from: readonly PlaylistMeta[]): Promise<void> {
+        const to = this.openAccount();
+        if (!to || this.openAccountBusy()) return;
+        const { AccountTakeoverDialogComponent } =
+            await import('./account-takeover-dialog.component');
+        const dialogs = this.injector.get(MatDialog);
+        if (dialogs.getDialogById('account-takeover')) return;
+        dialogs.open(AccountTakeoverDialogComponent, {
+            ...dialogSize('lg'),
+            id: 'account-takeover',
+            data: { to, from },
+        });
+    }
+
     /** IPTVnator's own « Infos du compte » dialog, as the list's Edit. */
     editAccount(account: PlaylistMeta): void {
         this.injector

@@ -757,7 +757,8 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
         nearly?: boolean
     ): Promise<XtreamContentItem[]> {
         void excludeHidden;
-        const { searchTitles } = await import('./pwa-title-search');
+        const { rankTwoLetters, searchTitles } =
+            await import('./pwa-title-search');
         let found: XtreamCachedContentItem[] = [];
         // One list, then the next: the screen is drawn in between.
         for (const type of types) {
@@ -770,6 +771,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
                 await this.contentUnderBox(playlistId, type, held)
             );
         }
+        found = rankTwoLetters(found, searchTerm);
         if (found.length > 0 || !nearly) {
             return found as XtreamContentItem[];
         }
