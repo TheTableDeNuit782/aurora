@@ -1,0 +1,678 @@
+diff --git a/apps/web-e2e/src/aurora-telephone-comptes.e2e.ts b/apps/web-e2e/src/aurora-telephone-comptes.e2e.ts
+index a3b8b2e6..6898a18a 100644
+--- a/apps/web-e2e/src/aurora-telephone-comptes.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-comptes.e2e.ts
+@@ -32,7 +32,6 @@ import {
+ const LANGUE = 'iptvnator:preferred-language';
+ const COMPTE = { username: 'marketing', password: 'marketing' };
+ const TELEPHONE = { width: 390, height: 844 };
+-const AUTRE_COMPTE = 'Compte du salon';
+ 
+ async function boite(locator: Locator) {
+     const b = await locator.boundingBox();
+@@ -121,106 +120,6 @@ test.describe('@telephone Comptes, téléphone tenu debout', () => {
+     );
+     test.use({ viewport: TELEPHONE, hasTouch: true, isMobile: true });
+ 
+-    // 4.18 (Hugo, 23 déc. 2026 à 03:22 : « Je ne veux plus du tout que
+-    // l'application mobile passe par le PC ») : dans l'app, l'écran de
+-    // chargement d'un compte est celui de sa maquette
+-    // (`maquettes-appareils/maquettes/chargement.html`), mis de côté le
+-    // 8 déc. « tant que le téléphone passe par le PC ».
+-    test('dans l’app, un autre compte touché, puis Films : l’écran de chargement de la maquette, qui s’arrête et se reprend', async ({
+-        page,
+-    }, info) => {
+-        test.setTimeout(120_000);
+-        await preparer(page);
+-        await addXtreamPortal(page, { name: AUTRE_COMPTE });
+-        await importFini(page);
+-
+-        // L'app, que son petit serveur dit par `AuroraPhone` : elle n'a encore
+-        // gardé les listes d'aucun des deux comptes. Les films du fournisseur
+-        // attendent qu'on les laisse venir.
+-        await page.addInitScript(() => {
+-            Object.assign(window, { AuroraPhone: { tell: () => undefined } });
+-        });
+-        let laisserVenir: () => void = () => undefined;
+-        const films = new Promise<void>((resolve) => (laisserVenir = resolve));
+-        await page.route('**/localhost:3000/xtream**', async (route) => {
+-            if (route.request().url().includes('action=get_vod_streams')) {
+-                await films;
+-            }
+-            // Une demande arrêtée n'a plus personne à qui répondre.
+-            await route.fallback().catch(() => undefined);
+-        });
+-        await page.goto('/workspace/sources');
+-        const nom = page.locator('.poster__name');
+-        await expect(nom).toHaveText(AUTRE_COMPTE);
+-
+-        await test.step('la carte touchée devient le compte ouvert, sans rien charger', async () => {
+-            await page
+-                .getByTestId('account-card')
+-                .filter({ hasNotText: AUTRE_COMPTE })
+-                .tap();
+-            await expect(nom).not.toHaveText(AUTRE_COMPTE);
+-        });
+-
+-        const ecran = page.getByTestId('aurora-loading-screen');
+-        const continuer = page.getByTestId('aurora-loading-continue');
+-        await test.step('Films ouvre l’écran de chargement : 16 px de marge, le bouton sur toute la largeur', async () => {
+-            await page.getByTestId('bottom-tab-movies').tap();
+-            await expect(
+-                ecran.locator('[data-step="vod:current"]')
+-            ).toBeVisible({ timeout: 20_000 });
+-            for (const largeur of [360, TELEPHONE.width]) {
+-                await page.setViewportSize({
+-                    width: largeur,
+-                    height: TELEPHONE.height,
+-                });
+-                for (const bloc of [
+-                    continuer,
+-                    ecran.locator('.aurora-loading__bar'),
+-                ]) {
+-                    const b = await boite(bloc);
+-                    expect(Math.round(b.x)).toBe(16);
+-                    expect(Math.round(b.width)).toBe(largeur - 32);
+-                }
+-                expect(Math.round((await boite(continuer)).height)).toBe(50);
+-                await sansDebordement(page, largeur);
+-            }
+-            await page.screenshot({
+-                path: info.outputPath('tel-chargement-compte.png'),
+-            });
+-        });
+-
+-        await test.step('trop haut pour le téléphone (un grand texte), il glisse au lieu d’être coupé', async () => {
+-            await page.setViewportSize({ width: 360, height: 420 });
+-            expect(
+-                await ecran.evaluate((e) => [
+-                    getComputedStyle(e).overflowY,
+-                    e.scrollHeight > e.clientHeight,
+-                ])
+-            ).toEqual(['auto', true]);
+-            await page.setViewportSize(TELEPHONE);
+-        });
+-
+-        await test.step('« Arrêter la synchronisation » l’arrête ; « Réessayer » fait venir les films', async () => {
+-            const arreter = ecran.getByRole('button', {
+-                name: 'Arrêter la synchronisation',
+-            });
+-            await arreter.tap();
+-            await expect(ecran).toHaveCount(0);
+-            await expect(page.getByText('Importation annulée')).toBeVisible();
+-            laisserVenir();
+-            await page
+-                .getByRole('button', { name: 'Réessayer', exact: true })
+-                .tap();
+-            await expect(page.getByText('Importation annulée')).toHaveCount(0);
+-            await importFini(page);
+-            await expect(
+-                page
+-                    .locator('app-grid-list .grid-list__grid > mat-card')
+-                    .first()
+-            ).toBeVisible({ timeout: 20_000 });
+-        });
+-    });
+-
+     test('le compte dans sa carte à 16 px ; tourné puis redressé ; « Ajouter un compte » ouvre notre écran', async ({
+         page,
+     }, info) => {
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+index 0ca5c125..238f6dfb 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+@@ -42,8 +42,8 @@ export function providerSendsNothing(
+  * picture: its provider is asked for the first bytes, once, so the player
+  * says whose fault it is (`providerSilent`) — a dead title answers « 200 »
+  * without a byte even on a full account (Brothers and Le Message, measured on
+- * 9 Dec 2026 at 02:15). On the phone its PC asks (C510 B), or the app itself
+- * (4.29). The answer is the page's: nothing is kept, no card carries a mark, and nothing is ever asked
++ * 9 Dec 2026 at 02:15). On the phone its PC asks (C510 B). The answer is the
++ * page's: nothing is kept, no card carries a mark, and nothing is ever asked
+  * before a failure (Hugo, 18 Dec 2026 at 23:19: « c'est chiant si ça fouille
+  * en arrière-plan »).
+  *
+diff --git a/libs/services/src/lib/hosted-stream-probe-bridge.spec.ts b/libs/services/src/lib/hosted-stream-probe-bridge.spec.ts
+index 01fd9e45..e11170cc 100644
+--- a/libs/services/src/lib/hosted-stream-probe-bridge.spec.ts
++++ b/libs/services/src/lib/hosted-stream-probe-bridge.spec.ts
+@@ -164,39 +164,6 @@ describe('hostedStreamProbeBridge (C510 B, the phone asks its PC to probe)', ()
+         expect(fetchMock).not.toHaveBeenCalled();
+     });
+ 
+-    it('in the phone app (4.29), asks the app itself, linked to a PC or not, and gives it no code', async () => {
+-        const page = window as {
+-            AuroraPhone?: unknown;
+-            __IPTVNATOR_CONFIG__?: unknown;
+-        };
+-        page.AuroraPhone = { tell: jest.fn() };
+-        page.__IPTVNATOR_CONFIG__ = { BACKEND_URL: '/api' };
+-        try {
+-            const fetchMock = answer(200, { status: 0, unreachable: true });
+-            globalThis.fetch = fetchMock;
+-            await expect(
+-                hostedStreamProbeBridge()?.probeStreamUrl(FILM, 'GET')
+-            ).resolves.toEqual({ status: 0, unreachable: true });
+-            const [url, init] = fetchMock.mock.calls[0];
+-            expect(url).toBe('/api/v1/aurora/stream-probe');
+-            expect(init.headers).toEqual({
+-                'Content-Type': 'application/json',
+-            });
+-            expect(JSON.parse(init.body).url).toBe(FILM);
+-
+-            localStorage.clear();
+-            await prepareSourceConnection();
+-            fetchMock.mockClear();
+-            await hostedStreamProbeBridge()?.probeStreamUrl(FILM, 'HEAD');
+-            expect(fetchMock.mock.calls[0][0]).toBe(
+-                '/api/v1/aurora/stream-probe'
+-            );
+-        } finally {
+-            delete page.AuroraPhone;
+-            delete page.__IPTVNATOR_CONFIG__;
+-        }
+-    });
+-
+     it('is null on the PC (its own probe), without a server, before its PC is known, and while the server refuses this device', async () => {
+         window.electron = {} as typeof window.electron;
+         expect(hostedStreamProbeBridge()).toBeNull();
+diff --git a/libs/services/src/lib/hosted-stream-probe-bridge.ts b/libs/services/src/lib/hosted-stream-probe-bridge.ts
+index 4210b795..1367914e 100644
+--- a/libs/services/src/lib/hosted-stream-probe-bridge.ts
++++ b/libs/services/src/lib/hosted-stream-probe-bridge.ts
+@@ -1,6 +1,5 @@
+ import {
+     HOSTED_STREAM_PROBE_PATH,
+-    phoneApp,
+     type HostedStreamProbeResponse,
+     type StreamProbeHeaders,
+     type StreamProbeOptions,
+@@ -12,7 +11,7 @@ import {
+ } from './source-sync/source-authorization';
+ import { sourceConnection } from './source-sync/source-connection';
+ 
+-/** The PC's `window.electron.probeStreamUrl`, as the phone asks for it: never cut. */
++/** The PC's `window.electron.probeStreamUrl`, asked from the phone: never cut. */
+ export interface HostedStreamProbeBridge {
+     probeStreamUrl(
+         url: string,
+@@ -43,11 +42,6 @@ const NOTHING_HEARD: HostedStreamProbeResponse = { status: 0 };
+  * The stream's address carries the provider's credentials: it goes only to
+  * the server this device verified (`assertSourceRequestAllowed`), as the
+  * sound relay's (`hostedAudioRelayBridge`).
+- *
+- * 4.29 (Hugo, 23 Dec 2026 at 03:22: « Je ne veux plus du tout que
+- * l'application mobile passe par le PC »): the phone app asks the provider
+- * itself (`StreamProbe.java`), linked to a PC or not. Its little server
+- * answers its own page alone: no code to give.
+  */
+ export function hostedStreamProbeBridge(): HostedStreamProbeBridge | null {
+     if (
+@@ -55,14 +49,6 @@ export function hostedStreamProbeBridge(): HostedStreamProbeBridge | null {
+         (window as { electron?: unknown }).electron
+     )
+         return null;
+-    if (phoneApp()) {
+-        const { BACKEND_URL } =
+-            (window as { __IPTVNATOR_CONFIG__?: { BACKEND_URL?: string } })
+-                .__IPTVNATOR_CONFIG__ ?? {};
+-        return BACKEND_URL
+-            ? bridgeTo(`${BACKEND_URL}${HOSTED_STREAM_PROBE_PATH}`, () => ({}))
+-            : null;
+-    }
+     const connection = sourceConnection();
+     if (
+         !connection ||
+@@ -71,30 +57,19 @@ export function hostedStreamProbeBridge(): HostedStreamProbeBridge | null {
+     )
+         return null;
+     const endpoint = `${connection.apiUrl}${HOSTED_STREAM_PROBE_PATH}`;
+-    return bridgeTo(endpoint, () => {
+-        assertSourceRequestAllowed(endpoint);
+-        return {
+-            ...sourceAuthorization(endpoint),
+-            'X-IPTVnator-Instance-Id': connection.instanceId,
+-        };
+-    });
+-}
+ 
+-/** Asks `endpoint`, with the `headers` it wants: read at each probe. */
+-function bridgeTo(
+-    endpoint: string,
+-    headersNow: () => Record<string, string>
+-): HostedStreamProbeBridge {
+     return {
+         async probeStreamUrl(url, method, headers, options) {
+             try {
++                assertSourceRequestAllowed(endpoint);
+                 const response = await fetch(endpoint, {
+                     method: 'POST',
+                     redirect: 'error',
+                     signal: AbortSignal.timeout(HOSTED_STREAM_PROBE_TIMEOUT_MS),
+                     headers: {
+-                        ...headersNow(),
++                        ...sourceAuthorization(endpoint),
+                         'Content-Type': 'application/json',
++                        'X-IPTVnator-Instance-Id': connection.instanceId,
+                     },
+                     body: probeBody(url, method, headers, options),
+                 });
+diff --git a/libs/services/src/lib/stream-probe.service.ts b/libs/services/src/lib/stream-probe.service.ts
+index c8860207..33c21b61 100644
+--- a/libs/services/src/lib/stream-probe.service.ts
++++ b/libs/services/src/lib/stream-probe.service.ts
+@@ -17,8 +17,8 @@ import {
+  * host is CORS-blocked, and `no-cors` returns an opaque response in which 200,
+  * 403 and 404 are indistinguishable. So in the PWA `isAvailable` is false and
+  * every source stays honestly "unchecked" rather than being guessed at — save
+- * what the player asks after a failure on the phone, which the phone app
+- * (4.29), or its PC (C510 B), answers (`probeOnDemand`).
++ * what the player asks after a failure on the phone, which its PC answers
++ * (C510 B, `probeOnDemand`).
+  *
+  * Probing is explicitly user-triggered — this is not a background pinger.
+  */
+@@ -107,12 +107,11 @@ export class StreamProbeService {
+     /**
+      * C510 B (Hugo, 11 Dec 2026 at 15:51: « 510. On fait ton avis »): whether
+      * {@link probeOnDemand} can ask — on the PC by its own probe, on the phone
+-     * by the phone app, or its PC through the server it came from
+-     * (`hostedStreamProbeBridge`).
++     * by its PC, through the server it came from (`hostedStreamProbeBridge`).
+      * Only for what the player says after a failure: « Ton fournisseur ne
+      * répond pas », and the server's answer in the copied diagnostic. The
+      * other sources of a film keep {@link isAvailable}: the phone never asks
+-     * the provider about them.
++     * the provider about them through its PC.
+      */
+     get onDemandAvailable(): boolean {
+         return this.isAvailable || hostedStreamProbeBridge() !== null;
+@@ -180,10 +179,10 @@ export class StreamProbeService {
+ 
+     /**
+      * {@link probe}, for what {@link onDemandAvailable} names: the PC's own
+-     * probe on the PC; on the phone, the app's or its PC's — with the
++     * probe on the PC; on the phone, its PC's, through the server — with the
+      * same cache, the same facts kept (`isUnreachable`, `lastAnswer`,
+-     * `openedWithin`: it opened the stream on this very account). The
+-     * probe ends within its own wait (10 s).
++     * `openedWithin`: the PC opened the stream on this very account). The
++     * PC's probe ends within its own wait (10 s).
+      */
+     async probeOnDemand(
+         url: string,
+@@ -348,7 +347,7 @@ export class StreamProbeService {
+         let answeredBy = method;
+         // Without an option, the bridge is asked exactly as before.
+         const ask = (asked: 'GET' | 'HEAD') =>
+-            // C510 B, 4.29: the phone's probe, asked of its PC or its app.
++            // C510 B: the phone's probe, asked of its PC.
+             bridge
+                 ? bridge.probeStreamUrl(url, asked, headers, options)
+                 : options?.detectEmptyBody === true
+diff --git a/libs/shared/interfaces/src/lib/phone-app.spec.ts b/libs/shared/interfaces/src/lib/phone-app.spec.ts
+index bdfa5de9..a92ed54a 100644
+--- a/libs/shared/interfaces/src/lib/phone-app.spec.ts
++++ b/libs/shared/interfaces/src/lib/phone-app.spec.ts
+@@ -1,4 +1,4 @@
+-import { phoneApp, phoneFilmAddress, phoneSaysCopied } from './phone-app';
++import { phoneApp, phoneSaysCopied } from './phone-app';
+ 
+ describe('phoneApp', () => {
+     const page = globalThis as { AuroraPhone?: unknown };
+@@ -22,18 +22,6 @@ describe('phoneApp', () => {
+         expect(tell).toHaveBeenCalledWith('player', true);
+     });
+ 
+-    it('gives a film the address the app says, its own elsewhere', () => {
+-        const url = 'http://provider.example/film.mkv';
+-        expect(phoneFilmAddress(url, 'vorbis')).toBe(url);
+-        // An app from before reads no film.
+-        page.AuroraPhone = { tell: jest.fn() };
+-        expect(phoneFilmAddress(url, 'vorbis')).toBe(url);
+-        const film = jest.fn().mockReturnValue('/film?u=it');
+-        page.AuroraPhone = { tell: jest.fn(), film };
+-        expect(phoneFilmAddress(url, 'vorbis')).toBe('/film?u=it');
+-        expect(film).toHaveBeenCalledWith(url, 'vorbis');
+-    });
+-
+     it('leaves « Copié » to Android from its version 13, and to us elsewhere', () => {
+         expect(phoneSaysCopied()).toBe(false);
+         // An app from before says nothing of its Android.
+diff --git a/libs/shared/interfaces/src/lib/phone-app.ts b/libs/shared/interfaces/src/lib/phone-app.ts
+index 7bfb156a..5d4c88a5 100644
+--- a/libs/shared/interfaces/src/lib/phone-app.ts
++++ b/libs/shared/interfaces/src/lib/phone-app.ts
+@@ -12,8 +12,6 @@ export interface PhoneApp {
+     readonly network?: PhoneNetwork;
+     /** The phone's Android, by the number of its API (33: Android 13). */
+     readonly android?: number;
+-    /** Where the player asks for a film, by its sound as the provider names it. */
+-    film?(url: string, sound: string | null): string;
+ }
+ 
+ /** The phone's network (`PhoneNetwork.java`; the mobile app, 4.38). */
+@@ -38,11 +36,6 @@ export function phoneApp(): PhoneApp | null {
+     return typeof app?.tell === 'function' ? (app as PhoneApp) : null;
+ }
+ 
+-/** A film's address for the player: the app reads some for the page (`phone.js`). */
+-export function phoneFilmAddress(url: string, sound: string | null): string {
+-    return phoneApp()?.film?.(url, sound) ?? url;
+-}
+-
+ /**
+  * Android itself says « Copié » from its version 13 on, over our own message:
+  * the two could not be read. Ours is for every other place.
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
+index d24e0ac8..b71baab5 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
+@@ -283,23 +283,6 @@ describe('HtmlVideoPlayerComponent', () => {
+             return { video, load };
+         };
+ 
+-        it('is asked at the address the phone app gives, by its sound', () => {
+-            const app = globalThis as { AuroraPhone?: unknown };
+-            app.AuroraPhone = {
+-                tell: jest.fn(),
+-                film: (url: string, sound: string | null) =>
+-                    `http://127.0.0.1:43330/film?u=${url}&of=${sound}`,
+-            };
+-            try {
+-                const { video } = playEpisode('vorbis');
+-                expect(video.querySelector('source')?.getAttribute('src')).toBe(
+-                    `http://127.0.0.1:43330/film?u=${EPISODE}&of=vorbis`
+-                );
+-            } finally {
+-                delete app.AuroraPhone;
+-            }
+-        });
+-
+         it("goes to the PC's relay before the file loads", async () => {
+             const relayed: AudioRelayOpenResult = {
+                 ok: true,
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+index 44b1421a..850df68f 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+@@ -17,11 +17,7 @@ import {
+ } from '@angular/core';
+ import Hls from 'hls.js';
+ import mpegts from 'mpegts.js';
+-import {
+-    type Channel,
+-    createDevLogger,
+-    phoneFilmAddress,
+-} from '@iptvnator/shared/interfaces';
++import { type Channel, createDevLogger } from '@iptvnator/shared/interfaces';
+ import { releaseVideoPictureInPicture } from '../player-controls/web-video-picture-in-picture-lifecycle';
+ import {
+     InlinePlaybackPlayer,
+@@ -370,10 +366,12 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+                 this.bindControlsSource({ kind: 'native' });
+                 // C329 a: a sound announced as dropped goes to the relay first.
+                 if (relay.openBeforeLoad()) return;
+-                const video = this.videoPlayer.nativeElement;
+-                const address = phoneFilmAddress(url, this.audioCodec());
+-                setNativeVideoSource(video, address, mimeType);
+-                video.load();
++                setNativeVideoSource(
++                    this.videoPlayer.nativeElement,
++                    url,
++                    mimeType
++                );
++                this.videoPlayer.nativeElement.load();
+                 this.handlePlayOperation();
+             }
+         }
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+index 9827bf10..03508931 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+@@ -722,14 +722,12 @@ describe('PlaybackDiagnosticPanelComponent', () => {
+             'iptvnator:playback-issue',
+             (event: CustomEvent) => events.push(event.detail)
+         );
+-        fixture.componentRef.setInput('startTime', 754.2);
+         fixture.detectChanges();
+         TestBed.tick();
+         const issue = {
+             code: DIAGNOSTIC.code,
+             url: PLAYBACK.streamUrl,
+             title: PLAYBACK.title,
+-            startTime: 754.2,
+         };
+         expect(events).toEqual([issue]);
+         // The next video, before it has failed: the issue shown is not its own.
+@@ -738,7 +736,6 @@ describe('PlaybackDiagnosticPanelComponent', () => {
+             title: 'Next Movie',
+         };
+         fixture.componentRef.setInput('playback', next);
+-        fixture.componentRef.setInput('startTime', 0);
+         fixture.detectChanges();
+         TestBed.tick();
+         expect(events).toEqual([issue]);
+@@ -750,12 +747,7 @@ describe('PlaybackDiagnosticPanelComponent', () => {
+         TestBed.tick();
+         expect(events).toEqual([
+             issue,
+-            {
+-                code: DIAGNOSTIC.code,
+-                url: next.streamUrl,
+-                title: next.title,
+-                startTime: 0,
+-            },
++            { code: DIAGNOSTIC.code, url: next.streamUrl, title: next.title },
+         ]);
+     });
+ 
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+index ab88c719..138f4521 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+@@ -103,8 +103,6 @@ export class PlaybackDiagnosticPanelComponent {
+      */
+     readonly isDesktop = input.required<boolean>();
+     readonly playbackExternallyTransferable = input.required<boolean>();
+-    /** In seconds, where « Réessayer » starts again; 0 for a channel. */
+-    readonly startTime = input(0);
+     readonly alternativeSources = input<readonly VodSourceDescriptor[]>([]);
+     readonly pending = input(false);
+     /**
+@@ -226,19 +224,14 @@ export class PlaybackDiagnosticPanelComponent {
+     private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+     constructor() {
+         // The phone app offers the video to another player (mobile-shell, phone.js):
+-        // it opens this address, under this title, where this one had stopped.
++        // it opens this address, under this title.
+         afterRenderEffect(() => {
+             const { code } = this.diagnostic();
+             const { streamUrl, title } = untracked(this.playback);
+             this.host.dispatchEvent(
+                 new CustomEvent('iptvnator:playback-issue', {
+                     bubbles: true,
+-                    detail: {
+-                        code,
+-                        url: streamUrl,
+-                        title,
+-                        startTime: untracked(this.startTime),
+-                    },
++                    detail: { code, url: streamUrl, title },
+                 })
+             );
+         });
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+index 982a160a..8701e2f9 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+@@ -58,7 +58,6 @@
+         [diagnostic]="issue"
+         [recommendations]="recommendations()"
+         [playback]="resolvedPlayback()"
+-        [startTime]="effectiveStartTime()"
+         [isDesktop]="runtime.isElectron"
+         [playbackExternallyTransferable]="playbackExternallyTransferable()"
+         [alternativeSources]="alternativeSources()"
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
+index cc8b31c6..9c30b776 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
+@@ -237,17 +237,10 @@ describe('WebPlayerViewComponent recovery integration', () => {
+             },
+         });
+         await render();
+-        // The phone app hands it to another player (4.30), at the same second.
+-        const told: number[] = [];
+-        fixture.nativeElement.addEventListener(
+-            'iptvnator:playback-issue',
+-            ({ detail }: CustomEvent) => told.push(detail.startTime)
+-        );
+         html5().timeUpdate.emit({ currentTime: 48, duration: 120 });
+         html5().timeUpdate.emit({ currentTime: Number.NaN, duration: 120 });
+         html5().playbackIssue.emit(networkIssue('html5', 'movie.m3u8'));
+         fixture.detectChanges();
+-        TestBed.tick();
+         click('playback-retry');
+         fixture.detectChanges();
+         await fixture.whenStable();
+@@ -266,13 +259,11 @@ describe('WebPlayerViewComponent recovery integration', () => {
+         html5().timeUpdate.emit({ currentTime: 74, duration: 100 });
+         html5().playbackIssue.emit(networkIssue('html5', 'live-2.m3u8'));
+         fixture.detectChanges();
+-        TestBed.tick();
+         click('playback-retry');
+         fixture.detectChanges();
+         await fixture.whenStable();
+         fixture.detectChanges();
+         expect(html5().startTime()).toBe(0);
+-        expect(told).toEqual([48, 0]);
+     });
+ 
+     it('resets the VOD handoff for a new same-key source', async () => {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.ts
+index 5fa68084..89b2f2e4 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/aurora-loading-screen/aurora-loading-screen.component.ts
+@@ -61,12 +61,7 @@ const COUNT_KEY: Record<AuroraLoadingStepKey, string> = {
+     selector: 'app-aurora-loading-screen',
+     imports: [A11yModule, MatIcon, TranslatePipe],
+     templateUrl: './aurora-loading-screen.component.html',
+-    // The phone's sheet after the PC's: its rules, all in the phone's query,
+-    // win by coming later (`chargement.html`).
+-    styleUrls: [
+-        './aurora-loading-screen.component.scss',
+-        './aurora-loading-screen-phone.scss',
+-    ],
++    styleUrl: './aurora-loading-screen.component.scss',
+     changeDetection: ChangeDetectionStrategy.OnPush,
+ })
+ export class AuroraLoadingScreenComponent {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
+index 47b5564b..fd46426b 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
+@@ -59,8 +59,6 @@ describe('WorkspaceShellXtreamImportService', () => {
+ 
+     describe('import overlay visibility', () => {
+         const activeImportSessionId = signal<string | null>(null);
+-        const isCancellingImport = signal(false);
+-        const runtime = { isElectron: false };
+         const isImporting = signal(false);
+         const isFirstImport = signal(true);
+         const activeImportContentType = signal<
+@@ -102,8 +100,6 @@ describe('WorkspaceShellXtreamImportService', () => {
+         beforeEach(() => {
+             jest.useFakeTimers();
+             activeImportSessionId.set(null);
+-            isCancellingImport.set(false);
+-            runtime.isElectron = false;
+             isImporting.set(false);
+             isFirstImport.set(true);
+             activeImportContentType.set(null);
+@@ -125,7 +121,6 @@ describe('WorkspaceShellXtreamImportService', () => {
+                         provide: XtreamStore,
+                         useValue: {
+                             activeImportSessionId,
+-                            isCancellingImport,
+                             isImporting,
+                             isFirstImport,
+                             contentLoadStateByType,
+@@ -150,10 +145,7 @@ describe('WorkspaceShellXtreamImportService', () => {
+                             isWorking: isRefreshWorking,
+                         },
+                     },
+-                    {
+-                        provide: RuntimeCapabilitiesService,
+-                        useValue: runtime,
+-                    },
++                    { provide: RuntimeCapabilitiesService, useValue: {} },
+                     {
+                         provide: WorkspaceShellRouteStateService,
+                         useValue: {
+@@ -356,38 +348,6 @@ describe('WorkspaceShellXtreamImportService', () => {
+             expect(service.showAuroraLoadingScreen()).toBe(false);
+         });
+ 
+-        it.each([
+-            { where: 'on the PC', pc: true, app: false, offered: true },
+-            {
+-                where: 'in the phone app (4.18)',
+-                pc: false,
+-                app: true,
+-                offered: true,
+-            },
+-            {
+-                where: 'never in a browser',
+-                pc: false,
+-                app: false,
+-                offered: false,
+-            },
+-        ])(
+-            'offers « Arrêter la synchronisation » $where',
+-            ({ pc, app, offered }) => {
+-                runtime.isElectron = pc;
+-                const phone = globalThis as { AuroraPhone?: unknown };
+-                if (app) phone.AuroraPhone = { tell: jest.fn() };
+-                try {
+-                    expect(service.canCancelXtreamImport()).toBe(false);
+-                    activeImportSessionId.set('session-1');
+-                    expect(service.canCancelXtreamImport()).toBe(offered);
+-                    isCancellingImport.set(true);
+-                    expect(service.canCancelXtreamImport()).toBe(false);
+-                } finally {
+-                    delete phone.AuroraPhone;
+-                }
+-            }
+-        );
+-
+         it('"Ouvrir Aurora" closes the ready screen at once', () => {
+             remoteImport(AURORA_LOADING_SCREEN_DELAY_MS + 50);
+             expect(service.isAuroraLoadingReady()).toBe(true);
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
+index e51678c2..61ab899d 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
+@@ -17,7 +17,6 @@ import {
+     RuntimeCapabilitiesService,
+     injectTranslationTick,
+ } from '@iptvnator/services';
+-import { phoneApp } from '@iptvnator/shared/interfaces';
+ import { filter } from 'rxjs';
+ import {
+     AURORA_LOADING_SCREEN_DELAY_MS,
+@@ -81,13 +80,9 @@ export class WorkspaceShellXtreamImportService {
+     });
+     readonly isCancellingXtreamImport = this.xtreamStore.isCancellingImport;
+ 
+-    /**
+-     * In the phone app too (4.18): a first load there is the provider's 83 MB,
+-     * perhaps on mobile data. A page that asks the PC has little to stop.
+-     */
+     readonly canCancelXtreamImport = computed(
+         () =>
+-            (this.isElectron || phoneApp() !== null) &&
++            this.isElectron &&
+             Boolean(this.xtreamStore.activeImportSessionId()) &&
+             !this.xtreamStore.isCancellingImport()
+     );
