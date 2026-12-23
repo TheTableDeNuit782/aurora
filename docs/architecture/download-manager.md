@@ -205,6 +205,17 @@ available after restart and after the source archive expires.
   reappeared. Otherwise it conditionally claims the completed row, preserves
   its owned destination, re-applies the stored header allowlist and URL safety
   policy, and enqueues a fresh transfer without overwriting an existing file.
+- **Pictures kept on this PC** (idea 138)
+  `download-kept-artwork.ts` keeps the poster, the backdrop and the still of
+  each completed download in `<userData>/download-artwork`, never in the
+  downloads folder: one file per address, named by its sha1. Reading the list
+  is the only trigger. The list never waits for the network: each row says the
+  pictures already there (`keptImages`, the address to its `file:` URL), and a
+  pass ten seconds later fetches the missing ones, one after the other, then
+  sends one `DOWNLOADS_UPDATE_EVENT`. An address refused while online is not
+  asked again before the next start. A file no row names any more is erased, on
+  the unscoped list only. The renderer draws `keptImage(rows, url) ?? url`; what
+  identifies a download or opens its portal page keeps the address.
 - **IPC surface**  
   The backend exposes `DOWNLOADS_*` handlers for list retrieval,
   start/pause/resume/cancel/retry/missing-file recovery/remove operations,
@@ -378,8 +389,9 @@ available after restart and after the source archive expires.
   episode rows take the values of `season-tabs.component.scss`
   (`look="text"`) and `episode-item.component.scss` (a list row), which
   `download-offline-detail.look.spec.ts` compares. A row shows the episode's
-  stored still, else the series poster, else its number: both images may need
-  the Internet, so one that fails gives way to the next.
+  stored still, else the series poster, else its number: each is the file kept
+  on this PC when there is one, else its address on the Internet, and one that
+  fails gives way to the next.
 - `View in portal` resolves an exact category/item route for Xtream. For
   Stalker it accepts a matching recently-viewed snapshot only when its raw
   movie/regular-series/VOD-series markers agree with the download type, so

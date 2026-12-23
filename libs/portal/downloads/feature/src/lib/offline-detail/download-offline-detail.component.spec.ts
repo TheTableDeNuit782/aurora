@@ -615,14 +615,47 @@ describe('DownloadOfflineDetailComponent', () => {
             ]);
         });
 
-        it('falls back to the poster, then to the number, without Internet', async () => {
+        // Idea 138 (Hugo's pick, 23 Dec 2026): « hors ligne, tes films
+        // téléchargés gardent leur affiche au lieu d'une case vide ».
+        it('wears the poster and the backdrop kept on this PC', async () => {
+            const posterUrl = 'https://images.example.test/poster.jpg';
+            const backdropUrl = 'https://images.example.test/backdrop.jpg';
             await render([
-                episode(17, 4, 'Arrival', {
-                    stillUrl: 'https://images.example.test/still.jpg',
+                download(17, {
+                    metadataSnapshot: snapshot('movie', 'Moonrise', {
+                        posterUrl,
+                        backdropUrl,
+                    }),
+                    keptImages: {
+                        [posterUrl]: 'file:///kept/poster',
+                        [backdropUrl]: 'file:///kept/backdrop',
+                    },
                 }),
+            ]);
+
+            expect(fixture.componentInstance.posterUrl()).toBe(
+                'file:///kept/poster'
+            );
+            expect(fixture.componentInstance.backdropUrl()).toBe(
+                'file:///kept/backdrop'
+            );
+        });
+
+        it('falls back to the poster, then to the number, without Internet', async () => {
+            const stillUrl = 'https://images.example.test/still.jpg';
+            await render([
+                {
+                    ...episode(17, 4, 'Arrival', { stillUrl }),
+                    keptImages: { [stillUrl]: 'file:///kept/still' },
+                },
             ]);
             const still = () => all('.offline-detail__thumb img')[0];
 
+            // Kept on this PC first (idea 138).
+            expect(still().getAttribute('src')).toBe('file:///kept/still');
+            still().dispatchEvent(new Event('error'));
+            await fixture.whenStable();
+            expect(still().getAttribute('src')).toBe(stillUrl);
             still().dispatchEvent(new Event('error'));
             await fixture.whenStable();
             expect(still().getAttribute('src')).toBe(

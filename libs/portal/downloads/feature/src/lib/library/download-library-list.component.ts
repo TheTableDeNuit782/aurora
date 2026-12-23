@@ -16,9 +16,10 @@ import {
 } from '@iptvnator/services';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import type { DownloadItemAction } from '../download-actions';
-import type {
-    DownloadLibraryEntity,
-    DownloadSeriesCardViewModel,
+import {
+    libraryArtwork,
+    type DownloadLibraryEntity,
+    type DownloadSeriesCardViewModel,
 } from '../download-library.viewmodel';
 import { libraryGroupOf, libraryTitle } from './download-library-layout';
 import {
@@ -214,15 +215,11 @@ export class DownloadLibraryListComponent {
     }
 
     protected artwork(entity: DownloadLibraryEntity): string | undefined {
-        const raw =
-            entity.kind === 'series' ? entity.posterUrl : entity.item.posterUrl;
-        return raw?.trim() && !this.failedArtwork().has(entity.key)
-            ? raw
-            : undefined;
+        return libraryArtwork(entity, this.failedArtwork());
     }
 
-    protected markArtworkFailed(entity: DownloadLibraryEntity): void {
-        this.failedArtwork.update((failed) => new Set(failed).add(entity.key));
+    protected markArtworkFailed(url: string): void {
+        this.failedArtwork.update((failed) => new Set(failed).add(url));
     }
 
     /** « 1 h 52 » for a film whose length is known, as in the mock-up. */
