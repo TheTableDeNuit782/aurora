@@ -431,7 +431,12 @@
     document.addEventListener('iptvnator:playback-issue', function (event) {
         var issue = event.detail || {};
         if (issue.url && UNREADABLE.indexOf(issue.code) >= 0)
-            tell('onPlaybackError', issue.url, issue.title || '');
+            tell(
+                'onPlaybackError',
+                issue.url,
+                issue.title || '',
+                issue.startTime || 0
+            );
     });
 
     // ---------------------------------------------------- an address copied

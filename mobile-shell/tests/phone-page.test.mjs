@@ -536,7 +536,11 @@ test('offers another player what ours cannot read, never a lost connection', () 
             })
         );
     };
-    const film = { url: 'http://provider.example/film.mkv', title: 'Film' };
+    const film = {
+        url: 'http://provider.example/film.mkv',
+        title: 'Film',
+        startTime: 754.2,
+    };
     const unreadable = [
         'unsupported-codec',
         'unsupported-container',
@@ -545,10 +549,17 @@ test('offers another player what ours cannot read, never a lost connection', () 
     for (const code of unreadable) issue(code, film);
     issue('network-error', film);
     issue('unsupported-codec', {});
-    assert.deepEqual(
-        page.told,
-        unreadable.map(() => ['onPlaybackError', film.url, film.title])
-    );
+    // A channel, or a page older than the app: no second to go back to.
+    issue('unsupported-codec', { url: film.url });
+    assert.deepEqual(page.told, [
+        ...unreadable.map(() => [
+            'onPlaybackError',
+            film.url,
+            film.title,
+            754.2,
+        ]),
+        ['onPlaybackError', film.url, '', 0],
+    ]);
 });
 
 test('a film in Vorbis is asked to the app, every other to its provider', () => {

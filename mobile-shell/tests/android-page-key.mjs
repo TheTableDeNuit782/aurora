@@ -43,12 +43,13 @@ function vorbisFilm() {
     let length = film[size] & (0xff >> wide);
     for (let at = 1; at < wide; at++) length = length * 256 + film[size + at];
     const end = size + wide + length;
-    // The sound is the last track. What ffmpeg says of its pieces is emptied, in place.
-    const several = film.lastIndexOf(Buffer.from('9c8100', 'hex'), end);
-    const said = film.lastIndexOf(Buffer.from('23e383', 'hex'), end);
-    assert.ok(several > size && said > several, 'ffmpeg no longer writes the sound as it did.');
+    // The sound's track: what ffmpeg says of its pieces, when it does (its Linux build may not), is emptied, in place.
+    const sound = film.lastIndexOf('A_VORBIS', end);
+    const several = film.lastIndexOf(Buffer.from('9c8100', 'hex'), sound);
+    assert.ok(several > size && sound - several < 64, `ffmpeg no longer writes the sound as it did: ${film.toString('hex', size, size + 200)}`);
     film[several + 2] = 1;
-    film.set([0xec, film[said + 3] + 2], said);
+    const said = film.subarray(0, sound + 64).indexOf(Buffer.from('23e383', 'hex'), several);
+    if (said > 0) film.set([0xec, film[said + 3] + 2], said);
     return Buffer.concat([film.subarray(0, end), Buffer.from('ec4100', 'hex'), Buffer.alloc(256), film.subarray(end)]);
 }
 
