@@ -136,3 +136,351 @@ index f97c4721..d4dc093e 100644
      /** Films, or Séries, sorted by « Ajouts récents » for this visit only. */
      protected browse(section: 'vod' | 'series'): void {
          const playlistId =
+diff --git a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.html b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.html
+index b2515e06..05fe2228 100644
+--- a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.html
++++ b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.html
+@@ -98,8 +98,6 @@
+                             [disabled]="item.disabled"
+                             [attr.data-test-id]="item.testId ?? null"
+                             [attr.data-menu-item]="item.id"
+-                            (pointerenter)="rowReached(item)"
+-                            (focus)="rowReached(item)"
+                             (click)="select(item)"
+                         >
+                             @if (item.icon; as icon) {
+diff --git a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
+index 521cca09..489a7335 100644
+--- a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
++++ b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
+@@ -1,6 +1,6 @@
+ import { readFileSync } from 'node:fs';
+ import { resolve } from 'node:path';
+-import { TmdbApiService, TmdbRuntimeService } from '@iptvnator/services';
++import { TmdbRuntimeService } from '@iptvnator/services';
+ import {
+     CdkConnectedOverlay,
+     Overlay,
+@@ -16,7 +16,6 @@ import { VodMoreMenuComponent } from './vod-more-menu.component';
+ import type { VodMoreMenuSection } from './vod-more-menu.model';
+ import { LazyMatDialog } from '../lazy-dialog/lazy-mat-dialog';
+ import { dialogSize } from '../dialog-shell/dialog-size';
+-import { forgetTmdbTitles } from '../tmdb-match-dialog/tmdb-match-titles';
+ 
+ const SECTIONS: VodMoreMenuSection[] = [
+     {
+@@ -36,11 +35,8 @@ describe('VodMoreMenuComponent', () => {
+     let overlay: HTMLElement;
+     let openDialog: jest.Mock;
+     let resolveDialog: jest.Mock;
+-    let searchMovie: jest.Mock;
+ 
+     beforeEach(async () => {
+-        forgetTmdbTitles();
+-        searchMovie = jest.fn().mockResolvedValue([]);
+         openDialog = jest.fn();
+         resolveDialog = jest.fn().mockResolvedValue({ open: openDialog });
+         await TestBed.configureTestingModule({
+@@ -52,13 +48,8 @@ describe('VodMoreMenuComponent', () => {
+                 },
+                 {
+                     provide: TmdbRuntimeService,
+-                    useValue: {
+-                        isEnabled: () => true,
+-                        appLanguage: () => 'en',
+-                        apiKey: () => 'fixture-key',
+-                    },
++                    useValue: { isEnabled: () => true },
+                 },
+-                { provide: TmdbApiService, useValue: { searchMovie } },
+             ],
+         }).compileComponents();
+         const translate = TestBed.inject(TranslateService);
+@@ -174,20 +165,12 @@ describe('VodMoreMenuComponent', () => {
+         );
+         trigger().click();
+         fixture.detectChanges();
+-        // The click comes before the file its row asked for: the dialog asks
+-        // for its titles, the row no longer does.
+-        fixture.componentInstance.rowReached({
+-            id: 'tmdb-match',
+-            labelKey: 'TMDB_MATCH.MENU',
+-        });
+         overlay
+             .querySelector<HTMLButtonElement>(
+                 '[data-test-id="tmdb-match-menu"]'
+             )!
+             .click();
+         await opened;
+-        await new Promise((done) => setTimeout(done));
+-        expect(searchMovie).not.toHaveBeenCalled();
+         fixture.detectChanges();
+         const component =
+             await import('../tmdb-match-dialog/tmdb-match-dialog.component');
+@@ -203,41 +186,6 @@ describe('VodMoreMenuComponent', () => {
+         expect(selected).not.toHaveBeenCalled();
+     });
+ 
+-    it.each(['pointerenter', 'focus'])(
+-        'asks the first titles of the correction once, on %s of its row alone',
+-        async (event) => {
+-            fixture.componentRef.setInput('tmdbMatch', {
+-                title: 'Synthetic Movie Alpha',
+-                identity: {
+-                    provider: 'stalker',
+-                    playlistId: 'synthetic-source',
+-                    mediaType: 'movie',
+-                    itemId: '42',
+-                },
+-            });
+-            fixture.detectChanges();
+-            trigger().click();
+-            fixture.detectChanges();
+-            const reach = async (testId: string) => {
+-                overlay
+-                    .querySelector(`[data-test-id="${testId}"]`)!
+-                    .dispatchEvent(new Event(event));
+-                await import('../tmdb-match-dialog/tmdb-match-titles');
+-                await new Promise((done) => setTimeout(done));
+-            };
+-            await reach('menu-copy');
+-            expect(searchMovie).not.toHaveBeenCalled();
+-            expect(resolveDialog).not.toHaveBeenCalled();
+-            await reach('tmdb-match-menu');
+-            await reach('tmdb-match-menu');
+-            expect(searchMovie.mock.calls).toEqual([
+-                ['Synthetic Movie Alpha', null, 'en-US', 'fixture-key'],
+-            ]);
+-            expect(resolveDialog).toHaveBeenCalled();
+-            expect(openDialog).not.toHaveBeenCalled();
+-        }
+-    );
+-
+     it.each(['missing item', 'disabled TMDB'])(
+         'ignores a stale correction action with %s',
+         (reason) => {
+diff --git a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.ts b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.ts
+index a5e5aa45..02df3b6d 100644
+--- a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.ts
++++ b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.ts
+@@ -198,26 +198,6 @@ export class VodMoreMenuComponent {
+         this.selected.emit(item.id);
+     }
+ 
+-    /**
+-     * The mouse or the keyboard on « Choisir la bonne fiche »: its code and
+-     * its first titles are asked then, and the click finds them.
+-     */
+-    rowReached(item: VodMoreMenuItem): void {
+-        const data = this.tmdbMatch();
+-        if (item.id !== 'tmdb-match' || !data || !this.runtime.isEnabled())
+-            return;
+-        Promise.all([
+-            import('../tmdb-match-dialog/tmdb-match-titles').then((titles) => {
+-                // The click came first: the dialog asks for itself, and an
+-                // answer kept now would be shown by the next opening.
+-                if (this.isOpen())
+-                    titles.askTmdbTitlesAhead(this.injector, data);
+-            }),
+-            this.dialogs.resolve(),
+-            import('../tmdb-match-dialog/tmdb-match-dialog.component'),
+-        ]).catch(() => undefined); // The click asks again, and says it.
+-    }
+-
+     private async openTmdbMatch(): Promise<void> {
+         const data = this.tmdbMatch();
+         if (!data || !this.runtime.isEnabled()) return;
+diff --git a/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.spec.ts b/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.spec.ts
+index d3d9a12a..c55cfc29 100644
+--- a/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.spec.ts
++++ b/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.spec.ts
+@@ -1,5 +1,4 @@
+ import { TmdbMatchService } from '@iptvnator/services/tmdb-match';
+-import { Injector } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+@@ -13,7 +12,6 @@ import {
+     type TmdbSearchResult,
+ } from '@iptvnator/services';
+ import { TmdbMatchDialogComponent } from './tmdb-match-dialog.component';
+-import { askTmdbTitlesAhead, forgetTmdbTitles } from './tmdb-match-titles';
+ import { forgetTmdbMakers } from './tmdb-match-makers';
+ 
+ describe('TmdbMatchDialogComponent', () => {
+@@ -123,7 +121,6 @@ describe('TmdbMatchDialogComponent', () => {
+         fixture?.destroy();
+         jest.useRealTimers();
+         forgetTmdbMakers();
+-        forgetTmdbTitles();
+         (
+             globalThis as { IntersectionObserver?: unknown }
+         ).IntersectionObserver = realObserver;
+@@ -158,11 +155,8 @@ describe('TmdbMatchDialogComponent', () => {
+         row.click();
+         view.detectChanges();
+         expect(row.getAttribute('aria-pressed')).toBe('true');
+-        // Asked as it is chosen, and checked again by « Save ».
+-        expect(details.mock.calls).toEqual([['tv', result.id]]);
+         await component.save();
+-        expect(details).toHaveBeenCalledTimes(2);
+-        expect(details).toHaveBeenLastCalledWith('tv', result.id);
++        expect(details).toHaveBeenCalledWith('tv', result.id);
+         expect(save).toHaveBeenCalledWith(data.identity, {
+             mode: 'manual',
+             tmdbId: result.id,
+@@ -422,7 +416,6 @@ describe('TmdbMatchDialogComponent', () => {
+         async (failure) => {
+             const view = await create();
+             view.componentInstance.select(result);
+-            details.mockClear();
+             if (failure === 'disabled') enabled = false;
+             else if (failure === 'offline')
+                 details.mockRejectedValueOnce(new Error('offline'));
+@@ -439,14 +432,13 @@ describe('TmdbMatchDialogComponent', () => {
+     it('prevents duplicate saves while details are being validated', async () => {
+         const view = await create();
+         let finish!: (value: TmdbSearchResult) => void;
+-        view.componentInstance.select(result);
+-        details.mockClear();
+         details.mockImplementationOnce(
+             () =>
+                 new Promise((resolve) => {
+                     finish = resolve;
+                 })
+         );
++        view.componentInstance.select(result);
+         const pending = view.componentInstance.save();
+         view.detectChanges();
+         expect(TestBed.inject(MatDialogRef).disableClose).toBe(true);
+@@ -500,53 +492,6 @@ describe('TmdbMatchDialogComponent', () => {
+ 
+     // 5-BONNE-FICHE-CHAQUE-LETTRE-F7: each letter emptied the list to grey
+     // lines, then waited 300 ms before TMDB was asked.
+-    describe('asked from its menu row', () => {
+-        const ahead = (title = data.title) =>
+-            askTmdbTitlesAhead(TestBed.inject(Injector), { ...data, title });
+-
+-        it('opens on the titles asked ahead, once', async () => {
+-            ahead();
+-            ahead();
+-            expect(search).toHaveBeenCalledTimes(1);
+-            const view = await create();
+-            expect(
+-                view.nativeElement.querySelectorAll('.match-result')
+-            ).toHaveLength(1);
+-            expect(search).toHaveBeenCalledTimes(1);
+-
+-            // The next opening asks for itself.
+-            view.destroy();
+-            await create();
+-            expect(search).toHaveBeenCalledTimes(2);
+-        });
+-
+-        it.each(['another title', 'a failed answer'])(
+-            'asks for itself after %s',
+-            async (reason) => {
+-                if (reason === 'a failed answer') {
+-                    search.mockRejectedValueOnce(new Error('offline'));
+-                    ahead();
+-                } else ahead('Another synthetic series');
+-                await new Promise((done) => setTimeout(done));
+-                const view = await create();
+-                expect(search).toHaveBeenCalledTimes(2);
+-                expect(search.mock.calls[1][0]).toBe(
+-                    'Синтетический сериал Альфа'
+-                );
+-                expect(
+-                    view.nativeElement.querySelectorAll('.match-result')
+-                ).toHaveLength(1);
+-            }
+-        );
+-
+-        it('asks nothing ahead while TMDB is off, or for a single letter', () => {
+-            ahead('B');
+-            enabled = false;
+-            ahead();
+-            expect(search).not.toHaveBeenCalled();
+-        });
+-    });
+-
+     describe('at each letter', () => {
+         /** Answers of the searches, given by the test, in the order asked. */
+         let answers: ((rows: TmdbSearchResult[]) => void)[];
+diff --git a/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.ts b/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.ts
+index d3c87e72..9ee9d658 100644
+--- a/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.ts
++++ b/libs/ui/components/src/lib/tmdb-match-dialog/tmdb-match-dialog.component.ts
+@@ -17,6 +17,7 @@ import {
+     TmdbApiService,
+     TmdbRuntimeService,
+     TmdbEnrichmentService,
++    tmdbSearchLanguageForTitle,
+     tmdbPosterUrl,
+     toTmdbLanguage,
+     type TmdbMatchChoice,
+@@ -24,11 +25,11 @@ import {
+     type TmdbSearchResult,
+ } from '@iptvnator/services';
+ import { TmdbMatchService } from '@iptvnator/services/tmdb-match';
++import { cleanTitleForSearch } from '@iptvnator/shared/interfaces';
+ import { DialogShellComponent } from '../dialog-shell/dialog-shell.component';
+ import { DialogFooterDirective } from '../dialog-shell/dialog-shell.directives';
+ import { provideFormFieldDefaults } from '../form-field-defaults/form-field-defaults';
+ import { ShownOnceDirective, askTmdbMakers } from './tmdb-match-makers';
+-import { askTmdbTitles, firstTmdbWords } from './tmdb-match-titles';
+ 
+ const DisplayNames = (
+     Intl as unknown as {
+@@ -73,7 +74,7 @@ export class TmdbMatchDialogComponent {
+     readonly previous = this.matches.read(this.data.identity);
+     readonly mode = signal<Mode>('manual');
+     readonly selection = signal<TmdbMatchChoice | null>(this.previous);
+-    readonly query = signal(firstTmdbWords(this.data));
++    readonly query = signal(cleanTitleForSearch(this.data.title));
+     readonly results = signal<TmdbSearchResult[]>([]);
+     readonly loading = signal(false);
+     readonly saving = signal(false);
+@@ -177,12 +178,24 @@ export class TmdbMatchDialogComponent {
+         this.loading.set(true);
+         try {
+             if (!this.runtime.isEnabled()) throw new Error('TMDB unavailable');
+-            const rows = await askTmdbTitles(
+-                this.api,
+-                this.runtime,
+-                this.data.identity.mediaType,
+-                query
++            const language = tmdbSearchLanguageForTitle(
++                query,
++                this.runtime.appLanguage()
+             );
++            const rows =
++                this.data.identity.mediaType === 'tv'
++                    ? await this.api.searchTv(
++                          query,
++                          null,
++                          language,
++                          this.runtime.apiKey()
++                      )
++                    : await this.api.searchMovie(
++                          query,
++                          null,
++                          language,
++                          this.runtime.apiKey()
++                      );
+             if (request !== this.request) return;
+             this.results.set(rows);
+             this.searched.set(true);
+@@ -247,12 +260,6 @@ export class TmdbMatchDialogComponent {
+             title: this.title(row),
+         });
+         this.error.set(null);
+-        // « Save » checks this sheet, then the page draws it: both find it
+-        // asked already (5-BONNE-FICHE-AVANT-LE-CLIC-F7).
+-        void this.enrichment.getDetailsForMatch(
+-            this.data.identity.mediaType,
+-            row.id
+-        );
+     }
+ 
+     /**

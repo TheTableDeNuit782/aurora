@@ -174,12 +174,20 @@ describe('VodMoreMenuComponent', () => {
         );
         trigger().click();
         fixture.detectChanges();
+        // The click comes before the file its row asked for: the dialog asks
+        // for its titles, the row no longer does.
+        fixture.componentInstance.rowReached({
+            id: 'tmdb-match',
+            labelKey: 'TMDB_MATCH.MENU',
+        });
         overlay
             .querySelector<HTMLButtonElement>(
                 '[data-test-id="tmdb-match-menu"]'
             )!
             .click();
         await opened;
+        await new Promise((done) => setTimeout(done));
+        expect(searchMovie).not.toHaveBeenCalled();
         fixture.detectChanges();
         const component =
             await import('../tmdb-match-dialog/tmdb-match-dialog.component');

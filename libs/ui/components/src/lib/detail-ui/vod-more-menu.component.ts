@@ -207,9 +207,12 @@ export class VodMoreMenuComponent {
         if (item.id !== 'tmdb-match' || !data || !this.runtime.isEnabled())
             return;
         Promise.all([
-            import('../tmdb-match-dialog/tmdb-match-titles').then((titles) =>
-                titles.askTmdbTitlesAhead(this.injector, data)
-            ),
+            import('../tmdb-match-dialog/tmdb-match-titles').then((titles) => {
+                // The click came first: the dialog asks for itself, and an
+                // answer kept now would be shown by the next opening.
+                if (this.isOpen())
+                    titles.askTmdbTitlesAhead(this.injector, data);
+            }),
             this.dialogs.resolve(),
             import('../tmdb-match-dialog/tmdb-match-dialog.component'),
         ]).catch(() => undefined); // The click asks again, and says it.
