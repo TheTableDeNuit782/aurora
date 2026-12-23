@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { chainesQuiJouent } from './live-channels-playing.fixture';
 import { configureMockProviderBackend } from './provider-target-route';
 import {
     addStalkerPortal,
@@ -235,6 +236,10 @@ test.describe('@telephone le lecteur du Direct des Favoris', () => {
     test('une chaîne favorite : tout l’écran ; ⏭ puis ⏮, la favorite d’après et celle d’avant ; ‹ en petit sur la liste, qui prend la page ; ✕', async ({
         page,
     }) => {
+        test.setTimeout(60_000);
+        // Elles jouent : tombée, une chaîne montre sa carte d'erreur, sans les
+        // commandes ni leurs deux boutons.
+        await chainesQuiJouent(page);
         // L'étoile posée au doigt sur les deux premières chaînes du Direct
         // (aurora-telephone-favoris.e2e.ts, etoilerUneChaine).
         await addXtreamPortal(page, COMPTE);

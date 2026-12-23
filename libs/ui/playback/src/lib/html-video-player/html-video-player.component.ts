@@ -269,7 +269,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
             this.playbackIssue.emit(null);
             const url = channel.url + (channel.epgParams ?? '');
             const sourceKind = resolvePlaybackUrlSourceKind(channel.url);
-            debugHtmlPlayer(`Playing (${sourceKind}):`, channel.name, url);
+            // Never its name nor its address: the password is in it.
+            debugHtmlPlayer('Playing:', sourceKind);
 
             // The scoped Electron header override is owned by
             // WebPlayerViewComponent, which configures the full header set

@@ -49,7 +49,13 @@ const IMAGES_GONE_MS = 1500;
     imports: [MatIconModule, MatSlideToggleModule, TranslateModule],
     templateUrl: './settings-phone-app-section.component.html',
     styleUrl: './settings-sync-block.scss',
-    styles: ':host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }',
+    styles: `
+        :host {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 24px;
+        }
+    `,
 })
 export class SettingsPhoneAppSectionComponent {
     private readonly translate = inject(TranslateService);
