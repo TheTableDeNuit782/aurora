@@ -41,8 +41,7 @@ final class MediaButtons extends PhonePart {
     };
     /** The phone rings, or a call begins: after it, nothing plays by itself either (C643). */
     private final AudioManager.OnModeChangedListener calls = mode -> {
-        if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
-            || mode == AudioManager.MODE_IN_COMMUNICATION) pause();
+        if (mode == 99) pause();
     };
     private PagePlayer player;
     private boolean visible;
