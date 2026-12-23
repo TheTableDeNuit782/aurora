@@ -356,7 +356,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     private bindControlsSource(source: HtmlVideoControlsSource): void {
-        if (source.kind !== 'hls') this.hls.release();
         this.controlsSource = source;
         this.controlsBridge?.setSource(source);
         this.captionTracks?.setSource(source);
@@ -414,7 +413,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
         this.videoSession = null;
         this.mpegTs.stop();
         this.hls.stop();
-        this.hls.release();
         this.shakaSession?.destroy();
         this.shakaSession = null;
     }

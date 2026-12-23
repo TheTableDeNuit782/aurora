@@ -903,13 +903,12 @@ export interface ElectronBridgeApi
      * C407 D: the PC page's own stops (its players', its probes'), kept in
      * memory by the main process for its server's phone; and what its
      * players read now (4-IDEE-13-COMPTE-PLEIN-DIT-TON-TELEPHONE-F1, 2/2:
-     * left out when they read nothing). Answers the downloads the provider
-     * cut a moment ago, and when (3R-PLACE-PERDUE-ARRETS-D-AVANT-F1).
+     * left out when they read nothing).
      */
     hostedServerPcStops?: (
         stops: import('./aurora-playing').AuroraElsewhereStop[],
         playing?: string[]
-    ) => Promise<import('./aurora-playing').AuroraElsewhereStop[]>;
+    ) => Promise<void>;
     /** T3 (C245 b): accounts the phone added or changed on the PC's server. */
     onHostedMirrorIncoming?: (
         callback: (
@@ -966,12 +965,6 @@ export interface ElectronBridgeApi
      * the state the little window is in (`false` when there is none).
      */
     setMiniFloatOnTop?: (onTop: boolean) => Promise<boolean>;
-    /**
-     * Idea 2 — the mouse comes over the mini out of the app (`true`) or
-     * leaves it: its page does not see it where the window is dragged by.
-     * Returns the unsubscribe.
-     */
-    onMiniFloatPointer?: (callback: (over: boolean) => void) => () => void;
     /**
      * Platform Back gestures the window receives, forwarded from the main
      * process. Subscribe-only: the renderer runs the workspace Back (or
