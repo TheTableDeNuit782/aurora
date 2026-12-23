@@ -961,6 +961,52 @@ describe('EpgService', () => {
         expect(epgBridge.getCurrentProgramsBatch).toHaveBeenCalledTimes(1);
     });
 
+    // 5-EMISSION-SUIVANTE-A-L-HEURE-F8: kept for 60 s, it hid what followed.
+    it.each([
+        ['one guide', { sourceUrls: ['https://playlist.example.com/a.xml'] }],
+        ['every guide', undefined],
+    ])(
+        'asks %s again as the clock minute turns, never within it',
+        async (_guide, options) => {
+            const at = (time: string) => Date.parse(`2026-05-23T${time}Z`);
+            const bulletin = (title: string) => ({
+                'guide-news': {
+                    channel: 'guide-news',
+                    start: '2026-05-23T10:00:00.000Z',
+                    stop: '2026-05-23T12:00:00.000Z',
+                    title,
+                },
+            });
+            const titleAt = async (time: string) => {
+                jest.setSystemTime(at(time));
+                const program = await firstValueFrom(
+                    currentProgramOf('guide-news', options)
+                );
+                return program?.title;
+            };
+            epgBridge.supportsProgramLookup = true;
+            epgBridge.supportsCurrentProgramBatch = true;
+            epgBridge.getCurrentProgramsBatch = jest
+                .fn()
+                .mockResolvedValueOnce(bulletin('First'))
+                .mockImplementationOnce(async () => {
+                    // Asked in one minute, answered in the next.
+                    jest.setSystemTime(at('11:01:00.010'));
+                    return bulletin('Second');
+                })
+                .mockResolvedValueOnce(bulletin('Third'));
+            jest.useFakeTimers();
+            try {
+                expect(await titleAt('10:59:00.040')).toBe('First');
+                expect(await titleAt('10:59:59.900')).toBe('First');
+                expect(await titleAt('11:00:00.000')).toBe('Second');
+                expect(await titleAt('11:01:00.020')).toBe('Third');
+            } finally {
+                jest.useRealTimers();
+            }
+        }
+    );
+
     it('clears cached null current programs after a successful EPG import', async () => {
         epgBridge.supportsImport = true;
         epgBridge.supportsProgramLookup = true;
