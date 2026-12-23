@@ -399,16 +399,18 @@ test('Sources: the open account as a poster, the others as cards, a click openin
         await box.getByTestId('takeover-take').click();
         await expect(box).toHaveCount(0);
         const both = [film.title, series.title].sort();
-        expect(
-            await whatItHolds(page, 'mine', film.xtreamId, series.xtreamId)
-        ).toEqual({
-            favorites: both,
-            recent: both,
-            film: 1200,
-            episodes: [[1, 2, 600]],
-        });
-        // The account he leaves stays as it was.
+        await expect
+            .poll(() =>
+                whatItHolds(page, 'mine', film.xtreamId, series.xtreamId)
+            )
+            .toEqual({
+                favorites: both,
+                recent: both,
+                film: 1200,
+                episodes: [[1, 2, 600]],
+            });
         const all = [...both, GONE].sort();
+        // read once: the account he leaves stays as it was, all is written
         expect(await whatItHolds(page, 'chalet', 1, 3)).toEqual({
             favorites: all,
             recent: all,
