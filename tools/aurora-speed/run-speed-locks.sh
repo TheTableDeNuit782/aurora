@@ -123,8 +123,8 @@ if wanted import; then
     bash "$HERE/import-speed.sh" "$OUT/import" | tee "$OUT/import-verrou.txt"
     import=${PIPESTATUS[0]}
 fi
-# Two gestures on an M3U source (window 8's 5-M3U-NUMERO-TOUT-DE-SUITE-F8, 23 Dec 2026): a channel started by its number, a film's link copied
-# from the player — from the key to what it changes on the screen, in the exe. The source of the copy becomes a made-up list first
+# Four gestures on an M3U source (window 8's 5-M3U-NUMERO-TOUT-DE-SUITE-F8 and 5-M3U-CHAQUE-LETTRE-F8, 23 Dec 2026): a channel searched, the search
+# cleared, a channel started by its number, a film's link copied from the player — from the key to what it changes on the screen, in the exe. The source of the copy becomes a made-up list first
 # (semer-m3u.cjs): every address is dead, nothing is asked of Hugo's provider. Judged on m3u-ceilings-f8.json; until it is here the part
 # says so and measures nothing, like the gestures below.
 if wanted m3u && [ ! -f "$HERE/m3u-ceilings-f8.json" ]; then

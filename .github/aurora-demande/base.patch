@@ -1,24 +1,196 @@
-diff --git a/apps/web/src/app/app-date-locales.spec.ts b/apps/web/src/app/app-date-locales.spec.ts
-index b23f1567..182a01cb 100644
---- a/apps/web/src/app/app-date-locales.spec.ts
-+++ b/apps/web/src/app/app-date-locales.spec.ts
-@@ -1,7 +1,7 @@
- import { formatDate } from '@angular/common';
- import { TestBed } from '@angular/core/testing';
- import { TranslateService } from '@ngx-translate/core';
--import { of, Subject, throwError } from 'rxjs';
-+import { Subject, throwError } from 'rxjs';
- import { normalizeDateLocale } from '@iptvnator/pipes';
- import { Language } from '@iptvnator/shared/interfaces';
- import { PREFERRED_LANGUAGE_STORAGE_KEY } from './app-language-preference';
-@@ -102,9 +102,7 @@ describe('AppDateLocaleService', () => {
-     afterEach(() => localStorage.removeItem(PREFERRED_LANGUAGE_STORAGE_KEY));
+diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.spec.ts b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.spec.ts
+index 2bb2d554..a155edd4 100644
+--- a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.spec.ts
+@@ -81,7 +81,7 @@ const flush = async () => {
  
-     beforeEach(() => {
--        // Like the real one, `use` answers with the translations: without
--        // them, the service would take it for a file that failed to load.
--        translate = { use: jest.fn(() => of({})) };
-+        translate = { use: jest.fn() };
-         TestBed.configureTestingModule({
-             providers: [{ provide: TranslateService, useValue: translate }],
-         });
+ describe('WebVideoFilmSubtitles', () => {
+     const lang = document.documentElement.lang;
+-    let video: EventTarget & {
++    let video: {
+         addTextTrack: jest.Mock<FakeTextTrack, [string, string, string]>;
+         ownerDocument: Document;
+     };
+@@ -92,13 +92,13 @@ describe('WebVideoFilmSubtitles', () => {
+         jest.useFakeTimers();
+         document.documentElement.lang = 'fr';
+         (globalThis as { VTTCue?: unknown }).VTTCue = FakeVTTCue;
+-        video = Object.assign(new EventTarget(), {
++        video = {
+             addTextTrack: jest.fn(
+                 (_kind: string, label: string, language: string) =>
+                     new FakeTextTrack(label, language)
+             ),
+             ownerDocument: document,
+-        });
++        };
+         warn = jest.fn();
+         subtitles = new WebVideoFilmSubtitles({
+             video: video as unknown as HTMLVideoElement,
+@@ -365,59 +365,6 @@ describe('WebVideoFilmSubtitles', () => {
+         expect(read).toHaveBeenCalledTimes(3);
+     });
+ 
+-    it('reads again as the relay picture comes, then every 250 ms for 5 s while a film subtitle shows', async () => {
+-        const tracks = [{ index: 0, language: 'fre', title: '' }];
+-        const read = readMock().mockResolvedValue({
+-            tracks,
+-            cues: [],
+-            next: 0,
+-        });
+-        subtitles.start('tok', 600, read);
+-        await flush();
+-        const [french] = createdTracks();
+-        jest.advanceTimersByTime(300);
+-        expect(read).toHaveBeenCalledTimes(1);
+-
+-        // The line under way is there with the picture, not a read later.
+-        read.mockResolvedValueOnce({
+-            tracks,
+-            cues: [{ track: 0, startSeconds: 599, endSeconds: 602, text: 'A' }],
+-            next: 1,
+-        });
+-        video.dispatchEvent(new Event('loadeddata'));
+-        await flush();
+-        expect(read).toHaveBeenCalledTimes(2);
+-        expect(cueTimes(french)).toEqual([[0, 2]]);
+-
+-        // No subtitle shows: a second apart, as before.
+-        jest.advanceTimersByTime(FILM_SUBTITLES_READ_INTERVAL_MS - 1);
+-        expect(read).toHaveBeenCalledTimes(2);
+-        jest.advanceTimersByTime(1);
+-        await flush();
+-        expect(read).toHaveBeenCalledTimes(3);
+-
+-        // A jump with the French shown: 20 quick reads, then a second apart.
+-        french.mode = 'showing';
+-        subtitles.setOffset(900);
+-        video.dispatchEvent(new Event('loadeddata'));
+-        await flush();
+-        expect(read).toHaveBeenCalledTimes(4);
+-        for (let i = 0; i < 20; i += 1) {
+-            jest.advanceTimersByTime(250);
+-            await flush();
+-        }
+-        expect(read).toHaveBeenCalledTimes(24);
+-        jest.advanceTimersByTime(FILM_SUBTITLES_READ_INTERVAL_MS - 1);
+-        expect(read).toHaveBeenCalledTimes(24);
+-        jest.advanceTimersByTime(1);
+-        await flush();
+-        expect(read).toHaveBeenCalledTimes(25);
+-
+-        subtitles.stop();
+-        video.dispatchEvent(new Event('loadeddata'));
+-        expect(read).toHaveBeenCalledTimes(25);
+-    });
+-
+     it('starts a line already playing at the relay start from 0', async () => {
+         const read = readMock().mockResolvedValue({
+             tracks: [{ index: 0, language: 'fre', title: '' }],
+diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
+index d7ebb496..999e2fca 100644
+--- a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
++++ b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
+@@ -77,11 +77,9 @@ export const FILM_SUBTITLES_READ_INTERVAL_MS = 1000;
+ /**
+  * The same while the relay has not listed the film's tracks (it could not
+  * before it opened: the account's one place was taken): the menu cannot name
+- * them until then. And just after its picture came (`pictureComes`).
++ * them until then.
+  */
+-const FILM_SUBTITLES_QUICK_INTERVAL_MS = 250;
+-/** 5 s of them: past that, the relay reads the film well ahead of it. */
+-const FILM_SUBTITLES_QUICK_READS = 20;
++const FILM_SUBTITLES_LISTING_INTERVAL_MS = 250;
+ 
+ type CueConstructor = new (start: number, end: number, text: string) => VTTCue;
+ 
+@@ -116,8 +114,6 @@ interface FilmSession {
+     readonly seen: Set<string>;
+     /** The setting's choice waits for the sound playing to be known. */
+     choosing: boolean;
+-    /** Reads still to come quickly while a film subtitle shows. */
+-    quickReads: number;
+ }
+ 
+ export class WebVideoFilmSubtitles {
+@@ -178,11 +174,9 @@ export class WebVideoFilmSubtitles {
+             lines: new Map(),
+             seen: new Set(),
+             choosing: false,
+-            quickReads: 0,
+         };
+         this.session = session;
+         video.textTracks?.addEventListener?.('change', this.placeShown);
+-        video.addEventListener?.('loadeddata', this.pictureComes);
+         this.readNext(session);
+     }
+ 
+@@ -254,9 +248,10 @@ export class WebVideoFilmSubtitles {
+             filmTracks.forgetChosenFilmSubtitleTrack(this.config.video);
+         }
+         if (!session) return;
+-        const { video } = this.config;
+-        video.textTracks?.removeEventListener?.('change', this.placeShown);
+-        video.removeEventListener?.('loadeddata', this.pictureComes);
++        this.config.video.textTracks?.removeEventListener?.(
++            'change',
++            this.placeShown
++        );
+         if (session.timer !== null) clearTimeout(session.timer);
+         session.timer = null;
+         const shown = new Set<TextTrack>();
+@@ -269,23 +264,6 @@ export class WebVideoFilmSubtitles {
+         if (session.listed && !filmEnds) this.shownAtStop = shown;
+     }
+ 
+-    /**
+-     * 5-SOUS-TITRES-PREMIERE-IMAGE-F8: the relay's first picture, at the
+-     * film's start and after each jump, came with the line under way — which
+-     * waited for the next read, up to a second. Read now, then quickly while
+-     * the relay is not far ahead of the film.
+-     */
+-    private readonly pictureComes = (): void => {
+-        const session = this.session;
+-        if (!session) return;
+-        session.quickReads = FILM_SUBTITLES_QUICK_READS;
+-        // A read under way, or the relay closed: nothing to bring forward.
+-        if (session.timer === null) return;
+-        clearTimeout(session.timer);
+-        session.timer = null;
+-        this.readNext(session);
+-    };
+-
+     private readNext(session: FilmSession): void {
+         let pending: Promise<AudioRelaySubtitlesUpdate | null>;
+         try {
+@@ -302,7 +280,12 @@ export class WebVideoFilmSubtitles {
+                 if (!update) return;
+                 session.failing = false;
+                 this.apply(session, update);
+-                this.schedule(session, this.nextWait(session));
++                this.schedule(
++                    session,
++                    session.listed
++                        ? FILM_SUBTITLES_READ_INTERVAL_MS
++                        : FILM_SUBTITLES_LISTING_INTERVAL_MS
++                );
+             },
+             (error: unknown) => {
+                 if (this.session === session) this.failed(session, error);
+@@ -310,15 +293,6 @@ export class WebVideoFilmSubtitles {
+         );
+     }
+ 
+-    private nextWait(session: FilmSession): number {
+-        if (!session.listed) return FILM_SUBTITLES_QUICK_INTERVAL_MS;
+-        if (session.quickReads === 0 || !this.hasShowingTrack()) {
+-            return FILM_SUBTITLES_READ_INTERVAL_MS;
+-        }
+-        session.quickReads -= 1;
+-        return FILM_SUBTITLES_QUICK_INTERVAL_MS;
+-    }
+-
+     private failed(session: FilmSession, error: unknown): void {
+         if (!session.failing) {
+             session.failing = true;

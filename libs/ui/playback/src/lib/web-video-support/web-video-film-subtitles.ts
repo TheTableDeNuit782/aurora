@@ -77,9 +77,11 @@ export const FILM_SUBTITLES_READ_INTERVAL_MS = 1000;
 /**
  * The same while the relay has not listed the film's tracks (it could not
  * before it opened: the account's one place was taken): the menu cannot name
- * them until then.
+ * them until then. And just after its picture came (`pictureComes`).
  */
-const FILM_SUBTITLES_LISTING_INTERVAL_MS = 250;
+const FILM_SUBTITLES_QUICK_INTERVAL_MS = 250;
+/** 5 s of them: past that, the relay reads the film well ahead of it. */
+const FILM_SUBTITLES_QUICK_READS = 20;
 
 type CueConstructor = new (start: number, end: number, text: string) => VTTCue;
 
@@ -114,6 +116,8 @@ interface FilmSession {
     readonly seen: Set<string>;
     /** The setting's choice waits for the sound playing to be known. */
     choosing: boolean;
+    /** Reads still to come quickly while a film subtitle shows. */
+    quickReads: number;
 }
 
 export class WebVideoFilmSubtitles {
@@ -174,9 +178,11 @@ export class WebVideoFilmSubtitles {
             lines: new Map(),
             seen: new Set(),
             choosing: false,
+            quickReads: 0,
         };
         this.session = session;
         video.textTracks?.addEventListener?.('change', this.placeShown);
+        video.addEventListener?.('loadeddata', this.pictureComes);
         this.readNext(session);
     }
 
@@ -248,10 +254,9 @@ export class WebVideoFilmSubtitles {
             filmTracks.forgetChosenFilmSubtitleTrack(this.config.video);
         }
         if (!session) return;
-        this.config.video.textTracks?.removeEventListener?.(
-            'change',
-            this.placeShown
-        );
+        const { video } = this.config;
+        video.textTracks?.removeEventListener?.('change', this.placeShown);
+        video.removeEventListener?.('loadeddata', this.pictureComes);
         if (session.timer !== null) clearTimeout(session.timer);
         session.timer = null;
         const shown = new Set<TextTrack>();
@@ -263,6 +268,23 @@ export class WebVideoFilmSubtitles {
         // Stopped before its list, it says nothing of what showed.
         if (session.listed && !filmEnds) this.shownAtStop = shown;
     }
+
+    /**
+     * 5-SOUS-TITRES-PREMIERE-IMAGE-F8: the relay's first picture, at the
+     * film's start and after each jump, came with the line under way — which
+     * waited for the next read, up to a second. Read now, then quickly while
+     * the relay is not far ahead of the film.
+     */
+    private readonly pictureComes = (): void => {
+        const session = this.session;
+        if (!session) return;
+        session.quickReads = FILM_SUBTITLES_QUICK_READS;
+        // A read under way, or the relay closed: nothing to bring forward.
+        if (session.timer === null) return;
+        clearTimeout(session.timer);
+        session.timer = null;
+        this.readNext(session);
+    };
 
     private readNext(session: FilmSession): void {
         let pending: Promise<AudioRelaySubtitlesUpdate | null>;
@@ -280,17 +302,21 @@ export class WebVideoFilmSubtitles {
                 if (!update) return;
                 session.failing = false;
                 this.apply(session, update);
-                this.schedule(
-                    session,
-                    session.listed
-                        ? FILM_SUBTITLES_READ_INTERVAL_MS
-                        : FILM_SUBTITLES_LISTING_INTERVAL_MS
-                );
+                this.schedule(session, this.nextWait(session));
             },
             (error: unknown) => {
                 if (this.session === session) this.failed(session, error);
             }
         );
+    }
+
+    private nextWait(session: FilmSession): number {
+        if (!session.listed) return FILM_SUBTITLES_QUICK_INTERVAL_MS;
+        if (session.quickReads === 0 || !this.hasShowingTrack()) {
+            return FILM_SUBTITLES_READ_INTERVAL_MS;
+        }
+        session.quickReads -= 1;
+        return FILM_SUBTITLES_QUICK_INTERVAL_MS;
     }
 
     private failed(session: FilmSession, error: unknown): void {
