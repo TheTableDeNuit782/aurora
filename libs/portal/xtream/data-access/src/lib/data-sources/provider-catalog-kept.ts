@@ -1,15 +1,17 @@
 import { DestroyRef } from '@angular/core';
+import { createBrowserUserDataStorage } from '@iptvnator/services';
+import { forgetPhoneSourcePins } from '@iptvnator/services/phone-source-pins';
+import { forgetPhoneCategories } from '@iptvnator/services/xtream-phone-categories';
 import {
     heavyWaits,
     type AuroraCatalogType,
     type XtreamCategory,
 } from '@iptvnator/shared/interfaces';
-import type {
-    CategoryType,
-    XtreamCredentials,
-} from '../services/xtream-api.service';
+import type { XtreamCredentials } from '../services/xtream-api.service';
 import {
     asHead,
+    categoryTypeOf,
+    credentialsOf,
     keyOf,
     PROVIDER_LISTS_DAY_MS,
     ROWS_PER_PART,
@@ -23,6 +25,7 @@ import {
     providerRecentKey,
 } from './provider-recent';
 import { refuseShorter } from './provider-catalog-shorter';
+import { forgetHeardTitles } from './provider-heard-rows';
 import type { XtreamCachedContentItem } from './pwa-cached-content';
 import {
     PWA_CATALOG_OBJECT_STORE,
@@ -35,7 +38,6 @@ import type { PwaXtreamDataSource } from './pwa-xtream-data-source';
 import {
     XTREAM_CONTENT_TYPES,
     type XtreamContentItem,
-    type XtreamPlaylistData,
 } from './xtream-data-source.interface';
 
 export { asHead, keyOf, sourceOf } from './provider-catalog-head';
@@ -81,18 +83,6 @@ type TakeKeptRows = (
     rows: XtreamContentItem[],
     categories: readonly XtreamCategory[]
 ) => void;
-
-const categoryTypeOf = (type: AuroraCatalogType): CategoryType =>
-    type === 'movie' ? 'vod' : type;
-
-export const credentialsOf = (
-    playlist: XtreamPlaylistData
-): XtreamCredentials => ({
-    serverUrl: playlist.serverUrl,
-    username: playlist.username,
-    password: playlist.password,
-    userAgent: playlist.userAgent?.trim() || undefined,
-});
 
 /** Each part is its own task. `null`: what was taken before is to drop. */
 function readKept(
@@ -453,12 +443,20 @@ export async function keepProviderLists(
     if (taken) follow(owner, store, { playlistId, type, savedAt: Date.now() });
 }
 
-/** An account that leaves takes its lists with it. */
+/**
+ * An account that leaves takes its lists with it, his categories (4.5) and the
+ * copies he pinned there (4.34), and the titles heard in it, by his PCs (4.7)
+ * and by this phone (4.8).
+ */
 export async function forgetProviderLists(
     owner: ProviderListsOwner,
     store: PwaCatalogStore,
     playlistId: string
 ): Promise<void> {
+    const storage = createBrowserUserDataStorage();
+    forgetPhoneCategories(storage, playlistId);
+    forgetPhoneSourcePins(storage, playlistId);
+    forgetHeardTitles(playlistId);
     const following = followings.get(owner);
     const database = await store.open?.();
     if (!database) return;
