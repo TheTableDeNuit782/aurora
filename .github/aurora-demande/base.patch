@@ -1,133 +1,142 @@
-diff --git a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-index 3603ab66..6a3356c2 100644
---- a/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-+++ b/apps/electron-backend/src/app/workers/phone/phone-worker.spec.ts
-@@ -9,11 +9,9 @@ import {
-     initDatabase,
-     SCHEMA_GENERATION,
- } from '@iptvnator/shared/database';
--import {
--    databaseChannel,
--    PHONE_DATABASE_REQUESTS,
--    type PhoneDatabaseMessage,
--    type PhoneDatabaseQuestion,
-+import type {
-+    PhoneDatabaseMessage,
-+    PhoneDatabaseQuestion,
- } from '@iptvnator/shared/interfaces';
- import { buildPhoneWorker } from '../../../../build-phone-worker';
+diff --git a/libs/services/src/lib/phone-database.spec.ts b/libs/services/src/lib/phone-database.spec.ts
+index 3f50f8c7..dd551006 100644
+--- a/libs/services/src/lib/phone-database.spec.ts
++++ b/libs/services/src/lib/phone-database.spec.ts
+@@ -1,4 +1,3 @@
+-import { execFileSync } from 'node:child_process';
  import type {
-@@ -116,16 +114,8 @@ describe("the phone's database worker", () => {
-         expect((result as { movie: number }).movie).toBeLessThan(4000);
- 
-         // What only the PC has is refused, never left without an answer.
--        const pcOnly = [
--            'DB_RECOVER_LEGACY_PLAYLISTS',
--            'DB_SEARCH_PROGRAMMES',
--            'XTREAM_UPDATE_CATALOG',
--        ];
--        for (const channel of [...pcOnly, 'DB_NOT_ONE'])
-+        for (const channel of ['DB_RECOVER_LEGACY_PLAYLISTS', 'DB_NOT_ONE'])
-             expect(await page.ask(channel)).toMatchObject({ success: false });
--        // The page is offered all the rest.
--        const offered = PHONE_DATABASE_REQUESTS.map(databaseChannel);
--        expect([...offered, ...pcOnly].sort()).toEqual(pc.channels.sort());
- 
-         const made = new Database(getDatabasePath(), { readonly: true });
-         try {
-@@ -366,8 +356,7 @@ async function pcApp() {
-             answered,
-             refused
-         );
--    const channels = [...handlers.keys()];
--    return { ask, told, channels, close: closeWorkerDatabase };
-+    return { ask, told, close: closeWorkerDatabase };
- }
- 
- /** PhoneBase.java's part: one statement asked, one answer, all in JSON. */
-diff --git a/libs/shared/interfaces/src/lib/phone-database.ts b/libs/shared/interfaces/src/lib/phone-database.ts
-index 63312de9..a5bbbadf 100644
---- a/libs/shared/interfaces/src/lib/phone-database.ts
-+++ b/libs/shared/interfaces/src/lib/phone-database.ts
-@@ -1,7 +1,4 @@
--import type {
--    ElectronBridgeApi,
--    ElectronBridgeDbOperationEvent,
--} from './electron-api.interface';
-+import type { ElectronBridgeDbOperationEvent } from './electron-api.interface';
- 
- /**
-  * What the page of the phone's app says to the worker of its database (4.12,
-@@ -30,72 +27,3 @@ export type PhoneDatabaseMessage =
- export function databaseChannel(method: string): string {
-     return method.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase();
- }
+     ElectronBridgeDbOperationEvent,
+     PhoneDatabaseMessage,
+@@ -87,132 +86,4 @@ describe('the database of the phone, for its page', () => {
+         started[1].onerror?.({});
+         await expect(next).rejects.toThrow('The database did not start');
+     });
 -
--/**
-- * All that this worker answers: what the PC's handlers in it do, but a repair
-- * of the PC app's past, and the programmes, kept in another file there
-- * (`phone-worker.spec.ts` holds the list to them).
-- */
--export const PHONE_DATABASE_REQUESTS = [
--    'dbAddFavorite',
--    'dbAddRecentItem',
--    'dbCancelOperation',
--    'dbCheckXtreamCatalogConnection',
--    'dbClearPlaybackPosition',
--    'dbClearPlaybackPositionsBatch',
--    'dbClearPlaylistRecentItems',
--    'dbClearRecentlyViewed',
--    'dbClearXtreamImportCache',
--    'dbCountContentByType',
--    'dbCreatePlaylist',
--    'dbDeleteAllPlaylists',
--    'dbDeletePlaylist',
--    'dbDeleteXtreamContent',
--    'dbGetAllCategories',
--    'dbGetAllGlobalFavorites',
--    'dbGetAllPlaybackPositions',
--    'dbGetAppPlaylist',
--    'dbGetAppPlaylistFavoriteChannels',
--    'dbGetAppPlaylistMetas',
--    'dbGetAppPlaylists',
--    'dbGetAppState',
--    'dbGetCategories',
--    'dbGetContent',
--    'dbGetContentByXtreamId',
--    'dbGetContentByXtreamIds',
--    'dbGetFavorites',
--    'dbGetFavoritesForBackup',
--    'dbGetGlobalRecentlyAdded',
--    'dbGetPlaybackPosition',
--    'dbGetPlaylist',
--    'dbGetRecentItems',
--    'dbGetRecentPlaybackPositions',
--    'dbGetRecentlyViewed',
--    'dbGetSeriesPlaybackPositions',
--    'dbGetXtreamDetailAnswers',
--    'dbHasCategories',
--    'dbHasContent',
--    'dbIsFavorite',
--    'dbKeepXtreamDetailAnswer',
--    'dbMigrateAppPlaylists',
--    'dbRemoveFavorite',
--    'dbRemoveRecentItem',
--    'dbRemoveRecentItemsBatch',
--    'dbReorderGlobalFavorites',
--    'dbReplaceAllPlaybackPositions',
--    'dbRestoreXtreamFavorites',
--    'dbRestoreXtreamUserData',
--    'dbSaveCategories',
--    'dbSaveContent',
--    'dbSavePlaybackPosition',
--    'dbSavePlaybackPositionsBatch',
--    'dbSearchContent',
--    'dbSetAppState',
--    'dbSetContentMetadataIfMissing',
--    'dbSetPlaylistServerTimezone',
--    'dbTitlesToldApartByCountry',
--    'dbUpdateCategoryVisibility',
--    'dbUpdatePlaylist',
--    'dbUpsertAppPlaylist',
--    'dbUpsertAppPlaylists',
--] as const satisfies readonly (keyof ElectronBridgeApi)[];
+-    /**
+-     * What only a browser says: the policy of the page lets the worker start,
+-     * a file that does not come is told, and « stop » is heard between two
+-     * batches while the worker waits for each of its statements.
+-     */
+-    it('writes, finds and stops in a real browser', () => {
+-        const told = execFileSync(
+-            process.execPath,
+-            ['--input-type=module', '-e', IN_A_BROWSER],
+-            { cwd: process.cwd(), encoding: 'utf8', timeout: 60_000 }
+-        );
+-        const { kept, ...rest } = JSON.parse(told);
+-        expect(rest).toEqual({
+-            missing: 'The database did not start',
+-            found: ['Été 1', 'Été 2', 'Été 3'],
+-            end: 'AbortError',
+-            lastStep: 'cancelled',
+-            after: 'été ✓',
+-            leftOpen: false,
+-        });
+-        expect(kept).toBeLessThan(20_000);
+-    }, 65_000);
+ });
+-
+-/** A page under the real one's policy, its worker, and PhoneBase.java's part. */
+-const IN_A_BROWSER = `
+-    import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+-    import { createServer } from 'node:http';
+-    import { tmpdir } from 'node:os';
+-    import { join } from 'node:path';
+-    import { DatabaseSync } from 'node:sqlite';
+-    import { chromium } from '@playwright/test';
+-    import { build } from 'esbuild';
+-    import phoneWorker from './apps/electron-backend/build-phone-worker.js';
+-
+-    const directory = mkdtempSync(join(tmpdir(), 'aurora-phone-page-'));
+-    const outfile = join(directory, 'phone-base.worker.js');
+-    await phoneWorker.buildPhoneWorker(outfile);
+-    const worker = readFileSync(outfile, 'utf8');
+-    rmSync(directory, { recursive: true, force: true });
+-    const { outputFiles } = await build({
+-        stdin: {
+-            contents: "import { openPhoneDatabase } from './phone-database'; globalThis.phoneBase = openPhoneDatabase();",
+-            resolveDir: 'libs/services/src/lib',
+-        },
+-        bundle: true,
+-        write: false,
+-        tsconfig: 'tsconfig.base.json',
+-    });
+-
+-    const base = new DatabaseSync(':memory:');
+-    const run = ({ s, p }) => {
+-        const statement = base.prepare(s);
+-        const values = p.map((value) => Number.isSafeInteger(value) ? BigInt(value) : value);
+-        const c = statement.columns().map(({ name }) => name);
+-        if (c.length > 0) {
+-            statement.setReturnArrays(true);
+-            return { c, r: statement.all(...values), n: 0, i: 0 };
+-        }
+-        const { changes, lastInsertRowid } = statement.run(...values);
+-        return { c, r: [], n: changes, i: lastInsertRowid };
+-    };
+-    const [policy] = readFileSync('apps/web/src/index.html', 'utf8').match(/<meta[^>]*Content-Security-Policy[^>]*>/);
+-    const files = new Map([
+-        ['/', '<!doctype html>' + policy + '<script src="/page.js"></script>'],
+-        ['/page.js', outputFiles[0].text],
+-    ]);
+-    const server = createServer(async (request, response) => {
+-        if (request.url === '/api/base') {
+-            request.setEncoding('utf8');
+-            let asked = '';
+-            for await (const part of request) asked += part;
+-            try {
+-                response.end(JSON.stringify(run(JSON.parse(asked))));
+-            } catch ({ message }) {
+-                response.writeHead(500).end(JSON.stringify({ message }));
+-            }
+-            return;
+-        }
+-        const file = files.get(request.url);
+-        const type = request.url === '/' ? 'text/html' : 'text/javascript';
+-        response.writeHead(file ? 200 : 404, { 'content-type': type + '; charset=utf-8' }).end(file);
+-    });
+-    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+-
+-    const films = (count, from) => Array.from({ length: count }, (_, at) => ({
+-        name: 'Été ' + (from + at), stream_id: from + at, category_id: '1', stream_icon: '',
+-        rating: '5', added: String(1700000000 + at), container_extension: 'mkv',
+-    }));
+-    const browser = await chromium.launch({ headless: true });
+-    try {
+-        const page = await browser.newPage();
+-        await page.goto('http://127.0.0.1:' + server.address().port);
+-        const missing = await page.evaluate(() => phoneBase.dbGetAppState('any').catch(({ message }) => message));
+-        files.set('/phone-base.worker.js', worker);
+-        const found = await page.evaluate(async (films) => {
+-            for (const id of ['a', 'b']) {
+-                await phoneBase.dbCreatePlaylist({
+-                    id, name: 'Synthetic', serverUrl: 'http://' + id + '.example',
+-                    username: 'synthetic', password: 'synthetic', type: 'xtream',
+-                });
+-                await phoneBase.dbSaveCategories(id, [{ category_name: 'Films', category_id: '1' }], 'movies');
+-            }
+-            await phoneBase.dbSaveContent('a', films, 'movie');
+-            const rows = await phoneBase.dbSearchContent('a', 'ete', ['movie']);
+-            return rows.map(({ title }) => title).sort();
+-        }, films(3, 1));
+-        const stopped = await page.evaluate(async (films) => {
+-            const steps = [];
+-            phoneBase.onDbOperationEvent(({ status }) => {
+-                if (steps.push(status) === 1) void phoneBase.dbCancelOperation('long');
+-            });
+-            const end = await phoneBase.dbSaveContent('b', films, 'movie', 'long')
+-                .then(() => 'went on to its end', ({ name }) => name);
+-            await phoneBase.dbSetAppState('after', 'été ✓');
+-            return {
+-                end,
+-                lastStep: steps.at(-1),
+-                after: await phoneBase.dbGetAppState('after'),
+-                kept: (await phoneBase.dbCountContentByType('b')).movie,
+-            };
+-        }, films(20000, 1));
+-        process.stdout.write(JSON.stringify({ missing, found, ...stopped, leftOpen: base.isTransaction }));
+-    } finally {
+-        await browser.close();
+-        server.close();
+-    }
+-`;
