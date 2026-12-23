@@ -1,6 +1,7 @@
 import {
     Component,
     CUSTOM_ELEMENTS_SCHEMA,
+    type ExistingProvider,
     input,
     output,
 } from '@angular/core';
@@ -11,10 +12,8 @@ import { provideTranslateService, TranslatePipe } from '@ngx-translate/core';
 import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
 import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
 import type { GridListItem } from '@iptvnator/portal/shared/ui';
-import {
-    PORTAL_SHEET_PREFETCH,
-    type WorkspaceBackTarget,
-} from '@iptvnator/portal/shared/util';
+import type { WorkspaceBackTarget } from '@iptvnator/portal/shared/util';
+import { provideWorkspaceSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
 import {
     DatabaseService,
     XTREAM_NEW_TITLES_LIST_KEY,
@@ -107,8 +106,13 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
         getContentByXtreamId = jest.fn(
             async (xtreamId: number) => rows[xtreamId] ?? null
         );
+        prefetch = jest.fn();
+        // The page keeps its own provider: only the service behind it is fake.
+        const { useExisting } =
+            provideWorkspaceSheetPrefetch() as ExistingProvider;
         TestBed.configureTestingModule({
             providers: [
+                { provide: useExisting, useValue: { prefetch } },
                 provideTranslateService(),
                 provideMockStore({
                     selectors: [
@@ -141,10 +145,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
                 // « Français seul » off unless a test says otherwise (C372).
                 { provide: XtreamNewTitlesLanguage, useValue: { rule } },
             ],
-        });
-        prefetch = jest.fn();
-        TestBed.overrideProvider(PORTAL_SHEET_PREFETCH, {
-            useValue: { prefetch },
         });
         TestBed.overrideComponent(XtreamNewTitlesPageComponent, {
             set: {
