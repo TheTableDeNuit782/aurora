@@ -3,7 +3,10 @@ import {
     type AuroraCatalogType,
     type XtreamCategory,
 } from '@iptvnator/shared/interfaces';
-import type { XtreamCredentials } from '../services/xtream-api.service';
+import type {
+    CategoryType,
+    XtreamCredentials,
+} from '../services/xtream-api.service';
 import type { XtreamPlaylistData } from './xtream-data-source.interface';
 
 /** Rows are kept in parts of so many (`provider-catalog-kept` says why). */
@@ -26,6 +29,9 @@ export interface KeptHead {
 
 export const keyOf = (playlistId: string, type: AuroraCatalogType): string =>
     `provider:${playlistId}:${type}`;
+
+export const categoryTypeOf = (type: AuroraCatalogType): CategoryType =>
+    type === 'movie' ? 'vod' : type;
 
 export const credentialsOf = (
     playlist: XtreamPlaylistData
