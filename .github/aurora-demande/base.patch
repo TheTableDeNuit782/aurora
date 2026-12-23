@@ -1,0 +1,196 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-lecture-coupee.e2e.ts b/apps/electron-backend-e2e/src/aurora-lecture-coupee.e2e.ts
+index b2b2d03f..22f21db6 100644
+--- a/apps/electron-backend-e2e/src/aurora-lecture-coupee.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-lecture-coupee.e2e.ts
+@@ -350,7 +350,7 @@ test.describe('Aurora: a film its provider no longer sends (3R-DIAG-CONTENEUR-PA
+ 
+             // The place given back: the film again, by itself.
+             shared.account.taken = 0;
+-            await expect(banner).toHaveCount(0, { timeout: 45_000 });
++            await expect(banner).toHaveCount(0, { timeout: 30_000 });
+             await expect.poll(second, { timeout: 30_000 }).toBeGreaterThan(0);
+             // read once: waiting would let a film started over get there
+             expect(await second()).toBeGreaterThan(stoppedAt - 2);
+diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+index c831a1b6..8339b46e 100644
+--- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+@@ -477,7 +477,7 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+                 });
+                 await expect(panneau).toContainText('Compte plein');
+                 await expect(panneau).toContainText(
+-                    'Plus de place libre sur ton compte pour l’instant'
++                    'Ce compte est déjà utilisé sur un autre appareil'
+                 );
+                 await expect(panneau).toContainText('Réessayer');
+                 await expect(reconnexion).toHaveCount(0);
+@@ -545,7 +545,7 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+             expect(fournisseur.demandes()).toBe(demandes);
+ 
+             compte.prises = 0;
+-            await expect(panneau).toHaveCount(0, { timeout: 45_000 });
++            await expect(panneau).toHaveCount(0, { timeout: 25_000 });
+             await expect.poll(seconde, { timeout: 15_000 }).toBeGreaterThan(0);
+             // read once: attendre laisserait un film reparti du début y arriver
+             expect(await seconde()).toBeGreaterThan(9);
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 5f6962d7..e6cb12be 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -868,8 +868,8 @@
+         },
+         "ACCOUNT_FULL": {
+             "TITLE": "Account full",
+-            "HEADLINE": "No free place on your account for now",
+-            "DESCRIPTION": "Your playback was cut off: somebody is watching elsewhere with this account, or your provider has not given your place back yet. So as not to cut anybody off, the app waits: it goes on by itself if a place is free within 6 minutes.",
++            "HEADLINE": "This account is already in use on another device",
++            "DESCRIPTION": "Your playback was cut off: somebody is watching elsewhere with this account, or your provider has not given your place back yet. The app restarted nothing, so as not to cut anybody off.",
+             "RETRY_HINT": "Resumes at the same second, but may cut the other person off"
+         },
+         "CUT_RESTART": {
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 18861a4a..d8d28d0a 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -868,8 +868,8 @@
+         },
+         "ACCOUNT_FULL": {
+             "TITLE": "Compte plein",
+-            "HEADLINE": "Plus de place libre sur ton compte pour l’instant",
+-            "DESCRIPTION": "Ta lecture s’est coupée : quelqu’un regarde ailleurs avec ce compte, ou ton fournisseur n’a pas encore rendu ta place. Pour ne couper personne, l’app attend : elle reprend seule si une place se libère dans les 6 minutes.",
++            "HEADLINE": "Ce compte est déjà utilisé sur un autre appareil",
++            "DESCRIPTION": "Ta lecture s’est coupée : quelqu’un regarde ailleurs avec ce compte, ou ton fournisseur n’a pas encore rendu ta place. L’app n’a rien relancé, pour ne couper personne.",
+             "RETRY_HINT": "Reprend à la même seconde, mais peut couper l’autre personne"
+         },
+         "CUT_RESTART": {
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-cut-restart.ts b/libs/ui/playback/src/lib/web-player-view/web-player-cut-restart.ts
+index 1c2496e6..f86e73b4 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-cut-restart.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-cut-restart.ts
+@@ -34,18 +34,13 @@ export const CUT_RESTART_SETTLED_MS = 30_000;
+ 
+ /**
+  * « Compte plein » is on screen: the place is asked again this often, this
+- * many times — six minutes in all, as for a channel (idea 46). Zapping cannot
+- * fool it: the provider counts a stream somebody stopped 305 to 307 s more
+- * (`RELEASED_STREAM_GRACE_MS`), so a free place means nobody watched for five
+- * minutes.
+- *
+- * 3R-COMPTE-PLEIN-DIT-DE-NOUS-MEMES-F1: one minute was never enough. A film
+- * its server closed, nobody else on the account, was still counted 302 s
+- * later (measured on 23 Dec 2026 at 04:20): the place the film waits for may
+- * be its own.
++ * many times. One minute, not more: a film must not start by itself in a room
++ * he left. Zapping cannot fool it: the provider counts a stream somebody
++ * stopped 305 to 307 s more (`RELEASED_STREAM_GRACE_MS`), so a free place
++ * means nobody watched for five minutes.
+  */
+-export const PLACE_ASKED_AGAIN_MS = 30_000;
+-export const PLACE_ASKED_AGAIN_TIMES = 12;
++export const PLACE_ASKED_AGAIN_MS = 10_000;
++export const PLACE_ASKED_AGAIN_TIMES = 6;
+ 
+ /**
+  * {@link WebPlayerCutRestart.mayGoOn}: an account that does not answer is
+@@ -405,17 +400,13 @@ export class WebPlayerCutRestart {
+         if (!this.wait(issue)) this.stopTrying(issue, 'failed');
+     }
+ 
+-    /**
+-     * « Compte plein » is up: the place asked again. Not while the app is
+-     * hidden, or a phone's screen off: no film starts by itself in his pocket.
+-     */
++    /** « Compte plein » is up: the place asked again, for a minute. */
+     private watchPlace(issue: PlaybackDiagnostic, left: number): void {
+         if (left <= 0) return;
+         this.later(PLACE_ASKED_AGAIN_MS, async (ticket) => {
+-            const place =
+-                this.deps.offline() || document.visibilityState === 'hidden'
+-                    ? 'unreachable'
+-                    : await this.askPlace();
++            const place = this.deps.offline()
++                ? 'unreachable'
++                : await this.askPlace();
+             if (ticket !== this.ticket) return;
+             if (place !== 'free') return this.watchPlace(issue, left - 1);
+             this.place = place;
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.cut-restart.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.cut-restart.spec.ts
+index 406cae1d..a30374a6 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.cut-restart.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.cut-restart.spec.ts
+@@ -184,7 +184,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
+ 
+         // The place is free again: the panel goes, the film comes.
+         place = 'free';
+-        await after(30_000);
++        await after(10_000);
+         expect(restartCut).toHaveBeenCalledTimes(1);
+         expect(shown()).toEqual({ round: true, panel: false });
+         expect(player()).toBe(same);
+@@ -317,33 +317,23 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
+         await after(0);
+         expect(component.reloadToken()).toBe(0);
+ 
+-        // The place is free again: the film goes on by itself — never in his
+-        // pocket, the phone's screen off.
+-        await after(30_000);
++        // The place is free again: the film goes on by itself.
++        await after(10_000);
+         expect(component.reloadToken()).toBe(0);
+         place = 'free';
+-        const screen = jest
+-            .spyOn(document, 'visibilityState', 'get')
+-            .mockReturnValue('hidden');
+-        await after(30_000);
+-        expect(component.reloadToken()).toBe(0);
+-        screen.mockRestore();
+-        await after(30_000);
++        await after(10_000);
+         expect(component.reloadToken()).toBe(1);
+         expect(component.effectiveStartTime()).toBe(2918);
+         expect(shown()).toEqual({ round: true, panel: false });
+     });
+ 
+-    // Its own place is still counted 302 s after the server closed it.
+-    it('asks six minutes, longer than its own place is counted; « Réessayer » stays his', async () => {
++    it('stops asking after a minute; « Réessayer » stays his', async () => {
+         place = 'full';
+         plays(2918);
+         cut();
+         await after(1_000);
+-        for (let asked = 0; asked < 11; asked++) await after(30_000);
+-        expect(ask).toHaveBeenCalledTimes(1 + 11);
+-        for (let asked = 0; asked < 3; asked++) await after(30_000);
+-        expect(ask).toHaveBeenCalledTimes(1 + 12);
++        for (let asked = 0; asked < 8; asked++) await after(10_000);
++        expect(ask).toHaveBeenCalledTimes(1 + 6);
+ 
+         place = 'free';
+         await after(120_000);
+@@ -484,7 +474,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
+             expect(component.reloadToken()).toBe(0);
+             // He wants it playing now: the place free, it starts by itself.
+             place = 'free';
+-            await after(30_000);
++            await after(10_000);
+             expect(component.reloadToken()).toBe(1);
+         });
+ 
+@@ -594,7 +584,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
+             // A key of his headphones, under the panel.
+             expect(wants(go)).toBe(false);
+             place = 'free';
+-            await after(30_000);
++            await after(10_000);
+             expect(component.reloadToken()).toBe(1);
+             expect(component.effectiveStartTime()).toBe(2918);
+ 
+@@ -759,7 +749,7 @@ describe('WebPlayerViewComponent: a film cut while it plays (C647 B)', () => {
+ 
+             // The place is free: started again, its first request unasked.
+             place = 'free';
+-            await after(30_000);
++            await after(10_000);
+             expect(component.reloadToken()).toBe(1);
+             expect(ask).toHaveBeenCalledTimes(2);
+             expect(await redemand(FILM)).toBe(true);
