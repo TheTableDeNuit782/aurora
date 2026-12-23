@@ -236,8 +236,18 @@ async function abime(page: Page): Promise<string[]> {
             };
             const { vue, coupe, calque } = tenir(e, zone);
             if (coupe) dit.add(`${quoi} : ${coupe}`);
-            if (vue.d - vue.g > 1 && vue.b - vue.h > 1)
-                textes.push({ e, texte: quoi, vue, calque });
+            // Ligne par ligne : le bloc d'un texte qui passe à la ligne couvre
+            // aussi ce qui le précède et ce qui le suit.
+            for (const ligne of portee.getClientRects()) {
+                const bout = {
+                    g: Math.max(vue.g, ligne.left),
+                    d: Math.min(vue.d, ligne.right),
+                    h: Math.max(vue.h, ligne.top + lettre * 0.25),
+                    b: Math.min(vue.b, ligne.bottom - lettre * 0.1),
+                };
+                if (bout.d - bout.g > 1 && bout.b - bout.h > 1)
+                    textes.push({ e, texte: quoi, vue: bout, calque });
+            }
         }
         textes.forEach((un, rang) => {
             for (const deux of textes.slice(rang + 1)) {
@@ -264,6 +274,20 @@ async function abime(page: Page): Promise<string[]> {
             if (coupe)
                 dit.add(
                     `le bouton ${e.getAttribute('data-test-id') ?? nom(e)} : ${coupe}`
+                );
+        }
+        // Le mot d'aide d'un champ vide : sa copie, large comme ses mots.
+        for (const e of document.querySelectorAll('input')) {
+            if (e.value || !e.placeholder || !visible(e)) continue;
+            const copie = e.cloneNode() as HTMLInputElement;
+            copie.style.cssText =
+                'position:absolute;visibility:hidden;width:auto;min-width:0;max-width:none;field-sizing:content';
+            e.after(copie);
+            const manque = copie.offsetWidth - e.offsetWidth;
+            copie.remove();
+            if (manque > 1)
+                dit.add(
+                    `« ${e.placeholder} », ${nom(e)} : un mot d'aide coupé, de ${manque} points`
                 );
         }
         return [...dit];

@@ -9,11 +9,10 @@ import { firstValueFrom } from 'rxjs';
 import {
     PROVIDER_LISTS_DAY_MS,
     credentialsOf,
-    onMobileData,
     sourceOf,
-    untouched,
     type ProviderListsOwner,
 } from './provider-catalog-kept';
+import { onMobileData, untouched } from './provider-catalog-quiet';
 import {
     PROVIDER_RECENT_TYPES,
     keepProviderRecent,

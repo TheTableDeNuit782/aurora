@@ -12,11 +12,11 @@ import {
 import { NEVER, of, throwError } from 'rxjs';
 import {
     PROVIDER_LISTS_DAY_MS,
-    UNTOUCHED_MS,
     credentialsOf,
     forgetProviderLists,
     keepProviderLists,
 } from './provider-catalog-kept';
+import { UNTOUCHED_MS } from './provider-catalog-quiet';
 import { newestProviderRows } from './provider-recent';
 import type { PwaCatalogStore } from './pwa-catalog-cache';
 import {
