@@ -184,6 +184,15 @@ test.describe('@telephone Comptes, téléphone tenu debout', () => {
                 expect(Math.round((await boite(continuer)).height)).toBe(50);
                 await sansDebordement(page, largeur);
             }
+            // La phrase est grise comme « 1 étape sur 3 », pas blanche.
+            const [phrase, etapes] = await Promise.all(
+                ['phrase', 'where'].map((nom) =>
+                    ecran
+                        .locator(`.aurora-loading__${nom}`)
+                        .evaluate((e) => getComputedStyle(e).color)
+                )
+            );
+            expect(phrase).toBe(etapes);
             await page.screenshot({
                 path: info.outputPath('tel-chargement-compte.png'),
             });
