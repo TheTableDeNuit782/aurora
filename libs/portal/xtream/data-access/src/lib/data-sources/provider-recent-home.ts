@@ -7,9 +7,9 @@ import {
     type AuroraRecentRow,
 } from '@iptvnator/shared/interfaces';
 import { firstValueFrom } from 'rxjs';
+import { credentialsOf } from './provider-catalog-head';
 import {
     PROVIDER_LISTS_DAY_MS,
-    credentialsOf,
     sourceOf,
     type ProviderListsOwner,
 } from './provider-catalog-kept';
