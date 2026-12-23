@@ -12,7 +12,7 @@ export const PHONE_RETURN_ASK_AGAIN_MS = 2_000;
 export const PHONE_RETURN_ASKS_MORE = 3;
 
 /** Paused by a call for longer, a channel comes back at its present (4.24). */
-export const PHONE_CALL_KEEPS_MS = 0;
+export const PHONE_CALL_KEEPS_MS = 600_000;
 
 /**
  * Android takes the sound for its ringtone, then says that the phone rings: the
