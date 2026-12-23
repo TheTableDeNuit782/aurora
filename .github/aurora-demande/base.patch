@@ -1,0 +1,313 @@
+diff --git a/tools/aurora-speed/pass.sh b/tools/aurora-speed/pass.sh
+index f8a2b8db..4fe0674d 100644
+--- a/tools/aurora-speed/pass.sh
++++ b/tools/aurora-speed/pass.sh
+@@ -4,8 +4,6 @@
+ # SPEED_PROBE: another probe of this folder in measure.cjs's place (window 1, 22 Dec 2026: the gestures); same arguments, same passage-N.json.
+ # SPEED_PROVIDER_PORT: the copy of the profile is plugged on a provider of this PC, at that port, before the exe opens (window 5, 22 Dec 2026:
+ # the player's gestures play a film; Hugo's provider has one place, it stays his). Refused: exit 4, nothing opens.
+-# SPEED_BEFORE_EXE: a script of this folder, given the pass's copy of the profile just before the exe opens (window 4, 22 Dec 2026: the downloads go
+-# into that copy). Refused: exit 4, nothing opens.
+ # Needs, in the main folder (main-folder.sh: AURORA_MAIN, else the folder whose .git this copy shares): `.aurora/profil-copie` (a copy
+ # of the profile, brought back into `.aurora/profil-mesure-speed-<window>` for every pass — never %APPDATA%\aurora nor the profile of
+ # the exe Hugo uses) and `notes/mesures-hooks/bureau-cache.ps1` (the hidden desktop: nothing comes to the front). Sound muted, port 9342 (f1), 9344 (f4), 9345 (f5).
+@@ -34,9 +32,6 @@ MAIN=$(aurora_main_folder "$ROOT")
+ # Each window its own profile, desktop and port (SPEED_WINDOW=f4 or f5 in theirs): never the same files.
+ WIN=${SPEED_WINDOW:-$(basename "$ROOT" | sed -n 's/^nouvelle-aurora-//p')}
+ WIN=${WIN:-main}
+-# Told to the probe too: it refuses a copy plugged on Hugo's online backup, and must look at this pass's copy (window 8, 23 Dec 2026: launched
+-# without it — the replay after an exe — the probes looked at window 2's copy, whatever the pass had opened).
+-export SPEED_WINDOW=$WIN
+ case "$WIN" in f4) PORT=9344 ;; f5) PORT=9345 ;; f1) PORT=9342 ;; *) PORT=9340 ;; esac
+ PROFIL=$MAIN/.aurora/profil-mesure-speed-$WIN
+ ANCIEN=${PASS_ANCIEN:-0}
+@@ -85,9 +80,6 @@ if [ -n "${SPEED_PROVIDER_PORT:-}" ]; then
+     LOCAL="set IPTVNATOR_ALLOW_PRIVATE_NETWORK_URLS=1&& "
+ fi
+ PW=$(cygpath -w "$PROFIL")
+-if [ -n "${SPEED_BEFORE_EXE:-}" ]; then
+-    node "$HERE/$SPEED_BEFORE_EXE" "$PROFIL" || exit 4
+-fi
+ EW=$(cygpath -w "$E")
+ (
+     powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
+diff --git a/tools/aurora-speed/pass.test.cjs b/tools/aurora-speed/pass.test.cjs
+index 4e4f55e5..cc31b635 100644
+--- a/tools/aurora-speed/pass.test.cjs
++++ b/tools/aurora-speed/pass.test.cjs
+@@ -97,12 +97,6 @@ function setup() {
+         write(speed, f, fs.readFileSync(path.join(SPEED, f)));
+     write(speed, 'pass.sh', fs.readFileSync(PASS_SH));
+     write(speed, 'measure.cjs', MEASURE);
+-    write(
+-        speed,
+-        'avant-exe.cjs',
+-        `const la = require('node:fs').existsSync(process.argv[2] + '/config/config.json');
+-process.exit(la ? Number(process.env.STANDIN_AVANT || 0) : 3);`
+-    );
+     write(
+         speed,
+         'lecteur-brancher.cjs',
+@@ -246,19 +240,6 @@ test(
+             const refuse = s.pass(4, local);
+             assert.equal(refuse.code, 4, refuse.out);
+             assert.ok(!fs.existsSync(trace), refuse.out);
+-            // SPEED_BEFORE_EXE: run on the pass's copy before the exe; refused, nothing opens (4)
+-            fs.rmSync(trace, { force: true });
+-            const avantExe = {
+-                BUREAU_TRACE: trace,
+-                SPEED_BEFORE_EXE: 'avant-exe.cjs',
+-            };
+-            const pose = s.pass(5, avantExe);
+-            assert.equal(pose.code, 0, pose.out);
+-            assert.ok(fs.existsSync(trace), pose.out);
+-            fs.rmSync(trace);
+-            const nonPose = s.pass(6, { ...avantExe, STANDIN_AVANT: '4' });
+-            assert.equal(nonPose.code, 4, nonPose.out);
+-            assert.ok(!fs.existsSync(trace), nonPose.out);
+             // a dir that does not exist: nothing launched
+             const q = s.pass(2, {}, { exe: 'nulle-part', cwd: s.t });
+             assert.equal(q.code, 2, q.out);
+@@ -318,20 +299,6 @@ process.exit(Number(process.env.STANDIN_CODE || 0));`
+             assert.equal(p2.code, 3, p2.out);
+             assert.equal(s.pass(3).code, 0);
+             assert.deepEqual(passage(3).etapes, []);
+-            // The probe is told the pass's own copy of the profile, even when nobody named the window (the folder « copie » names none)
+-            write(
+-                s.t,
+-                'copie/tools/aurora-speed/profil.cjs',
+-                `const fs = require('node:fs');
+-fs.writeFileSync(process.argv[3], JSON.stringify(process.env.SPEED_WINDOW ?? null));
+-process.exit(fs.existsSync(process.env.AURORA_MAIN + '/.aurora/profil-mesure-speed-' + process.env.SPEED_WINDOW) ? 0 : 1);`
+-            );
+-            const p4 = s.pass(4, {
+-                SPEED_PROBE: 'profil.cjs',
+-                SPEED_WINDOW: '',
+-            });
+-            assert.equal(p4.code, 0, p4.out);
+-            assert.equal(passage(4), 'main');
+             const lignes = fs
+                 .readFileSync(PASS_SH, 'utf8')
+                 .split('\n')
+diff --git a/tools/aurora-speed/run-speed-locks.sh b/tools/aurora-speed/run-speed-locks.sh
+index fd80d75c..97a7d523 100644
+--- a/tools/aurora-speed/run-speed-locks.sh
++++ b/tools/aurora-speed/run-speed-locks.sh
+@@ -11,7 +11,7 @@
+ # (refresh-speed.sh, window 5's R5-mesure, 30 Nov), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
+ # Nouveautés at its end). One heavy command at a time.
+ # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
+-# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, direct, chaine, noms; a part not asked for counts as held. Without it: all of them, as before.
++# ecrans, series, son, lecteur, liste, import, fond, actualiser, guide, gestes, direct, chaine, noms; a part not asked for counts as held. Without it: all of them, as before.
+ # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
+ # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
+ # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
+@@ -21,7 +21,7 @@
+ # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
+ # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
+ set -u
+-ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,direct,chaine,noms
++ALL_PARTS=ecrans,series,son,lecteur,liste,import,fond,actualiser,guide,gestes,direct,chaine,noms
+ PARTS=$ALL_PARTS
+ case "${1:-}" in
+     --parties=*)
+@@ -47,7 +47,7 @@ OUT=$MAIN/.aurora/speed-locks/$(date +%Y%m%d-%H%M)-${2:-exe}
+ mkdir -p "$OUT"
+ echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
+ failed=0
+-code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0
++code=0 premiere=0 son=0 lecteur=0 liste=0 import=0 fond=0 actualiser=0 guide=0 gestes=0 direct=0 chaine=0 noms=0
+ if wanted ecrans; then
+     for n in 1 2 3; do
+         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
+@@ -84,35 +84,6 @@ elif wanted lecteur; then
+         tee "$OUT/lecteur.txt"
+     lecteur=${PIPESTATUS[0]}
+ fi
+-# The app's frame, « Mauvaise fiche ? » and a big M3U source (window 6's 5-DEUX-VERROUS-CONTROLE-F1, 23 Dec 2026): a tab, the hero's arrows, a
+-# rail, a column, a filter, a wrong sheet corrected, 10 000 channels in 100 groups — from the gesture to what it changes on the screen, in the exe.
+-# The channels are written into the pass's copy before the exe opens, every address dead on this PC: nothing leaves for the provider.
+-# Judged on cadre-ceilings-f6.json (no ceilings-*.json glob takes it); until it is here the part says so and measures nothing.
+-if wanted cadre && [ ! -f "$HERE/cadre-ceilings-f6.json" ]; then
+-    echo "partie cadre : pas encore de plafonds (cadre-ceilings-f6.json) — rien mesuré"
+-elif wanted cadre; then
+-    for n in 1 2 3; do
+-        SPEED_PROBE=gestures-f6/measure-suite-4.cjs SPEED_BEFORE_EXE=gestures-f6/semer.cjs bash "$HERE/pass.sh" $n "$OUT/cadre-normal" "$EXE" || failed=1
+-        SPEED_PROBE=gestures-f6/measure-suite-4.cjs SPEED_BEFORE_EXE=gestures-f6/semer.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/cadre-reduit" "$EXE" || failed=1
+-    done
+-    node "$HERE/check-speed-locks.mjs" "$OUT/cadre-normal" "$OUT/cadre-reduit" "$HERE/cadre-ceilings-f6.json" |
+-        tee "$OUT/cadre.txt"
+-    cadre=${PIPESTATUS[0]}
+-fi
+-# Searching Direct's column, the channel list in full screen, the TV guide with the arrows (window 6's 5-DEUX-VERROUS-CONTROLE-F1, 23 Dec 2026). A
+-# channel is chosen, its stream stopped before it leaves (direct-guide-flux.cjs), like the « direct » part.
+-# Judged on colonne-ceilings-f6.json (no ceilings-*.json glob takes it); until it is here the part says so and measures nothing.
+-if wanted colonne && [ ! -f "$HERE/colonne-ceilings-f6.json" ]; then
+-    echo "partie colonne : pas encore de plafonds (colonne-ceilings-f6.json) — rien mesuré"
+-elif wanted colonne; then
+-    for n in 1 2 3; do
+-        SPEED_PROBE=gestures-f6/measure-suite-5.cjs bash "$HERE/pass.sh" $n "$OUT/colonne-normal" "$EXE" || failed=1
+-        SPEED_PROBE=gestures-f6/measure-suite-5.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/colonne-reduit" "$EXE" || failed=1
+-    done
+-    node "$HERE/check-speed-locks.mjs" "$OUT/colonne-normal" "$OUT/colonne-reduit" "$HERE/colonne-ceilings-f6.json" |
+-        tee "$OUT/colonne.txt"
+-    colonne=${PIPESTATUS[0]}
+-fi
+ if wanted liste; then
+     bash "$HERE/live-list-speed.sh" "$OUT/liste" | tee "$OUT/liste.txt"
+     liste=${PIPESTATUS[0]}
+@@ -123,35 +94,6 @@ if wanted import; then
+     bash "$HERE/import-speed.sh" "$OUT/import" | tee "$OUT/import-verrou.txt"
+     import=${PIPESTATUS[0]}
+ fi
+-# Two gestures on an M3U source (window 8's 5-M3U-NUMERO-TOUT-DE-SUITE-F8, 23 Dec 2026): a channel started by its number, a film's link copied
+-# from the player — from the key to what it changes on the screen, in the exe. The source of the copy becomes a made-up list first
+-# (semer-m3u.cjs): every address is dead, nothing is asked of Hugo's provider. Judged on m3u-ceilings-f8.json; until it is here the part
+-# says so and measures nothing, like the gestures below.
+-if wanted m3u && [ ! -f "$HERE/m3u-ceilings-f8.json" ]; then
+-    echo "partie m3u : pas encore de plafonds (m3u-ceilings-f8.json) — rien mesuré"
+-elif wanted m3u; then
+-    for n in 1 2 3; do
+-        SPEED_BEFORE_EXE=semer-m3u.cjs SPEED_PROBE=measure-m3u.cjs bash "$HERE/pass.sh" $n "$OUT/m3u-normal" "$EXE" || failed=1
+-        SPEED_BEFORE_EXE=semer-m3u.cjs SPEED_PROBE=measure-m3u.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/m3u-reduit" "$EXE" || failed=1
+-    done
+-    node "$HERE/check-speed-locks.mjs" "$OUT/m3u-normal" "$OUT/m3u-reduit" "$HERE/m3u-ceilings-f8.json" |
+-        tee "$OUT/m3u.txt"
+-    m3u=${PIPESTATUS[0]}
+-fi
+-# The phone's gestures (window 8, 23 Dec 2026): this copy's built web app in the PC's browser at a phone's size, slowed down four times
+-# (telephone-gestes.sh) — no exe, no real account. Judged on telephone-ceilings-f8.json, its witness a loop that runs none of the app's code;
+-# until it is here the part says so and measures nothing, like the gestures below. A gesture that failed: 4, nothing judged.
+-if wanted telephone && [ ! -f "$HERE/telephone-ceilings-f8.json" ]; then
+-    echo "partie telephone : pas encore de plafonds (telephone-ceilings-f8.json) — rien mesuré"
+-elif wanted telephone; then
+-    bash "$HERE/telephone-gestes.sh" "$OUT" | tee "$OUT/telephone-mesure.txt"
+-    telephone=${PIPESTATUS[0]}
+-    if [ "$telephone" = 0 ]; then
+-        node "$HERE/check-speed-locks.mjs" "$OUT/telephone-normal" "$OUT/telephone-reduit" "$HERE/telephone-ceilings-f8.json" |
+-            tee "$OUT/telephone.txt"
+-        telephone=${PIPESTATUS[0]}
+-    fi
+-fi
+ # The series backdrop fill (window 4's C158 a, 27 Nov 2026): the database worker's longest block while it fills the backdrops
+ # once per account, the same way, judged on backdrop-fill-ceilings-f4.json. About 30 s more.
+ if wanted fond; then
+@@ -223,12 +165,8 @@ elif wanted noms; then
+ fi
+ [ "$code" = 0 ] && code=$son
+ [ "$code" = 0 ] && code=$lecteur
+-[ "$code" = 0 ] && code=$cadre
+-[ "$code" = 0 ] && code=$colonne
+ [ "$code" = 0 ] && code=$liste
+ [ "$code" = 0 ] && code=$import
+-[ "$code" = 0 ] && code=$m3u
+-[ "$code" = 0 ] && code=$telephone
+ [ "$code" = 0 ] && code=$fond
+ [ "$code" = 0 ] && code=$actualiser
+ [ "$code" = 0 ] && code=$guide
+diff --git a/tools/aurora-speed/run-speed-locks.test.cjs b/tools/aurora-speed/run-speed-locks.test.cjs
+index 5977b0ce..e62ad862 100644
+--- a/tools/aurora-speed/run-speed-locks.test.cjs
++++ b/tools/aurora-speed/run-speed-locks.test.cjs
+@@ -21,7 +21,6 @@ const BENCHES = {
+     'lecteur-passages.sh': 'passages-lecteur',
+     'chaine-passages.sh': 'passages-chaine',
+     'live-list-speed.sh': 'liste',
+-    'telephone-gestes.sh': 'telephone',
+     'import-speed.sh': 'import',
+     'backdrop-fill-speed.sh': 'fond',
+     'refresh-speed.sh': 'actualiser',
+@@ -82,9 +81,6 @@ function run(args, codes = {}, ceilings = CEILINGS) {
+             fs.writeFileSync(
+                 path.join(speed, file),
+                 `nom=${name}\n[ -n "\${MESURE_SERIES_D_ABORD:-}" ] && nom=$nom-series\n` +
+-                    `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = measure-m3u.cjssemer-m3u.cjs ] && nom=$nom-m3u-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+-                    `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-4.cjsgestures-f6/semer.cjs ] && nom=$nom-cadre-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+-                    `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-5.cjs ] && nom=$nom-colonne-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                     `[ "\${SPEED_PROBE:-}" = measure-gestes.cjs ] && nom=$nom-gestes\n` +
+                     `[ "\${SPEED_PROBE:-}" = measure-direct-guide.cjs ] && nom=$nom-direct\n` +
+                     `echo "$nom" >> "$TRACE"\nexit ${codes[name] || 0}\n`
+@@ -93,7 +89,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
+         fs.writeFileSync(
+             path.join(speed, 'check-speed-locks.mjs'),
+             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
+-                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p ? 'juge-series' : 'juge-ecrans';\n` +
++                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p ? 'juge-series' : 'juge-ecrans';\n` +
+                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
+                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
+         );
+@@ -172,74 +168,6 @@ test('a part without its ceilings says so, measures nothing and holds no other p
+     }
+ });
+ 
+-test("window 6's gestures: each part its own probe and its own ceilings; without them, nothing measured", () => {
+-    for (const part of ['cadre', 'colonne']) {
+-        const ceilings = [`${part}-ceilings-f6.json`];
+-        const r = run([`--parties=${part}`], {}, ceilings);
+-        const both = [
+-            `passage-${part}-0-${part}-normal`,
+-            `passage-${part}-1-${part}-reduit`,
+-        ];
+-        assert.deepEqual(
+-            r.ran,
+-            [...both, ...both, ...both, `juge-${part}`],
+-            r.out
+-        );
+-        assert.equal(r.code, 0);
+-        const fell = run(
+-            [`--parties=import,${part}`],
+-            { [`juge-${part}`]: 1 },
+-            ceilings
+-        );
+-        assert.equal(fell.code, 1);
+-        assert.equal(
+-            run([`--parties=${part}`], { passage: 4 }, ceilings).code,
+-            4
+-        );
+-        const mute = run([`--parties=import,${part}`], { import: 5 }, []);
+-        assert.deepEqual(mute.ran, ['import'], mute.out);
+-        assert.equal(mute.code, 5);
+-        assert.match(
+-            mute.out,
+-            new RegExp(`partie ${part} : pas encore de plafonds`)
+-        );
+-    }
+-});
+-
+-test('the M3U gestures: their own list, their own probe, their own ceilings; without them, nothing measured', () => {
+-    const ceilings = ['m3u-ceilings-f8.json'];
+-    const r = run(['--parties=m3u'], {}, ceilings);
+-    const both = ['passage-m3u-0-m3u-normal', 'passage-m3u-1-m3u-reduit'];
+-    assert.deepEqual(r.ran, [...both, ...both, ...both, 'juge-m3u'], r.out);
+-    assert.equal(r.code, 0);
+-    const fell = run(['--parties=import,m3u'], { 'juge-m3u': 1 }, ceilings);
+-    assert.equal(fell.code, 1);
+-    assert.equal(run(['--parties=m3u'], { passage: 4 }, ceilings).code, 4);
+-    const mute = run(['--parties=import,m3u'], { import: 5 }, []);
+-    assert.deepEqual(mute.ran, ['import'], mute.out);
+-    assert.equal(mute.code, 5);
+-    assert.match(mute.out, /partie m3u : pas encore de plafonds/);
+-});
+-
+-test('the phone’s gestures: measured, then judged on their own ceilings; without them, nothing measured', () => {
+-    const ceilings = ['telephone-ceilings-f8.json'];
+-    const only = ['--parties=telephone'];
+-    const r = run(only, {}, ceilings);
+-    assert.deepEqual(r.ran, ['telephone', 'juge-telephone'], r.out);
+-    assert.equal(r.code, 0);
+-    assert.equal(run(only, { 'juge-telephone': 1 }, ceilings).code, 1);
+-    // A measure that failed, or that he played through, is never judged
+-    for (const code of [4, 6]) {
+-        const none = run(only, { telephone: code }, ceilings);
+-        assert.deepEqual(none.ran, ['telephone'], none.out);
+-        assert.equal(none.code, code);
+-    }
+-    const mute = run(['--parties=guide,telephone'], { guide: 1 }, []);
+-    assert.deepEqual(mute.ran, ['guide'], mute.out);
+-    assert.equal(mute.code, 1);
+-    assert.match(mute.out, /partie telephone : pas encore de plafonds/);
+-});
+-
+ test('an unknown or an empty part runs nothing', () => {
+     for (const args of [
+         ['--parties=import,gide'],
