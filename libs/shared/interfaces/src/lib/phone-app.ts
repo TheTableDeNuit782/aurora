@@ -32,6 +32,12 @@ export interface PhoneNetwork {
     readonly saving: boolean;
 }
 
+/**
+ * The page's database of the TMDB sheets the app keeps (`phone-tmdb-sheets.ts`).
+ * TMDB gives them again: the copy of the page leaves it out (`phone-copy.ts`).
+ */
+export const PHONE_TMDB_BASE = 'aurora-tmdb';
+
 /** The app around the page, or null in any browser. */
 export function phoneApp(): PhoneApp | null {
     const app = (globalThis as { AuroraPhone?: Partial<PhoneApp> }).AuroraPhone;
