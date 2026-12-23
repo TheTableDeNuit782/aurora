@@ -1,7 +1,7 @@
 import { formatDate } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { TranslateService } from '@ngx-translate/core';
-import { Subject, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { normalizeDateLocale } from '@iptvnator/pipes';
 import { Language } from '@iptvnator/shared/interfaces';
 import { PREFERRED_LANGUAGE_STORAGE_KEY } from './app-language-preference';
@@ -102,7 +102,9 @@ describe('AppDateLocaleService', () => {
     afterEach(() => localStorage.removeItem(PREFERRED_LANGUAGE_STORAGE_KEY));
 
     beforeEach(() => {
-        translate = { use: jest.fn() };
+        // Like the real one, `use` answers with the translations: without
+        // them, the service would take it for a file that failed to load.
+        translate = { use: jest.fn(() => of({})) };
         TestBed.configureTestingModule({
             providers: [{ provide: TranslateService, useValue: translate }],
         });
