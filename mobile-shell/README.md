@@ -38,6 +38,7 @@ SA classe, sans toucher `MainActivity` ni `TvShellBridge` :
 - `PhoneNetwork` : le réseau du téléphone, le seul endroit qui le connaît ;
 - `PosterCache` : la place des affiches gardées (100 Mo, dès la version 151 de la page d'Android) ;
 - `TextSize` : la taille des caractères du téléphone, suivie jusqu'à 130 % (le texte seul, jamais les cadres ni les icônes) ;
+- `SaveFile` : un fichier de la page, écrit où on veut par la fenêtre « Enregistrer » d'Android (la sauvegarde, `phone-save-file.ts`) ;
 - `WebLinks` : une adresse hors de l'app (un lien touché, ou « openLink ») ; « openTrailer », une bande-annonce que YouTube
   refuse à la page : elle s'ouvre chez lui, ou la recherche des autres quand il ne la lit pas non plus (`YouTubeVideo`).
 

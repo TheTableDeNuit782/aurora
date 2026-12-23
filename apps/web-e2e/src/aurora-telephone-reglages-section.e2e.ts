@@ -512,10 +512,16 @@ test.describe('au téléphone tenu debout', () => {
         const carte = page.locator('app-settings-firebase-phone');
         const champ = (nom: string) => carte.locator(`[data-test="${nom}"]`);
         await expect(champ('state')).toHaveText('Pas connecté');
-        // Un fichier s'importe aussi ; rien n'y supprime tout.
-        await expect(
-            page.locator('[data-setting-id="import-export-data"]')
-        ).toBeVisible();
+        // Un fichier s'importe et s'exporte aussi (4.36) ; rien n'y supprime tout.
+        const fichier = page.locator('[data-setting-id="import-export-data"]');
+        await expect(fichier).toBeVisible();
+        await fichier.scrollIntoViewIfNeeded();
+        await pictureForCase(page, 'tel-sauvegarde-exporter');
+        for (const name of ['Importer', 'Exporter']) {
+            await expect(
+                fichier.getByRole('button', { name, exact: true })
+            ).toBeInViewport({ ratio: 1 });
+        }
         await expect(
             page.locator('[data-setting-id="remove-all-playlists"]')
         ).toHaveCount(0);

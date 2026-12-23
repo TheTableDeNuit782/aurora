@@ -82,7 +82,8 @@ public class MainActivity extends ComponentActivity {
     private final List<PhonePart> parts = Arrays.asList(screen, new PhoneLock(this, screen), new PhoneBack(this),
         new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), settingsCopy, vault,
         crashScreen, new CalmMode(this), new PhoneNetwork(this), new PosterCache(this), webLinks,
-        new Secrets(this), appPage, new TextSize(this), new SpareMemory(this));
+        new Secrets(this), appPage, new TextSize(this), new SpareMemory(this),
+        new SaveFile(this));
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
 
