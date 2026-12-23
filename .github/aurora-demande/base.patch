@@ -1,2575 +1,649 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-downloads-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-look.e2e.ts
-index c304cfa1..3a50e8ff 100644
---- a/apps/electron-backend-e2e/src/aurora-downloads-look.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-downloads-look.e2e.ts
-@@ -1,6 +1,3 @@
--import { copyFile } from 'node:fs/promises';
--import { join, resolve } from 'node:path';
--import { pathToFileURL } from 'node:url';
- import type { Page } from '@playwright/test';
+diff --git a/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
+index ad019e5e..e516b59b 100644
+--- a/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-acteur.e2e.ts
+@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test';
+ import { expect, test } from './fixtures';
+ import { setSwitch } from './e2e-helpers';
+ import { configureMockProviderBackend } from './provider-target-route';
+-import { tropPetits } from './touch-target.fixture';
  import {
      addXtreamPortal,
-@@ -13,7 +10,7 @@ import {
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
--import { seedDownloadStyles, styleDownloads } from './downloads-style.fixture';
-+import { seedDownloadStyles } from './downloads-style.fixture';
- import { chooseDownloadsTab } from './downloads-disk.helpers';
- import { openDownloads } from './workspace-bar.helpers';
- 
-@@ -383,61 +380,6 @@ test('@downloads @electron draws the Downloads page like the old Aurora, « En c
-                     .outputPath('telechargements-disque-series.png'),
-             });
+     interceptXtreamRequests,
+@@ -363,9 +362,6 @@ test.describe('@telephone la fiche d’un acteur au téléphone tenu debout', ()
+             const onglet = await boite(page.locator('a.bottom-tab').first());
+             const derniere = await boite(grille.last());
+             expect(derniere.y + derniere.height).toBeLessThanOrEqual(onglet.y);
+-
+-            // Chaque bouton se touche sur 48 points (l'app mobile, 3.31).
+-            expect(await tropPetits(page), 'trop petits').toEqual([]);
          });
--
--        // Idea 138 (Hugo's pick, 23 Dec 2026): « hors ligne, tes films
--        // téléchargés gardent leur affiche au lieu d'une case vide ». The app
--        // names a kept picture by the sha1 of its address, without extension:
--        // only the real page tells that Chromium draws it. The address itself
--        // leads nowhere, as without Internet.
--        await test.step('a film on the disk wears its poster kept on this PC, without Internet', async () => {
--            const posterUrl = 'https://media.example.test/city-lights.jpg';
--            const kept = join(dataDir, 'a'.repeat(40));
--            await copyFile(
--                resolve(
--                    __dirname,
--                    '../../web/src/assets/icons/apple-touch-icon.png'
--                ),
--                kept
--            );
--            await app.electronApp.evaluate(
--                ({ BrowserWindow, ipcMain }, downloads) => {
--                    ipcMain.removeHandler('DOWNLOADS_GET_LIST');
--                    ipcMain.handle('DOWNLOADS_GET_LIST', () => downloads);
--                    for (const window of BrowserWindow.getAllWindows()) {
--                        window.webContents.send('DOWNLOADS_UPDATE_EVENT');
--                    }
--                },
--                styleDownloads.map((item) =>
--                    item.id === 5
--                        ? {
--                              ...item,
--                              posterUrl,
--                              keptImages: {
--                                  [posterUrl]: pathToFileURL(kept).href,
--                              },
--                          }
--                        : item
--                )
--            );
--
--            const poster = page
--                .getByTestId('download-library-movie-5')
--                .locator('img');
--            await expect(poster).toHaveAttribute('src', /^file:/);
--            await expect
--                .poll(() =>
--                    poster.evaluate(
--                        (image) => (image as HTMLImageElement).naturalWidth
--                    )
--                )
--                .toBeGreaterThan(0);
--            await page.screenshot({
--                animations: 'disabled',
--                path: test
--                    .info()
--                    .outputPath('telechargements-disque-affiche-gardee.png'),
--            });
--        });
-     } finally {
-         await closeElectronApp(app);
-     }
-diff --git a/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts b/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-index dd6a3313..b15373b5 100644
---- a/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-@@ -237,22 +237,6 @@ test.describe('Library list: « Où vous en êtes » (C66 2 B)', () => {
-                     .info()
-                     .outputPath('bibliotheque-ou-vous-en-etes.png'),
-             });
--
--            // Idea 140 (Hugo's pick): what was watched to the end, ticked in
--            // one click, from the posters too; the bar says what it frees.
--            await page.getByTestId('downloads-disk-view-posters').click();
--            await page.getByTestId('downloads-disk-finished').click();
--            await expect(page.getByTestId('library-list-chosen')).toContainText(
--                '1 chosen'
--            );
--            await expect(
--                page.getByRole('checkbox', { name: 'Choose Les Cartographes' })
--            ).toBeChecked();
--            await page.screenshot({
--                path: test
--                    .info()
--                    .outputPath('telechargements-disque-choisir-fini.png'),
--            });
-         } finally {
-             await closeElectronApp(app);
-             await file.close();
-diff --git a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-index 19d13b37..484995af 100644
---- a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-@@ -50,42 +50,6 @@ describe('downloads events: file availability', () => {
-         expect(mockLstatSync).not.toHaveBeenCalled();
+     });
+ });
+diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+index 75d2cacc..8339b46e 100644
+--- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+@@ -1,14 +1,8 @@
+ import { createServer } from 'node:http';
+ import type { AddressInfo, Socket } from 'node:net';
+-import type {
+-    APIRequestContext,
+-    Browser,
+-    BrowserContextOptions,
+-    Page,
+-} from '@playwright/test';
++import type { APIRequestContext, Browser, Page } from '@playwright/test';
+ import { expect, test } from './fixtures';
+ import { AURORA_STORAGE_BACKEND_URL } from './aurora-storage-backend.helpers';
+-import { pictureForCase } from './case-picture.helpers';
+ import { makeSoundClip } from './phone-relay.fixture';
+ import { MOCK_SERVER } from './xtream-series-playback.fixture';
+ 
+@@ -50,11 +44,6 @@ const PORTAIL = {
+     title: 'Phone account full',
+ };
+ const CODE = 'phone-account-full-code';
+-const TELEPHONE = {
+-    viewport: { width: 390, height: 844 },
+-    hasTouch: true,
+-    isMobile: true,
+-};
+ 
+ const feuille = (page: Page) =>
+     page.locator('[data-test-id="account-full-sheet"]');
+@@ -111,12 +100,13 @@ async function premierFilm(
+  */
+ async function telephone(
+     browser: Browser,
+-    pc: string[],
+-    ecran: BrowserContextOptions = TELEPHONE
++    pc: string[]
+ ): Promise<{ page: Page; questions: () => number }> {
+     const context = await browser.newContext({
+         serviceWorkers: 'block',
+-        ...ecran,
++        viewport: { width: 390, height: 844 },
++        hasTouch: true,
++        isMobile: true,
+     });
+     await context.addInitScript((cle) => {
+         localStorage.setItem(cle, 'fr');
+@@ -156,7 +146,7 @@ async function toucherLire(page: Page, fiche: string): Promise<void> {
+     await expect(page.locator('html')).toHaveAttribute('lang', /^fr/);
+     const lire = page.locator('[data-testid="vod-primary-action"]');
+     await expect(lire).toBeVisible({ timeout: 20_000 });
+-    await lire.click();
++    await lire.tap();
+ }
+ 
+ /** {@link toucherLire} : la feuille. */
+@@ -507,89 +497,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+         }
      });
  
--    // Idea 138: a file no row names any more is erased, so the pass must know
--    // whether every download is in the list.
--    it('gives each row its pictures kept on this PC, the whole list alone free to erase', async () => {
--        const withKeptArtwork = jest.fn(
--            async (rows: Promise<object[]>, _whole: boolean) =>
--                (await rows).map((row) => ({ ...row, keptImages: {} }))
--        );
--        jest.doMock('./download-kept-artwork', () => ({ withKeptArtwork }));
--        try {
--            await setupDownloadsEventsHarness();
--            const orderBy = jest
--                .fn()
--                .mockResolvedValue([{ id: 1, status: 'queued' }]);
--            mockGetDatabase.mockResolvedValue({
--                select: jest.fn(() => ({
--                    from: jest.fn(() => ({
--                        orderBy,
--                        where: jest.fn(() => ({ orderBy })),
--                    })),
--                })),
--            });
--
--            await expect(
--                getHandler('DOWNLOADS_GET_LIST')(null)
--            ).resolves.toEqual([
--                expect.objectContaining({ id: 1, keptImages: {} }),
--            ]);
--            await getHandler('DOWNLOADS_GET_LIST')(null, 'playlist-a');
--            expect(
--                withKeptArtwork.mock.calls.map(([, whole]) => whole)
--            ).toEqual([true, false]);
--        } finally {
--            jest.dontMock('./download-kept-artwork');
+-    test('un film coupé pendant qu’il joue en petit, au téléphone et sur le PC : le rond seul, sans son mot (IDEE-46)', async ({
+-        browser,
+-        request,
+-    }) => {
+-        test.setTimeout(150_000);
+-        const { fiche } = await premierFilm(request);
+-        const clip = makeSoundClip({ indexFirst: true });
+-        const minis = [
+-            {
+-                ecran: TELEPHONE,
+-                image: 'IDEE-46-mini-telephone',
+-                // ‹ ; un toucher sur l'image ramène la barre du haut cachée.
+-                reduire: (page: Page) =>
+-                    expect(async () => {
+-                        await page
+-                            .locator('[data-testid="inline-player-phone-back"]')
+-                            .click({ timeout: 1_500 })
+-                            .catch(() => page.touchscreen.tap(195, 130));
+-                        await expect(
+-                            page.locator('.portal-inline-player--mini')
+-                        ).toHaveCount(1, { timeout: 1_500 });
+-                    }).toPass({ timeout: 15_000 }),
+-            },
+-            {
+-                ecran: { viewport: { width: 1280, height: 800 } },
+-                image: 'IDEE-46-mini-pc',
+-                // Une autre page : le film continue en petit.
+-                reduire: async (page: Page) => {
+-                    await page
+-                        .locator(
+-                            'app-workspace-shell-rail a[href$="/workspace/dashboard"]'
+-                        )
+-                        .first()
+-                        .click();
+-                    await expect(
+-                        page.locator('.portal-inline-player--mini-desktop')
+-                    ).toHaveCount(1);
+-                },
+-            },
+-        ];
+-        for (const { ecran, image, reduire } of minis) {
+-            const { page } = await telephone(browser, [], ecran);
+-            const compte = await compterLesPlaces(page);
+-            const film = await filmQuOnCoupe(page, clip);
+-            await page.route(
+-                `${AURORA_STORAGE_BACKEND_URL}/v1/aurora/audio-relay**`,
+-                (route) => route.fulfill({ status: 404 })
+-            );
+-            try {
+-                await joindreLePc(page);
+-                await toucherLire(page, fiche);
+-                await expect
+-                    .poll(
+-                        () =>
+-                            page
+-                                .locator('video')
+-                                .first()
+-                                .evaluate(
+-                                    (media: HTMLVideoElement) =>
+-                                        media.currentTime
+-                                ),
+-                        { timeout: 30_000 }
+-                    )
+-                    .toBeGreaterThan(1);
+-                await reduire(page);
+-                compte.tenir();
+-                film.couper();
+-                await expect(
+-                    page.locator('.web-player-reconnecting__round')
+-                ).toBeVisible({ timeout: 25_000 });
+-                await pictureForCase(page, image);
+-                // Son mot est là, pour « en grand », et ne se voit pas ; les
+-                // deux images d'abord, même quand le premier se voit.
+-                const mot = page.locator('.web-player-reconnecting__text');
+-                await expect(mot).toHaveCount(1);
+-                await expect.soft(mot).toBeHidden({ timeout: 1_000 });
+-                compte.rendre();
+-            } finally {
+-                await page.context().close();
+-            }
 -        }
 -    });
 -
-     it('deduplicates concurrent probes for the same completed file', async () => {
-         const rows = [1, 2].map((id) => ({
-             filePath: '/downloads/shared/movie.mp4',
-diff --git a/apps/electron-backend/src/app/events/database/downloads.events.ts b/apps/electron-backend/src/app/events/database/downloads.events.ts
-index 8de284d6..8975e3ed 100644
---- a/apps/electron-backend/src/app/events/database/downloads.events.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads.events.ts
-@@ -22,7 +22,6 @@ import {
-     getDownloadFileAvailabilityWithTimeoutAsync,
- } from './download-file-availability';
- import { updateDownloadMetadataRequest } from './download-metadata-update';
--import { withKeptArtwork } from './download-kept-artwork';
- import { isDownloadMediaFile } from './download-media-file';
- import {
-     resumeDownloadRequest,
-@@ -259,10 +258,7 @@ ipcMain.handle('DOWNLOADS_GET_LIST', async (_event, playlistId?: string) => {
-                   .where(eq(schema.downloads.playlistId, playlistId))
-                   .orderBy(schema.downloads.createdAt)
-             : query.orderBy(schema.downloads.createdAt));
--        return await withKeptArtwork(
--            Promise.all(rows.map((row) => decorateDownloadItemAsync(row))),
--            !playlistId
--        );
-+        return Promise.all(rows.map((row) => decorateDownloadItemAsync(row)));
-     } catch (error) {
-         console.error('[Downloads] Error getting download list:', error);
-         throw error;
-diff --git a/apps/web-e2e/src/aurora-track-languages.e2e.ts b/apps/web-e2e/src/aurora-track-languages.e2e.ts
-index 465c5183..cd16a0af 100644
---- a/apps/web-e2e/src/aurora-track-languages.e2e.ts
-+++ b/apps/web-e2e/src/aurora-track-languages.e2e.ts
-@@ -1,17 +1,13 @@
- import type { Page } from '@playwright/test';
--import { pictureForCase } from './case-picture.helpers';
+     test('la connexion fermée d’un coup, la place prise : le lecteur ne redemande rien, « Compte plein » ; libre, il repart à la même seconde (3R-LECTEUR-REPREND-LA-PLACE-SEUL-F1)', async ({
+         browser,
+         request,
+diff --git a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+index e73973cd..03096c95 100644
+--- a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+@@ -1,8 +1,6 @@
+ import type { APIRequestContext, Page } from '@playwright/test';
  import { expect, test } from './fixtures';
+-import { chainesQuiJouent } from './live-channels-playing.fixture';
+ import { configureMockProviderBackend } from './provider-target-route';
+-import { tropPetits } from './touch-target.fixture';
+ import {
+     addXtreamPortal,
+     interceptXtreamRequests,
+@@ -33,29 +31,97 @@ import {
+ const LANGUE = 'iptvnator:preferred-language';
+ const COMPTE = { username: 'marketing', password: 'marketing' };
+ const DEBOUT = { width: 390, height: 844 };
++const DOIGT = 48;
+ const GROS = 130;
+ const CHARGE = { timeout: 20_000 };
  
- /**
-  * Idea 36 (C105; Hugo, 22 Nov 2026 at 14:56): Settings → Playback offers a
-  * preferred audio language and a preferred subtitle language, « None » until
-  * picked, kept across a reload and found by the settings search. The players
-- * read them (`libs/ui/playback`, the fenêtre 4's own e2e). Idea 4: the
-- * picture format films, series and channels start in, on the same page.
-+ * read them (`libs/ui/playback`, the fenêtre 4's own e2e).
-  */
- 
--const LANGUE = 'iptvnator:preferred-language';
--
- async function openPlaybackSettings(page: Page) {
-     await page.goto('/workspace/settings/playback');
-     await expect(
-@@ -63,34 +59,6 @@ test.describe('Settings — preferred track languages', () => {
- 
-         await expect(audio).toContainText('English');
-         await expect(subtitles).toContainText('French');
--
--        // Idea 4: the whole page in French, then the format picked for films,
--        // kept across a reload.
--        await page.evaluate((key) => localStorage.setItem(key, 'fr'), LANGUE);
--        await page.setViewportSize({ width: 1280, height: 2000 });
--        await page.reload();
--        await openPlaybackSettings(page);
--        await expect(card.locator('h3')).toHaveText('Langues des pistes');
--        await pictureForCase(page, 'reglages-lecture-format');
--
--        const formats = page.locator('[data-test-id="picture-format-card"]');
--        await expect(formats.locator('h3')).toHaveText("Format de l'image");
--        const films = page.locator(
--            '[data-test-id="select-film-picture-format"]'
--        );
--        await expect(films).toContainText('Entière');
--        await films.click();
--        await page
--            .locator('mat-option[data-test-id="picture-format-cover"]')
--            .click();
--        await save.click();
--        await expect(save).toBeHidden();
--        await page.reload();
--        await openPlaybackSettings(page);
--        await expect(films).toContainText('Remplie');
+-/**
+- * La vidéo en pause : en lecture, ses commandes se cachent 2,5 s après le
+- * dernier geste, et la mesure les sauterait. Elle reprend à la fin, si les
+- * commandes sont encore là : le mini-lecteur part d'un film qui joue.
+- */
+-const enPause = (page: Page) => ({
+-    avant: () =>
+-        page.evaluate(() =>
+-            document.querySelectorAll('video').forEach((v) => v.pause())
+-        ),
+-    apres: async () => {
 -        await expect(
--            page.locator('[data-test-id="select-series-picture-format"]')
--        ).toContainText('Entière');
+-            page.locator('.player-controls__bar--visible'),
+-            'les commandes mesurées'
+-        ).toBeVisible({ timeout: 1_000 });
+-        await page.evaluate(() =>
+-            document.querySelectorAll('video').forEach((v) => void v.play())
+-        );
+-    },
+-});
++/** Les boutons trop petits sous le doigt, dans toute la page ouverte. */
++async function tropPetits(page: Page): Promise<string[]> {
++    return page.evaluate(async (doigt) => {
++        const BOUTON =
++            'button, a[href], summary, select, [role="button"], [role="tab"], ' +
++            '[role="radio"], [role="switch"], [role="checkbox"], [role="menuitem"], ' +
++            '.grid-card-fav';
++        const deuxImages = () =>
++            new Promise((fini) =>
++                requestAnimationFrame(() => requestAnimationFrame(fini))
++            );
++        const nom = (e: Element) => {
++            const id = e.getAttribute('data-test-id') ?? e.id;
++            const classes = [...e.classList]
++                .filter((c) => !/^(ng|cdk|mat-(mdc|ripple|un))|--|^is-/.test(c))
++                .slice(0, 2);
++            const parent = e.parentElement?.classList[0];
++            return (
++                [e.tagName.toLowerCase(), ...classes].join('.') +
++                (id ? `#${id}` : classes.length ? '' : ` dans .${parent}`)
++            );
++        };
++        /** Où va l'appui : à lui, à un autre bouton, hors de l'écran, à rien. */
++        const appui = (e: Element, x: number, y: number) => {
++            const touche = document.elementFromPoint(x, y);
++            if (!touche) return 'bord';
++            if (e.contains(touche)) return 'lui';
++            const autre = touche.closest(BOUTON);
++            return autre && !autre.contains(e) ? 'voisin' : 'rien';
++        };
++        const vus = new Map<string, number>();
++        const petits = new Set<string>();
++        for (const e of document.querySelectorAll<HTMLElement>(BOUTON)) {
++            const cle = nom(e);
++            // Les trois premiers d'une rangée disent tout d'elle.
++            if ((vus.get(cle) ?? 0) >= 3) continue;
++            if (
++                e.matches(':disabled, [inert] *') ||
++                getComputedStyle(e).pointerEvents === 'none' ||
++                !e.checkVisibility({
++                    opacityProperty: true,
++                    visibilityProperty: true,
++                })
++            )
++                continue;
++            e.scrollIntoView({
++                block: 'center',
++                inline: 'center',
++                behavior: 'instant',
++            });
++            await deuxImages();
++            const b = e.getBoundingClientRect();
++            const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];
++            if (!b.width || !b.height || appui(e, cx, cy) !== 'lui') continue;
++            vus.set(cle, (vus.get(cle) ?? 0) + 1);
++            const cote = (dx: number, dy: number) => {
++                for (let i = 1; i <= doigt; i++) {
++                    const ou = appui(e, cx + dx * i, cy + dy * i);
++                    if (ou !== 'lui') return { va: i - 0.5, ou };
++                }
++                return { va: doigt, ou: 'lui' };
++            };
++            const axes = [
++                [cote(-1, 0), cote(1, 0)],
++                [cote(0, -1), cote(0, 1)],
++            ];
++            const juste = axes.every(
++                ([un, deux]) =>
++                    un.va + deux.va >= doigt - 1 ||
++                    [un, deux].every(
++                        ({ va, ou }) =>
++                            va >= doigt / 2 - 1 ||
++                            ou === 'voisin' ||
++                            ou === 'bord'
++                    )
++            );
++            if (juste) continue;
++            const [large, haut] = axes.map(([un, deux]) =>
++                Math.round(un.va + deux.va)
++            );
++            petits.add(
++                `${cle} : dessiné ${Math.round(b.width)} × ${Math.round(b.height)}, touché ${large} × ${haut}`
++            );
++        }
++        return [...petits];
++    }, DOIGT);
++}
+ 
+ /** Ce qui ne tient pas dans la page ouverte, telle qu'elle est. */
+ async function abime(page: Page): Promise<string[]> {
+@@ -268,26 +334,20 @@ async function abimeEnGros(page: Page, nom: string): Promise<string[]> {
+ }
+ 
+ /** Son nom, et comment il s'ouvre depuis l'écran d'avant. */
+-type Ecran = [
+-    nom: string,
+-    ouvre: () => Promise<unknown>,
+-    tenu?: ReturnType<typeof enPause>,
+-];
++type Ecran = [nom: string, ouvre: () => Promise<unknown>];
+ 
+ /** Chaque écran ouvert puis mesuré ; le premier qui manque n'arrête rien. */
+ async function juger(page: Page, ecrans: Ecran[]): Promise<void> {
+     const dits: string[] = [];
+-    for (const [nom, ouvre, tenu] of ecrans) {
++    for (const [nom, ouvre] of ecrans) {
+         try {
+             await ouvre();
+-            await tenu?.avant();
+             // Rien qui glisse encore.
+             await page.waitForTimeout(1_000);
+             for (const petit of await tropPetits(page))
+                 dits.push(`${nom} — ${petit}`);
+             for (const mal of await abimeEnGros(page, nom))
+                 dits.push(`${nom}, à ${GROS} % — ${mal}`);
+-            await tenu?.apres();
+         } catch (erreur) {
+             const [ligne] = String(erreur).split('\n');
+             dits.push(`${nom} — PAS MESURÉ : ${ligne} (${page.url()})`);
+@@ -410,29 +470,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                         'lib-dashboard-hero-phone'
+                     ),
+             ],
+-            [
+-                'Films, la feuille du tri',
+-                async () => {
+-                    await ouvrir(page, `${base}/vod`, 'app-grid-list mat-card');
+-                    await page.getByTestId('catalog-sort-pill').click();
+-                    await expect(
+-                        page.getByTestId('catalog-choice-sheet')
+-                    ).toBeVisible();
+-                },
+-            ],
+-            [
+-                "Films, le menu d'une carte",
+-                async () => {
+-                    await ouvrir(page, `${base}/vod`, 'app-grid-list mat-card');
+-                    await page
+-                        .locator('app-grid-list mat-card')
+-                        .first()
+-                        .click({ button: 'right' });
+-                    await expect(
+-                        page.getByTestId('catalog-card-hide')
+-                    ).toBeVisible();
+-                },
+-            ],
+             ...catalogue('Films', 'vod'),
+             ...catalogue('Séries', 'series'),
+         ]);
+@@ -478,15 +515,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                         'app-account-poster, .poster'
+                     ),
+             ],
+-            [
+-                'Comptes, Modifier',
+-                async () => {
+-                    await page.getByTestId('account-edit').click();
+-                    await expect(
+-                        page.locator('app-playlist-info')
+-                    ).toBeVisible();
+-                },
+-            ],
+         ]);
      });
  
-     test('@settings @search @web The settings search finds the preferred subtitle language', async ({
-diff --git a/apps/web/src/app/settings/settings-change-tracking.ts b/apps/web/src/app/settings/settings-change-tracking.ts
-index aaa5a373..bb364309 100644
---- a/apps/web/src/app/settings/settings-change-tracking.ts
-+++ b/apps/web/src/app/settings/settings-change-tracking.ts
-@@ -27,9 +27,6 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
-     vodAutoFailover: 'playback',
-     preferredAudioLanguage: 'playback',
-     preferredSubtitleLanguage: 'playback',
--    filmPictureFormat: 'playback',
--    seriesPictureFormat: 'playback',
--    channelPictureFormat: 'playback',
-     epgEnabled: 'epg',
-     epgUrl: 'epg',
-     epgViewMode: 'epg',
-diff --git a/apps/web/src/app/settings/settings-form.utils.spec.ts b/apps/web/src/app/settings/settings-form.utils.spec.ts
-index 722b9acd..43edad07 100644
---- a/apps/web/src/app/settings/settings-form.utils.spec.ts
-+++ b/apps/web/src/app/settings/settings-form.utils.spec.ts
-@@ -210,39 +210,6 @@ describe('settings form utils — preferred track languages', () => {
+@@ -555,7 +583,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                         .click(CHARGE);
+                     await expect(retour).toBeVisible(CHARGE);
+                 },
+-                enPause(page),
+             ],
+             [
+                 'Le mini-lecteur',
+@@ -572,25 +599,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                     ).toBeVisible();
+                 },
+             ],
+-            [
+-                'Le lecteur du Direct',
+-                async () => {
+-                    await chainesQuiJouent(page);
+-                    await ouvrir(
+-                        page,
+-                        `${base}/live`,
+-                        'mat-card.grid-card--tile'
+-                    );
+-                    await page
+-                        .locator('mat-card.grid-card--tile')
+-                        .first()
+-                        .click();
+-                    await expect(
+-                        page.locator('.live-player-phone__title')
+-                    ).toBeVisible(CHARGE);
+-                },
+-                enPause(page),
+-            ],
+         ]);
+     });
+ });
+diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+index 717c54f7..c9273ac7 100644
+--- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+@@ -226,10 +226,6 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+                 '[data-test-id="player-reconnecting-stop"]'
+             );
+             await expect(stop).toBeVisible({ timeout: 360_000 });
+-            // Behind by minutes: its way back is there, and does not show.
+-            const back = page.locator('.player-controls__live-badge--behind');
+-            await expect(back).toHaveCount(1);
+-            await expect(back).toBeHidden();
+             await pictureForCase(page, 'IDEE-46-chaine-attendue');
+             const size = page.viewportSize();
+             await page.setViewportSize({ width: 390, height: 844 });
+diff --git a/libs/ui/playback/src/lib/live-player-phone/live-player-desktop.spec.ts b/libs/ui/playback/src/lib/live-player-phone/live-player-desktop.spec.ts
+index d16dcd36..5b6a81ca 100644
+--- a/libs/ui/playback/src/lib/live-player-phone/live-player-desktop.spec.ts
++++ b/libs/ui/playback/src/lib/live-player-phone/live-player-desktop.spec.ts
+@@ -24,7 +24,10 @@ import { LivePlayerPhoneDirective } from './live-player-phone.directive';
+ // as a film, without the pill; no programme: the channel alone.
+ 
+ const ROOT = process.cwd();
+-const LIB = resolve(ROOT, 'libs/ui/playback/src/lib');
++const SHEET = resolve(
++    ROOT,
++    'libs/ui/playback/src/lib/live-player-phone/live-player-desktop.scss'
++);
+ const { compile } = createRequire(
+     resolve(ROOT, 'node_modules/@angular/build/package.json')
+ )('sass') as {
+@@ -34,30 +37,6 @@ const { compile } = createRequire(
+     ): { css: string };
+ };
+ const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+-
+-/** Every rule of a real stylesheet of this library, compiled. */
+-function rulesOf(sheet: string): { selectors: string[]; body: string }[] {
+-    const css = compile(resolve(LIB, sheet), {
+-        loadPaths: [resolve(ROOT, 'node_modules')],
+-        quietDeps: true,
+-    }).css.replace(/\/\*[\s\S]*?\*\//g, '');
+-    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+-        ([, selectors, body]) => ({
+-            selectors: selectors
+-                .split(',')
+-                .map(squash)
+-                .filter((s) => !s.startsWith('@media')),
+-            body: squash(body),
+-        })
+-    );
+-}
+-
+-/** What the rules that name exactly `selector` declare. */
+-const bodyOf = (rules: ReturnType<typeof rulesOf>, selector: string) =>
+-    rules
+-        .filter((rule) => rule.selectors.includes(selector))
+-        .map((rule) => rule.body)
+-        .join(' ');
+ const DESKTOP_MINI =
+     '.video-player.live-player-desktop--mini:not(.live-player-phone)';
+ 
+@@ -282,8 +261,24 @@ describe('liveMiniView (4b-1, the PC mini of a channel)', () => {
+ });
+ 
+ describe('Direct’s PC mini: its sheet (4b-1)', () => {
+-    const rules = rulesOf('live-player-phone/live-player-desktop.scss');
+-    const body = (selector: string) => bodyOf(rules, selector);
++    const css = compile(SHEET, {
++        loadPaths: [resolve(ROOT, 'node_modules')],
++        quietDeps: true,
++    }).css.replace(/\/\*[\s\S]*?\*\//g, '');
++    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
++        ([, selectors, body]) => ({
++            selectors: selectors
++                .split(',')
++                .map(squash)
++                .filter((s) => !s.startsWith('@media')),
++            body: squash(body),
++        })
++    );
++    const body = (selector: string) =>
++        rules
++            .filter((rule) => rule.selectors.includes(selector))
++            .map((rule) => rule.body)
++            .join(' ');
+ 
+     it('touches the PC’s mini alone, never a phone’s player, over the layout’s 0,2,0', () => {
+         expect(rules.length).toBeGreaterThan(0);
+@@ -318,51 +313,6 @@ describe('Direct’s PC mini: its sheet (4b-1)', () => {
      });
  });
  
--// Idea 4: the picture format a film, a series or a channel starts in.
--describe('settings form utils — start picture formats', () => {
--    it('are whole until picked, then carried into the settings; an unknown one is whole', () => {
--        const form = createSettingsForm(new FormBuilder(), true);
--        const formats = () => {
--            const settings = createSettingsFromFormValue(form, {} as Settings);
--            return [
--                settings.filmPictureFormat,
--                settings.seriesPictureFormat,
--                settings.channelPictureFormat,
--            ];
+-describe('a channel or a film cut while it plays: its sheets (IDEE-46)', () => {
+-    it('keeps only the round in every mini, a film’s and a channel’s, on a phone and on a PC; big, its words stay (IDEE-46)', () => {
+-        const MINIS = {
+-            'portal-inline-player/portal-inline-player-mini-desktop.scss':
+-                ':host(.portal-inline-player--mini-desktop) .player-shell__viewport',
+-            'live-player-phone/live-player-desktop.scss': `${DESKTOP_MINI} > app-web-player-view`,
+-            'portal-inline-player/portal-inline-player-mini.scss':
+-                ':host(.portal-inline-player--mini) .player-shell__viewport',
+-            'live-player-phone/live-player-phone.scss':
+-                '.live-player-phone.player-shell--phone.live-player-phone--mini > app-web-player-view',
 -        };
--        expect(form.getRawValue()).toMatchObject({
--            filmPictureFormat: 'no',
--            seriesPictureFormat: 'no',
--            channelPictureFormat: 'no',
--        });
+-        for (const [sheet, picture] of Object.entries(MINIS)) {
+-            expect(bodyOf(rulesOf(sheet), picture)).toContain(
+-                '--player-reconnecting-words: none;'
+-            );
+-        }
+-        const cut = rulesOf(
+-            'web-player-view/web-player-reconnecting.component.scss'
+-        );
+-        for (const part of ['text', 'stop']) {
+-            expect(bodyOf(cut, `.web-player-reconnecting__${part}`)).toContain(
+-                'display: var(--player-reconnecting-words, block);'
+-            );
+-        }
+-        const round = bodyOf(cut, '.web-player-reconnecting__round');
+-        expect(round).toContain('position: absolute;');
+-        expect(round).not.toContain('--player-reconnecting-words');
+-        // The big player on a phone keeps the words.
+-        for (const { body } of rulesOf(
+-            'portal-inline-player/portal-inline-player-phone.scss'
+-        )) {
+-            expect(body).not.toContain('--player-reconnecting-words');
+-        }
+-    });
 -
--        form.patchValue({
--            filmPictureFormat: 'cover',
--            seriesPictureFormat: 'zoom',
--        });
--        expect(formats()).toEqual(['cover', 'zoom', 'no']);
--
--        form.patchValue({
--            filmPictureFormat: '16:9' as never,
--            seriesPictureFormat: null,
--            channelPictureFormat: 'cover',
--        });
--        expect(formats()).toEqual(['no', 'no', 'cover']);
+-    it('takes « Revenir au direct » away while a channel is cut, its place kept (IDEE-46)', () => {
+-        expect(
+-            bodyOf(
+-                rulesOf('web-player-view/web-player-view.component.scss'),
+-                '.web-player-view--reconnecting .player-controls__live-badge--behind'
+-            )
+-        ).toBe('visibility: hidden;');
 -    });
 -});
 -
- // IPTVnator's update channel left with its updater (C531 A): no control in
- // the form, nothing in the settings it builds, even from a PC that saved one.
- describe('settings form utils — no update channel', () => {
-diff --git a/apps/web/src/app/settings/settings-form.utils.ts b/apps/web/src/app/settings/settings-form.utils.ts
-index 27c33a8e..4b606792 100644
---- a/apps/web/src/app/settings/settings-form.utils.ts
-+++ b/apps/web/src/app/settings/settings-form.utils.ts
-@@ -17,10 +17,8 @@ import {
-     normalizeDashboardRailsSettings,
-     normalizeEpgOffsetMinutes,
-     normalizePreferredTrackLanguage,
--    normalizeStartPictureFormat,
-     normalizeStartupWindowMode,
-     Settings,
--    type StartPictureFormat,
-     StartupBehavior,
-     StartupWindowMode,
-     StreamFormat,
-@@ -54,10 +52,6 @@ export function createSettingsForm(
-         // Idea 36 (C105): « none », the stream's own default track.
-         preferredAudioLanguage: '',
-         preferredSubtitleLanguage: '',
--        // Idea 4: the whole picture, until another one is picked.
--        filmPictureFormat: 'no' as StartPictureFormat,
--        seriesPictureFormat: 'no' as StartPictureFormat,
--        channelPictureFormat: 'no' as StartPictureFormat,
-         m3uVodDetails: true,
-         ageRatingCountry: 'auto',
-         ...(supportsEpg
-@@ -176,13 +170,6 @@ export function createSettingsFromFormValue(
-         preferredSubtitleLanguage: normalizePreferredTrackLanguage(
-             value.preferredSubtitleLanguage
-         ),
--        filmPictureFormat: normalizeStartPictureFormat(value.filmPictureFormat),
--        seriesPictureFormat: normalizeStartPictureFormat(
--            value.seriesPictureFormat
--        ),
--        channelPictureFormat: normalizeStartPictureFormat(
--            value.channelPictureFormat
--        ),
-         m3uVodDetails: value.m3uVodDetails ?? true,
-         ageRatingCountry: normalizeAgeRatingCountry(value.ageRatingCountry),
-         streamFormat: value.streamFormat ?? StreamFormat.AutoStreamFormat,
-diff --git a/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts b/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
-index 92f3856f..006a1526 100644
---- a/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
-+++ b/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
-@@ -64,8 +64,5 @@ function createForm(): FormGroup {
-         vodAutoFailover: new FormControl(false),
-         preferredAudioLanguage: new FormControl(''),
-         preferredSubtitleLanguage: new FormControl(''),
--        filmPictureFormat: new FormControl('no'),
--        seriesPictureFormat: new FormControl('no'),
--        channelPictureFormat: new FormControl('no'),
-     });
- }
-diff --git a/apps/web/src/app/settings/settings-playback-section.component.html b/apps/web/src/app/settings/settings-playback-section.component.html
-index 921e3994..4fe23a19 100644
---- a/apps/web/src/app/settings/settings-playback-section.component.html
-+++ b/apps/web/src/app/settings/settings-playback-section.component.html
-@@ -325,133 +325,6 @@
-         </div>
-     </section>
- 
--    <!-- Idea 4: the format a film, a series or a channel starts in; a title
--         whose format was chosen by hand in the player keeps its own. -->
--    <section class="settings-section" data-test-id="picture-format-card">
--        <div class="settings-section__header">
--            <h3>{{ 'SETTINGS.CARD_PICTURE_FORMAT' | translate }}</h3>
--        </div>
--        <div class="settings-card">
--            <div class="setting-item" data-setting-id="film-picture-format">
--                <div class="setting-item__meta">
--                    <h4 id="film-picture-format-label">
--                        {{ 'SETTINGS.FILM_PICTURE_FORMAT' | translate }}
--                    </h4>
--                    <p>
--                        {{
--                            'SETTINGS.FILM_PICTURE_FORMAT_DESCRIPTION'
--                                | translate
--                        }}
--                    </p>
--                </div>
--                <div class="setting-item__control">
--                    <mat-form-field
--                        class="settings-select"
--                        appearance="outline"
--                        subscriptSizing="dynamic"
--                    >
--                        <mat-select
--                            formControlName="filmPictureFormat"
--                            aria-labelledby="film-picture-format-label"
--                            data-test-id="select-film-picture-format"
--                        >
--                            @for (
--                                option of pictureFormats;
--                                track option.value
--                            ) {
--                                <mat-option
--                                    [value]="option.value"
--                                    [attr.data-test-id]="
--                                        'picture-format-' + option.value
--                                    "
--                                    >{{ option.labelKey | translate }}
--                                </mat-option>
--                            }
--                        </mat-select>
--                    </mat-form-field>
--                </div>
--            </div>
--            <div class="setting-item" data-setting-id="series-picture-format">
--                <div class="setting-item__meta">
--                    <h4 id="series-picture-format-label">
--                        {{ 'SETTINGS.SERIES_PICTURE_FORMAT' | translate }}
--                    </h4>
--                    <p>
--                        {{
--                            'SETTINGS.SERIES_PICTURE_FORMAT_DESCRIPTION'
--                                | translate
--                        }}
--                    </p>
--                </div>
--                <div class="setting-item__control">
--                    <mat-form-field
--                        class="settings-select"
--                        appearance="outline"
--                        subscriptSizing="dynamic"
--                    >
--                        <mat-select
--                            formControlName="seriesPictureFormat"
--                            aria-labelledby="series-picture-format-label"
--                            data-test-id="select-series-picture-format"
--                        >
--                            @for (
--                                option of pictureFormats;
--                                track option.value
--                            ) {
--                                <mat-option
--                                    [value]="option.value"
--                                    [attr.data-test-id]="
--                                        'picture-format-' + option.value
--                                    "
--                                    >{{ option.labelKey | translate }}
--                                </mat-option>
--                            }
--                        </mat-select>
--                    </mat-form-field>
--                </div>
--            </div>
--            <div class="setting-item" data-setting-id="channel-picture-format">
--                <div class="setting-item__meta">
--                    <h4 id="channel-picture-format-label">
--                        {{ 'SETTINGS.CHANNEL_PICTURE_FORMAT' | translate }}
--                    </h4>
--                    <p>
--                        {{
--                            'SETTINGS.CHANNEL_PICTURE_FORMAT_DESCRIPTION'
--                                | translate
--                        }}
--                    </p>
--                </div>
--                <div class="setting-item__control">
--                    <mat-form-field
--                        class="settings-select"
--                        appearance="outline"
--                        subscriptSizing="dynamic"
--                    >
--                        <mat-select
--                            formControlName="channelPictureFormat"
--                            aria-labelledby="channel-picture-format-label"
--                            data-test-id="select-channel-picture-format"
--                        >
--                            @for (
--                                option of pictureFormats;
--                                track option.value
--                            ) {
--                                <mat-option
--                                    [value]="option.value"
--                                    [attr.data-test-id]="
--                                        'picture-format-' + option.value
--                                    "
--                                    >{{ option.labelKey | translate }}
--                                </mat-option>
--                            }
--                        </mat-select>
--                    </mat-form-field>
--                </div>
--            </div>
--        </div>
--    </section>
--
-     <section class="settings-section">
-         <div class="settings-section__header">
-             <h3>{{ 'SETTINGS.CARD_XTREAM' | translate }}</h3>
-diff --git a/apps/web/src/app/settings/settings-playback-section.component.spec.ts b/apps/web/src/app/settings/settings-playback-section.component.spec.ts
-index 4881dd80..37146d70 100644
---- a/apps/web/src/app/settings/settings-playback-section.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-playback-section.component.spec.ts
-@@ -286,8 +286,5 @@ function createForm(player = VideoPlayer.Html5Player): FormGroup {
-         vodAutoFailover: new FormControl(false),
-         preferredAudioLanguage: new FormControl(''),
-         preferredSubtitleLanguage: new FormControl(''),
--        filmPictureFormat: new FormControl('no'),
--        seriesPictureFormat: new FormControl('no'),
--        channelPictureFormat: new FormControl('no'),
-     });
- }
-diff --git a/apps/web/src/app/settings/settings-playback-section.component.ts b/apps/web/src/app/settings/settings-playback-section.component.ts
-index 5ff0a99d..21539844 100644
---- a/apps/web/src/app/settings/settings-playback-section.component.ts
-+++ b/apps/web/src/app/settings/settings-playback-section.component.ts
-@@ -14,26 +14,13 @@ import { MatSelectModule } from '@angular/material/select';
- import { MatSlideToggleModule } from '@angular/material/slide-toggle';
- import { TranslateModule, TranslateService } from '@ngx-translate/core';
- import { injectTranslationTick } from '@iptvnator/services';
--import {
--    type StartPictureFormat,
--    StreamFormat,
--} from '@iptvnator/shared/interfaces';
-+import { StreamFormat } from '@iptvnator/shared/interfaces';
- import { trackLanguageOptions } from './settings-track-languages';
- import { markSectionForCheckOnFormEvents } from './settings-section-form-render';
- import { provideFormFieldDefaults } from '@iptvnator/ui/components/form-field-defaults';
- import { SettingChangedDirective } from './setting-changed.directive';
- import { touchPhone } from '@iptvnator/workspace/shell/util';
- 
--/** The formats a title can start in (idea 4), under their player names. */
--const PICTURE_FORMAT_OPTIONS: ReadonlyArray<{
--    readonly value: StartPictureFormat;
--    readonly labelKey: string;
--}> = [
--    { value: 'no', labelKey: 'EMBEDDED_MPV.PLAYER.ASPECT_DEFAULT' },
--    { value: 'cover', labelKey: 'EMBEDDED_MPV.PLAYER.ASPECT_FILLED' },
--    { value: 'zoom', labelKey: 'EMBEDDED_MPV.PLAYER.ASPECT_ENLARGED' },
--];
--
- @Component({
-     selector: 'app-settings-playback-section',
-     providers: [provideFormFieldDefaults()],
-@@ -64,8 +51,6 @@ export class SettingsPlaybackSectionComponent {
-      */
-     readonly supportsVodMultiSource = input(false);
- 
--    readonly pictureFormats = PICTURE_FORMAT_OPTIONS;
--
-     private readonly translate = inject(TranslateService);
-     private readonly languageTick = injectTranslationTick();
-     /**
-diff --git a/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts b/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
-index b3bca856..92d14e58 100644
---- a/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
-+++ b/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
-@@ -24,13 +24,6 @@ describe('SettingsPlaybackSectionComponent — preferred track languages', () =>
-         const translate = TestBed.inject(TranslateService);
-         translate.setTranslation('fr', {
-             SETTINGS: { PREFERRED_LANGUAGE_NONE: 'Aucune' },
--            EMBEDDED_MPV: {
--                PLAYER: {
--                    ASPECT_DEFAULT: 'Entière',
--                    ASPECT_FILLED: 'Remplie',
--                    ASPECT_ENLARGED: 'Agrandie',
--                },
--            },
-         });
-         translate.setTranslation('en', {
-             SETTINGS: { PREFERRED_LANGUAGE_NONE: 'None' },
-@@ -118,44 +111,6 @@ describe('SettingsPlaybackSectionComponent — preferred track languages', () =>
-         expect(form.value.preferredAudioLanguage).toBe('en');
-         expect(form.value.preferredSubtitleLanguage).toBe('fr');
-     });
--
--    // Idea 4: the same lists, for the picture format a title starts in.
--    it('offers the format films, series and channels start in, each its own', async () => {
--        const { fixture, form, select, labels } = await render();
--        const card = (fixture.nativeElement as HTMLElement).querySelector(
--            '[data-test-id="picture-format-card"]'
--        );
--        const kinds = ['film', 'series', 'channel'];
--        for (const kind of kinds) {
--            const list = `select-${kind}-picture-format`;
--            expect(
--                card?.querySelector(
--                    `[data-setting-id="${kind}-picture-format"] [data-test-id="${list}"]`
--                )
--            ).not.toBeNull();
--            expect(await (await select(list)).getValueText()).toBe('Entière');
--            // Nothing that distorts: those stay in the player's ⚙.
--            expect(await labels(list)).toEqual([
--                'Entière',
--                'Remplie',
--                'Agrandie',
--            ]);
--        }
--
--        await (
--            await select('select-film-picture-format')
--        ).clickOptions({ text: 'Remplie' });
--        await (
--            await select('select-series-picture-format')
--        ).clickOptions({ text: 'Agrandie' });
--        const chosen = () =>
--            kinds.map((kind) => form.value[`${kind}PictureFormat`]);
--        expect(chosen()).toEqual(['cover', 'zoom', 'no']);
--        await (
--            await select('select-channel-picture-format')
--        ).clickOptions({ text: 'Remplie' });
--        expect(chosen()).toEqual(['cover', 'zoom', 'cover']);
--    });
- });
- 
- function createForm(player: VideoPlayer): FormGroup {
-@@ -172,8 +127,5 @@ function createForm(player: VideoPlayer): FormGroup {
-         vodAutoFailover: new FormControl(false),
-         preferredAudioLanguage: new FormControl(''),
-         preferredSubtitleLanguage: new FormControl(''),
--        filmPictureFormat: new FormControl('no'),
--        seriesPictureFormat: new FormControl('no'),
--        channelPictureFormat: new FormControl('no'),
-     });
- }
-diff --git a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-index 08632aba..347d8438 100644
---- a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-+++ b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-@@ -89,9 +89,6 @@ export const DEFAULT_SETTINGS = {
-     vodAutoFailover: false,
-     preferredAudioLanguage: '',
-     preferredSubtitleLanguage: '',
--    filmPictureFormat: 'no',
--    seriesPictureFormat: 'no',
--    channelPictureFormat: 'no',
-     m3uVodDetails: true,
-     ageRatingCountry: 'auto',
-     streamFormat: StreamFormat.AutoStreamFormat,
-diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index 33d83fdb..99fec148 100644
---- a/apps/web/src/assets/i18n/en.json
-+++ b/apps/web/src/assets/i18n/en.json
-@@ -473,7 +473,6 @@
-         "CARD_ACCOUNT_KINDS": "Account types",
-         "CARD_PLAYER": "Player",
-         "CARD_TRACK_LANGUAGES": "Track languages",
--        "CARD_PICTURE_FORMAT": "Picture format",
-         "CARD_WATCHING": "Watching",
-         "CARD_XTREAM": "Xtream",
-         "CARD_GUIDE": "Guide",
-@@ -688,12 +687,6 @@
-         "PREFERRED_SUBTITLE_LANGUAGE": "Preferred subtitle language",
-         "PREFERRED_SUBTITLE_LANGUAGE_DESCRIPTION": "Subtitles in this language are picked first when a title has them.",
-         "PREFERRED_LANGUAGE_NONE": "None",
--        "FILM_PICTURE_FORMAT": "Picture format of movies",
--        "FILM_PICTURE_FORMAT_DESCRIPTION": "Filled: the whole screen, the edges of the picture cut. Enlarged: the black bars inside the file cut too. A movie set by hand keeps its own.",
--        "SERIES_PICTURE_FORMAT": "Picture format of series",
--        "SERIES_PICTURE_FORMAT_DESCRIPTION": "Filled or Enlarged cuts the top and bottom of an old 4:3 series. A series set by hand keeps its own.",
--        "CHANNEL_PICTURE_FORMAT": "Picture format of channels",
--        "CHANNEL_PICTURE_FORMAT_DESCRIPTION": "Filled or Enlarged cuts the top and bottom of a 4:3 channel. A channel set by hand keeps its own.",
-         "AGE_RATING_COUNTRY_LABEL": "Age rating country",
-         "AGE_RATING_COUNTRY_DESCRIPTION": "Choose the country used for age classifications. Missing local ratings may use US or provider data.",
-         "AGE_RATING_COUNTRY_AUTO": "Automatic — {{country}}",
-@@ -1791,8 +1784,6 @@
-             },
-             "CHOOSE_COLUMN": "Choose",
-             "CHOOSE": "Choose {{title}}",
--            "CHOOSE_FINISHED": "Choose what you finished",
--            "CHOOSE_FINISHED_HINT": "Ticks what you watched to the end. Nothing is deleted before you agree.",
-             "CHOSEN_LABEL": "What is chosen",
-             "CHOSEN_ONE": "1 chosen · {{size}}",
-             "CHOSEN_OTHER": "{{count}} chosen · {{size}}",
-diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index 9f160961..ac4725b0 100644
---- a/apps/web/src/assets/i18n/fr.json
-+++ b/apps/web/src/assets/i18n/fr.json
-@@ -473,7 +473,6 @@
-         "CARD_ACCOUNT_KINDS": "Types de comptes",
-         "CARD_PLAYER": "Lecteur",
-         "CARD_TRACK_LANGUAGES": "Langues des pistes",
--        "CARD_PICTURE_FORMAT": "Format de l'image",
-         "CARD_WATCHING": "Visionnage",
-         "CARD_XTREAM": "Xtream",
-         "CARD_GUIDE": "Guide",
-@@ -688,12 +687,6 @@
-         "PREFERRED_SUBTITLE_LANGUAGE": "Langue des sous-titres préférée",
-         "PREFERRED_SUBTITLE_LANGUAGE_DESCRIPTION": "Les sous-titres dans cette langue sont choisis d'office quand le titre en a.",
-         "PREFERRED_LANGUAGE_NONE": "Aucune",
--        "FILM_PICTURE_FORMAT": "Format de l'image des films",
--        "FILM_PICTURE_FORMAT_DESCRIPTION": "Remplie : tout l'écran, les bords de l'image coupés. Agrandie : coupe aussi les bandes noires du fichier. Un film réglé à la main garde le sien.",
--        "SERIES_PICTURE_FORMAT": "Format de l'image des séries",
--        "SERIES_PICTURE_FORMAT_DESCRIPTION": "Remplie ou Agrandie coupe le haut et le bas d'une vieille série en 4:3. Une série réglée à la main garde le sien.",
--        "CHANNEL_PICTURE_FORMAT": "Format de l'image des chaînes",
--        "CHANNEL_PICTURE_FORMAT_DESCRIPTION": "Remplie ou Agrandie coupe le haut et le bas d'une chaîne en 4:3. Une chaîne réglée à la main garde le sien.",
-         "AGE_RATING_COUNTRY_LABEL": "Pays de classification par âge",
-         "AGE_RATING_COUNTRY_DESCRIPTION": "Choisis le pays de classification. Sans donnée locale, les données américaines ou du fournisseur peuvent être utilisées.",
-         "AGE_RATING_COUNTRY_AUTO": "Automatique — {{country}}",
-@@ -1791,8 +1784,6 @@
-             },
-             "CHOOSE_COLUMN": "Choisir",
-             "CHOOSE": "Choisir {{title}}",
--            "CHOOSE_FINISHED": "Choisir ce qui est fini",
--            "CHOOSE_FINISHED_HINT": "Coche ce que tu as vu en entier. Rien n’est effacé avant ton accord.",
-             "CHOSEN_LABEL": "Ce qui est choisi",
-             "CHOSEN_ONE": "1 choisi · {{size}}",
-             "CHOSEN_OTHER": "{{count}} choisis · {{size}}",
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.component.html b/libs/portal/downloads/feature/src/lib/download-library.component.html
-index ecb11bbf..e1791bbe 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.component.html
-+++ b/libs/portal/downloads/feature/src/lib/download-library.component.html
-@@ -117,7 +117,7 @@
-                     alt=""
-                     loading="lazy"
-                     decoding="async"
--                    (error)="markArtworkFailed(artwork, $event)"
-+                    (error)="markArtworkFailed(entity, $event)"
-                 />
-             } @else {
-                 <span
-@@ -280,7 +280,7 @@
-                         alt=""
-                         loading="lazy"
-                         decoding="async"
--                        (error)="markArtworkFailed(artwork, $event)"
-+                        (error)="markArtworkFailed(entity, $event)"
-                     />
-                 } @else {
-                     <span
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.component.spec.ts b/libs/portal/downloads/feature/src/lib/download-library.component.spec.ts
-index 7fc70a38..1c8ba7db 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-library.component.spec.ts
-@@ -592,30 +592,14 @@ describe('DownloadLibraryComponent', () => {
-         }
-     });
- 
--    it('replaces broken artwork with the next picture, then one semantic placeholder', async () => {
--        const poster = 'https://media.example.test/broken.jpg';
--        fixture.componentRef.setInput('entities', [
--            {
--                ...ENTITIES[2],
--                item: {
--                    ...FALLBACK_EPISODE,
--                    keptImages: { [poster]: 'file:///kept/broken' },
--                },
--            },
--        ]);
--        await fixture.whenStable();
-+    it('replaces broken artwork with one semantic placeholder', async () => {
-         const card = byTestId('download-library-episode-21');
--        const image = () => card.querySelector('img');
-+        const image = card.querySelector('img') as HTMLImageElement;
- 
--        // Kept on this PC (idea 138), then the one on the Internet.
--        expect(image()?.getAttribute('src')).toBe('file:///kept/broken');
--        image()?.dispatchEvent(new Event('error'));
--        await fixture.whenStable();
--        expect(image()?.getAttribute('src')).toBe(poster);
--        image()?.dispatchEvent(new Event('error'));
-+        image.dispatchEvent(new Event('error'));
-         await fixture.whenStable();
- 
--        expect(image()).toBeNull();
-+        expect(card.querySelector('img')).toBeNull();
-         const placeholders = card.querySelectorAll(
-             '[role="img"][aria-label="Artwork unavailable: Legacy episode"]'
-         );
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.component.ts b/libs/portal/downloads/feature/src/lib/download-library.component.ts
-index 547dd0e4..9a353e3d 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-library.component.ts
-@@ -24,11 +24,10 @@ import type {
-     DownloadItemAction,
-     DownloadItemActionType,
- } from './download-actions';
--import {
--    libraryArtwork,
--    type DownloadItemCardViewModel,
--    type DownloadLibraryEntity,
--    type DownloadSeriesCardViewModel,
-+import type {
-+    DownloadItemCardViewModel,
-+    DownloadLibraryEntity,
-+    DownloadSeriesCardViewModel,
- } from './download-library.viewmodel';
- import { DownloadSourceMenuHeaderComponent } from './download-source-menu-header.component';
- import {
-@@ -74,7 +73,6 @@ export class DownloadLibraryComponent {
-     readonly itemAction = output<DownloadItemAction>();
-     readonly openRequested = output<DownloadItem>();
-     readonly episodesOpened = output<DownloadSeriesCardViewModel>();
--    /** The addresses that failed: the next picture is tried. */
-     readonly failedArtwork = signal<ReadonlySet<string>>(new Set());
-     private readonly translate = inject(TranslateService);
-     private readonly languageChange = injectTranslationTick();
-@@ -152,14 +150,25 @@ export class DownloadLibraryComponent {
+ /** A mouse as the main pointer: a PC (`isDesktopPointer`). */
+ function setDesktop(): void {
+     Object.defineProperty(window, 'matchMedia', {
+diff --git a/libs/ui/playback/src/lib/live-player-phone/live-player-phone.scss b/libs/ui/playback/src/lib/live-player-phone/live-player-phone.scss
+index ecaf62c5..9e48b7dc 100644
+--- a/libs/ui/playback/src/lib/live-player-phone/live-player-phone.scss
++++ b/libs/ui/playback/src/lib/live-player-phone/live-player-phone.scss
+@@ -260,11 +260,8 @@ $mini: '.live-player-phone.player-shell--phone.live-player-phone--mini';
+         touch-action: none;
      }
  
-     protected artworkUrl(entity: DownloadLibraryEntity): string | undefined {
--        return libraryArtwork(entity, this.failedArtwork());
-+        const raw =
-+            entity.kind === 'series' ? entity.posterUrl : entity.item.posterUrl;
-+        return raw?.trim() && !this.failedArtwork().has(entity.key)
-+            ? raw
-+            : undefined;
+-    // The mini's surface takes every touch; what plays under it only shows,
+-    // a cut its round alone.
++    // The mini's surface takes every touch; what plays under it only shows.
+     #{$mini} > app-web-player-view {
+-        --player-reconnecting-words: none;
+-
+         display: block;
+         width: 100%;
+         height: 100%;
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/_mini-desktop-box.scss b/libs/ui/playback/src/lib/portal-inline-player/_mini-desktop-box.scss
+index 529ddb4b..a814cc55 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/_mini-desktop-box.scss
++++ b/libs/ui/playback/src/lib/portal-inline-player/_mini-desktop-box.scss
+@@ -44,10 +44,9 @@ $row: 56px;
+ // The picture: the box less its row; the mini's surface takes the mouse. A
+ // subtitle line stays over the title and its line, 68 px up from the
+ // picture's foot (`.mini-desk__what`): written over it, neither could be read
+-// (Hugo, 20 Dec 2026 at 16:19). A cut shows its round alone.
++// (Hugo, 20 Dec 2026 at 16:19).
+ @mixin picture {
+     --player-captions-floor: 74px;
+-    --player-reconnecting-words: none;
+ 
+     position: absolute;
+     inset: 0 0 $row 0;
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-mini.scss b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-mini.scss
+index 572f97b7..9590a547 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-mini.scss
++++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-mini.scss
+@@ -20,11 +20,8 @@ $phone-turned: '(hover: none) and (pointer: coarse) and (max-height: 499px)';
+         touch-action: none;
      }
  
--    protected markArtworkFailed(url: string, event: Event): void {
--        if (this.failedArtwork().has(url)) {
-+    protected markArtworkFailed(
-+        entity: DownloadLibraryEntity,
-+        event: Event
-+    ): void {
-+        if (this.failedArtwork().has(entity.key)) {
-             return;
-         }
--        this.failedArtwork.update((failed) => new Set(failed).add(url));
-+        this.failedArtwork.update((failed) => {
-+            const next = new Set(failed);
-+            next.add(entity.key);
-+            return next;
-+        });
-         (event.target as HTMLImageElement | null)?.removeAttribute('src');
+-    // The mini's surface takes every touch; what plays under it only shows,
+-    // a cut its round alone.
++    // The mini's surface takes every touch; what plays under it only shows.
+     :host(.portal-inline-player--mini) .player-shell__viewport {
+-        --player-reconnecting-words: none;
+-
+         pointer-events: none;
      }
  
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.viewmodel.spec.ts b/libs/portal/downloads/feature/src/lib/download-library.viewmodel.spec.ts
-index 16f205ef..b78a3d27 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.viewmodel.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-library.viewmodel.spec.ts
-@@ -4,7 +4,6 @@ import {
-     compareDownloadIds,
-     deriveStandardizedSeriesTitle,
-     isUsableDownloadOrderNumber,
--    libraryArtwork,
-     type DownloadLibraryRow,
-     type DownloadSeriesCardViewModel,
- } from './download-library.viewmodel';
-@@ -220,53 +219,6 @@ describe('download library view model helpers', () => {
-         ]);
-     });
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-reconnecting.component.scss b/libs/ui/playback/src/lib/web-player-view/web-player-reconnecting.component.scss
+index 2fdf7552..01b3783f 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-reconnecting.component.scss
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-reconnecting.component.scss
+@@ -7,9 +7,7 @@
+     pointer-events: none;
+ }
  
--    // Idea 138 (Hugo's pick, 23 Dec 2026): « hors ligne, tes films
--    // téléchargés gardent leur affiche au lieu d'une case vide ».
--    it('shows the poster kept on this PC first, then the one on the Internet, then none', () => {
--        const address = 'https://img.test/poster.jpg';
--        const file = 'file:///kept/poster';
--        const keptImages = { [address]: file };
--        const [movie] = buildDownloadLibrary([
--            row(
--                download(1, {
--                    contentType: 'vod',
--                    posterUrl: ` ${address} `,
--                    keptImages,
--                })
--            ),
--        ]);
--        // The newest episode names the poster, an older one has its file.
--        const series = buildSeries([
--            download(2, { posterUrl: address, keptImages }),
--            download(3, {
--                posterUrl: address,
--                createdAt: '2026-02-01T00:00:00Z',
--            }),
--        ]);
--
--        for (const entity of [movie, series]) {
--            expect(libraryArtwork(entity, new Set())).toBe(file);
--            const online = libraryArtwork(entity, new Set([file])) ?? '';
--            expect(online.trim()).toBe(address);
--            expect(
--                libraryArtwork(entity, new Set([file, online]))
--            ).toBeUndefined();
--        }
--        // Never another title's picture.
--        const [other] = buildDownloadLibrary([
--            row(
--                download(4, {
--                    contentType: 'vod',
--                    posterUrl: 'https://img.test/other.jpg',
--                    keptImages,
--                })
--            ),
--        ]);
--        expect(libraryArtwork(other, new Set())).toBe(
--            'https://img.test/other.jpg'
--        );
--    });
--
-     it('ignores fractional and unsafe seasons when deriving the range', () => {
-         const unsafe = Number.MAX_SAFE_INTEGER + 1;
-         const series = buildSeries([
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.viewmodel.ts b/libs/portal/downloads/feature/src/lib/download-library.viewmodel.ts
-index e7a2a6da..784d6f10 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.viewmodel.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-library.viewmodel.ts
-@@ -1,4 +1,4 @@
--import { keptImage, type DownloadItem } from '@iptvnator/services';
-+import type { DownloadItem } from '@iptvnator/services';
+-// The shared controls' round (`.player-controls__waiting`), at its place. A
+-// mini-player shows it alone (`--player-reconnecting-words: none`): the words
+-// fell on its title, « Arrêter » out of its picture.
++// The shared controls' round (`.player-controls__waiting`), at its place.
+ .web-player-reconnecting__round {
+     position: absolute;
+     inset: 0;
+@@ -20,7 +18,6 @@
+ }
  
- export interface DownloadLibraryRow {
-     readonly seasonUnknown?: boolean;
-@@ -52,24 +52,6 @@ export type DownloadItemCardViewModel =
- export type DownloadLibraryEntity =
-     DownloadItemCardViewModel | DownloadSeriesCardViewModel;
+ .web-player-reconnecting__text {
+-    display: var(--player-reconnecting-words, block);
+     position: absolute;
+     top: calc(50% + 40px);
+     left: 50%;
+@@ -40,7 +37,6 @@
+ .web-player-reconnecting__stop {
+     @include touch-zone.zone;
  
--/**
-- * The poster to draw: the one kept on this PC (idea 138), else the one on the
-- * Internet, the first that has not failed; none leaves the placeholder.
-- */
--export function libraryArtwork(
--    entity: DownloadLibraryEntity,
--    failed: ReadonlySet<string>
--): string | undefined {
--    const { address, rows } =
--        entity.kind === 'series'
--            ? { address: entity.posterUrl, rows: entity.members }
--            : { address: entity.item.posterUrl, rows: [entity.item] };
--    if (!address?.trim()) return undefined;
--    return [keptImage(rows, address), address].find(
--        (url) => url !== undefined && !failed.has(url)
--    );
+-    display: var(--player-reconnecting-words, block);
+     position: absolute;
+     top: calc(50% + 84px);
+     left: 50%;
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.scss b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.scss
+index 81018242..ef0f7297 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.scss
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.scss
+@@ -17,12 +17,6 @@
+     display: none;
+ }
+ 
+-// IDEE-46: no way back to a broadcast that is cut; in a narrow window, its
+-// badge touched « Arrêter ». Its place stays: the bar does not move.
+-.web-player-view--reconnecting .player-controls__live-badge--behind {
+-    visibility: hidden;
 -}
 -
- const STANDARD_EPISODE_TITLE = /^(.+?) - (?:S\d{2,})?E\d{2,} - /;
- const MALFORMED_DOWNLOAD_ID_CLASS = {
-     NAN: '0:nan',
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
-index 73792bd2..380365a6 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
-+++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
-@@ -95,44 +95,25 @@
-     </header>
- 
-     @if (loaded() && entities().length > 0) {
--        <div class="downloads-disk__choices">
--            <nav
--                class="downloads-disk__kinds"
--                data-test-id="downloads-disk-kinds"
--                [attr.aria-label]="'DOWNLOADS.LIBRARY.KINDS_LABEL' | translate"
--            >
--                @for (pill of pills(); track pill.kind) {
--                    <button
--                        type="button"
--                        class="downloads-disk__pill"
--                        [class.is-on]="kind() === pill.kind"
--                        [attr.aria-pressed]="kind() === pill.kind"
--                        [attr.data-test-id]="'downloads-disk-kind-' + pill.kind"
--                        (click)="chooseKind(pill.kind)"
--                    >
--                        {{ pill.labelKey | translate }}
--                        <b class="downloads-disk__count">{{ pill.count }}</b>
--                    </button>
--                }
--            </nav>
--            <!-- Idea 140. Never a number on it: no count of what he watched. -->
--            @if (finished().length > 0) {
-+        <nav
-+            class="downloads-disk__kinds"
-+            data-test-id="downloads-disk-kinds"
-+            [attr.aria-label]="'DOWNLOADS.LIBRARY.KINDS_LABEL' | translate"
-+        >
-+            @for (pill of pills(); track pill.kind) {
-                 <button
-                     type="button"
--                    class="downloads-disk__pill downloads-disk__finished"
--                    data-test-id="downloads-disk-finished"
--                    [class.is-on]="finishedChosen()"
--                    [attr.aria-pressed]="finishedChosen()"
--                    [matTooltip]="
--                        'DOWNLOADS.LIBRARY.CHOOSE_FINISHED_HINT' | translate
--                    "
--                    (click)="toggleFinished()"
-+                    class="downloads-disk__pill"
-+                    [class.is-on]="kind() === pill.kind"
-+                    [attr.aria-pressed]="kind() === pill.kind"
-+                    [attr.data-test-id]="'downloads-disk-kind-' + pill.kind"
-+                    (click)="chooseKind(pill.kind)"
-                 >
--                    <mat-icon aria-hidden="true" svgIcon="done_all" />
--                    {{ 'DOWNLOADS.LIBRARY.CHOOSE_FINISHED' | translate }}
-+                    {{ pill.labelKey | translate }}
-+                    <b class="downloads-disk__count">{{ pill.count }}</b>
-                 </button>
-             }
--        </div>
-+        </nav>
-     }
- 
-     <div class="downloads-disk__content">
-@@ -167,8 +148,6 @@
-             <app-download-library-list
-                 [entities]="visible()"
-                 [pendingIds]="pendingIds()"
--                [positions]="positions()"
--                [(selected)]="chosen"
-                 (itemAction)="itemAction.emit($event)"
-                 (openRequested)="openRequested.emit($event)"
-                 (episodesOpened)="episodesOpened.emit($event)"
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-index bb36b676..4b4c1df4 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-+++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-@@ -154,7 +154,7 @@
-     }
- }
- 
--.downloads-disk__choices {
-+.downloads-disk__kinds {
-     display: flex;
-     flex: none;
-     flex-wrap: wrap;
-@@ -162,17 +162,6 @@
-     padding: 0 var(--downloads-gutter, 40px) 16px;
- }
- 
--.downloads-disk__kinds {
--    display: flex;
--    flex-wrap: wrap;
--    gap: 8px;
--}
--
--// « Choisir ce qui est fini » (idea 140), at the end of the pills' row.
--.downloads-disk__finished {
--    margin-left: auto;
--}
--
- .downloads-disk__content {
-     flex: 1;
-     min-height: 0;
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
-index 37612836..3787bf94 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
-@@ -8,7 +8,6 @@ import {
-     signal,
- } from '@angular/core';
- import { MatIconModule } from '@angular/material/icon';
--import { MatTooltipModule } from '@angular/material/tooltip';
- import {
-     formatByteAmount,
-     injectTranslationTick,
-@@ -28,10 +27,6 @@ import {
-     librarySpace,
-     type LibraryGroupKind,
- } from './download-library-layout';
--import {
--    injectLibraryPositions,
--    libraryProgressOf,
--} from './download-library-progress';
- import type { LibraryRescanState } from './library-rescan';
- 
- /** « 1,2 Go »: the number never parts from its unit. */
-@@ -128,7 +123,6 @@ export function filterLibraryKind(
-         DownloadLibraryComponent,
-         DownloadLibraryListComponent,
-         MatIconModule,
--        MatTooltipModule,
-         TranslatePipe,
-     ],
-     templateUrl: './download-disk-tab.component.html',
-@@ -181,28 +175,6 @@ export class DownloadDiskTabComponent {
-         filterLibraryKind(this.matching(), this.kind())
-     );
- 
--    /** The rows ticked in « Liste », by key: the button below fills them. */
--    protected readonly chosen = signal<ReadonlySet<string>>(new Set());
--    protected readonly positions = injectLibraryPositions(this.entities);
--    /**
--     * « Choisir ce qui est fini » (idea 140, Hugo's pick): what he watched to
--     * the end, among the rows on the screen. A series counts once every file
--     * of it is watched: a row is deleted whole.
--     */
--    protected readonly finished = computed(() => {
--        const sources = this.positions();
--        return this.visible()
--            .filter(
--                (entity) =>
--                    libraryProgressOf(entity, sources)?.state === 'watched'
--            )
--            .map((entity) => entity.key);
--    });
--    protected readonly finishedChosen = computed(() => {
--        const chosen = this.chosen();
--        return this.finished().every((key) => chosen.has(key));
--    });
--
-     protected setQuery(event: Event): void {
-         this.query.set((event.target as HTMLInputElement | null)?.value ?? '');
-     }
-@@ -211,26 +183,8 @@ export class DownloadDiskTabComponent {
-         this.query.set('');
-     }
- 
--    /**
--     * Ticks them, or unticks them the second time; what he ticked by hand
--     * stays. The ticks and their bar are in « Liste »: it opens, without
--     * changing the view kept for the next visit.
--     */
--    protected toggleFinished(): void {
--        const untick = this.finishedChosen();
--        const chosen = new Set(this.chosen());
--        for (const key of this.finished()) {
--            if (untick) chosen.delete(key);
--            else chosen.add(key);
--        }
--        this.view.set('list');
--        this.chosen.set(chosen);
--    }
--
-     protected chooseView(view: LibraryView): void {
-         this.view.set(view);
--        // The ticks leave with the list, as their bar does.
--        if (view === 'posters') this.chosen.set(new Set());
-         try {
-             localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY, view);
-         } catch {
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.html b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.html
-index 4111fbdf..ffcf80eb 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.html
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.html
-@@ -67,7 +67,7 @@
-                             alt=""
-                             loading="lazy"
-                             decoding="async"
--                            (error)="markArtworkFailed(src)"
-+                            (error)="markArtworkFailed(entity)"
-                         />
-                     }
-                 </span>
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.spec.ts b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.spec.ts
-index ba27950c..e486251f 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.spec.ts
-@@ -193,32 +193,6 @@ describe('DownloadLibraryListComponent', () => {
-         ]);
-     });
- 
--    // Idea 138: the poster is there without Internet.
--    it('shows the poster kept on this PC, then the one on the Internet, then none', async () => {
--        const poster = 'https://img.test/orbite.jpg';
--        const { fixture, root } = await list();
--        fixture.componentRef.setInput('entities', [
--            {
--                ...ORBITE,
--                item: item({
--                    title: 'Orbite Basse',
--                    posterUrl: poster,
--                    keptImages: { [poster]: 'file:///kept/orbite' },
--                }),
--            },
--        ]);
--        await fixture.whenStable();
--        const image = () => root.querySelector('.library-list__poster img');
--
--        expect(image()?.getAttribute('src')).toBe('file:///kept/orbite');
--        image()?.dispatchEvent(new Event('error'));
--        await fixture.whenStable();
--        expect(image()?.getAttribute('src')).toBe(poster);
--        image()?.dispatchEvent(new Event('error'));
--        await fixture.whenStable();
--        expect(image()).toBeNull();
--    });
--
-     it('writes each row: duration or season, its kind, its size', async () => {
-         const { root } = await list();
-         const rows = [
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-index 381a3ee4..fbe74b46 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-@@ -4,7 +4,6 @@ import {
-     computed,
-     inject,
-     input,
--    model,
-     output,
-     signal,
- } from '@angular/core';
-@@ -17,15 +16,14 @@ import {
- } from '@iptvnator/services';
- import { TranslatePipe, TranslateService } from '@ngx-translate/core';
- import type { DownloadItemAction } from '../download-actions';
--import {
--    libraryArtwork,
--    type DownloadLibraryEntity,
--    type DownloadSeriesCardViewModel,
-+import type {
-+    DownloadLibraryEntity,
-+    DownloadSeriesCardViewModel,
- } from '../download-library.viewmodel';
- import { libraryGroupOf, libraryTitle } from './download-library-layout';
- import {
-+    injectLibraryPositions,
-     libraryProgressOf,
--    type LibraryPositionIndex,
- } from './download-library-progress';
- import {
-     DEFAULT_LIBRARY_SORT,
-@@ -85,10 +83,6 @@ function minutesText(minutes: number): string {
- export class DownloadLibraryListComponent {
-     readonly entities = input.required<readonly DownloadLibraryEntity[]>();
-     readonly pendingIds = input<ReadonlySet<number>>(new Set());
--    /** What was watched, by source: read once, by the tab. */
--    readonly positions = input<ReadonlyMap<string, LibraryPositionIndex>>(
--        new Map()
--    );
-     readonly itemAction = output<DownloadItemAction>();
-     readonly openRequested = output<DownloadItem>();
-     readonly episodesOpened = output<DownloadSeriesCardViewModel>();
-@@ -100,7 +94,7 @@ export class DownloadLibraryListComponent {
- 
-     readonly sort = signal<LibrarySort>(DEFAULT_LIBRARY_SORT);
-     /** The ticked rows, by key; a row filtered out is no longer chosen. */
--    readonly selected = model<ReadonlySet<string>>(new Set());
-+    readonly selected = signal<ReadonlySet<string>>(new Set());
-     protected readonly columns = COLUMNS;
-     protected readonly kindLabels = KIND_LABELS;
-     protected readonly failedArtwork = signal<ReadonlySet<string>>(new Set());
-@@ -125,6 +119,7 @@ export class DownloadLibraryListComponent {
-         );
-     });
- 
-+    private readonly positions = injectLibraryPositions(this.entities);
-     /** « Où vous en êtes », by row key; null leaves the cell empty. */
-     protected readonly progress = computed(() => {
-         const sources = this.positions();
-@@ -219,11 +214,15 @@ export class DownloadLibraryListComponent {
-     }
- 
-     protected artwork(entity: DownloadLibraryEntity): string | undefined {
--        return libraryArtwork(entity, this.failedArtwork());
-+        const raw =
-+            entity.kind === 'series' ? entity.posterUrl : entity.item.posterUrl;
-+        return raw?.trim() && !this.failedArtwork().has(entity.key)
-+            ? raw
-+            : undefined;
-     }
- 
--    protected markArtworkFailed(url: string): void {
--        this.failedArtwork.update((failed) => new Set(failed).add(url));
-+    protected markArtworkFailed(entity: DownloadLibraryEntity): void {
-+        this.failedArtwork.update((failed) => new Set(failed).add(entity.key));
-     }
- 
-     /** « 1 h 52 » for a film whose length is known, as in the mock-up. */
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts b/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-index 781a946b..b399e4ca 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-@@ -10,10 +10,7 @@ import type {
-     DownloadLibraryEntity,
-     DownloadSeriesCardViewModel,
- } from '../download-library.viewmodel';
--import {
--    DownloadDiskTabComponent,
--    LIBRARY_VIEW_STORAGE_KEY,
--} from './download-disk-tab.component';
-+import { DownloadLibraryListComponent } from './download-library-list.component';
- 
- // C66 2 B (Hugo, 18 Nov 2026 at 12:55): « Où vous en êtes », how far the
- // same film or episode was watched in streaming — same source, same number,
-@@ -133,16 +130,13 @@ function text(element: Element | null | undefined): string {
-     return (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
- }
- 
--// The list as the tab shows it: the tab reads what was watched.
--describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-+describe('DownloadLibraryListComponent « Où vous en êtes » (C66 2 B)', () => {
-     let reads: jest.Mock;
- 
-     async function render(
-         entities: readonly DownloadLibraryEntity[],
--        positions: Record<string, PlaybackPositionData[] | Error>,
--        view: 'list' | 'posters' = 'list'
-+        positions: Record<string, PlaybackPositionData[] | Error>
-     ) {
--        localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY, view);
-         reads = jest.fn(async (playlistId: string) => {
-             const rows = positions[playlistId] ?? [];
-             if (rows instanceof Error) throw rows;
-@@ -150,7 +144,7 @@ describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-         });
-         TestBed.configureTestingModule({
-             imports: [
--                DownloadDiskTabComponent,
-+                DownloadLibraryListComponent,
-                 NoopAnimationsModule,
-                 TranslateModule.forRoot(),
-             ],
-@@ -164,7 +158,7 @@ describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-         const translate = TestBed.inject(TranslateService);
-         translate.setTranslation('fr', FR);
-         translate.use('fr');
--        const fixture = TestBed.createComponent(DownloadDiskTabComponent);
-+        const fixture = TestBed.createComponent(DownloadLibraryListComponent);
-         fixture.componentRef.setInput('entities', entities);
-         await fixture.whenStable();
-         await new Promise((resolve) => setTimeout(resolve));
-@@ -366,131 +360,4 @@ describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-         expect(reads).toHaveBeenCalledTimes(1);
-         expect(reads).toHaveBeenCalledWith('source-a');
-     });
--
--    // Idea 140 (Hugo's pick): « un bouton « Choisir ce qui est fini » coche
--    // ces films ; tu vois la place que ça libère, tu confirmes ».
--    describe('« Choisir ce qui est fini »', () => {
--        const FILM = movie(1, 101, 3_200_000_000);
--        const STARTED = movie(2, 102, 1_000_000_000);
--        const SEEN = series(
--            'series:a:4',
--            4,
--            [
--                [1, 1, 401],
--                [1, 2, 402],
--            ],
--            2_400_000_000
--        );
--        // Its first episode alone was watched: the row would take the second.
--        const HALF_SEEN = series(
--            'series:a:5',
--            5,
--            [
--                [1, 1, 501],
--                [1, 2, 502],
--            ],
--            2_000_000_000
--        );
--        const POSITIONS = {
--            'source-a': [
--                vod(101, 6500, 6540),
--                vod(102, 600, 6000),
--                episode(4, 401, 2600, 2600),
--                episode(4, 402, 2600, 2600),
--                episode(5, 501, 2600, 2600),
--            ],
--        };
--
--        function byTestId(root: HTMLElement, id: string): HTMLElement | null {
--            return root.querySelector(`[data-test-id="${id}"]`);
--        }
--
--        function ticked(root: HTMLElement): (string | null)[] {
--            return [
--                ...root.querySelectorAll<HTMLInputElement>(
--                    '[data-test-id="library-list-check"]'
--                ),
--            ]
--                .filter((check) => check.checked)
--                .map((check) => check.getAttribute('aria-label'));
--        }
--
--        it('ticks what he watched to the end, from the posters too, and says what it frees', async () => {
--            const { fixture, root } = await render(
--                [FILM, STARTED, SEEN, HALF_SEEN, REPLAY],
--                POSITIONS,
--                'posters'
--            );
--            const removed = jest.fn();
--            fixture.componentInstance.removeMany.subscribe(removed);
--            const finished = () => byTestId(root, 'downloads-disk-finished');
--            expect(root.querySelector('app-download-library-list')).toBeNull();
--            expect(text(finished())).toBe('Choisir ce qui est fini');
--            expect(finished()?.getAttribute('aria-pressed')).toBe('false');
--
--            finished()?.click();
--            await fixture.whenStable();
--            expect(ticked(root)).toEqual(['Choisir Film 1', 'Choisir Série 4']);
--            expect(text(byTestId(root, 'library-list-chosen'))).toBe(
--                '2 choisis · 5,2 Go'
--            );
--            expect(finished()?.getAttribute('aria-pressed')).toBe('true');
--            // The view kept for the next visit is still the one he chose.
--            expect(localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY)).toBe(
--                'posters'
--            );
--            byTestId(root, 'library-list-remove-chosen')?.click();
--            expect(
--                removed.mock.calls[0][0].map(({ id }: DownloadItem) => id)
--            ).toEqual([1, 40, 41]);
--
--            finished()?.click();
--            await fixture.whenStable();
--            expect(ticked(root)).toEqual([]);
--            expect(byTestId(root, 'library-list-bar')).toBeNull();
--        });
--
--        it('keeps what he ticked by hand, and ticks only what is on the screen', async () => {
--            const { fixture, root } = await render(
--                [FILM, STARTED, SEEN],
--                POSITIONS
--            );
--            const press = async (id: string) => {
--                byTestId(root, id)?.click();
--                await fixture.whenStable();
--            };
--            root.querySelector<HTMLInputElement>(
--                '[data-test-id="library-list-row-movie:2"] input'
--            )?.click();
--            await fixture.whenStable();
--            await press('downloads-disk-finished');
--            expect(ticked(root)).toHaveLength(3);
--            await press('downloads-disk-finished');
--            expect(ticked(root)).toEqual(['Choisir Film 2']);
--
--            await press('downloads-disk-kind-movies');
--            await press('downloads-disk-finished');
--            await press('downloads-disk-kind-all');
--            expect(ticked(root)).toEqual(['Choisir Film 1', 'Choisir Film 2']);
--
--            // Back to the posters: the ticks leave with the list, as before.
--            await press('downloads-disk-view-posters');
--            await press('downloads-disk-view-list');
--            expect(ticked(root)).toEqual([]);
--        });
--
--        it('ticks nothing on a guess, and goes when nothing on the screen is finished', async () => {
--            const { fixture, root } = await render(
--                [FILM, HALF_SEEN, movie(3, 301, 1, 'source-b')],
--                { ...POSITIONS, 'source-b': new Error('read failed') }
--            );
--            byTestId(root, 'downloads-disk-finished')?.click();
--            await fixture.whenStable();
--            expect(ticked(root)).toEqual(['Choisir Film 1']);
--
--            byTestId(root, 'downloads-disk-kind-series')?.click();
--            await fixture.whenStable();
--            expect(byTestId(root, 'downloads-disk-finished')).toBeNull();
--        });
--    });
- });
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-index cd350285..18b377b5 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-@@ -279,12 +279,6 @@ describe('DownloadOfflineDetailComponent', () => {
-         return (fixture.nativeElement as HTMLElement).textContent ?? '';
-     }
- 
--    function all(selector: string): HTMLElement[] {
--        return Array.from(
--            (fixture.nativeElement as HTMLElement).querySelectorAll(selector)
--        );
--    }
--
-     function button(testId: string): HTMLButtonElement {
-         // The shared « ⋯ » marks its rows `data-test-id`.
-         const selector = `[data-testid="${testId}"], [data-test-id="${testId}"]`;
-@@ -302,7 +296,11 @@ describe('DownloadOfflineDetailComponent', () => {
-         await render();
- 
-         expect(downloads.loadDownloads).toHaveBeenCalledTimes(1);
--        expect(all('[data-test-id="hero-skeleton"]')).not.toHaveLength(0);
-+        expect(
-+            (fixture.nativeElement as HTMLElement).querySelector(
-+                '[data-test-id="hero-skeleton"]'
-+            )
-+        ).toBeTruthy();
-         expect(text()).not.toContain('Download not found');
-     });
- 
-@@ -336,17 +334,21 @@ describe('DownloadOfflineDetailComponent', () => {
-         expect(text()).toContain('Ada Actor');
-         expect(text()).toContain('Cora Creator');
-         // No actor page offline: the shared cast row renders plain entries.
--        const person = all('app-cast-crew-row .person')[0];
--        expect(person).toBeDefined();
--        expect(person.getAttribute('role')).toBeNull();
-+        const person = (fixture.nativeElement as HTMLElement).querySelector(
-+            'app-cast-crew-row .person'
-+        );
-+        expect(person).not.toBeNull();
-+        expect(person?.getAttribute('role')).toBeNull();
-         expect(text()).toContain('2\u00a0KB');
-         expect(text()).not.toContain('{{size}}');
-         // Défaut croisé #19: the size follows the language shown, no longer
-         // the service's fixed English « 2 KB ».
-         expect(downloads.formatBytes).not.toHaveBeenCalled();
-         expect(
--            all('img[src="https://images.example.test/fallback.jpg"]')
--        ).not.toHaveLength(0);
-+            (fixture.nativeElement as HTMLElement).querySelector(
-+                'img[src="https://images.example.test/fallback.jpg"]'
-+            )
-+        ).toBeTruthy();
-         expect(button('offline-play').textContent).toContain('Play offline');
-         expect(button('view-in-portal').textContent).toContain(
-             'View in portal'
-@@ -457,8 +459,16 @@ describe('DownloadOfflineDetailComponent', () => {
- 
-         expect(text()).toContain('Northwind');
-         expect(button('view-in-portal')).toBeTruthy();
--        expect(all('[data-testid="offline-play"]')).toHaveLength(0);
--        const seasons = all('[data-testid^="offline-season-"]');
-+        expect(
-+            (fixture.nativeElement as HTMLElement).querySelector(
-+                '[data-testid="offline-play"]'
-+            )
-+        ).toBeNull();
-+        const seasons = Array.from(
-+            (fixture.nativeElement as HTMLElement).querySelectorAll(
-+                '[data-testid^="offline-season-"]'
-+            )
-+        ) as HTMLButtonElement[];
-         expect(seasons).toHaveLength(2);
-         expect(seasons[0].getAttribute('aria-selected')).toBe('true');
-         expect(seasons[0].tabIndex).toBe(0);
-@@ -477,7 +487,11 @@ describe('DownloadOfflineDetailComponent', () => {
-         // 00:42 dans l'exe, sur la page hors ligne de Tulsa King).
-         expect(seasons[1].textContent).toContain('1 downloaded episode');
-         expect(seasons[1].textContent).not.toContain('1 downloaded episodes');
--        const firstSeasonEpisodes = all('[data-testid^="offline-episode-"]');
-+        const firstSeasonEpisodes = Array.from(
-+            (fixture.nativeElement as HTMLElement).querySelectorAll(
-+                '[data-testid^="offline-episode-"]'
-+            )
-+        ) as HTMLElement[];
-         expect(
-             firstSeasonEpisodes.map(({ dataset }) => dataset['testid'])
-         ).toEqual(['offline-episode-19', 'offline-episode-18']);
-@@ -503,13 +517,21 @@ describe('DownloadOfflineDetailComponent', () => {
-         expect(seasons[1].getAttribute('aria-selected')).toBe('true');
-         expect(text()).toContain('S02E01');
-         expect(text()).not.toContain('Missing');
--        const panel = all('[role="tabpanel"]')[0];
--        expect(panel.getAttribute('aria-labelledby')).toBe(
-+        const panel = (fixture.nativeElement as HTMLElement).querySelector(
-+            '[role="tabpanel"]'
-+        );
-+        expect(panel?.getAttribute('aria-labelledby')).toBe(
-             'offline-season-2-tab'
-         );
-     });
- 
-     describe('drawn as the sheet it stands for (Hugo, 19 Dec 2026 at 01:12)', () => {
-+        const all = (selector: string) =>
-+            Array.from(
-+                (fixture.nativeElement as HTMLElement).querySelectorAll(
-+                    selector
-+                )
-+            ) as HTMLElement[];
-         const episode = (
-             id: number,
-             episodeNumber: number,
-@@ -593,47 +615,14 @@ describe('DownloadOfflineDetailComponent', () => {
-             ]);
-         });
- 
--        // Idea 138 (Hugo's pick, 23 Dec 2026): « hors ligne, tes films
--        // téléchargés gardent leur affiche au lieu d'une case vide ».
--        it('wears the poster and the backdrop kept on this PC', async () => {
--            const posterUrl = 'https://images.example.test/poster.jpg';
--            const backdropUrl = 'https://images.example.test/backdrop.jpg';
--            await render([
--                download(17, {
--                    metadataSnapshot: snapshot('movie', 'Moonrise', {
--                        posterUrl,
--                        backdropUrl,
--                    }),
--                    keptImages: {
--                        [posterUrl]: 'file:///kept/poster',
--                        [backdropUrl]: 'file:///kept/backdrop',
--                    },
--                }),
--            ]);
--
--            expect(fixture.componentInstance.posterUrl()).toBe(
--                'file:///kept/poster'
--            );
--            expect(fixture.componentInstance.backdropUrl()).toBe(
--                'file:///kept/backdrop'
--            );
--        });
--
-         it('falls back to the poster, then to the number, without Internet', async () => {
--            const stillUrl = 'https://images.example.test/still.jpg';
-             await render([
--                {
--                    ...episode(17, 4, 'Arrival', { stillUrl }),
--                    keptImages: { [stillUrl]: 'file:///kept/still' },
--                },
-+                episode(17, 4, 'Arrival', {
-+                    stillUrl: 'https://images.example.test/still.jpg',
-+                }),
-             ]);
-             const still = () => all('.offline-detail__thumb img')[0];
- 
--            // Kept on this PC first (idea 138).
--            expect(still().getAttribute('src')).toBe('file:///kept/still');
--            still().dispatchEvent(new Event('error'));
--            await fixture.whenStable();
--            expect(still().getAttribute('src')).toBe(stillUrl);
-             still().dispatchEvent(new Event('error'));
-             await fixture.whenStable();
-             expect(still().getAttribute('src')).toBe(
-@@ -740,7 +729,12 @@ describe('DownloadOfflineDetailComponent', () => {
-                 title: `Northwind season ${seasonNumber}`,
-             });
-         await render([episode(17, 1), episode(18, 2)]);
--        const tabs = () => all('[role="tab"]');
-+        const tabs = () =>
-+            Array.from(
-+                (fixture.nativeElement as HTMLElement).querySelectorAll(
-+                    '[role="tab"]'
-+                )
-+            ) as HTMLButtonElement[];
- 
-         for (const [key, expected] of [
-             ['ArrowRight', 1],
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-index c4841516..7681afb6 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-@@ -17,7 +17,6 @@ import {
- import {
-     DownloadsService,
-     injectByteSizeText,
--    keptImage,
-     SettingsStore,
- } from '@iptvnator/services';
- import {
-@@ -175,15 +174,12 @@ export class DownloadOfflineDetailComponent {
-         return status && seriesStatusLabelKey(status);
-     });
-     readonly description = computed(() => this.metadata()?.plot?.trim());
--    readonly posterUrl = computed(() =>
--        this.keptOr(
-+    readonly posterUrl = computed(
-+        () =>
-             this.metadata()?.posterUrl?.trim() ||
--                this.currentItem()?.posterUrl?.trim()
--        )
--    );
--    readonly backdropUrl = computed(() =>
--        this.keptOr(this.metadata()?.backdropUrl?.trim())
-+            this.currentItem()?.posterUrl?.trim()
-     );
-+    readonly backdropUrl = computed(() => this.metadata()?.backdropUrl?.trim());
-     readonly genres = computed(() =>
-         (this.metadata()?.genres ?? [])
-             .map((genre) => genre.trim())
-@@ -337,19 +333,13 @@ export class DownloadOfflineDetailComponent {
-     /** The episode's image, else the series' poster, else none: its number. */
-     episodeStill(episode: DownloadOfflineEpisode): string | null {
-         const failed = this.failedStills();
--        const still = episode.episodeMetadata?.stillUrl?.trim();
-         return (
--            [this.keptOr(still), still, this.posterUrl()].find(
-+            [episode.episodeMetadata?.stillUrl?.trim(), this.posterUrl()].find(
-                 (url): url is string => !!url && !failed.has(url)
-             ) ?? null
-         );
-     }
- 
--    /** The picture kept on this PC (idea 138), else its address. */
--    private keptOr(url: string | undefined): string | undefined {
--        return keptImage(this.downloadsService.downloads(), url) ?? url;
--    }
--
-     onStillError(url: string): void {
-         this.failedStills.update((failed) => new Set(failed).add(url));
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.spec.ts
-index e6a33054..384e9fa1 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.spec.ts
-@@ -138,15 +138,6 @@ describe('C200 account search groups — the pure parts', () => {
-                 episodes: 2,
-             },
-         ]);
--        // Its poster kept on this PC, from any of its files (idea 138).
--        const kept = items.map((item) =>
--            item.id === 11
--                ? { ...item, keptImages: { 'http://x/bb.jpg': 'file:///bb' } }
--                : item
--        );
--        expect(
--            matchingDownloadedSeries(kept, 'p1', 'breaking')[0].posterUrl
--        ).toBe('file:///bb');
-         // An episode's own name finds its series too.
-         expect(
-             matchingDownloadedSeries(items, 'p1', 'secrets').map((s) => s.title)
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-index 05430bdc..0075b5d9 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-@@ -1,6 +1,6 @@
- import type { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
- import { sourceDisplayName } from '@iptvnator/playlist/shared/util';
--import { keptImage, type DownloadItem } from '@iptvnator/services';
-+import type { DownloadItem } from '@iptvnator/services';
- import {
-     getXtreamContentRoute,
-     isCatalogUnavailable,
-@@ -136,9 +136,7 @@ export function matchingDownloadedSeries(
-         matches.push({
-             seriesXtreamId,
-             title,
--            ...(posterUrl === undefined
--                ? {}
--                : { posterUrl: keptImage(members, posterUrl) ?? posterUrl }),
-+            ...(posterUrl === undefined ? {} : { posterUrl }),
-             episodes: members.length,
-         });
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-index 4a1f2768..3c347f96 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-@@ -23,7 +23,6 @@ import {
-     type DownloadItem,
-     DownloadsService,
-     HeardFrenchTitles,
--    keptImage,
-     onContentLanguageChange,
-     RuntimeCapabilitiesService,
-     SettingsStore,
-@@ -616,7 +615,7 @@ export class SearchResultsComponent implements AfterViewInit {
-             playlist_id: playlistId,
-             playlist_name: '',
-             title: item.title,
--            poster_url: keptImage([item], item.posterUrl) ?? item.posterUrl,
-+            poster_url: item.posterUrl,
-             type: item.contentType === 'episode' ? 'series' : 'movie',
-             open: () =>
-                 void this.router.navigate(
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-index ffd81384..555ad75f 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-@@ -69,8 +69,6 @@ const DOWNLOADS = [
-         xtreamId: 10,
-         contentType: 'vod',
-         title: 'Dune',
--        posterUrl: 'http://x/dune.jpg',
--        keptImages: { 'http://x/dune.jpg': 'file:///dune' },
-         status: 'completed',
-     },
-     {
-@@ -217,10 +215,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
-                 ids: ['download-series:42', 'download:1'],
-             },
-         ]);
--        // The film's poster kept on this PC (idea 138).
--        expect(component.extraGroups()[0].cards[1].poster_url).toBe(
--            'file:///dune'
--        );
-         expect(component.leadingGroups()).toEqual([]);
-         expect(component.trailingGroups().length).toBe(1);
-         expect(component.extraResultsCount()).toBe(2);
-diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
-index 35dd3d52..78e2e2e5 100644
---- a/libs/services/src/index.ts
-+++ b/libs/services/src/index.ts
-@@ -7,7 +7,6 @@ export * from './lib/data.service';
- export * from './lib/host-connectivity-reset';
- export * from './lib/lazy-snack-bar/lazy-snack-bar';
- export * from './lib/database-electron.service';
--export { keptImage } from './lib/downloads.models';
- export * from './lib/downloads.service';
- export * from './lib/download-speed-test.service';
- export * from './lib/download-file-deletion.service';
-diff --git a/libs/services/src/lib/downloads.models.ts b/libs/services/src/lib/downloads.models.ts
-index 7f2e012b..ea0fa4a9 100644
---- a/libs/services/src/lib/downloads.models.ts
-+++ b/libs/services/src/lib/downloads.models.ts
-@@ -32,8 +32,6 @@ export interface DownloadItem {
-     fileAvailability?: ElectronDownloadFileAvailability;
-     posterUrl?: string;
-     metadataSnapshot?: DownloadMetadataSnapshot;
--    /** Its pictures kept on this PC (idea 138): the address, its `file:`. */
--    keptImages?: Readonly<Record<string, string>>;
-     status: DownloadStatus;
-     bytesDownloaded?: number;
-     totalBytes?: number;
-@@ -43,16 +41,3 @@ export interface DownloadItem {
-     createdAt?: string;
-     updatedAt?: string;
- }
--
--/**
-- * The picture of this address kept on this PC, there without Internet, if one
-- * of the rows has it: a series' poster may come from any of its episodes.
-- */
--export function keptImage(
--    rows: readonly DownloadItem[],
--    url: string | null | undefined
--): string | undefined {
--    const address = url?.trim();
--    if (!address) return undefined;
--    return rows.find((row) => row.keptImages?.[address])?.keptImages?.[address];
--}
-diff --git a/libs/services/src/lib/playlist-backup.service.all-settings.spec.ts b/libs/services/src/lib/playlist-backup.service.all-settings.spec.ts
-index 54627106..72cd7226 100644
---- a/libs/services/src/lib/playlist-backup.service.all-settings.spec.ts
-+++ b/libs/services/src/lib/playlist-backup.service.all-settings.spec.ts
-@@ -59,9 +59,6 @@ function otherValue(value: unknown): unknown {
- const handPicked: Partial<Settings> = {
-     preferredAudioLanguage: 'en',
-     preferredSubtitleLanguage: 'fr',
--    filmPictureFormat: 'cover',
--    seriesPictureFormat: 'zoom',
--    channelPictureFormat: 'cover',
-     streamFormat: StreamFormat.M3u8StreamFormat,
-     language: Language.ENGLISH,
-     startupBehavior: StartupBehavior.RestoreLastView,
-diff --git a/libs/services/src/lib/settings-store.defaults.ts b/libs/services/src/lib/settings-store.defaults.ts
-index 06163fd3..08498bec 100644
---- a/libs/services/src/lib/settings-store.defaults.ts
-+++ b/libs/services/src/lib/settings-store.defaults.ts
-@@ -8,11 +8,9 @@ import {
-     normalizeDashboardRailsSettings,
-     normalizeEpgOffsetMinutes,
-     normalizePreferredTrackLanguage,
--    normalizeStartPictureFormat,
-     normalizeStartupWindowMode,
-     normalizeXtreamUpdatePeriod,
-     Settings,
--    type StartPictureFormat,
-     StartupBehavior,
-     StreamFormat,
-     VideoPlayer,
-@@ -36,10 +34,6 @@ export const DEFAULT_SETTINGS = {
-     // Idea 36 (C105): no preferred track language, the stream's own default.
-     preferredAudioLanguage: '',
-     preferredSubtitleLanguage: '',
--    // Idea 4: the whole picture, as before the setting.
--    filmPictureFormat: 'no',
--    seriesPictureFormat: 'no',
--    channelPictureFormat: 'no',
-     m3uVodDetails: true,
-     streamFormat: StreamFormat.AutoStreamFormat,
-     // Choice C33 A (Hugo, 16 Nov 2026): Aurora opens in French.
-@@ -217,10 +211,6 @@ export function normalizeSettingsPatch(
-                   ),
-               }
-             : {}),
--        ...startPictureFormats(
--            settings,
--            PICTURE_FORMAT_SETTINGS.filter((name) => name in settings)
--        ),
-         ...('xtreamUpdatePeriod' in settings
-             ? {
-                   xtreamUpdatePeriod: normalizeXtreamUpdatePeriod(
-@@ -253,25 +243,6 @@ export function normalizePreferredTrackLanguages(settings: Partial<Settings>): {
-     };
- }
- 
--const PICTURE_FORMAT_SETTINGS = [
--    'filmPictureFormat',
--    'seriesPictureFormat',
--    'channelPictureFormat',
--] as const;
--type PictureFormatSetting = (typeof PICTURE_FORMAT_SETTINGS)[number];
--
--/** The start formats of idea 4, each one of `START_PICTURE_FORMATS`. */
--function startPictureFormats(
--    settings: Partial<Settings>,
--    names: readonly PictureFormatSetting[]
--): Partial<Record<PictureFormatSetting, StartPictureFormat>> {
--    const formats: Partial<Record<PictureFormatSetting, StartPictureFormat>> =
--        {};
--    for (const name of names)
--        formats[name] = normalizeStartPictureFormat(settings[name]);
--    return formats;
--}
--
- const settingsKeys = Object.keys(DEFAULT_SETTINGS) as Array<
-     keyof typeof DEFAULT_SETTINGS
- >;
-@@ -325,7 +296,6 @@ export function snapshotSettings(current: Settings) {
-                 current.dashboardRails
-             ),
-             barOrder: normalizeBarOrder(current.barOrder),
--            ...startPictureFormats(current, PICTURE_FORMAT_SETTINGS),
-         },
-         normalizePreferredTrackLanguages(current)
-     );
-diff --git a/libs/services/src/lib/settings-store.service.spec.ts b/libs/services/src/lib/settings-store.service.spec.ts
-index 07da08a8..7184a7b1 100644
---- a/libs/services/src/lib/settings-store.service.spec.ts
-+++ b/libs/services/src/lib/settings-store.service.spec.ts
-@@ -299,39 +299,6 @@ describe('SettingsStore dashboard rail settings', () => {
-         );
-     });
- 
--    // Idea 4: the format a film, a series or a channel starts in.
--    it('keeps the start picture formats, whole by default and only from the list', async () => {
--        storedSettings = {
--            filmPictureFormat: 'cover',
--            seriesPictureFormat: '4:3',
--        } as unknown as Partial<Settings>;
--        const store = injector.get(SettingsStore);
--        const formats = () => {
--            const settings = store.getSettings();
--            return [
--                settings.filmPictureFormat,
--                settings.seriesPictureFormat,
--                settings.channelPictureFormat,
--            ];
--        };
--        expect(formats()).toEqual(['no', 'no', 'no']);
--        await store.loadSettings();
--        // The one that distorts is not a start; the one never saved is whole.
--        expect(formats()).toEqual(['cover', 'no', 'no']);
--
--        // One changed alone leaves the others.
--        await store.updateSettings({ channelPictureFormat: 'zoom' });
--        expect(formats()).toEqual(['cover', 'no', 'zoom']);
--        expect(storage.set).toHaveBeenLastCalledWith(
--            STORE_KEY.Settings,
--            expect.objectContaining({
--                filmPictureFormat: 'cover',
--                seriesPictureFormat: 'no',
--                channelPictureFormat: 'zoom',
--            })
--        );
--    });
--
-     // Aurora ships English and French only (Hugo, 16 nov. 2026): a language an
-     // older version saved falls back without touching the other settings.
-     it('replaces a language Aurora no longer ships without losing unrelated settings', async () => {
-diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
-index 60b09c3c..5394d7db 100644
---- a/libs/shared/interfaces/src/index.ts
-+++ b/libs/shared/interfaces/src/index.ts
-@@ -44,7 +44,6 @@ export * from './lib/radio-station.util';
- export * from './lib/portal-account-playlist.utils';
- export * from './lib/language-display-names';
- export * from './lib/preferred-track-language';
--export * from './lib/start-picture-format';
- export * from './lib/preload-performance-marker.interface';
- export * from './lib/playlist-recently-viewed.interface';
- export * from './lib/playlist-recently-viewed.utils';
-diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-index 3db15070..8014146b 100644
---- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
-+++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-@@ -797,8 +797,6 @@ export interface ElectronDownloadItem {
-     filePath?: string;
-     posterUrl?: string;
-     metadataSnapshot?: DownloadMetadataSnapshot;
--    /** Its pictures kept on this PC (idea 138): the address, its `file:`. */
--    keptImages?: Readonly<Record<string, string>>;
-     status: ElectronBridgeDownloadStatus;
-     fileAvailability: ElectronDownloadFileAvailability;
-     bytesDownloaded?: number;
-diff --git a/libs/shared/interfaces/src/lib/settings.interface.ts b/libs/shared/interfaces/src/lib/settings.interface.ts
-index 4ccb73c5..6020af9e 100644
---- a/libs/shared/interfaces/src/lib/settings.interface.ts
-+++ b/libs/shared/interfaces/src/lib/settings.interface.ts
-@@ -1,5 +1,4 @@
- import { Language } from './language.enum';
--import type { StartPictureFormat } from './start-picture-format';
- import { StreamFormat } from './stream-format.enum';
- import { TmdbSettings } from './tmdb.interface';
- 
-@@ -245,15 +244,6 @@ export interface Settings {
-      * value means none.
-      */
-     preferredSubtitleLanguage?: string;
--    /**
--     * The picture format a film, a series (its episodes) or a channel starts
--     * in (idea 4): one of `START_PICTURE_FORMATS`. A title whose format was
--     * chosen by hand in the player keeps its own. A missing value means the
--     * whole picture.
--     */
--    filmPictureFormat?: StartPictureFormat;
--    seriesPictureFormat?: StartPictureFormat;
--    channelPictureFormat?: StartPictureFormat;
-     /**
-      * Present M3U entries recognized as movie files (by URL shape) in the
-      * VOD detail view with TMDB metadata instead of the EPG zone. On by
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-settings.ts b/libs/ui/playback/src/lib/player-controls/controls-settings.ts
-index 6f1f2aee..2822c9de 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-settings.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-settings.ts
-@@ -1,7 +1,6 @@
- import { Signal, computed } from '@angular/core';
- import { speedLabel } from './controls-format.utils';
- import type { ControlsMenuState } from './controls-menu-state';
--import { drawnPictureFormat } from './picture-format';
- import {
-     anySettingsGroupAvailable,
-     getSettingsGroupAvailability,
-@@ -20,8 +19,6 @@ export interface ControlsSettingsDeps {
-     menus: ControlsMenuState;
-     commands: () => PlayerControlsCommands;
-     reveal: (options?: { scheduleHide?: boolean }) => void;
--    /** The format of the settings for what plays (idea 4). */
--    startFormat?: Signal<string>;
- }
- 
- /**
-@@ -87,15 +84,9 @@ export class ControlsSettings {
-         speedLabel(this.deps.state().playbackSpeed)
-     );
- 
--    /** The format the title starts in: the settings', else the first one. */
--    readonly defaultAspect = computed(() => {
--        const presets = this.deps.state().aspectPresets;
--        return (
--            drawnPictureFormat(this.deps.startFormat?.(), presets) ??
--            presets[0]?.value ??
--            'no'
--        );
--    });
-+    readonly defaultAspect = computed(
-+        () => this.deps.state().aspectPresets[0]?.value ?? 'no'
-+    );
- 
-     readonly aspectModified = computed(
-         () =>
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-title-memory.spec.ts b/libs/ui/playback/src/lib/player-controls/controls-title-memory.spec.ts
-index fa0b878e..ff2fe6e2 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-title-memory.spec.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-title-memory.spec.ts
-@@ -73,7 +73,7 @@ describe('ControlsTitleMemory — the memory per title (idea 35)', () => {
-     function player(
-         store = memoryStore(),
-         start: string | null = FILM,
--        preferred: { audio?: string; subtitles?: string; format?: string } = {}
-+        preferred: { audio?: string; subtitles?: string } = {}
-     ): {
-         memory: ControlsTitleMemory;
-         state: WritableSignal<PlayerControlsState>;
-@@ -93,7 +93,6 @@ describe('ControlsTitleMemory — the memory per title (idea 35)', () => {
-             aspectRatio: 'no',
-             aspectPresets: [
-                 { value: 'no', label: 'Source' },
--                { value: 'cover', label: 'Filled' },
-                 { value: '16:9', label: '16:9' },
-             ],
-         } as unknown as PlayerControlsState);
-@@ -131,7 +130,6 @@ describe('ControlsTitleMemory — the memory per title (idea 35)', () => {
-                         audio: signal(preferred.audio ?? ''),
-                         subtitles: signal(preferred.subtitles ?? ''),
-                     },
--                    startFormat: signal(preferred.format ?? 'no'),
-                 })
-         );
-         TestBed.tick();
-@@ -354,46 +352,6 @@ describe('ControlsTitleMemory — the memory per title (idea 35)', () => {
-         expect(store.all.size).toBe(0);
-     });
- 
--    // Idea 4 (CHOISIES.md:35): the picture format of the settings.
--    describe('the start picture format (idea 4)', () => {
--        const FILLED = { format: 'cover' };
--
--        it('starts each title in it before its first picture, and writes nothing down', () => {
--            const { state, key, calls, store } = player(
--                memoryStore(),
--                FILM,
--                FILLED
--            );
--            expect(calls).toEqual(['aspect cover']);
--            playing(state);
--            expect(calls).toHaveLength(1);
--
--            // The next film's player: the whole picture again.
--            key.set('4:vod|2:p1|2:43|0:|0:|0:');
--            TestBed.tick();
--            expect(calls).toEqual(['aspect cover', 'aspect cover']);
--            expect(store.all.size).toBe(0);
--        });
--
--        it('gives way to the title’s own, « whole » chosen by hand included', () => {
--            const store = memoryStore();
--            store.write('series|p1|77', { aspect: '16:9' });
--            expect(player(store, EPISODE_2, FILLED).calls).toEqual([
--                'aspect 16:9',
--            ]);
--
--            const film = player(store, FILM, FILLED);
--            film.memory.controller().commands.setAspectRatio('no');
--            expect(film.calls).toEqual(['aspect cover', 'aspect no']);
--            expect(player(store, FILM, FILLED).calls).toEqual([]);
--        });
--
--        it('fills the picture where the browser cannot enlarge it', () => {
--            const { calls } = player(memoryStore(), FILM, { format: 'zoom' });
--            expect(calls).toEqual(['aspect cover']);
--        });
--    });
--
-     // Idea 36 (CHOISIES.md:169-172): the languages of the settings.
-     describe('the preferred languages (idea 36)', () => {
-         const LANGUAGES = [
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts b/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
-index 51477bcb..b1666171 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
-@@ -16,10 +16,6 @@ import {
-     findPreferredAudioTrack,
-     findPreferredSubtitleTrack,
- } from './preferred-language';
--import {
--    PLAYER_START_PICTURE_FORMAT,
--    drawnPictureFormat,
--} from './picture-format';
- import type {
-     PlayerController,
-     PlayerControlsCapabilities,
-@@ -27,20 +23,12 @@ import type {
-     PlayerControlsState,
-     PlayerTrack,
- } from './player-controls.model';
--import { titleMemoryKeys } from './title-memory-keys';
- import { trackByLabel } from './track-by-label';
- 
--export { sessionKeyParts, titleMemoryKeys } from './title-memory-keys';
--
- /** What the player view gives its controls: the title that plays. */
- export interface PlayerTitleSource {
-     /** `createPlaybackSessionKey` of the content: source and content scoped. */
-     readonly playbackSessionKey: Signal<string>;
--    /** What it reads: tells an M3U film from a channel (idea 4). */
--    readonly resolvedPlayback?: Signal<{
--        readonly streamUrl: string;
--        readonly title: string;
--    }>;
- }
- 
- /** Provided by the player view; absent, the controls remember nothing. */
-@@ -133,12 +121,52 @@ export function localTitleMemoryStore(
-     };
- }
- 
-+/**
-+ * The parts of a `createPlaybackSessionKey` key (`<length>:<part>|…`), or
-+ * null for any other string.
-+ */
-+export function sessionKeyParts(key: string): string[] | null {
-+    const parts: string[] = [];
-+    let index = 0;
-+    while (index < key.length) {
-+        const colon = key.indexOf(':', index);
-+        const length = Number(key.slice(index, colon));
-+        if (colon < 0 || !Number.isInteger(length) || length < 0) {
-+            return null;
-+        }
-+        parts.push(key.slice(colon + 1, colon + 1 + length));
-+        index = colon + 1 + length;
-+        if (index < key.length) {
-+            if (key[index] !== '|') {
-+                return null;
-+            }
-+            index++;
-+        }
-+    }
-+    return parts;
-+}
-+
-+/**
-+ * Where a title's choices live. The episodes of a series share theirs — the
-+ * English track picked on one episode plays the next one in English —,
-+ * except the subtitle delay, which belongs to one file.
-+ */
-+export function titleMemoryKeys(sessionKey: string): {
-+    title: string;
-+    file: string;
-+} {
-+    const parts = sessionKeyParts(sessionKey);
-+    if (parts?.[0] === 'episode' && parts[3]) {
-+        return { title: `series|${parts[1]}|${parts[3]}`, file: sessionKey };
-+    }
-+    return { title: sessionKey, file: sessionKey };
-+}
-+
- /** Tests pass these; the controls read them from the player view. */
- export interface ControlsTitleMemoryOptions {
-     readonly sessionKey?: Signal<string | null>;
-     readonly store?: TitleMemoryStore;
-     readonly preferredLanguages?: PlayerPreferredLanguages;
--    readonly startFormat?: Signal<string>;
- }
- 
- /**
-@@ -151,9 +179,6 @@ export interface ControlsTitleMemoryOptions {
-  * subtitles, the sound decides (3R-ST-PREFERE-FORCEE): the full track over a
-  * sound in another language, only a forced one over a sound in theirs.
-  *
-- * Idea 4: a title that remembers no picture format starts in the one the
-- * settings give films, series or channels; it is not written down as its own.
-- *
-  * The controls' menus run their commands through {@link controller}, which
-  * writes each choice down; when a title starts, each remembered choice is
-  * applied once, as soon as the engine can take it (tracks listed, playback
-@@ -162,8 +187,6 @@ export interface ControlsTitleMemoryOptions {
- export class ControlsTitleMemory {
-     private readonly store: TitleMemoryStore;
-     private readonly preferred: PlayerPreferredLanguages;
--    /** The format of the settings for what plays, `no` for the whole one. */
--    readonly startFormat: Signal<string>;
-     private readonly sessionKey: Signal<string | null>;
-     private readonly keys: Signal<{ title: string; file: string } | null>;
-     private applied = new Set<ChoiceField>();
-@@ -192,10 +215,6 @@ export class ControlsTitleMemory {
-                 audio: none,
-                 subtitles: none,
-             };
--        this.startFormat =
--            options.startFormat ??
--            inject(PLAYER_START_PICTURE_FORMAT, { optional: true }) ??
--            signal('no').asReadonly();
-         this.sessionKey =
-             options.sessionKey ??
-             inject(PLAYER_TITLE_SOURCE, { optional: true })
-@@ -322,25 +341,15 @@ export class ControlsTitleMemory {
-         };
-     }
- 
--    /** What a field restores: the title's choice, else the settings'. */
-+    /** What a field restores: the title's choice, else the preferred language. */
-     private wanted(field: (typeof TITLE_FIELDS)[number]): unknown {
--        if (field === 'aspect') {
--            return this.wantedFormat();
--        }
-         const remembered = this.memory.title?.[field];
--        return remembered === undefined && field !== 'speed'
-+        return remembered === undefined &&
-+            (field === 'audio' || field === 'subtitles')
-             ? this.preferred[field]() || undefined
-             : remembered;
-     }
- 
--    /** « Whole » in the settings asks for nothing: a player starts with it. */
--    private wantedFormat(): string | undefined {
--        const start = this.startFormat();
--        return (
--            this.memory.title?.aspect ?? (start === 'no' ? undefined : start)
--        );
--    }
--
-     /** Whether a remembered choice still waits for the engine. */
-     private pending(): boolean {
-         const { file } = this.memory;
-@@ -419,17 +428,17 @@ export class ControlsTitleMemory {
-             }
-             return true;
-         });
--        const wantedFormat = this.wantedFormat();
--        this.once('aspect', wantedFormat, () => {
-+        this.once('aspect', title?.aspect, () => {
-             // Before the first picture, so it never shows in two sizes.
-             if (!capabilities.aspectRatio) {
-                 return false;
-             }
--            const aspect = drawnPictureFormat(
--                wantedFormat,
--                state.aspectPresets
--            );
--            if (aspect !== undefined && state.aspectRatio !== aspect) {
-+            const aspect = title?.aspect;
-+            if (
-+                aspect !== undefined &&
-+                state.aspectRatio !== aspect &&
-+                state.aspectPresets.some((preset) => preset.value === aspect)
-+            ) {
-                 commands.setAspectRatio(aspect);
-             }
-             return true;
-diff --git a/libs/ui/playback/src/lib/player-controls/picture-format.ts b/libs/ui/playback/src/lib/player-controls/picture-format.ts
-index cddc587a..9e621481 100644
---- a/libs/ui/playback/src/lib/player-controls/picture-format.ts
-+++ b/libs/ui/playback/src/lib/player-controls/picture-format.ts
-@@ -1,15 +1,5 @@
--import { InjectionToken, type Signal } from '@angular/core';
- import type { PlayerPreset } from './player-controls.model';
- 
--/**
-- * Idea 4: the format the settings give what plays — a film, a series or a
-- * channel —, `no` for the whole picture. A title whose format was chosen by
-- * hand keeps its own. Provided by the player view; absent, the whole picture.
-- */
--export const PLAYER_START_PICTURE_FORMAT = new InjectionToken<Signal<string>>(
--    'PLAYER_START_PICTURE_FORMAT'
--);
--
- /**
-  * How the picture sits in the player (3R-FORMAT-IMAGE-LECTEUR-F1; Hugo,
-  * 22 Dec 2026 at 09:22: « Des fois, il a des barres noires en haut et en bas
-@@ -111,18 +101,6 @@ export function supportedPictureFormats(): ReadonlyArray<PlayerPreset<string>> {
-         : PICTURE_FORMATS.filter((format) => format.value !== 'zoom');
- }
- 
--/**
-- * The format drawn for the one wanted: filled where this browser cannot
-- * enlarge, none when it has neither.
-- */
--export function drawnPictureFormat(
--    wanted: string | undefined,
--    formats: ReadonlyArray<PlayerPreset<string>>
--): string | undefined {
--    const steps = wanted === 'zoom' ? ['zoom', 'cover'] : [wanted];
--    return steps.find((step) => formats.some(({ value }) => value === step));
--}
--
- /** Width / height of the picture, once the element knows it. */
- export function pictureRatioOf(video: HTMLVideoElement): number | undefined {
-     const { videoWidth, videoHeight } = video;
-diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
-index 01fb8efa..071dbf3b 100644
---- a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
-+++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
-@@ -9,7 +9,6 @@ import {
-     DEFAULT_PLAYER_CAPABILITIES,
-     createEmptyControlsState,
- } from './player-controls-defaults';
--import { PLAYER_START_PICTURE_FORMAT } from './picture-format';
- import { PlayerControlsComponent } from './player-controls.component';
- import type {
-     PlayerControlsCapabilities,
-@@ -57,8 +56,6 @@ describe('PlayerControlsComponent settings panel', () => {
-     let fixture: ComponentFixture<PlayerControlsComponent>;
-     let component: PlayerControlsComponent;
-     let fake: ReturnType<typeof createFakeController>;
--    /** The format the settings give what plays (idea 4). */
--    const startFormat = signal('no');
- 
-     const query = (selector: string) =>
-         fixture.nativeElement.querySelector(selector) as HTMLElement | null;
-@@ -130,14 +127,7 @@ describe('PlayerControlsComponent settings panel', () => {
-         localStorage.removeItem('volume');
-         await TestBed.configureTestingModule({
-             imports: [PlayerControlsComponent, TranslateModule.forRoot()],
--            providers: [
--                {
--                    provide: PLAYER_START_PICTURE_FORMAT,
--                    useValue: startFormat,
--                },
--            ],
-         }).compileComponents();
--        startFormat.set('no');
- 
-         const translate = TestBed.inject(TranslateService);
-         translate.setTranslation('en', {
-@@ -274,24 +264,6 @@ describe('PlayerControlsComponent settings panel', () => {
-             expect(component.settings.isOpen()).toBe(true);
-         });
- 
--        it('counts the format of the settings as the title’s own start, not as a change (idea 4)', () => {
--            setState({ aspectRatio: 'cover' });
--            expect(component.settings.hasDot()).toBe(true);
--
--            startFormat.set('cover');
--            expect(component.settings.hasDot()).toBe(false);
--            component.settings.open();
--            fixture.detectChanges();
--            expect(
--                query(
--                    '[data-test-id="player-settings-aspect"] .player-settings__seg-item--default'
--                )?.textContent
--            ).toContain('ASPECT_FILLED');
--
--            setState({ aspectRatio: 'no' });
--            expect(component.settings.hasDot()).toBe(true);
--        });
--
-         it('closes from the panel button and from the tune button', () => {
-             component.settings.open();
-             fixture.detectChanges();
-diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
-index f674b4c8..260977b5 100644
---- a/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
-+++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.ts
-@@ -198,7 +198,6 @@ export class PlayerControlsComponent implements OnDestroy {
-         menus: this.menus,
-         commands: () => this.titleMemory.controller().commands,
-         reveal: (options) => this.reveal(options),
--        startFormat: this.titleMemory.startFormat,
-     });
-     /** The picture button and its key, Z (3R-FORMAT-IMAGE-LECTEUR-F1). */
-     readonly pictureFormat = pictureFormatOf(this, this.host, this.translate);
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-title-memory.ts b/libs/ui/playback/src/lib/web-player-view/web-player-title-memory.ts
-index 94790b3a..41480492 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-title-memory.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-title-memory.ts
-@@ -1,21 +1,11 @@
--import {
--    computed,
--    inject,
--    type Provider,
--    type Signal,
--    type Type,
--} from '@angular/core';
-+import { computed, inject, type Provider, type Type } from '@angular/core';
- import { SettingsStore } from '@iptvnator/services';
--import { isLikelyM3uMovie, isLikelyM3uVod } from '@iptvnator/shared/m3u-utils';
- import {
-     PLAYER_PREFERRED_LANGUAGES,
--    PLAYER_TITLE_SOURCE,
-     type PlayerPreferredLanguages,
-     type PlayerTitleSource,
-     providePlayerTitleSource,
--    sessionKeyParts,
- } from '../player-controls';
--import { PLAYER_START_PICTURE_FORMAT } from '../player-controls/picture-format';
- 
- /** The languages of the settings (idea 36), followed as they change. */
- export function preferredLanguagesFromSettings(): PlayerPreferredLanguages {
-@@ -28,41 +18,9 @@ export function preferredLanguagesFromSettings(): PlayerPreferredLanguages {
-     };
- }
- 
--/**
-- * What plays, as the settings name it. A film or an episode of an M3U list
-- * plays under a channel's key: its address tells it, as it does for the page
-- * and its controls (`isLikelyM3uVod`). A programme of the past stays its
-- * channel's.
-- */
--function settingOf(
--    source: PlayerTitleSource
--): 'filmPictureFormat' | 'seriesPictureFormat' | 'channelPictureFormat' {
--    const kind = sessionKeyParts(source.playbackSessionKey())?.[0];
--    if (kind === 'vod') return 'filmPictureFormat';
--    if (kind === 'episode') return 'seriesPictureFormat';
--    const played = source.resolvedPlayback?.();
--    const entry = played && {
--        url: played.streamUrl,
--        name: played.title,
--        radio: '',
--    };
--    if (!isLikelyM3uVod(entry)) return 'channelPictureFormat';
--    return isLikelyM3uMovie(entry)
--        ? 'filmPictureFormat'
--        : 'seriesPictureFormat';
--}
--
--/** The format of the settings for what plays (idea 4), followed too. */
--export function startPictureFormatFromSettings(): Signal<string> {
--    const settings = inject(SettingsStore, { optional: true });
--    const source = inject(PLAYER_TITLE_SOURCE);
--    return computed(() => settings?.[settingOf(source)]?.() ?? 'no');
--}
--
- /**
-  * What the controls' memory per title needs from the player view: the title
-- * that plays (idea 35), the preferred languages of the settings (idea 36) and
-- * the picture format they give it (idea 4).
-+ * that plays (idea 35) and the preferred languages of the settings (idea 36).
-  */
- export function providePlayerTitleMemory(
-     view: () => Type<PlayerTitleSource>
-@@ -73,9 +31,5 @@ export function providePlayerTitleMemory(
-             provide: PLAYER_PREFERRED_LANGUAGES,
-             useFactory: preferredLanguagesFromSettings,
-         },
--        {
--            provide: PLAYER_START_PICTURE_FORMAT,
--            useFactory: startPictureFormatFromSettings,
--        },
-     ];
- }
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.title-source.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.title-source.spec.ts
-index 0a0b9234..c18d0909 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.title-source.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.title-source.spec.ts
-@@ -17,7 +17,6 @@ import {
-     StubFullscreenChannelPanelComponent,
-     StubHtmlVideoPlayerComponent,
- } from './web-player-view.spec-stubs';
--import { PLAYER_START_PICTURE_FORMAT } from '../player-controls/picture-format';
- import { PlaybackDiagnosticPanelComponent } from '../playback-diagnostic-panel/playback-diagnostic-panel.component';
- 
- async function createView(settings: Record<string, unknown>) {
-@@ -107,39 +106,4 @@ describe('WebPlayerViewComponent — the title its controls remember', () => {
-         ]);
-         fixture.destroy();
-     });
--
--    // Idea 4 (CHOISIES.md:35): with no format of the title's own, its
--    // controls start in the one the settings give films, series or channels.
--    it('gives its controls the picture format of the settings for what plays', async () => {
--        const channel = signal('no');
--        const fixture = await createView({
--            filmPictureFormat: signal('cover'),
--            seriesPictureFormat: signal('zoom'),
--            channelPictureFormat: channel,
--        });
--        const CHANNEL = '4:live|2:p1|1:7|0:|0:|0:';
--        const plays = (key: string, streamUrl: string, title = 'Canal') => {
--            fixture.componentRef.setInput('playbackSessionKey', key);
--            fixture.componentRef.setInput('streamUrl', streamUrl);
--            fixture.componentRef.setInput('title', title);
--            return fixture.debugElement.injector.get(
--                PLAYER_START_PICTURE_FORMAT
--            )();
--        };
--        const LIVE = 'https://example.com/live/u/p/7.ts';
--        const FILE = 'https://example.com/films/7.mkv';
--
--        expect(plays('3:vod|2:p1|1:7|0:|0:|0:', LIVE)).toBe('cover');
--        expect(plays('7:episode|2:p1|1:7|1:3|1:1|1:2', LIVE)).toBe('zoom');
--        expect(plays(CHANNEL, LIVE)).toBe('no');
--        // Changed in the settings, followed at once.
--        channel.set('cover');
--        expect(plays(CHANNEL, LIVE)).toBe('cover');
--        channel.set('no');
--
--        // An M3U list plays its films and episodes under a channel's key.
--        expect(plays(CHANNEL, FILE, 'Le film')).toBe('cover');
--        expect(plays(CHANNEL, FILE, 'La série S01E02')).toBe('zoom');
--        fixture.destroy();
--    });
- });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.spec.ts
-index fa77f42e..96303f1f 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.spec.ts
-@@ -85,15 +85,6 @@ describe('dashboardOfflineCard', () => {
-         expect(card.actions?.map((action) => action.id)).toEqual([
-             'open-detail',
-         ]);
--        // Kept on this PC (idea 138): there without Internet.
--        const kept = dashboardOfflineCard(
--            download(4, {
--                posterUrl: 'http://img/4.jpg',
--                keptImages: { 'http://img/4.jpg': 'file:///kept/4' },
--            }),
--            translate
--        );
--        expect(kept.imageUrl).toBe('file:///kept/4');
-     });
- 
-     it('an episode: the series name, the episode under it, its S·E badge', () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.ts
-index bf993b3d..09438d95 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-offline-rail.component.ts
-@@ -12,7 +12,6 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
- import {
-     DownloadItem,
-     DownloadsService,
--    keptImage,
-     NetworkStatusService,
- } from '@iptvnator/services';
- import {
-@@ -68,13 +67,11 @@ export function dashboardOfflineCard(
-         episode && snapshot?.mediaKind === 'series'
-             ? snapshot.title?.trim()
-             : '';
--    const posterUrl = item.posterUrl || snapshot?.posterUrl || undefined;
-     return {
-         id: `${CARD_PREFIX}${item.id}`,
-         title: seriesTitle || item.title,
-         subtitle: seriesTitle && seriesTitle !== item.title ? item.title : '',
--        // Kept on this PC (idea 138): this row is for when Internet is gone.
--        imageUrl: keptImage([item], posterUrl) ?? posterUrl,
-+        imageUrl: item.posterUrl || snapshot?.posterUrl || undefined,
-         icon: episode ? 'tv' : 'movie',
-         link: ['/workspace/downloads', String(item.id)],
-         episodeBadge:
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-playback.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-playback.ts
-index 4e93bd09..50c74024 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-playback.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-playback.ts
-@@ -85,28 +85,6 @@ export const PLAYBACK_SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] =
-             descriptionKey: 'SETTINGS.PREFERRED_SUBTITLE_LANGUAGE_DESCRIPTION',
-             keywords: ['subtitles', 'captions', 'language', 'track', 'vostfr'],
-         },
--        // Idea 4: the picture format a title starts in.
--        {
--            id: 'film-picture-format',
--            section: 'playback',
--            labelKey: 'SETTINGS.FILM_PICTURE_FORMAT',
--            descriptionKey: 'SETTINGS.FILM_PICTURE_FORMAT_DESCRIPTION',
--            keywords: ['picture', 'aspect', 'zoom', 'black bars', 'movie'],
--        },
--        {
--            id: 'series-picture-format',
--            section: 'playback',
--            labelKey: 'SETTINGS.SERIES_PICTURE_FORMAT',
--            descriptionKey: 'SETTINGS.SERIES_PICTURE_FORMAT_DESCRIPTION',
--            keywords: ['picture', 'aspect', 'zoom', 'black bars', 'episode'],
--        },
--        {
--            id: 'channel-picture-format',
--            section: 'playback',
--            labelKey: 'SETTINGS.CHANNEL_PICTURE_FORMAT',
--            descriptionKey: 'SETTINGS.CHANNEL_PICTURE_FORMAT_DESCRIPTION',
--            keywords: ['picture', 'aspect', 'zoom', 'black bars', 'live'],
--        },
-         {
-             id: 'stream-format',
-             section: 'playback',
+ app-html-video-player {
+     display: block;
+     height: 100%;
