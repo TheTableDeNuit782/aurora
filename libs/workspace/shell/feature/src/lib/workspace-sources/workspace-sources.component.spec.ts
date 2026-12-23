@@ -92,7 +92,6 @@ class MockAccountPosterComponent {
     readonly remove = output<PlaylistMeta>();
     readonly stopDelete = output<PlaylistMeta>();
     readonly add = output<void>();
-    readonly takeOver = output<readonly PlaylistMeta[]>();
     readonly clean = output<void>();
 }
 
@@ -827,25 +826,6 @@ describe('WorkspaceSourcesComponent', () => {
             expect(
                 TestBed.inject(SourceRemovalService).progress.cancel
             ).toHaveBeenCalledWith('playlist-2');
-        });
-
-        it('opens the box that takes over from another account, never while an import holds the open one (idea 159)', async () => {
-            fixture.detectChanges();
-            await fixture.whenStable();
-            const page = fixture.componentInstance;
-            const open = TestBed.inject(MatDialog).open as jest.Mock;
-            const from = [PLAYLISTS[0]];
-
-            await page.takeOver(from);
-            expect(open).toHaveBeenCalledTimes(1);
-            expect(open.mock.calls[0][1]).toMatchObject({
-                id: 'account-takeover',
-                data: { to: page.openAccount(), from },
-            });
-
-            jest.spyOn(page, 'openAccountBusy').mockReturnValue(true);
-            await page.takeOver(from);
-            expect(open).toHaveBeenCalledTimes(1);
         });
 
         // C188 b (Hugo, 29 Nov 2026 at 02:04): the poster takes the clean

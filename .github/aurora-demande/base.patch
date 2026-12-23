@@ -1,0 +1,179 @@
+diff --git a/tools/aurora-speed/live-list-speed.sh b/tools/aurora-speed/live-list-speed.sh
+index 5a52232e..e15fea92 100644
+--- a/tools/aurora-speed/live-list-speed.sh
++++ b/tools/aurora-speed/live-list-speed.sh
+@@ -6,9 +6,6 @@
+ # va fausser des trucs »), and the essay redoes a launch he played through. Its ceilings: live-list-ceilings-f5.json. Launches no
+ # Aurora.exe. 48 s of build-e2e (LIVE_LIST_BUILD=0 skips it; so does a run again on the same code, below) and 45 s of essay, measured
+ # on 27 Nov 2026 at 07:06. One heavy command at a time. Its test: node --test tools/aurora-speed/live-list-speed.test.cjs
+-# Then, in the same build, Direct while a channel plays (window 7, 23 Dec 2026, series 5, lines 74, 85, 110 and 111):
+-# aurora-live-playing-speed.e2e.ts, judged on live-playing-ceilings-f7.json. Without that file it is skipped, and said, unless
+-# LIVE_PLAYING=1 (its first measure); LIVE_PLAYING=0 leaves it out. Not after a loaded machine or his game: both are run again.
+ # Usage: bash tools/aurora-speed/live-list-speed.sh [out dir]
+ #   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-live-list/ by default.
+ # Exit: 0 every lock holds, 1 one falls (or the essay failed), 3 the machine is loaded (run again), 5 Hugo plays, 6 he played during
+@@ -60,45 +57,18 @@ fi
+ [ -f "$ROOT/dist/apps/electron-backend/main.js" ] || { echo "pas de build e2e dans $ROOT"; exit 2; }
+ export AURORA_MODE_JEU_CJS="$(cygpath -w "$MAIN/.claude/hooks/mode-jeu.cjs")"
+ export AURORA_E2E_SORTIE="$(cygpath -w "$OUT/live-list")"
+-# essay <its filter> <its output>: one essay on the hidden desktop, its code, and what fell in it.
+-essay() {
+-    local log code
+-    log=$(cygpath -w "$2")
+-    powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
+-        -File "$(cygpath -w "$MAIN/notes/mesures-hooks/bureau-cache.ps1")" \
+-        -Bureau aurora-live-list-$WIN -Dossier "$(cygpath -w "$ROOT/apps/electron-backend-e2e")" \
+-        -Ligne "pnpm exec playwright test --config=playwright.config.ts --reporter=line $1 > \"$log\" 2>&1"
+-    code=$?
+-    sed 's/\x1b\[[0-9;]*m//g' "$2" | grep -E '^ +[0-9]+ (passed|failed)|✘|Error:|expect\(' | head -12
+-    return "$code"
+-}
+-# verdict <its json> <the essay's code>: this script's exit code for it.
+-verdict() {
+-    [ "$2" = 0 ] || return 1
+-    grep -q '"verdict": "machine chargée"' "$1" && return 3
+-    grep -q '"verdict": "Hugo joue"' "$1" && { echo "Hugo a joué pendant la mesure : jetée"; return 6; }
+-    return 0
+-}
++LOG=$(cygpath -w "$OUT/live-list.txt")
+ echo "liste de Direct : $(date +%T) ; ports $MOCK_PORT/$XTREAM_MOCK_PORT ; charge : $(tasklist //NH 2>/dev/null | grep -ciE '^(node|electron)\.exe') node/electron en route"
+-essay aurora-live-list-speed "$OUT/live-list.txt"
++powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
++    -File "$(cygpath -w "$MAIN/notes/mesures-hooks/bureau-cache.ps1")" \
++    -Bureau aurora-live-list-$WIN -Dossier "$(cygpath -w "$ROOT/apps/electron-backend-e2e")" \
++    -Ligne "pnpm exec playwright test --config=playwright.config.ts --reporter=line aurora-live-list-speed > \"$LOG\" 2>&1"
+ code=$?
++sed 's/\x1b\[[0-9;]*m//g' "$OUT/live-list.txt" | grep -E '^ +[0-9]+ (passed|failed)|✘|Error:|expect\(' | head -12
+ JSON="$OUT/live-list-liste-vitesse.json"
+ [ -f "$JSON" ] || { echo "aucune mesure écrite"; exit 1; }
+ node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`verdict : ${r.verdict} ; liste, attente (ms) normal ${r.attente.normal}, sans animations ${r.attente.reduit}, images au plus ${r.imagesMax} ; tuiles, attente (ms) normal ${r.attenteTuile ? r.attenteTuile.normal : "-"}, sans animations ${r.attenteTuile ? r.attenteTuile.reduit : "-"} ; témoin sans animations ${r.temoin.reduit} ms`)' "$JSON"
+-verdict "$JSON" "$code"
+-list=$?
+-case "$list" in 3 | 6) exit "$list" ;; esac
+-if [ "${LIVE_PLAYING:-}" = 0 ] || { [ ! -f "$HERE/live-playing-ceilings-f7.json" ] && [ "${LIVE_PLAYING:-}" != 1 ]; }; then
+-    echo "Direct pendant qu'une chaîne joue : pas mesuré (LIVE_PLAYING=1 le mesure ; ses plafonds : live-playing-ceilings-f7.json)"
+-    exit "$list"
+-fi
+-echo "Direct pendant qu'une chaîne joue : $(date +%T)"
+-essay aurora-live-playing-speed "$OUT/direct-joue.txt"
+-code=$?
+-PLAYING="$OUT/live-list-direct-joue.json"
+-[ -f "$PLAYING" ] || { echo "aucune mesure écrite"; exit 1; }
+-node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(`verdict : ${r.verdict} ; témoin ${r.temoin} ms`);for(const [n,t] of Object.entries(r.times))console.log(`  ${n} : ${t.reduit} ms sans animations, ${t.normal} avec`);for(const f of r.fallen)console.log(`  TOMBE ${f}`)' "$PLAYING"
+-verdict "$PLAYING" "$code"
+-playing=$?
+-[ "$list" = 0 ] || exit "$list"
+-exit "$playing"
++[ "$code" = 0 ] || exit 1
++grep -q '"verdict": "machine chargée"' "$JSON" && exit 3
++grep -q '"verdict": "Hugo joue"' "$JSON" && { echo "Hugo a joué pendant la mesure : jetée"; exit 6; }
++exit 0
+diff --git a/tools/aurora-speed/live-list-speed.test.cjs b/tools/aurora-speed/live-list-speed.test.cjs
+index 6879543e..c573c50c 100644
+--- a/tools/aurora-speed/live-list-speed.test.cjs
++++ b/tools/aurora-speed/live-list-speed.test.cjs
+@@ -1,15 +1,13 @@
+ // node --test tools/aurora-speed/live-list-speed.test.cjs (3O-MESURES-VITESSE-RACCOURCIES-F3, window 3, 22 Dec 2026) — when
+ // live-list-speed.sh builds, and when it does not, without Electron: a throwaway copy with one commit, a stand-in pnpm that counts its
+ // builds and writes the two dist, a stand-in bureau-cache.ps1 that writes the essay's verdict, a stand-in mode-jeu.cjs that says free.
+-// Then when it measures Direct while a channel plays (series 5, window 7, 23 Dec 2026), and what it says of it.
+ // LIVE_LIST_SH_SOURCE: another live-list-speed.sh to test in its place (its mutants: a test that passes on them proves nothing).
+ 'use strict';
+ const assert = require('node:assert/strict');
+ const fs = require('node:fs');
+ const os = require('node:os');
+ const path = require('node:path');
+-const { spawn, spawnSync } = require('node:child_process');
+-const { once } = require('node:events');
++const { spawnSync } = require('node:child_process');
+ const test = require('node:test');
+ 
+ const SOURCE =
+@@ -24,23 +22,13 @@ mkdir -p "$STANDIN_ROOT/dist/apps/web" "$STANDIN_ROOT/dist/apps/electron-backend
+ date +%s%N | tee "$STANDIN_ROOT/dist/apps/web/index.html" > "$STANDIN_ROOT/dist/apps/electron-backend/main.js"
+ `;
+ const BUREAU = `param($Bureau, $Dossier, $Ligne)
+-$sortie = [regex]::Match($Ligne, '> "([^"]+)"').Groups[1].Value
+-[IO.File]::WriteAllText($sortie, "1 passed")
+-$charge = 'machine charg' + [char]0xE9 + 'e'
+-if ($Ligne -match 'aurora-live-playing-speed') {
+-    $dit = if ($env:STANDIN_PLAYING) { $env:STANDIN_PLAYING } else { $charge }
+-    $r = '{ "verdict": "' + $dit + '", "temoin": 9, "times": { "guide": { "reduit": 8, "normal": 9 } }, "fallen": [] }'
+-    [IO.File]::WriteAllText("$env:AURORA_E2E_SORTIE-direct-joue.json", $r)
+-} else {
+-    $dit = if ($env:STANDIN_LIST) { $env:STANDIN_LIST } else { $charge }
+-    $r = '{ "verdict": "' + $dit + '", "attente": {}, "temoin": {} }'
+-    [IO.File]::WriteAllText("$env:AURORA_E2E_SORTIE-liste-vitesse.json", $r)
+-}
+-if ($dit -eq 'tombe') { exit 1 }
++[IO.File]::WriteAllText("$env:AURORA_E2E_SORTIE.txt", "1 passed")
++$r = '{ "verdict": "machine charg' + [char]0xE9 + 'e", "attente": {}, "temoin": {} }'
++[IO.File]::WriteAllText("$env:AURORA_E2E_SORTIE-liste-vitesse.json", $r)
+ exit 0
+ `;
+ 
+-test('a run again on the same code does not build again; an edit, a commit, another build, other packages do; Direct while a channel plays follows, once it has ceilings', async () => {
++test('a run again on the same code does not build again; an edit, a commit, another build, other packages do', () => {
+     const top = fs.mkdtempSync(path.join(os.tmpdir(), 'live-list-'));
+     const main = path.join(top, 'main');
+     const root = path.join(top, 'copie');
+@@ -57,7 +45,6 @@ test('a run again on the same code does not build again; an edit, a commit, anot
+         'GIT_WORK_TREE',
+         'GIT_INDEX_FILE',
+         'LIVE_LIST_BUILD',
+-        'LIVE_PLAYING',
+     ])
+         delete env[k];
+     Object.assign(env, {
+@@ -145,51 +132,6 @@ test('a run again on the same code does not build again; an edit, a commit, anot
+         const failed = run({ STANDIN_BUILD_CODE: '1' });
+         assert.equal(failed.code, 2, failed.out);
+         after(8, 'after a build that failed');
+-
+-        /** The list as told, on the build already there: the exit code, and whether Direct playing was measured. */
+-        let outs = 0;
+-        const then = async (want, measured, extra) => {
+-            const child = spawn(
+-                'bash',
+-                [
+-                    slash(
+-                        path.join(root, 'tools/aurora-speed/live-list-speed.sh')
+-                    ),
+-                    slash(path.join(top, `out-${++outs}`)),
+-                ],
+-                { env: { ...env, LIVE_LIST_BUILD: '0', ...extra } }
+-            );
+-            let out = '';
+-            for (const stream of [child.stdout, child.stderr])
+-                stream.setEncoding('utf8').on('data', (text) => (out += text));
+-            const [code] = await once(child, 'close');
+-            const why = `${JSON.stringify(extra)}: ${out}`;
+-            assert.equal(code, want, why);
+-            assert.equal(/guide : 8 ms/.test(out), measured, why);
+-        };
+-        const list = { STANDIN_LIST: 'tient' };
+-        const both = { ...list, STANDIN_PLAYING: 'tient' };
+-        // Side by side, a few at a time: none depends on another.
+-        await Promise.all([
+-            then(0, false, both),
+-            then(0, true, { ...both, LIVE_PLAYING: '1' }),
+-        ]);
+-        write(
+-            path.join(root, 'tools/aurora-speed/live-playing-ceilings-f7.json'),
+-            '{}'
+-        );
+-        await Promise.all([
+-            then(0, true, both),
+-            then(0, false, { ...both, LIVE_PLAYING: '0' }),
+-            then(3, true, list),
+-            then(6, true, { ...list, STANDIN_PLAYING: 'Hugo joue' }),
+-        ]);
+-        // A list that falls keeps its code, the rest is measured all the same; his game stops there.
+-        await Promise.all([
+-            then(1, true, { ...list, STANDIN_PLAYING: 'tombe' }),
+-            then(1, true, { ...both, STANDIN_LIST: 'tombe' }),
+-            then(6, false, { ...both, STANDIN_LIST: 'Hugo joue' }),
+-        ]);
+     } finally {
+         fs.rmSync(top, { recursive: true, force: true });
+     }

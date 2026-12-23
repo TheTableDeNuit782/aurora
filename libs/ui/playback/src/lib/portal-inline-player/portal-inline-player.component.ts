@@ -31,7 +31,6 @@ import type { PlaybackDiagnosticCode } from '@iptvnator/playback/util';
 import { SettingsStore } from '@iptvnator/services';
 import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
 import type { PlayerMediaTitle, PlayerUpNextItem } from '../player-controls';
-import type { PlayerTimeUpdate } from '../playback-history/player-time-update';
 import {
     FULLSCREEN_CHANNEL_PANEL,
     type FullscreenChannelPanelContext,
@@ -71,6 +70,7 @@ import { InlinePlayerFullscreen } from './inline-player-fullscreen';
 import { InlinePlayerMiniComponent } from './inline-player-mini.component';
 import { InlinePlayerMiniDesktopComponent } from './inline-player-mini-desktop.component';
 import { InlinePlayerMiniLink } from './inline-player-mini-link';
+import { QuietMoveDirective } from '../player-controls/quiet-move.directive';
 
 @Component({
     selector: 'app-portal-inline-player',
@@ -89,6 +89,7 @@ import { InlinePlayerMiniLink } from './inline-player-mini-link';
         InlinePlayerMiniComponent,
         InlinePlayerMiniDesktopComponent,
         NgTemplateOutlet,
+        QuietMoveDirective,
         FullscreenEpisodePanelComponent,
         MatButtonModule,
         MatIconModule,
@@ -355,7 +356,10 @@ export class PortalInlinePlayerComponent {
     /** The now-playing bar's Close button: back to browse, no navigation.
      * Leaving the page is the detail shell's sticky Back, not this bar's. */
     readonly closed = output<void>();
-    readonly timeUpdate = output<PlayerTimeUpdate>();
+    readonly timeUpdate = output<{
+        currentTime: number;
+        duration: number;
+    }>();
     readonly streamUrlCopied = output<void>();
     /** A TV is reachable: « Sur la télé » in the bar (C228 d). */
     readonly castAvailable = input(false);
@@ -470,11 +474,11 @@ export class PortalInlinePlayerComponent {
         }
     }
 
-    onViewportActivity(): void {
+    /** A function of its own: `appQuietMove` is handed it. */
+    readonly onViewportActivity = (): void =>
         this.headerControls.notifyActivity();
-    }
 
-    onTimeUpdate(event: PlayerTimeUpdate): void {
+    onTimeUpdate(event: { currentTime: number; duration: number }): void {
         this.timeUpdate.emit(event);
         this.miniLink.noteTime(event);
     }

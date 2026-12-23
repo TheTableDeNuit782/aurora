@@ -10,6 +10,8 @@ export interface PhoneApp {
     readonly calm?: boolean;
     /** The phone's Android, by the number of its API (33: Android 13). */
     readonly android?: number;
+    /** The app plays films itself, under the page's `<video>` (4.19). */
+    readonly player?: boolean;
 }
 
 /** The app around the page, or null in any browser. */
