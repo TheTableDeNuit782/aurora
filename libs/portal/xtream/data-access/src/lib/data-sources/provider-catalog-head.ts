@@ -4,7 +4,6 @@ import {
     type XtreamCategory,
 } from '@iptvnator/shared/interfaces';
 import type { XtreamCredentials } from '../services/xtream-api.service';
-import type { XtreamPlaylistData } from './xtream-data-source.interface';
 
 /** Rows are kept in parts of so many (`provider-catalog-kept` says why). */
 export const ROWS_PER_PART = 1000;
@@ -26,15 +25,6 @@ export interface KeptHead {
 
 export const keyOf = (playlistId: string, type: AuroraCatalogType): string =>
     `provider:${playlistId}:${type}`;
-
-export const credentialsOf = (
-    playlist: XtreamPlaylistData
-): XtreamCredentials => ({
-    serverUrl: playlist.serverUrl,
-    username: playlist.username,
-    password: playlist.password,
-    userAgent: playlist.userAgent?.trim() || undefined,
-});
 
 /** Whose lists these are: the account may be edited. Never the password. */
 export const sourceOf = ({
