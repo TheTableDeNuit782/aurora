@@ -25,8 +25,10 @@ import {
     scoreNormalizedSearchText,
 } from './content-search.util';
 import {
+    lookupKeysUnder,
     matchesWithoutOriginal,
     searchedNameRows,
+    type SearchedNameRow,
     withItsOriginalSql,
     writeCardOriginals,
 } from './tmdb-card-originals.operations';
@@ -104,16 +106,6 @@ function namesWithoutMarks(
     return names;
 }
 
-/**
- * 5-LANCEMENT-F4: the names' key range, written out as the index
- * `tmdb_metadata_card_titles` has it (connection.ts): SQLite reads that partial
- * index only for a query that says its condition; `LIKE` walked the table.
- */
-const CARD_TITLE_KEYS = sql.raw(
-    `lookup_key >= '${CARD_TITLE_LOOKUP_PREFIX}' AND ` +
-        `lookup_key < '${CARD_TITLE_LOOKUP_PREFIX.slice(0, -1)};'`
-);
-
 /** Every name to wear, as [provider's name, TMDB's]; a film's wins a series'. */
 export async function getTmdbCardTitles(
     db: AppDatabase,
@@ -123,7 +115,7 @@ export async function getTmdbCardTitles(
         SELECT substr(lookup_key, ${CARD_TITLE_LOOKUP_PREFIX.length + 1}) AS title,
                payload AS name
         FROM tmdb_metadata
-        WHERE ${CARD_TITLE_KEYS}
+        WHERE ${lookupKeysUnder(CARD_TITLE_LOOKUP_PREFIX)}
           AND language = ${language}
           AND payload IS NOT NULL
         ORDER BY media_type DESC
@@ -318,7 +310,10 @@ export async function setTmdbCardTitles(
             });
     }
     await writeCardOriginals(db, language, kept, fetchedAt);
-    await readFrenchNamesAgain(db);
+    await readFrenchNamesOf(
+        db,
+        kept.map(({ title }) => title)
+    );
     return { success: true, saved: kept.length };
 }
 
@@ -387,6 +382,8 @@ export async function getTmdbCardPosters(
 }
 
 interface FrenchName {
+    /** Its row's number: the names keep the table's order. */
+    readonly id: number;
     readonly title: string;
     readonly folded: string;
     /** Its glued form (`normalizeGluedSearchText`), when it differs. */
@@ -394,27 +391,89 @@ interface FrenchName {
 }
 
 /**
- * The names the searches read, folded once, in the worker's memory: read at
- * its first request (`readFrenchNamesOnce`), again after each write and after
- * « Vider le cache TMDB » — never by a search, which only awaits a read in
- * flight. None until then.
+ * The names the searches read, folded once, in the worker's memory: due from
+ * its first request (`readFrenchNamesOnce`), read at rest or by the first
+ * search, whichever comes first; again after « Vider le cache TMDB ». None
+ * until then. A batch written reads its own names again, no other.
  */
 let frenchNames: Promise<readonly FrenchName[]> = Promise.resolve([]);
 let frenchNamesRead = false;
+let namesDue: {
+    readonly db: AppDatabase;
+    readonly timer: NodeJS.Timeout;
+} | null = null;
 
-/** The worker's first request starts the read, outside any search. */
+/**
+ * 5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6: the worker answers one request
+ * at a time, and the first of every start waited behind this whole read. It
+ * starts once no request came for this long.
+ */
+export const NAMES_REST_MS = 1_000;
+/** The names folded in one go: a request that comes waits behind these alone. */
+const NAMES_AT_ONCE = 2_000;
+
+/** At each request: the first makes the read due, the next ones put it off. */
 export function readFrenchNamesOnce(db: AppDatabase): void {
-    if (!frenchNamesRead) void readFrenchNamesAgain(db);
+    if (namesDue) namesDue.timer.refresh();
+    else if (!frenchNamesRead) readFrenchNamesAtRest(db);
 }
 
-/** After a write or « Vider le cache TMDB »; a failed read is tried again. */
-export function readFrenchNamesAgain(db: AppDatabase): Promise<unknown> {
+function readFrenchNamesAtRest(db: AppDatabase): void {
     frenchNamesRead = true;
-    frenchNames = readFrenchNames(db).catch((error) => {
+    const timer = setTimeout(
+        () => void readFrenchNamesAgain(db),
+        NAMES_REST_MS
+    );
+    // A worker that closes never waits for it.
+    timer.unref();
+    namesDue = { db, timer };
+}
+
+/** All of them, now; a failed read is due again at the next request. */
+export function readFrenchNamesAgain(db: AppDatabase): Promise<unknown> {
+    if (namesDue) clearTimeout(namesDue.timer);
+    namesDue = null;
+    frenchNamesRead = true;
+    return holdFrenchNames(readFrenchNames(db));
+}
+
+/**
+ * A batch written: its own names, through their keys. The background pass
+ * writes one every few seconds, and each read the whole table again before the
+ * next click was answered.
+ */
+function readFrenchNamesOf(
+    db: AppDatabase,
+    titles: readonly string[]
+): Promise<unknown> {
+    if (!frenchNamesRead) readFrenchNamesAtRest(db);
+    // The read still to come finds them written.
+    if (namesDue || titles.length === 0) return Promise.resolve();
+    const written = new Set(titles);
+    return holdFrenchNames(
+        frenchNames.then(async (names) =>
+            [
+                ...names.filter(({ title }) => !written.has(title)),
+                ...foldedNames(await searchedNameRows(db, [...written])),
+            ].sort((a, b) => a.id - b.id)
+        )
+    );
+}
+
+function holdFrenchNames(
+    read: Promise<readonly FrenchName[]>
+): Promise<unknown> {
+    frenchNames = read.catch((error) => {
         console.warn('[S1-7] French names unread:', error);
         frenchNamesRead = false;
         return [];
     });
+    return frenchNames;
+}
+
+/** What a search reads: names still due are read at once. */
+function searchedFrenchNames(): Promise<readonly FrenchName[]> {
+    if (namesDue) void readFrenchNamesAgain(namesDue.db);
     return frenchNames;
 }
 
@@ -452,7 +511,7 @@ export async function providerTitlesNamedLike(
     // glued too (« lhomme » → « L'Homme… »), like the provider's names.
     const gluedSearch = normalizeGluedSearchText(searchTerm);
     const gluedLongest = longestOf(gluedSearch);
-    for (const name of await frenchNames) {
+    for (const name of await searchedFrenchNames()) {
         let score = name.folded.includes(longest)
             ? scoreNormalizedSearchText(name.folded, searchText)
             : null;
@@ -486,7 +545,7 @@ export async function providerTitlesNear({
     scoreOf,
 }: NearTitleRound): Promise<Map<string, NearTitleScore>> {
     const found = new Map<string, NearTitleScore>();
-    for (const { title, folded } of await frenchNames) {
+    for (const { title, folded } of await searchedFrenchNames()) {
         if (mayBe(folded)) keepNearest(found, title, scoreOf(folded));
     }
     return found;
@@ -495,13 +554,30 @@ export async function providerTitlesNear({
 /** C320 b: with the matches' original titles (`tmdb-card-originals.operations.ts`). */
 async function readFrenchNames(db: AppDatabase): Promise<FrenchName[]> {
     const rows = await searchedNameRows(db);
-    return namesWithoutMarks(rows).map(([title, name]) => {
-        const folded = normalizeSearchMatchText(name);
-        const glued = hasWordJoiner(name)
-            ? normalizeGluedSearchText(name)
-            : folded;
-        return { title, folded, glued: glued === folded ? null : glued };
-    });
+    const names: FrenchName[] = [];
+    for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
+        // The requests that came meanwhile are answered first.
+        if (from > 0) await new Promise((resolve) => setImmediate(resolve));
+        names.push(...foldedNames(rows.slice(from, from + NAMES_AT_ONCE)));
+    }
+    return names;
+}
+
+function foldedNames(rows: readonly SearchedNameRow[]): FrenchName[] {
+    return rows.flatMap((row) =>
+        namesWithoutMarks([row]).map(([title, name]) => {
+            const folded = normalizeSearchMatchText(name);
+            const glued = hasWordJoiner(name)
+                ? normalizeGluedSearchText(name)
+                : folded;
+            return {
+                id: row.id,
+                title,
+                folded,
+                glued: glued === folded ? null : glued,
+            };
+        })
+    );
 }
 
 /**

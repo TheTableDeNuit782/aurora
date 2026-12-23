@@ -1,928 +1,515 @@
-diff --git a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
-index 369b271f..9b43d80b 100644
---- a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
-@@ -10,7 +10,6 @@ import {
- import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
- import {
-     CatalogTitleMatchService,
--    type DownloadItem,
-     DownloadsService,
-     TmdbEnrichmentService,
-     announceContentLanguageChange,
-@@ -59,7 +58,6 @@ describe('XtreamActorRouteComponent', () => {
-         extra: {
-             store?: object;
-             downloads?: object;
--            realDownloads?: boolean;
-             query?: Record<string, string>;
-         } = {}
-     ): XtreamActorRouteComponent {
-@@ -96,16 +94,15 @@ describe('XtreamActorRouteComponent', () => {
-                         ...extra.store,
-                     },
-                 },
--                extra.realDownloads
--                    ? DownloadsService
--                    : {
--                          provide: DownloadsService,
--                          useValue: {
--                              isDownloaded: () => false,
--                              loadDownloads,
--                              ...extra.downloads,
--                          },
--                      },
-+                {
-+                    provide: DownloadsService,
-+                    useValue: {
-+                        downloads: signal([]),
-+                        isDownloaded: () => false,
-+                        loadDownloads,
-+                        ...extra.downloads,
-+                    },
-+                },
-                 {
-                     provide: TmdbEnrichmentService,
-                     useValue: {
-@@ -253,54 +250,6 @@ describe('XtreamActorRouteComponent', () => {
-         expect(state('Fresh')).toMatchObject({ progress: 30, isNew: false });
-     });
- 
--    // The main process tells of a running download twice a second: the whole
--    // filmography was matched and sorted again, its cards checked, each time.
--    it('is left alone while a download advances, and says « Sur le disque » once it ends', async () => {
--        const cast = [
--            {
--                id: 1,
--                media_type: 'movie',
--                title: 'Kept',
--                release_date: '2020-01-01',
--            },
--        ];
--        const page = create(
--            { id: 287, name: 'Test Actor', combined_credits: { cast } },
--            {
--                realDownloads: true,
--                store: {
--                    vodStreams: signal([
--                        { stream_id: 13, name: 'Kept', category_id: '1' },
--                    ]),
--                    currentPlaylist: signal({ id: 'pl-1' }),
--                },
--            }
--        );
--        await settle();
--        const { downloads } = TestBed.inject(DownloadsService);
--        const running: DownloadItem = {
--            id: 1,
--            playlistId: 'pl-1',
--            xtreamId: 13,
--            contentType: 'vod',
--            title: 'Kept',
--            url: 'https://example.com/13.mkv',
--            filePath: 'C:/films/kept.mkv',
--            status: 'downloading',
--        };
--        downloads.set([running]);
--        const shown = page.items();
--        expect(shown).toMatchObject([{ available: true, onDisk: false }]);
--
--        for (const bytesDownloaded of [1_000, 2_000, 3_000]) {
--            downloads.set([{ ...running, bytesDownloaded }]);
--            expect(page.items()).toBe(shown);
--        }
--
--        downloads.set([{ ...running, status: 'completed' }]);
--        expect(page.items()).toMatchObject([{ onDisk: true }]);
--    });
--
-     // Idée 22, C106 A (Hugo, 22 Nov 2026 at 15:48): « Nouveau » leaves a
-     // title once its sheet was opened on the account, as on Films.
-     it('drops « Nouveau » from a title whose sheet was opened on the account', async () => {
-diff --git a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
-index 57782b4f..0ff5aa91 100644
---- a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
-@@ -149,8 +149,9 @@ export class XtreamActorRouteComponent {
-     );
- 
-     readonly items = computed<ActorViewItem[]>(() => {
--        // « Sur le disque » follows the downloads through `isDownloaded`: one
--        // that ends shows at once, one that advances changes nothing here.
-+        // Read so a finished download shows at once (the lookups below
-+        // are plain reads of it).
-+        this.downloads.downloads();
-         const now = Date.now();
-         if (this.scope() === 'global') {
-             return this.filmography().map((credit) => {
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-index df2d1114..3e254434 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-extra-groups.ts
-@@ -1,6 +1,6 @@
- import type { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
- import { sourceDisplayName } from '@iptvnator/playlist/shared/util';
--import { keptImage, type SettledDownload } from '@iptvnator/services';
-+import { keptImage, type DownloadItem } from '@iptvnator/services';
- import {
-     createShortTermRank,
-     getXtreamContentRoute,
-@@ -59,7 +59,7 @@ export function titleMatchesTerm(title: string, term: string): boolean {
+diff --git a/apps/electron-backend/src/app/database/operations/tmdb-card-originals.operations.ts b/apps/electron-backend/src/app/database/operations/tmdb-card-originals.operations.ts
+index 284ca5a6..f963bbc5 100644
+--- a/apps/electron-backend/src/app/database/operations/tmdb-card-originals.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/tmdb-card-originals.operations.ts
+@@ -164,50 +164,19 @@ export async function matchesWithoutOriginal(
+     return known;
  }
  
- /** A finished film or episode of this account: on the disk, ready to open. */
--function isFinishedFileOf(item: SettledDownload, playlistId: string): boolean {
-+function isFinishedFileOf(item: DownloadItem, playlistId: string): boolean {
-     return (
-         item.playlistId === playlistId &&
-         item.status === 'completed' &&
-@@ -68,7 +68,7 @@ function isFinishedFileOf(item: SettledDownload, playlistId: string): boolean {
- }
- 
- /** An episode the Downloads page files under its series (a real series id). */
--function seriesIdOf(item: SettledDownload): number | null {
-+function seriesIdOf(item: DownloadItem): number | null {
-     const id = item.seriesXtreamId;
-     if (item.contentType !== 'episode' || id === undefined) return null;
-     return Number.isSafeInteger(id) && id > 0 ? id : null;
-@@ -81,10 +81,10 @@ function seriesIdOf(item: SettledDownload): number | null {
-  * (catch-up) plays from the Downloads page, not from a sheet.
-  */
- export function matchingDownloadedFiles(
--    items: readonly SettledDownload[],
-+    items: readonly DownloadItem[],
-     playlistId: string,
-     term: string
--): SettledDownload[] {
-+): DownloadItem[] {
-     return items.filter(
-         (item) =>
-             isFinishedFileOf(item, playlistId) &&
-@@ -110,11 +110,11 @@ const STANDARD_EPISODE_TITLE = /^(.+?) - (?:S\d{2,})?E\d{2,} - /;
-  * name first); it matches when its name or one of its episodes does.
-  */
- export function matchingDownloadedSeries(
--    items: readonly SettledDownload[],
-+    items: readonly DownloadItem[],
-     playlistId: string,
-     term: string
- ): DownloadedSeriesMatch[] {
--    const groups = new Map<number, SettledDownload[]>();
-+    const groups = new Map<number, DownloadItem[]>();
-     for (const item of items) {
-         const seriesId = seriesIdOf(item);
-         if (seriesId === null || !isFinishedFileOf(item, playlistId)) continue;
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.spec.ts
-index 47fe3445..cdcd3e1a 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-phone.spec.ts
-@@ -294,7 +294,7 @@ describe('SearchResultsComponent on a phone held upright', () => {
-                 },
-                 {
-                     provide: DownloadsService,
--                    useValue: { settledDownloads: signal([]) },
-+                    useValue: { downloads: signal([]) },
-                 },
-                 {
-                     provide: RuntimeCapabilitiesService,
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-index b6b98b3d..e14d436f 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-@@ -117,7 +117,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 },
-                 {
-                     provide: DownloadsService,
--                    useValue: { settledDownloads: signal([]) },
-+                    useValue: { downloads: signal([]) },
-                 },
-                 {
-                     provide: RuntimeCapabilitiesService,
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-index 76264430..34987d76 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-@@ -22,13 +22,13 @@ import { TranslatePipe } from '@ngx-translate/core';
- import { Store } from '@ngrx/store';
- import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
- import {
-+    type DownloadItem,
-     DownloadsService,
-     HeardFrenchTitles,
-     keptImage,
-     onContentLanguageChange,
-     RuntimeCapabilitiesService,
-     SettingsStore,
--    type SettledDownload,
- } from '@iptvnator/services';
- import {
-     buildCollectionDetailNavigation,
-@@ -308,7 +308,7 @@ export class SearchResultsComponent implements AfterViewInit {
- 
-         const playlistId = this.xtreamStore.playlistId?.();
-         if (playlistId) {
--            const downloads = this.downloadsService.settledDownloads();
-+            const downloads = this.downloadsService.downloads();
-             push('downloads', origin === 'downloads', [
-                 ...matchingDownloadedSeries(downloads, playlistId, term).map(
-                     (series) => this.downloadedSeriesCard(series, playlistId)
-@@ -696,7 +696,7 @@ export class SearchResultsComponent implements AfterViewInit {
- 
-     /** A finished file opens as on the Downloads page (its offline sheet). */
-     private downloadCard(
--        item: SettledDownload,
-+        item: DownloadItem,
-         playlistId: string
-     ): SearchExtraCard {
-         return {
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-index 0746f72f..f97cbdcb 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-@@ -164,7 +164,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
-                 },
-                 {
-                     provide: DownloadsService,
--                    useValue: { settledDownloads: signal(DOWNLOADS) },
-+                    useValue: { downloads: signal(DOWNLOADS) },
-                 },
-                 {
-                     provide: RuntimeCapabilitiesService,
-diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
-index 18508479..b8810f52 100644
---- a/libs/services/src/index.ts
-+++ b/libs/services/src/index.ts
-@@ -9,7 +9,6 @@ export * from './lib/lazy-snack-bar/lazy-snack-bar';
- export * from './lib/database-electron.service';
- export * from './lib/downloads.models';
- export * from './lib/downloads.service';
--export type { SettledDownload } from './lib/settled-downloads';
- export * from './lib/download-speed-test.service';
- export * from './lib/download-file-deletion.service';
- export * from './lib/download-queue-order.service';
-diff --git a/libs/services/src/lib/downloads.models.ts b/libs/services/src/lib/downloads.models.ts
-index 16d6a360..7f2e012b 100644
---- a/libs/services/src/lib/downloads.models.ts
-+++ b/libs/services/src/lib/downloads.models.ts
-@@ -49,7 +49,7 @@ export interface DownloadItem {
-  * of the rows has it: a series' poster may come from any of its episodes.
-  */
- export function keptImage(
--    rows: readonly Pick<DownloadItem, 'keptImages'>[],
-+    rows: readonly DownloadItem[],
-     url: string | null | undefined
- ): string | undefined {
-     const address = url?.trim();
-diff --git a/libs/services/src/lib/downloads.service.spec.ts b/libs/services/src/lib/downloads.service.spec.ts
-index b20321e7..fd4f1591 100644
---- a/libs/services/src/lib/downloads.service.spec.ts
-+++ b/libs/services/src/lib/downloads.service.spec.ts
-@@ -144,7 +144,6 @@ describe('DownloadsService', () => {
- 
-         Object.assign(service, {
-             downloads,
--            settledDownloads: downloads,
-             downloadFolder,
-             resumingIds: signal<readonly number[]>([]),
-             isAvailable: () => true,
-@@ -200,8 +199,7 @@ describe('DownloadsService', () => {
-         expect(item.metadataSnapshot).toBe(metadataSnapshot);
-     });
- 
--    /** The service the app builds, where it cannot download. */
--    function withRealService(check: (service: DownloadsService) => void) {
-+    it('reports availability through the runtime capability', () => {
-         const injector = createEnvironmentInjector(
-             [
-                 DownloadsService,
-@@ -214,61 +212,15 @@ describe('DownloadsService', () => {
-         );
- 
-         try {
--            check(
--                runInInjectionContext(injector, () => new DownloadsService())
-+            const service = runInInjectionContext(
-+                injector,
-+                () => new DownloadsService()
-             );
-+
-+            expect(service.isAvailable()).toBe(false);
-         } finally {
-             injector.destroy();
-         }
--    }
--
--    it('reports availability through the runtime capability', () => {
--        withRealService((service) => expect(service.isAvailable()).toBe(false));
--    });
--
--    // The main process tells of a running download twice a second: a page
--    // that shows no progress must not be worked out again each time.
--    it('leaves the settled list as it is while a download advances, and tells all the rest', () => {
--        const done: DownloadItem = {
--            ...createDownload(1),
--            filePath: 'C:/films/1.mp4',
--            keptImages: { 'https://example.com/1.jpg': 'file:///1.jpg' },
--        };
--        const running: DownloadItem = {
--            ...createDownload(2),
--            status: 'downloading',
--            bytesDownloaded: 0,
--        };
--        const told: DownloadItem[][] = [
--            [done, { ...running, status: 'paused' }],
--            [done, { ...running, status: 'completed', filePath: 'C:/2.mp4' }],
--            [{ ...done, fileAvailability: 'missing' }, running],
--            [{ ...done, keptImages: {} }, running],
--            [done, running, createDownload(3)],
--            [running],
--        ];
--        withRealService((service) => {
--            // Each list read from the main process brings new objects.
--            const read = (rows: DownloadItem[]) => {
--                service.downloads.set(JSON.parse(JSON.stringify(rows)));
--                return service.settledDownloads();
--            };
--            const settled = read([done, running]);
--            for (const bytesDownloaded of [1_000, 2_000, 9_000]) {
--                const advanced = {
--                    ...running,
--                    bytesDownloaded,
--                    totalBytes: 9_000,
--                    updatedAt: `2026-12-23 13:00:0${bytesDownloaded / 1_000}`,
--                };
--                expect(read([done, advanced])).toBe(settled);
--                expect(service.downloads()).toEqual([done, advanced]);
--            }
--            for (const rows of told) {
--                read([done, running]);
--                expect(read(rows)).toEqual(rows);
--            }
--        });
-     });
- 
-     it('loads the global download list without a playlist filter and tracks request state', async () => {
-diff --git a/libs/services/src/lib/downloads.service.ts b/libs/services/src/lib/downloads.service.ts
-index b41768f1..1ff9ba28 100644
---- a/libs/services/src/lib/downloads.service.ts
-+++ b/libs/services/src/lib/downloads.service.ts
-@@ -9,12 +9,6 @@ import { DownloadWaits } from './download-waits';
- import { updateDownloadMetadata } from './downloads-metadata-update';
- import type { DownloadItem, DownloadStartInput } from './downloads.models';
- import { RuntimeCapabilitiesService } from './runtime-capabilities.service';
--import {
--    hasAvailableCompletedFile,
--    rowOf,
--    sameSettledDownloads,
--    type SettledDownload,
--} from './settled-downloads';
- 
- export type {
-     DownloadItem,
-@@ -35,16 +29,6 @@ export class DownloadsService implements OnDestroy {
-     /** Signal for the list of downloads */
-     readonly downloads = signal<DownloadItem[]>([]);
- 
--    /**
--     * The same list, left as it is while only the bytes move (twice a second
--     * for each running download): a page that shows no progress reads this
--     * one, or it is worked out again all along a download.
--     */
--    readonly settledDownloads = computed<readonly SettledDownload[]>(
--        () => this.downloads(),
--        { equal: sameSettledDownloads }
+-/**
+- * 5-LANCEMENT-F4: the keys under one prefix, written out as the partial index
+- * `tmdb_metadata_card_titles` has them (connection.ts): SQLite reads it only
+- * for a query that says its condition; `LIKE` walked the table.
+- */
+-export const lookupKeysUnder = (prefix: string): SQL =>
+-    sql.raw(
+-        `lookup_key >= '${prefix}' AND lookup_key < '${prefix.slice(0, -1)};'`
 -    );
 -
-     /** Whether the download list is currently being loaded */
-     readonly isLoadingDownloads = this.downloadListLoadState.isLoading;
- 
-@@ -460,21 +444,28 @@ export class DownloadsService implements OnDestroy {
-         playlistId: string,
-         contentType: 'vod' | 'episode'
-     ): DownloadItem | undefined {
--        return rowOf(this.downloads(), xtreamId, playlistId, contentType);
-+        return this.downloads().find(
-+            (d) =>
-+                d.xtreamId === xtreamId &&
-+                d.playlistId === playlistId &&
-+                d.contentType === contentType
-+        );
-     }
- 
-     /**
--     * Check if content is downloaded (completed status): the progress of
--     * another download changes nothing to it (`settledDownloads`)
-+     * Check if content is downloaded (completed status)
-      */
-     isDownloaded(
-         xtreamId: number,
-         playlistId: string,
-         contentType: 'vod' | 'episode'
-     ): boolean {
--        return hasAvailableCompletedFile(
--            rowOf(this.settledDownloads(), xtreamId, playlistId, contentType)
-+        const download = this.getDownloadByContent(
-+            xtreamId,
-+            playlistId,
-+            contentType
-         );
-+        return this.hasAvailableCompletedFile(download);
-     }
- 
-     /**
-@@ -545,11 +536,21 @@ export class DownloadsService implements OnDestroy {
-             playlistId,
-             contentType
-         );
--        if (hasAvailableCompletedFile(download)) {
-+        if (this.hasAvailableCompletedFile(download)) {
-             return download.filePath;
-         }
-         return undefined;
-     }
-+
-+    private hasAvailableCompletedFile(
-+        item: DownloadItem | undefined
-+    ): item is DownloadItem & { filePath: string } {
-+        return (
-+            item?.status === 'completed' &&
-+            !!item.filePath &&
-+            item.fileAvailability !== 'missing'
-+        );
-+    }
- }
- 
- /** The main process could not answer. */
-diff --git a/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts b/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
-index 38f800dd..c8d9d397 100644
---- a/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
-+++ b/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
-@@ -101,7 +101,7 @@ describe('the phone follows its PC TMDB (3R-TEL-ACTEUR-TMDB-F5)', () => {
-         expect(url.startsWith(connection.apiUrl)).toBe(true);
-         expect(url).not.toContain('api_key');
-         expect(url).toBe(
--            `${connection.apiUrl}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations`
-+            `${connection.apiUrl}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits`
-         );
-         expect(calls[1].headers).toEqual({
-             accept: 'application/json',
-@@ -143,7 +143,7 @@ describe('the phone follows its PC TMDB (3R-TEL-ACTEUR-TMDB-F5)', () => {
-             runtime.apiKey()
-         );
-         expect(calls[calls.length - 1].url).toBe(
--            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=own-key'
-+            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=own-key'
-         );
-         // Its own switch still rules it: off is off.
-         tmdb.set({ enabled: false, apiKey: 'own-key' });
-diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
-index 9fdb727d..a55a0dd3 100644
---- a/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
-@@ -41,7 +41,7 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
-         expect(url.startsWith(SERVER)).toBe(true);
-         expect(url).not.toContain('api_key');
-         expect(url).toBe(
--            `${SERVER}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations`
-+            `${SERVER}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits`
-         );
-         expect(init.headers).toEqual({ accept: 'application/json' });
-         expect(init.redirect).toBe('error');
-@@ -65,8 +65,8 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
-         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', 'key');
-         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', 'eyJtoken');
-         expect(calls.map(({ url }) => url)).toEqual([
--            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=key',
--            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations',
-+            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=key',
-+            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits',
-         ]);
-         expect(calls[1].init.headers).toEqual({
-             accept: 'application/json',
-@@ -78,7 +78,7 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
-     it('stays on TMDB without a relay (the PC itself), as before', async () => {
-         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', '');
-         expect(calls.map(({ url }) => url)).toEqual([
--            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=',
-+            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=',
-         ]);
-     });
- 
-diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-index 9f9dd093..96966867 100644
---- a/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-@@ -1,11 +1,4 @@
- import { TMDB_API_BASE_URL } from './tmdb-config';
--import { videoLanguages, withShownVideos } from './tmdb-language-fallback';
--import type { TmdbPersonWithBiography } from './tmdb-person';
--import {
--    personAppends,
--    type TmdbPersonWithTranslations,
--    withEnglishBiography,
--} from './tmdb-person-biography';
- import { type TmdbRelay, tmdbRelay } from './tmdb-relay';
- import {
-     type TmdbDetailsWithImages,
-@@ -96,12 +89,9 @@ export class TmdbApiClient {
-                     'credits,videos,recommendations,release_dates,images',
-                 // Only the images with no text on them ("null" language).
-                 include_image_language: 'null',
--                include_video_language: videoLanguages(language),
-             },
-             apiKey
--        )
--            .then(withTextlessBackdrop)
--            .then((details) => withShownVideos(details, language));
-+        ).then(withTextlessBackdrop);
-     }
- 
-     async getTvDetails(
-@@ -120,12 +110,9 @@ export class TmdbApiClient {
-                     'credits,aggregate_credits,videos,recommendations,content_ratings,images',
-                 // Only the images with no text on them ("null" language).
-                 include_image_language: 'null',
--                include_video_language: videoLanguages(language),
-             },
-             apiKey
--        )
--            .then(withTextlessBackdrop)
--            .then((details) => withShownVideos(details, language));
-+        ).then(withTextlessBackdrop);
-     }
- 
-     /**
-@@ -228,12 +215,12 @@ export class TmdbApiClient {
-         personId: number,
-         language: string,
-         apiKey: string
--    ): Promise<TmdbPersonWithBiography> {
--        return this.request<TmdbPersonWithTranslations>(
-+    ): Promise<TmdbPersonDetails> {
-+        return this.request<TmdbPersonDetails>(
-             `/person/${personId}`,
--            { language, append_to_response: personAppends(language) },
-+            { language, append_to_response: 'combined_credits' },
-             apiKey
--        ).then(withEnglishBiography);
-+        );
-     }
- 
-     /**
-diff --git a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
-index 58450325..b2a88be6 100644
---- a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
-@@ -114,55 +114,6 @@ it('recovers dead provider IDs, caches confident searches and reuses detail meta
-         '/3/movie/603',
-     ]);
- });
--// 5-TMDB-UNE-SEULE-DEMANDE-F6: the sheet waited for a second page.
--it.each(['movie', 'tv'] as const)(
--    'shows a %s without a French trailer in one request, with its original one',
--    async (kind) => {
--        const requests: URL[] = [];
--        jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
--            requests.push(new URL(String(input)));
--            return Response.json({
--                ...movie,
--                name: movie.title,
--                first_air_date: movie.release_date,
--                content_ratings: { results: [] },
--                videos: {
--                    results: ['de', 'en'].map((iso_639_1) => ({
--                        site: 'YouTube',
--                        type: 'Trailer',
--                        key: iso_639_1,
--                        iso_639_1,
--                    })),
--                },
--            });
--        });
--        const french = { ...runtime, language: () => 'fr-FR' };
--        const api = new TmdbApiClient();
--        const cache = new TmdbMemoryCache();
--        const metadata = new TmdbMetadataClient(
--            french,
--            api,
--            cache,
--            new TmdbIdResolver(french, api, cache)
--        );
--        const query = { tmdbId: 603, title: 'The Matrix', year: 1999 };
--        const open = () =>
--            kind === 'movie'
--                ? metadata.enrichMovie(query)
--                : metadata.enrichTv(query);
--        for (const details of [await open(), await open()]) {
--            expect(details?.videos?.results?.map(({ key }) => key)).toEqual([
--                'en',
--            ]);
--        }
--        expect(requests.map(({ pathname }) => pathname)).toEqual([
--            `/3/${kind}/603`,
--        ]);
--        expect(requests[0].searchParams.get('include_video_language')).toMatch(
--            /^fr,en,/
--        );
--    }
--);
- it('does not replace a provider ID after an authentication or rate-limit failure', async () => {
-     const fetch = jest
-         .spyOn(globalThis, 'fetch')
-diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-index 11eef3e0..ed769038 100644
---- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-@@ -3,8 +3,6 @@ import {
-     fillDetailsFromFallback,
-     fillSeasonFromFallback,
-     seasonNeedsTextFallback,
--    videoLanguages,
--    withShownVideos,
- } from './tmdb-language-fallback';
- import { TmdbSeasonDetails } from './tmdb.types';
- 
-@@ -54,65 +52,6 @@ describe('detailsFallbackLanguage', () => {
-     });
- });
- 
--describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F6)', () => {
--    const video = (iso_639_1: string, type = 'Trailer') => ({
--        site: 'YouTube',
--        key: `${iso_639_1}-${type}`,
--        type,
--        iso_639_1,
--    });
--    const page = (original_language: string, results = [video('en')]) => ({
--        id: 1,
--        overview: 'Résumé',
--        original_language,
--        videos: { results },
--    });
--    const shown = (details: ReturnType<typeof page>) => {
--        const read = withShownVideos(details, 'fr-FR');
--        return {
--            keys: read.videos?.results?.map(({ key }) => key),
--            asksAgain: detailsFallbackLanguage(read, 'fr-FR'),
--        };
--    };
--
--    it('asks for the app language first, each language once', () => {
--        const asked = videoLanguages('fr-FR').split(',');
--        expect(asked.slice(0, 2)).toEqual(['fr', 'en']);
--        expect(new Set(asked).size).toBe(asked.length);
--    });
--
--    it('keeps the ones in the app language when a trailer is among them', () => {
--        expect(
--            shown(page('en', [video('en'), video('fr', 'Clip'), video('fr')]))
--        ).toEqual({ keys: ['fr-Clip', 'fr-Trailer'], asksAgain: null });
--    });
--
--    it('shows the original language without a trailer in the app one, never a third', () => {
--        expect(
--            shown(page('ko', [video('en'), video('fr', 'Clip'), video('ko')]))
--        ).toEqual({ keys: ['ko-Trailer'], asksAgain: null });
--    });
--
--    it('asks nothing more when neither language has one', () => {
--        expect(shown(page('ko', [video('en'), video('fr', 'Clip')]))).toEqual({
--            keys: ['fr-Clip'],
--            asksAgain: null,
--        });
--    });
--
--    it('still asks a language the page did not bring, and a page kept before', () => {
--        expect(shown(page('ka'))).toEqual({ keys: [], asksAgain: 'ka' });
--        expect(detailsFallbackLanguage(page('en', []), 'fr-FR')).toBe('en');
--    });
--
--    it('still asks for a missing overview, and leaves a page without videos alone', () => {
--        const untold = { ...page('en'), overview: '' };
--        expect(shown(untold).asksAgain).toBe('en');
--        const bare = { id: 1, original_language: 'en' };
--        expect(withShownVideos(bare, 'fr-FR')).toBe(bare);
--    });
--});
--
- describe('fillDetailsFromFallback', () => {
-     it('fills only the missing overview', () => {
-         const merged = fillDetailsFromFallback(
-diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-index 6095d1dd..90767ead 100644
---- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-@@ -23,57 +23,6 @@ function hasYoutubeTrailer(details: TmdbDetails | null): boolean {
-     );
- }
- 
--/**
-- * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in. Their
-- * videos come with the page asked in the app's language, so a title without
-- * a trailer in it no longer waits for a second page before it shows.
-- */
--const ORIGINAL_VIDEO_LANGUAGES =
--    'en,fr,ja,ko,es,it,de,zh,cn,hi,pt,ru,tr,sv,da,no,nl,pl,fi,th,ta,te,ar,hu,hr,he,id';
--
--function languageCode(language: string): string {
--    return language.split('-')[0].toLowerCase();
--}
--
--/** `include_video_language` for a page asked in `language`. */
--export function videoLanguages(language: string): string {
--    const app = languageCode(language);
--    const others = ORIGINAL_VIDEO_LANGUAGES.split(',');
--    return [app, ...others.filter((code) => code !== app)].join(',');
--}
--
--/**
-- * Of the videos `videoLanguages` brought, the ones the app has always shown:
-- * those in its language or, without a trailer among them, the original
-- * language's. `original_videos_read` says the original ones were looked at;
-- * a page without it (kept before, or made in a language not listed) is still
-- * asked again in its own.
-- */
--export function withShownVideos<T extends TmdbDetails>(
--    details: T,
--    language: string
--): T {
--    const all = details?.videos?.results;
--    if (!Array.isArray(all)) return details;
--    const app = languageCode(language);
--    const spoken = (code: string): T => ({
--        ...details,
--        videos: {
--            results: all.filter((video) => (video.iso_639_1 ?? app) === code),
--        },
--    });
--    const own = spoken(app);
--    const original = details.original_language?.trim().toLowerCase() ?? '';
--    if (!videoLanguages(language).split(',').includes(original)) return own;
--    const theirs = spoken(original);
--    return {
--        ...(hasYoutubeTrailer(own) || !hasYoutubeTrailer(theirs)
--            ? own
--            : theirs),
--        original_videos_read: true,
--    };
+-/** A name the searches read, with its row's number. */
+-export interface SearchedNameRow {
+-    readonly id: number;
+-    readonly title: string;
+-    readonly name: string;
 -}
 -
  /**
-  * The original language to retry with, or null when the primary payload
-  * already has both an overview and a trailer / is in that language anyway.
-@@ -87,12 +36,8 @@ export function detailsFallbackLanguage(
-         return null;
-     }
-     // Trailers, like overviews, are language-filtered by TMDB — retry when
--    // either is missing in the app language, unless the original language's
--    // trailers were already looked at (`withShownVideos`).
--    if (
--        hasText(details?.overview) &&
--        (hasYoutubeTrailer(details) || details?.original_videos_read)
--    ) {
-+    // either is missing in the app language.
-+    if (hasText(details?.overview) && hasYoutubeTrailer(details)) {
-         return null;
-     }
-     return currentLanguage.toLowerCase().startsWith(original.toLowerCase())
-diff --git a/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts b/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
-index e44ac664..f72e185b 100644
---- a/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
-@@ -19,12 +19,9 @@ it('fetches combined credits once per person/language and forwards cancellation'
-         .spyOn(globalThis, 'fetch')
-         .mockImplementation(async (input, options) => {
-             expect(options?.signal).toBe(abort.signal);
--            const asked = new URL(String(input)).searchParams;
--            expect(asked.get('append_to_response')).toBe(
--                asked.get('language') === 'en-US'
--                    ? 'combined_credits'
--                    : 'combined_credits,translations'
--            );
-+            expect(
-+                new URL(String(input)).searchParams.get('append_to_response')
-+            ).toBe('combined_credits');
-             return Response.json({ id: 10, name: 'Actor' });
-         });
-     const cache = new TmdbMemoryCache();
-@@ -208,94 +205,11 @@ describe('a biography TMDB has not in the app language (Hugo, TESTS.md, 20 Nov 2
-         });
-         expect(await client.getPersonDetails(10)).toEqual(person);
-         expect(requests(fetch)).toEqual([
--            ['fr-FR', 'combined_credits,translations'],
-+            ['fr-FR', 'combined_credits'],
-             ['en-US', null],
-         ]);
+  * The searches' names: TMDB's names to wear and the matches' original titles,
+- * every language's, in the order the table holds them — all of them, or those
+- * of these provider's names alone. Read through the table's indexes
+- * (5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6), never the 155,022 rows of
+- * Hugo's base.
++ * as [provider's name, name] rows, every language's.
+  */
+ export async function searchedNameRows(
+-    db: AppDatabase,
+-    ofTitles?: readonly string[]
+-): Promise<SearchedNameRow[]> {
+-    const select = sql.raw(
+-        `SELECT id, substr(lookup_key, instr(lookup_key, ':') + 1) AS title,
+-                payload AS name
+-         FROM tmdb_metadata WHERE payload IS NOT NULL AND`
+-    );
+-    const cards = sql.raw("media_type IN ('movie', 'tv') AND");
+-    const keys = ofTitles?.flatMap((title) => [
+-        `${CARD_TITLE_LOOKUP_PREFIX}${title}`,
+-        `${CARD_ORIGINAL_LOOKUP_PREFIX}${title}`,
+-    ]);
+-    const rows = (await db.all(
+-        keys
+-            ? sql`${select} ${cards} lookup_key IN (SELECT value FROM json_each(${JSON.stringify(keys)}))`
+-            : sql`${select} ${lookupKeysUnder(CARD_TITLE_LOOKUP_PREFIX)}
+-                  UNION ALL
+-                  ${select} ${cards} ${lookupKeysUnder(CARD_ORIGINAL_LOOKUP_PREFIX)}`
+-    )) as SearchedNameRow[];
+-    return rows.sort((a, b) => a.id - b.id);
++    db: AppDatabase
++): Promise<{ title: string; name: string }[]> {
++    return (await db.all(sql`
++        SELECT substr(lookup_key, instr(lookup_key, ':') + 1) AS title,
++               payload AS name
++        FROM tmdb_metadata
++        WHERE (lookup_key LIKE ${`${CARD_TITLE_LOOKUP_PREFIX}%`}
++            OR lookup_key LIKE ${`${CARD_ORIGINAL_LOOKUP_PREFIX}%`})
++          AND payload IS NOT NULL
++    `)) as { title: string; name: string }[];
+ }
+diff --git a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.french-names.spec.ts b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.french-names.spec.ts
+index 4024ea8b..039d8e5b 100644
+--- a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.french-names.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.french-names.spec.ts
+@@ -1,9 +1,9 @@
+ import type { AppDatabase } from '../database.types';
+ 
+ // C144 a (Hugo, 25 Nov 2026 at 16:22: « C144A »): the searches find a title by
+-// its French name from the worker's memory, read once: at rest after its first
+-// requests, or by the first search (5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6
+-// — the first request of every start waited behind that whole read).
++// its French name from the worker's memory, read once at its first request,
++// again after a write or « Vider le cache TMDB » — never by a search itself,
++// whose own queries stay as they were (one `all`, its phases unmoved).
+ type Titles = typeof import('./tmdb-card-titles.operations');
+ 
+ function load(): Titles {
+@@ -14,9 +14,7 @@ function load(): Titles {
+     return titles;
+ }
+ 
+-const ODYSSEY = [
+-    { id: 1, title: 'FR - The Odyssey (2026)', name: "L'Odyssée" },
+-];
++const ODYSSEY = [{ title: 'FR - The Odyssey (2026)', name: "L'Odyssée" }];
+ 
+ describe('the searches’ French names', () => {
+     // The longest word passed over first (the bench of 19:46): the very
+@@ -35,7 +33,7 @@ describe('the searches’ French names', () => {
+             'Les Anneaux de pouvoir',
+             'Lala, la vie',
+         ];
+-        const rows = names.map((name, id) => ({ id, title: `T${id}`, name }));
++        const rows = names.map((name, i) => ({ title: `T${i}`, name }));
+         const db = {
+             all: jest.fn().mockResolvedValue(rows),
+         } as unknown as AppDatabase;
+@@ -67,55 +65,7 @@ describe('the searches’ French names', () => {
+         }
      });
  
--    // 5-TMDB-UNE-SEULE-DEMANDE-F6: the page waited for a second request.
--    it.each([
--        {
--            said: 'the English one that came with the page',
--            texts: [
--                ['fr', 'FR', ''],
--                ['en', 'GB', 'Born in Lyon (GB).'],
--                ['en', 'US', 'Born in Lyon.'],
--            ],
--            biography: 'Born in Lyon.',
--            mark: 'en',
--        },
--        {
--            said: 'nothing when no English one came with it',
--            texts: [
--                ['de', 'DE', 'Geboren in Lyon.'],
--                ['en', 'US', ' '],
--            ],
--            biography: '',
--            mark: '',
--        },
--    ])(
--        'shows $said, in one request, and keeps no translation',
--        async ({ texts, biography, mark }) => {
--            const fetch = jest
--                .spyOn(globalThis, 'fetch')
--                .mockImplementation(async () =>
--                    Response.json({
--                        id: 10,
--                        name: 'Actor',
--                        biography: '',
--                        translations: {
--                            translations: texts.map(
--                                ([iso_639_1, iso_3166_1, text]) => ({
--                                    iso_639_1,
--                                    iso_3166_1,
--                                    data: { biography: text },
--                                })
--                            ),
--                        },
--                    })
--                );
--            const cache = new TmdbMemoryCache();
--            const client = new TmdbPersonClient(
--                french,
--                new TmdbApiClient(),
--                cache
--            );
--            const person = {
--                id: 10,
--                name: 'Actor',
--                biography,
--                aurora_biography_language: mark,
--            };
--            expect(await client.getPersonDetails(10)).toEqual(person);
--            const kept = await cache.get('person', 'person:10', 'fr-FR');
--            expect(JSON.parse(kept?.payload ?? '')).toEqual(person);
--            expect(await client.getPersonDetails(10)).toEqual(person);
--            expect(fetch).toHaveBeenCalledTimes(1);
--        }
--    );
+-    it('wait for the base to rest: no request of a start waits for them', async () => {
+-        jest.useFakeTimers();
+-        try {
+-            const titles = load();
+-            const all = jest.fn().mockResolvedValue(ODYSSEY);
+-            const db = { all } as unknown as AppDatabase;
+-            for (let request = 0; request < 5; request++) {
+-                titles.readFrenchNamesOnce(db);
+-                jest.advanceTimersByTime(titles.NAMES_REST_MS - 1);
+-            }
+-            expect(all).not.toHaveBeenCalled();
+-            jest.advanceTimersByTime(1);
+-            expect(all).toHaveBeenCalledTimes(1);
 -
--    it('keeps the French one when the English one comes with it', async () => {
--        jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
--            Response.json({
--                id: 10,
--                biography: 'Née à Lyon.',
--                translations: {
--                    translations: [
--                        { iso_639_1: 'en', data: { biography: 'Born.' } },
--                    ],
--                },
--            })
--        );
--        expect(
--            await new TmdbPersonClient(
--                french,
--                new TmdbApiClient(),
--                new TmdbMemoryCache()
--            ).getPersonDetails(10)
--        ).toEqual({ id: 10, biography: 'Née à Lyon.' });
+-            // Read: neither a later request nor a search reads them again.
+-            titles.readFrenchNamesOnce(db);
+-            jest.advanceTimersByTime(titles.NAMES_REST_MS);
+-            const found = await titles.providerTitlesNamedLike('odyssee');
+-            expect([...found.keys()]).toEqual(['FR - The Odyssey (2026)']);
+-            expect(all).toHaveBeenCalledTimes(1);
+-        } finally {
+-            jest.useRealTimers();
+-        }
 -    });
 -
-     // A reply without any biography field (the first test above) asks
-     // nothing more either: TMDB writes '' when it has no text.
-     it('keeps the French one, and asks nothing more when the app is in English', async () => {
-@@ -315,7 +229,7 @@ describe('a biography TMDB has not in the app language (Hugo, TESTS.md, 20 Nov 2
-             new TmdbMemoryCache()
-         ).getPersonDetails(11);
-         expect(requests(fetch)).toEqual([
--            ['fr-FR', 'combined_credits,translations'],
-+            ['fr-FR', 'combined_credits'],
-             ['en-US', 'combined_credits'],
-         ]);
+-    it('let the requests that come meanwhile pass, however many names there are', async () => {
+-        const titles = load();
+-        const rows = Array.from({ length: 5_000 }, (_, id) => ({
+-            id,
+-            title: `T${id}`,
+-            name: id === 4_999 ? "L'Odyssée" : 'Synthétique',
+-        }));
+-        const db = {
+-            all: jest.fn().mockResolvedValue(rows),
+-        } as unknown as AppDatabase;
+-        const order: string[] = [];
+-        titles.readFrenchNamesOnce(db);
+-        const search = titles
+-            .providerTitlesNamedLike('odyssee')
+-            .then((found) => {
+-                order.push('names');
+-                return [...found.keys()];
+-            });
+-        setImmediate(() => order.push('a request'));
+-        await expect(search).resolves.toEqual(['T4999']);
+-        expect(order).toEqual(['a request', 'names']);
+-    });
+-
+-    it('are read once, and found by any spelling', async () => {
++    it('are read once, outside the searches, and found by any spelling', async () => {
+         const titles = load();
+         const all = jest.fn().mockResolvedValue(ODYSSEY);
+         const db = { all } as unknown as AppDatabase;
+@@ -128,7 +78,7 @@ describe('the searches’ French names', () => {
+ 
+         titles.readFrenchNamesOnce(db);
+         titles.readFrenchNamesOnce(db);
+-        expect(all).not.toHaveBeenCalled();
++        expect(all).toHaveBeenCalledTimes(1);
+         const found = await titles.providerTitlesNamedLike('Odyssée');
+         expect([...found.keys()]).toEqual(['FR - The Odyssey (2026)']);
+         expect(await titles.providerTitlesNamedLike('ODYSSEE')).toEqual(found);
+@@ -168,9 +118,9 @@ describe('the searches’ French names', () => {
+             expect(warn).toHaveBeenCalledTimes(1);
+ 
+             titles.readFrenchNamesOnce(db);
++            expect(all).toHaveBeenCalledTimes(2);
+             const found = await titles.providerTitlesNamedLike('odyssee');
+             expect([...found.keys()]).toEqual(['FR - The Odyssey (2026)']);
+-            expect(all).toHaveBeenCalledTimes(2);
+             titles.readFrenchNamesOnce(db);
+             expect(all).toHaveBeenCalledTimes(2);
+         } finally {
+diff --git a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.operations.ts b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.operations.ts
+index 7ee7e573..c11caa05 100644
+--- a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.operations.ts
+@@ -25,10 +25,8 @@ import {
+     scoreNormalizedSearchText,
+ } from './content-search.util';
+ import {
+-    lookupKeysUnder,
+     matchesWithoutOriginal,
+     searchedNameRows,
+-    type SearchedNameRow,
+     withItsOriginalSql,
+     writeCardOriginals,
+ } from './tmdb-card-originals.operations';
+@@ -106,6 +104,16 @@ function namesWithoutMarks(
+     return names;
+ }
+ 
++/**
++ * 5-LANCEMENT-F4: the names' key range, written out as the index
++ * `tmdb_metadata_card_titles` has it (connection.ts): SQLite reads that partial
++ * index only for a query that says its condition; `LIKE` walked the table.
++ */
++const CARD_TITLE_KEYS = sql.raw(
++    `lookup_key >= '${CARD_TITLE_LOOKUP_PREFIX}' AND ` +
++        `lookup_key < '${CARD_TITLE_LOOKUP_PREFIX.slice(0, -1)};'`
++);
++
+ /** Every name to wear, as [provider's name, TMDB's]; a film's wins a series'. */
+ export async function getTmdbCardTitles(
+     db: AppDatabase,
+@@ -115,7 +123,7 @@ export async function getTmdbCardTitles(
+         SELECT substr(lookup_key, ${CARD_TITLE_LOOKUP_PREFIX.length + 1}) AS title,
+                payload AS name
+         FROM tmdb_metadata
+-        WHERE ${lookupKeysUnder(CARD_TITLE_LOOKUP_PREFIX)}
++        WHERE ${CARD_TITLE_KEYS}
+           AND language = ${language}
+           AND payload IS NOT NULL
+         ORDER BY media_type DESC
+@@ -310,10 +318,7 @@ export async function setTmdbCardTitles(
+             });
+     }
+     await writeCardOriginals(db, language, kept, fetchedAt);
+-    await readFrenchNamesOf(
+-        db,
+-        kept.map(({ title }) => title)
+-    );
++    await readFrenchNamesAgain(db);
+     return { success: true, saved: kept.length };
+ }
+ 
+@@ -382,8 +387,6 @@ export async function getTmdbCardPosters(
+ }
+ 
+ interface FrenchName {
+-    /** Its row's number: the names keep the table's order. */
+-    readonly id: number;
+     readonly title: string;
+     readonly folded: string;
+     /** Its glued form (`normalizeGluedSearchText`), when it differs. */
+@@ -391,79 +394,23 @@ interface FrenchName {
+ }
+ 
+ /**
+- * The names the searches read, folded once, in the worker's memory: due from
+- * its first request (`readFrenchNamesOnce`), read at rest or by the first
+- * search, whichever comes first; again after « Vider le cache TMDB ». None
+- * until then. A batch written reads its own names again, no other.
++ * The names the searches read, folded once, in the worker's memory: read at
++ * its first request (`readFrenchNamesOnce`), again after each write and after
++ * « Vider le cache TMDB » — never by a search, which only awaits a read in
++ * flight. None until then.
+  */
+ let frenchNames: Promise<readonly FrenchName[]> = Promise.resolve([]);
+ let frenchNamesRead = false;
+-let namesDue: {
+-    readonly db: AppDatabase;
+-    readonly timer: NodeJS.Timeout;
+-} | null = null;
+-
+-/**
+- * 5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6: the worker answers one request
+- * at a time, and the first of every start waited behind this whole read. It
+- * starts once no request came for this long.
+- */
+-export const NAMES_REST_MS = 1_000;
+-/** The names folded in one go: a request that comes waits behind these alone. */
+-const NAMES_AT_ONCE = 2_000;
+ 
+-/** At each request: the first makes the read due, the next ones put it off. */
++/** The worker's first request starts the read, outside any search. */
+ export function readFrenchNamesOnce(db: AppDatabase): void {
+-    if (namesDue) namesDue.timer.refresh();
+-    else if (!frenchNamesRead) readFrenchNamesAtRest(db);
++    if (!frenchNamesRead) void readFrenchNamesAgain(db);
+ }
+ 
+-function readFrenchNamesAtRest(db: AppDatabase): void {
+-    frenchNamesRead = true;
+-    const timer = setTimeout(
+-        () => void readFrenchNamesAgain(db),
+-        NAMES_REST_MS
+-    );
+-    // A worker that closes never waits for it.
+-    timer.unref();
+-    namesDue = { db, timer };
+-}
+-
+-/** All of them, now; a failed read is due again at the next request. */
++/** After a write or « Vider le cache TMDB »; a failed read is tried again. */
+ export function readFrenchNamesAgain(db: AppDatabase): Promise<unknown> {
+-    if (namesDue) clearTimeout(namesDue.timer);
+-    namesDue = null;
+     frenchNamesRead = true;
+-    return holdFrenchNames(readFrenchNames(db));
+-}
+-
+-/**
+- * A batch written: its own names, through their keys. The background pass
+- * writes one every few seconds, and each read the whole table again before the
+- * next click was answered.
+- */
+-function readFrenchNamesOf(
+-    db: AppDatabase,
+-    titles: readonly string[]
+-): Promise<unknown> {
+-    if (!frenchNamesRead) readFrenchNamesAtRest(db);
+-    // The read still to come finds them written.
+-    if (namesDue || titles.length === 0) return Promise.resolve();
+-    const written = new Set(titles);
+-    return holdFrenchNames(
+-        frenchNames.then(async (names) =>
+-            [
+-                ...names.filter(({ title }) => !written.has(title)),
+-                ...foldedNames(await searchedNameRows(db, [...written])),
+-            ].sort((a, b) => a.id - b.id)
+-        )
+-    );
+-}
+-
+-function holdFrenchNames(
+-    read: Promise<readonly FrenchName[]>
+-): Promise<unknown> {
+-    frenchNames = read.catch((error) => {
++    frenchNames = readFrenchNames(db).catch((error) => {
+         console.warn('[S1-7] French names unread:', error);
+         frenchNamesRead = false;
+         return [];
+@@ -471,12 +418,6 @@ function holdFrenchNames(
+     return frenchNames;
+ }
+ 
+-/** What a search reads: names still due are read at once. */
+-function searchedFrenchNames(): Promise<readonly FrenchName[]> {
+-    if (namesDue) void readFrenchNamesAgain(namesDue.db);
+-    return frenchNames;
+-}
+-
+ /** « Vider le cache TMDB » begins: its names go with its rows. */
+ export function forgetFrenchNames(): void {
+     frenchNames = Promise.resolve([]);
+@@ -511,7 +452,7 @@ export async function providerTitlesNamedLike(
+     // glued too (« lhomme » → « L'Homme… »), like the provider's names.
+     const gluedSearch = normalizeGluedSearchText(searchTerm);
+     const gluedLongest = longestOf(gluedSearch);
+-    for (const name of await searchedFrenchNames()) {
++    for (const name of await frenchNames) {
+         let score = name.folded.includes(longest)
+             ? scoreNormalizedSearchText(name.folded, searchText)
+             : null;
+@@ -545,7 +486,7 @@ export async function providerTitlesNear({
+     scoreOf,
+ }: NearTitleRound): Promise<Map<string, NearTitleScore>> {
+     const found = new Map<string, NearTitleScore>();
+-    for (const { title, folded } of await searchedFrenchNames()) {
++    for (const { title, folded } of await frenchNames) {
+         if (mayBe(folded)) keepNearest(found, title, scoreOf(folded));
+     }
+     return found;
+@@ -554,30 +495,13 @@ export async function providerTitlesNear({
+ /** C320 b: with the matches' original titles (`tmdb-card-originals.operations.ts`). */
+ async function readFrenchNames(db: AppDatabase): Promise<FrenchName[]> {
+     const rows = await searchedNameRows(db);
+-    const names: FrenchName[] = [];
+-    for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
+-        // The requests that came meanwhile are answered first.
+-        if (from > 0) await new Promise((resolve) => setImmediate(resolve));
+-        names.push(...foldedNames(rows.slice(from, from + NAMES_AT_ONCE)));
+-    }
+-    return names;
+-}
+-
+-function foldedNames(rows: readonly SearchedNameRow[]): FrenchName[] {
+-    return rows.flatMap((row) =>
+-        namesWithoutMarks([row]).map(([title, name]) => {
+-            const folded = normalizeSearchMatchText(name);
+-            const glued = hasWordJoiner(name)
+-                ? normalizeGluedSearchText(name)
+-                : folded;
+-            return {
+-                id: row.id,
+-                title,
+-                folded,
+-                glued: glued === folded ? null : glued,
+-            };
+-        })
+-    );
++    return namesWithoutMarks(rows).map(([title, name]) => {
++        const folded = normalizeSearchMatchText(name);
++        const glued = hasWordJoiner(name)
++            ? normalizeGluedSearchText(name)
++            : folded;
++        return { title, folded, glued: glued === folded ? null : glued };
++    });
+ }
+ 
+ /**
+diff --git a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.original.sqlite.spec.ts b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.original.sqlite.spec.ts
+index 0dbde976..a33a057a 100644
+--- a/apps/electron-backend/src/app/database/operations/tmdb-card-titles.original.sqlite.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/tmdb-card-titles.original.sqlite.spec.ts
+@@ -189,97 +189,6 @@ describe('a card found by its TMDB original title', () => {
      });
-diff --git a/libs/shared/tmdb/src/lib/tmdb.types.ts b/libs/shared/tmdb/src/lib/tmdb.types.ts
-index 5133ed81..2d6b3a3d 100644
---- a/libs/shared/tmdb/src/lib/tmdb.types.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb.types.ts
-@@ -139,11 +139,6 @@ interface TmdbDetailsBase {
-     textless_backdrop_path_2?: string | null;
-     credits?: TmdbCredits;
-     videos?: { results?: TmdbVideo[] };
--    /**
--     * The original language's trailers came with this page (`withShownVideos`):
--     * none among `videos` means none exists. Absent on payloads cached before.
--     */
--    original_videos_read?: boolean;
-     recommendations?: { results?: TmdbSearchResult[] };
-     /** Present on both /movie and /tv details payloads */
-     production_countries?: { iso_3166_1?: string; name?: string }[];
+ });
+ 
+-// 5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6: the whole table was walked for
+-// these names at every start, before its first request was answered, and again
+-// after each batch the background pass writes.
+-describe('how the searches’ names are read', () => {
+-    interface Run {
+-        same: boolean;
+-        names: string[];
+-        whole: string[];
+-        asked: number;
+-        batch: string[];
+-        after: Record<string, string[]>;
+-        order: string[];
+-    }
+-    let out: Run;
+-
+-    beforeAll(() => {
+-        out = runInElectron(`${SETUP}
+-        const originals = await import(${JSON.stringify(moduleUrl('apps/electron-backend/src/app/database/operations/tmdb-card-originals.operations.ts'))});
+-        const row = sqlite.prepare("insert into tmdb_metadata (media_type, lookup_key, language, tmdb_id, payload, fetched_at) values (?, ?, ?, 1, ?, '2026-12-23')");
+-        for (let i = 0; i < 400; i++) row.run('movie', 'title:other ' + i + '|v2', 'fr-FR', '{}');
+-        row.run('tv', 'cardTitle:Zorro', 'fr-FR', 'Le Renard');
+-        row.run('movie', 'cardOriginal:Alpha', 'fr-FR', 'First');
+-        row.run('movie', 'cardPoster:Alpha', 'fr-FR', '/alpha.jpg');
+-        row.run('movie', 'cardTitle:Alpha', 'en-US', 'Alpha One');
+-        row.run('movie', 'cardTitle:Alpha', 'fr-FR', 'Le Premier');
+-        row.run('movie', 'cardTitle:Unnamed', 'fr-FR', null);
+-        row.run('movie', 'cardTitle:Omega', 'fr-FR', 'Le Dernier');
+-        const sent = [];
+-        const watched = drizzle(sqlite, { schema, logger: { logQuery: (query, params) => sent.push([query, params]) } });
+-        const plansOf = (queries) => queries.filter(([query]) => /^\\s*select/i.test(query))
+-            .flatMap(([query, params]) => sqlite.prepare('EXPLAIN QUERY PLAN ' + query).all(...params)).map((step) => step.detail)
+-            .filter((detail) => detail.includes('tmdb_metadata'));
+-        const rows = await originals.searchedNameRows(watched);
+-        // What was read before, in the order it came.
+-        const before = sqlite.prepare("select id, substr(lookup_key, instr(lookup_key, ':') + 1) as title, payload as name from tmdb_metadata not indexed where (lookup_key like 'cardTitle:%' or lookup_key like 'cardOriginal:%') and payload is not null order by id").all();
+-        const out = { same: JSON.stringify(rows) === JSON.stringify(before), names: rows.map(({ name }) => name), whole: plansOf(sent) };
+-        titles.readFrenchNamesOnce(watched);
+-        await keys('renard');
+-        sent.length = 0;
+-        // Alpha renamed, its original forgotten; Beta is new.
+-        await titles.setTmdbCardTitles(watched, 'fr-FR', [
+-            { title: 'Alpha', type: 'movie', tmdbId: 2, name: 'Le Tout Premier', original: null },
+-            { title: 'Beta', type: 'movie', tmdbId: 3, name: 'Le Second', original: 'The Second' },
+-        ]);
+-        const reads = sent.filter(([query]) => /^\\s*select/i.test(query));
+-        out.asked = reads.length;
+-        out.batch = plansOf(reads);
+-        out.after = {};
+-        for (const term of ['le premier', 'tout premier', 'first', 'alpha one', 'second', 'renard']) out.after[term] = await keys(term);
+-        out.order = await keys('le');
+-        console.log(JSON.stringify(out));
+-        sqlite.close();
+-    `);
+-    });
+-
+-    it('1. all of them through the indexes, the same ones in the same order', () => {
+-        expect(out.names).toEqual([
+-            'Le Renard',
+-            'First',
+-            'Alpha One',
+-            'Le Premier',
+-            'Le Dernier',
+-        ]);
+-        expect(out.same).toBe(true);
+-        expect(out.whole).toEqual([
+-            'SCAN tmdb_metadata USING COVERING INDEX tmdb_metadata_card_titles',
+-            'SEARCH tmdb_metadata USING INDEX tmdb_metadata_lookup_unique (media_type=? AND lookup_key>? AND lookup_key<?)',
+-        ]);
+-    });
+-
+-    it('2. after a batch, its own names alone, through their keys', () => {
+-        expect(out.asked).toBe(1);
+-        expect(out.batch).toEqual([
+-            'SEARCH tmdb_metadata USING INDEX tmdb_metadata_lookup_unique (media_type=? AND lookup_key=?)',
+-        ]);
+-    });
+-
+-    it('3. a batch changes its names, and leaves every other one', () => {
+-        expect(out.after).toEqual({
+-            'le premier': ['Alpha'],
+-            'tout premier': ['Alpha'],
+-            first: [],
+-            'alpha one': ['Alpha'],
+-            second: ['Beta'],
+-            renard: ['Zorro'],
+-        });
+-        // As the table holds them, as a whole read gives them.
+-        expect(out.order).toEqual(['Zorro', 'Alpha', 'Omega', 'Beta']);
+-    });
+-});
+-
+ // The matches already in the base (about 12 000 named cards of Hugo's) have no
+ // original title: each is asked once by its number, without waiting 30 days.
+ describe('the matches written before the original titles', () => {
+diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
+index c8f000ad..568eb9c2 100644
+--- a/apps/electron-backend/src/app/workers/database.worker.ts
++++ b/apps/electron-backend/src/app/workers/database.worker.ts
+@@ -514,8 +514,7 @@ async function executeRequest(
+             message.operation
+         )
+     ) {
+-        // C144 a: the searches' French names, read once, at rest: no
+-        // request waits for them but a search.
++        // C144 a: the searches' French names, read once before any search needs them.
+         readFrenchNamesOnce(db);
+         // 3B-SUPPR-COMPTE-BLOQUE: the « Imported Playlist » rows IPTVnator's
+         // position save made, hidden before any list is read, then deleted.
