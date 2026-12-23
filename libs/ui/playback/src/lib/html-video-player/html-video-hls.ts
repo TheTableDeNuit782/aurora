@@ -1,6 +1,6 @@
 import Hls, { type ErrorData, type ManifestParsedData } from 'hls.js';
 import { HlsFatalRecovery } from '../web-video-support/hls-fatal-recovery';
-import { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
+import { hlsWorkerConfig } from '../web-video-support/hls-worker-config';
 import type { HtmlVideoMpegTsConfig } from './html-video-mpegts';
 import {
     emitFatalHlsPlaybackError,
@@ -17,8 +17,6 @@ export class HtmlVideoHls {
     /** The engine playing now; null between channels. */
     player: Hls | null = null;
     private recovery: HlsFatalRecovery | null = null;
-    /** Hands the worker that cuts a channel up to the next channel. */
-    private readonly handover = new HlsWorkerHandover();
 
     /** What both live engines ask of the player is the same. */
     constructor(private readonly config: HtmlVideoMpegTsConfig) {}
@@ -28,7 +26,7 @@ export class HtmlVideoHls {
      * media attachment and loading.
      */
     start(url: string, beforeLoad: (hls: Hls) => void): void {
-        const hls = this.handover.start();
+        const hls = new Hls(hlsWorkerConfig());
         this.player = hls;
         this.recovery = new HlsFatalRecovery(hls, {
             url,
@@ -57,12 +55,7 @@ export class HtmlVideoHls {
         this.recovery = null;
         const hls = this.player;
         this.player = null;
-        if (hls) this.handover.leave(hls);
-    }
-
-    /** No hls.js channel follows: the worker ends too. */
-    release(): void {
-        this.handover.release();
+        hls?.destroy();
     }
 
     private handleManifestParsed(url: string, data: ManifestParsedData): void {

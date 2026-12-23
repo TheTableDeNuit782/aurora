@@ -967,12 +967,6 @@ export interface ElectronBridgeApi
      */
     setMiniFloatOnTop?: (onTop: boolean) => Promise<boolean>;
     /**
-     * Idea 2 — the mouse comes over the mini out of the app (`true`) or
-     * leaves it: its page does not see it where the window is dragged by.
-     * Returns the unsubscribe.
-     */
-    onMiniFloatPointer?: (callback: (over: boolean) => void) => () => void;
-    /**
      * Platform Back gestures the window receives, forwarded from the main
      * process. Subscribe-only: the renderer runs the workspace Back (or
      * ignores the request) and sends nothing back. Returns the unsubscribe.

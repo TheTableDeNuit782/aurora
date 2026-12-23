@@ -46,7 +46,6 @@ import { ControlsEndTime, endTimeOf } from './controls-end-time';
 import { ControlsMediaKeys, mediaKeysOf } from './controls-media-keys';
 import { pictureFormatOf } from './controls-picture-format';
 import { PLAYER_CHANNEL_ZAP } from './player-channel-zap';
-import { lendRemote } from './player-remote';
 import { tellSoundsHeard } from './controls-sounds-heard';
 import { followPhoneApp } from './controls-phone-app';
 import { ControlsTitleMemory } from './controls-title-memory';
@@ -325,7 +324,6 @@ export class PlayerControlsComponent implements OnDestroy {
         hideCursorOnSurface(this);
         liftCaptionsAboveDock(this);
         tellSoundsHeard(this.controller);
-        lendRemote(this, this.host);
         followPhoneApp(this, () => this.closePopovers());
         effect(() => {
             const state = this.state();

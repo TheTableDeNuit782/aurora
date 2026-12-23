@@ -36,7 +36,6 @@ import {
     WINDOW_BACK_REQUESTED,
     WINDOW_FOCUS_APP,
     WINDOW_MINI_FLOAT_ON_TOP,
-    WINDOW_MINI_FLOAT_POINTER,
     WINDOW_SET_NATIVE_THEME,
     FIREBASE_BACKUP_CONNECT,
     FIREBASE_BACKUP_DISCONNECT,
@@ -504,12 +503,6 @@ const electronApi: ElectronBridgeApi = {
     focusAppWindow: () => ipcRenderer.invoke(WINDOW_FOCUS_APP),
     setMiniFloatOnTop: (onTop: boolean) =>
         ipcRenderer.invoke(WINDOW_MINI_FLOAT_ON_TOP, onTop === true),
-    onMiniFloatPointer: (callback: (over: boolean) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, over: unknown) =>
-            callback(over === true);
-        ipcRenderer.on(WINDOW_MINI_FLOAT_POINTER, handler);
-        return () => ipcRenderer.off(WINDOW_MINI_FLOAT_POINTER, handler);
-    },
     toggleFullScreenWindow: () => ipcRenderer.invoke(WINDOW_TOGGLE_FULLSCREEN),
     databaseCheckRunning: () => ipcRenderer.invoke(DATABASE_CHECK_RUNNING),
     onWindowBackRequested: (
