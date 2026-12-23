@@ -7,7 +7,7 @@ export * from './lib/data.service';
 export * from './lib/host-connectivity-reset';
 export * from './lib/lazy-snack-bar/lazy-snack-bar';
 export * from './lib/database-electron.service';
-export { keptImage } from './lib/downloads.models';
+export * from './lib/downloads.models';
 export * from './lib/downloads.service';
 export * from './lib/download-speed-test.service';
 export * from './lib/download-file-deletion.service';
@@ -33,8 +33,7 @@ export * from './lib/phone-calm';
 export * from './lib/portal-status.service';
 export * from './lib/runtime-capabilities.service';
 export * from './lib/settings-store.service';
-// The settings summary counts what differs from these (« N changés »).
-export { DEFAULT_SETTINGS } from './lib/settings-store.defaults';
+export * from './lib/settings-defaults';
 export * from './lib/app-language-hint';
 export * from './lib/sort.service';
 export * from './lib/tmdb';
