@@ -72,41 +72,158 @@ index 40c3048c..28e91219 100644
              tv_archive_duration: schema.content.tvArchiveDuration,
              viewed_at: schema.recentlyViewed.viewedAt,
 diff --git a/apps/web-e2e/src/xtream-series-playback.e2e.ts b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-index bdba406a..b4808506 100644
+index ab00040a..b4808506 100644
 --- a/apps/web-e2e/src/xtream-series-playback.e2e.ts
 +++ b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-@@ -491,7 +491,7 @@ test.describe('@xtream inline series player', () => {
+@@ -80,7 +80,7 @@ test.describe('@xtream inline series player', () => {
+         expect(plot.length).toBeGreaterThan(10);
  
-         // 5-EPISODE-SUIVANTS-SOUS-L-ECRAN-F7: the whole season was built before
-         // the first image of the panel. Rows with a summary are taller than the
--        // room kept for them: the list holds its own place, image after image.
+         await routeEpisodeClip(page);
+-        await rewriteSeriesEpisodesToMp4(page);
++        await rewriteSeriesEpisodesToMp4(page, {}, 120);
+         // The HTML5 engine, the one inline player (C318 c), chosen first.
+         await selectWebPlayer(page, 'HTML5 video player');
+         const { playerView, video } = await playFirstSeriesEpisode(
+@@ -488,6 +488,81 @@ test.describe('@xtream inline series player', () => {
+             });
+             expect(await fullscreenOwner()).not.toBeNull();
+         });
++
++        // 5-EPISODE-SUIVANTS-SOUS-L-ECRAN-F7: the whole season was built before
++        // the first image of the panel. Rows with a summary are taller than the
 +        // room kept for them: only a real browser holds the list in place.
-         await test.step('opens on the playing episode of a long season, which stays where it is while the others are built', async () => {
-             await page.goto(seriesUrl);
-             await page
-@@ -525,7 +525,7 @@ test.describe('@xtream inline series player', () => {
-                                 return;
-                             }
-                             // It tells the image as drawn; a box measured in a
--                            // frame's own callback is that of the one before.
++        await test.step('opens on the playing episode of a long season, which stays where it is while the others are built', async () => {
++            await page.goto(seriesUrl);
++            await page
++                .locator('app-season-container .season-tabs__pill')
++                .nth(2)
++                .click();
++            await targets.nth(59).click();
++            await expect(episode).toContainText('S03E60');
++            await waitForMetadata();
++            await playerView.hover();
++            await playerView
++                .getByRole('button', { name: 'Enter fullscreen' })
++                .click();
++            await expect
++                .poll(() => page.evaluate(() => !!document.fullscreenElement))
++                .toBe(true);
++
++            const images = page.evaluate(
++                () =>
++                    new Promise<{ rows: number; top: number }[]>((done) => {
++                        const seen: { rows: number; top: number }[] = [];
++                        const next = () => {
++                            const list = document.querySelector(
++                                '[data-test-id="fullscreen-episode-panel-list"]'
++                            );
++                            const playing = list?.querySelector(
++                                '[aria-current="true"]'
++                            );
++                            if (!list || !playing) {
++                                requestAnimationFrame(next);
++                                return;
++                            }
++                            // It tells the image as drawn; a box measured in a
 +                            // frame is that of before the browser holds it.
-                             new IntersectionObserver(
-                                 ([entry], observer) => {
-                                     observer.disconnect();
-@@ -554,10 +554,9 @@ test.describe('@xtream inline series player', () => {
-             const tops = seen.map(({ top }) => top);
- 
-             expect(seen[0].rows).toBeLessThan(120);
--            expect(
--                Math.max(...tops) - Math.min(...tops),
--                seen.map(({ rows, top }) => `${rows}: ${top}`).join(', ')
--            ).toBeLessThanOrEqual(1);
++                            new IntersectionObserver(
++                                ([entry], observer) => {
++                                    observer.disconnect();
++                                    seen.push({
++                                        rows: list.querySelectorAll(
++                                            '.episode-panel__row'
++                                        ).length,
++                                        top:
++                                            entry.boundingClientRect.top -
++                                            (entry.rootBounds?.top ?? 0),
++                                    });
++                                    const whole = seen.filter(
++                                        ({ rows }) => rows === 120
++                                    );
++                                    if (whole.length > 1) done(seen);
++                                    else requestAnimationFrame(next);
++                                },
++                                { root: list }
++                            ).observe(playing);
++                        };
++                        next();
++                    })
++            );
++            await page.keyboard.press('c');
++            const seen = await images;
++            const tops = seen.map(({ top }) => top);
++
++            expect(seen[0].rows).toBeLessThan(120);
 +            expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(
 +                1
 +            );
-             await expect(
-                 page.locator(
-                     '[data-test-id="fullscreen-episode-panel-list"] [aria-current="true"]'
++            await expect(
++                page.locator(
++                    '[data-test-id="fullscreen-episode-panel-list"] [aria-current="true"]'
++                )
++            ).toBeInViewport();
++        });
+     });
+ });
+ 
+diff --git a/apps/web-e2e/src/xtream-series-playback.fixture.ts b/apps/web-e2e/src/xtream-series-playback.fixture.ts
+index 4c9313d2..02347c56 100644
+--- a/apps/web-e2e/src/xtream-series-playback.fixture.ts
++++ b/apps/web-e2e/src/xtream-series-playback.fixture.ts
+@@ -157,11 +157,13 @@ async function routePlaybackClip(
+ /**
+  * The mock's episodes are .mkv, which the HTML5 player would hand to hls.js;
+  * get_series_info is rewritten to .mp4 — the extension the player gives to
+- * the native source path.
++ * the native source path. `lastSeason`: the last season grown to that many
++ * episodes.
+  */
+ export async function rewriteSeriesEpisodesToMp4(
+     page: Page,
+-    info: { name?: string; plot?: string } = {}
++    info: { name?: string; plot?: string } = {},
++    lastSeason = 0
+ ): Promise<void> {
+     await page.route('**/localhost:3000/xtream**', async (route) => {
+         const original = new URL(route.request().url());
+@@ -182,12 +184,25 @@ export async function rewriteSeriesEpisodesToMp4(
+                 episodes?: Record<
+                     string,
+                     Array<{
++                        id: string;
++                        episode_num: number;
++                        title: string;
+                         container_extension: string;
+                         info?: Record<string, unknown>;
+                     }>
+                 >;
+             };
+         };
++        const last = Object.values(body.payload.episodes ?? {}).pop() ?? [];
++        for (let n = last.length + 1; n <= lastSeason; n++) {
++            const like = last[n % 8];
++            last.push({
++                ...like,
++                id: String(Number(like.id) + 1_000_000 + n),
++                episode_num: n,
++                title: like.title.replace(/E\d+$/, `E${n}`),
++            });
++        }
+         // The caller's own texts of the series, in place of the mock's; its
+         // summary for each episode too: the player shows an episode's first.
+         for (const episodes of Object.values(body.payload.episodes ?? {})) {
+diff --git a/libs/portal/shared/data-access/src/index.ts b/libs/portal/shared/data-access/src/index.ts
+index 8976fd35..c113c925 100644
+--- a/libs/portal/shared/data-access/src/index.ts
++++ b/libs/portal/shared/data-access/src/index.ts
+@@ -7,7 +7,6 @@ export * from './lib/new-episodes';
+ 
+ export * from './lib/source-health.service';
+ export * from './lib/source-health-history.service';
+-export { sourceHealthFingerprint } from './lib/source-health-identity';
+ export * from './lib/source-status.service';
+ export * from './lib/source-status-checks';
+ export { sourceStatusBucket } from './lib/source-reachability';
 diff --git a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.epg-offset.spec.ts b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.epg-offset.spec.ts
 index b384c560..5d05d991 100644
 --- a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.epg-offset.spec.ts
@@ -518,7 +635,7 @@ index 39b66a60..8e5afc2d 100644
          // short-EPG request must be skipped entirely.
          expect(dataService.sendIpcEvent).not.toHaveBeenCalled();
 diff --git a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
-index 88f74a23..4e8ff000 100644
+index 3783bb3f..4e8ff000 100644
 --- a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
 +++ b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
 @@ -98,18 +98,6 @@ interface EpgLoadClock {
@@ -616,7 +733,7 @@ index 88f74a23..4e8ff000 100644
                  )
              );
          }
-@@ -337,47 +316,6 @@ export class StreamResolverService {
+@@ -337,44 +316,6 @@ export class StreamResolverService {
          return epgMap;
      }
  
@@ -629,9 +746,6 @@ index 88f74a23..4e8ff000 100644
 -        items: UnifiedCollectionItem[]
 -    ): Promise<Map<string, EpgProgram>> {
 -        const known = new Map<string, EpgProgram>();
--        if (!this.epgPreferences.enabled() || !this.supportsProgramLookup) {
--            return known;
--        }
 -        const { nowMs } = this.epgLoadClock();
 -        const byPlaylist = new Map<string, UnifiedCollectionItem[]>();
 -        for (const item of items) {
@@ -664,7 +778,7 @@ index 88f74a23..4e8ff000 100644
      private async resolveXtreamDetail(
          item: UnifiedCollectionItem,
          includeEpg: boolean
-@@ -766,30 +704,36 @@ export class StreamResolverService {
+@@ -763,30 +704,36 @@ export class StreamResolverService {
                  return [];
              }
  
@@ -723,7 +837,7 @@ index 88f74a23..4e8ff000 100644
                  }
              }
  
-@@ -810,17 +754,12 @@ export class StreamResolverService {
+@@ -807,17 +754,12 @@ export class StreamResolverService {
              }
  
              // Fall back to the short-EPG endpoint with a generous limit.
@@ -742,7 +856,7 @@ index 88f74a23..4e8ff000 100644
          } catch {
              return [];
          }
-@@ -854,9 +793,13 @@ export class StreamResolverService {
+@@ -851,9 +793,13 @@ export class StreamResolverService {
                      buildStalkerEpgMappingKey(item.playlistId, channelId)
                  )
                  .catch(() => null);
@@ -759,7 +873,7 @@ index 88f74a23..4e8ff000 100644
              }
          }
  
-@@ -922,31 +865,18 @@ export class StreamResolverService {
+@@ -919,31 +865,18 @@ export class StreamResolverService {
          }
      }
  
@@ -799,7 +913,7 @@ index 88f74a23..4e8ff000 100644
      }
  
      private async buildM3uDetail(
-@@ -1027,144 +957,128 @@ export class StreamResolverService {
+@@ -1024,144 +957,128 @@ export class StreamResolverService {
          playlistId: string,
          channels: UnifiedCollectionItem[],
          epgMap: Map<string, EpgProgram | null>,
@@ -859,7 +973,7 @@ index 88f74a23..4e8ff000 100644
  
 -        const askNext = async (): Promise<void> => {
 -            for (const { key, streamId } of queue) {
--                let program: EpgProgram | null = null;
+-                let program: EpgProgram | null;
                  try {
 -                    const items = await this.fetchXtreamEpgItems(
 -                        playlistId,
@@ -1044,7 +1158,7 @@ index 88f74a23..4e8ff000 100644
      private getXtreamEpgCacheKey(
          playlistId: string,
          streamId: number,
-@@ -1278,8 +1192,7 @@ export class StreamResolverService {
+@@ -1275,8 +1192,7 @@ export class StreamResolverService {
          playlistId: string,
          channels: UnifiedCollectionItem[],
          epgMap: Map<string, EpgProgram | null>,
@@ -1054,7 +1168,7 @@ index 88f74a23..4e8ff000 100644
      ): Promise<void> {
          const now = clock.nowMs;
          const playlist = (await firstValueFrom(
-@@ -1296,7 +1209,7 @@ export class StreamResolverService {
+@@ -1293,7 +1209,7 @@ export class StreamResolverService {
              playlistId,
              channels
          );
@@ -1063,7 +1177,7 @@ index 88f74a23..4e8ff000 100644
  
          await Promise.all(
              channels.map(async (channel) => {
-@@ -1308,23 +1221,38 @@ export class StreamResolverService {
+@@ -1305,23 +1221,38 @@ export class StreamResolverService {
                  }
  
                  try {
@@ -1114,7 +1228,7 @@ index 88f74a23..4e8ff000 100644
                      let preview: EpgProgram | null = null;
                      for (const item of items) {
                          preview = this.toPreviewProgram(item, channelId, now);
-@@ -1333,7 +1261,6 @@ export class StreamResolverService {
+@@ -1330,7 +1261,6 @@ export class StreamResolverService {
                          }
                      }
                      epgMap.set(epgKey, preview);
@@ -1122,7 +1236,7 @@ index 88f74a23..4e8ff000 100644
                  } catch {
                      epgMap.set(epgKey, null);
                  }
-@@ -1534,17 +1461,6 @@ export class StreamResolverService {
+@@ -1531,17 +1461,6 @@ export class StreamResolverService {
          ].filter((key): key is string => Boolean(key));
      }
  
@@ -1140,7 +1254,7 @@ index 88f74a23..4e8ff000 100644
      /**
       * Resolve the manual EPG mappings for every candidate key in the batch
       * with a single IPC call. Returns an empty map when program lookup or
-@@ -1587,51 +1503,27 @@ export class StreamResolverService {
+@@ -1584,51 +1503,27 @@ export class StreamResolverService {
          return result;
      }
  
@@ -1344,6 +1458,132 @@ index babfe2d0..869630dd 100644
              categoryId: item.category_id,
              tvgId: contentType === 'live' ? String(item.xtream_id) : undefined,
              tvArchive: item.tv_archive ?? null,
+diff --git a/libs/portal/shared/data-access/src/lib/source-health-history.service.spec.ts b/libs/portal/shared/data-access/src/lib/source-health-history.service.spec.ts
+index 6389f1e8..d7e7eade 100644
+--- a/libs/portal/shared/data-access/src/lib/source-health-history.service.spec.ts
++++ b/libs/portal/shared/data-access/src/lib/source-health-history.service.spec.ts
+@@ -80,35 +80,6 @@ describe('SourceHealthHistoryService', () => {
+         );
+     });
+ 
+-    // Comptes shows it at once after a restart (5-COMPTES-DATE-DE-FIN-TOUT-DE-SUITE-F7).
+-    it('keeps the day a serving account ends across a restart, and drops it once the account fails', () => {
+-        const served = {
+-            state: 'active' as const,
+-            reason: 'available' as const,
+-            confirmedInactive: false,
+-            expiresAtSeconds: 1_800_000_000,
+-            checkedAt: 100,
+-        };
+-        create().record(['a'], served, 'aaaa1111');
+-        TestBed.resetTestingModule();
+-
+-        const restarted = create();
+-        expect(restarted.entries().get('a')).toEqual({
+-            state: 'ok',
+-            checkedAt: 100,
+-            connection: 'aaaa1111',
+-            expiresAtSeconds: 1_800_000_000,
+-        });
+-        restarted.record(
+-            ['a'],
+-            { ...served, state: 'inactive', reason: 'disabled' },
+-            'aaaa1111'
+-        );
+-        expect(restarted.entries().get('a')).not.toHaveProperty(
+-            'expiresAtSeconds'
+-        );
+-    });
+-
+     it('ignores inconclusive checks', () => {
+         const history = create();
+         history.record(['a'], {
+diff --git a/libs/portal/shared/data-access/src/lib/source-health-history.service.ts b/libs/portal/shared/data-access/src/lib/source-health-history.service.ts
+index 79a6605c..80436c07 100644
+--- a/libs/portal/shared/data-access/src/lib/source-health-history.service.ts
++++ b/libs/portal/shared/data-access/src/lib/source-health-history.service.ts
+@@ -30,21 +30,12 @@ function readHistory(): Map<string, SourceHealthHistoryEntry> {
+             }
+             // Only what the lists read: an entry kept by an older version also
+             // holds the cause of the failure and the last success.
+-            const {
+-                state,
+-                checkedAt,
+-                failingSince,
+-                connection,
+-                expiresAtSeconds,
+-            } = entry;
++            const { state, checkedAt, failingSince, connection } = entry;
+             entries.set(id, {
+                 state,
+                 checkedAt,
+                 ...(typeof failingSince === 'number' ? { failingSince } : {}),
+                 ...(typeof connection === 'string' ? { connection } : {}),
+-                ...(typeof expiresAtSeconds === 'number'
+-                    ? { expiresAtSeconds }
+-                    : {}),
+             });
+         }
+         return entries;
+@@ -65,9 +56,9 @@ function toRecord(
+  * The last conclusive health result of each source, by playlist ID, kept
+  * across restarts. Live checks stay in memory (`SourceHealthService`); this
+  * keeps only what a list needs before they run again: the state, when it
+- * was checked, since when a source has failed, the day its account ends, and
+- * a fingerprint of the connection checked. No URL or credential is stored, so
+- * the entries need no redaction.
++ * was checked, since when a source has failed, and a fingerprint of the
++ * connection checked. No URL or credential is stored, so the entries need no
++ * redaction.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class SourceHealthHistoryService {
+@@ -106,8 +97,7 @@ export class SourceHealthHistoryService {
+                 previous,
+                 reachability,
+                 snapshot.checkedAt,
+-                connection,
+-                snapshot.expiresAtSeconds
++                connection
+             );
+             if (entry && entry !== previous) {
+                 next.set(id, entry);
+diff --git a/libs/portal/shared/data-access/src/lib/source-reachability.ts b/libs/portal/shared/data-access/src/lib/source-reachability.ts
+index 2a12cfd1..3e6b7b47 100644
+--- a/libs/portal/shared/data-access/src/lib/source-reachability.ts
++++ b/libs/portal/shared/data-access/src/lib/source-reachability.ts
+@@ -78,15 +78,13 @@ export function sourceStatusBucket(
+  * Folds one check into the kept history. An inconclusive check keeps the
+  * previous entry; a failure keeps the start of the current failing run, so
+  * a source that has not answered for three days still says three days after
+- * every later failed check. The day the account ends is kept only while it
+- * serves: a failed or ended account says nothing of its next one.
++ * every later failed check.
+  */
+ export function nextSourceHealthHistory(
+     kept: SourceHealthHistoryEntry | undefined,
+     reachability: SourceReachability,
+     checkedAt: number,
+-    connection?: string,
+-    expiresAtSeconds?: number
++    connection?: string
+ ): SourceHealthHistoryEntry | undefined {
+     // A check of another connection starts the history over.
+     const previous =
+@@ -98,12 +96,7 @@ export function nextSourceHealthHistory(
+     }
+     const checked = connection ? { connection } : {};
+     if (reachability === 'ok') {
+-        return {
+-            state: 'ok',
+-            checkedAt,
+-            ...checked,
+-            ...(expiresAtSeconds ? { expiresAtSeconds } : {}),
+-        };
++        return { state: 'ok', checkedAt, ...checked };
+     }
+     const wasFailing = previous !== undefined && previous.state !== 'ok';
+     return {
 diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts
 index 1465443e..38545cee 100644
 --- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts
@@ -1506,157 +1746,64 @@ index 985c7f9d..6cf83feb 100644
      /**
       * Wide backdrop URL (typically 16:9), recorded when the user first views
       * the detail page — for xtream on the `content` row, for stalker inside
-diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/episode-rows-near-playing.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/episode-rows-near-playing.ts
-index da7323b6..b79f48c2 100644
---- a/libs/ui/playback/src/lib/fullscreen-episode-panel/episode-rows-near-playing.ts
-+++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/episode-rows-near-playing.ts
-@@ -1,12 +1,9 @@
- import { DOCUMENT } from '@angular/common';
- import {
--    afterNextRender,
-     computed,
-     effect,
-     inject,
--    Injector,
-     linkedSignal,
--    type ElementRef,
-     type Signal,
- } from '@angular/core';
- import { afterTheImage } from '@iptvnator/ui/components';
-@@ -21,8 +18,6 @@ interface EpisodeRow {
-     readonly isPlaying: boolean;
+diff --git a/libs/shared/interfaces/src/lib/source-reachability.ts b/libs/shared/interfaces/src/lib/source-reachability.ts
+index 6e9f684e..233ffebc 100644
+--- a/libs/shared/interfaces/src/lib/source-reachability.ts
++++ b/libs/shared/interfaces/src/lib/source-reachability.ts
+@@ -35,6 +35,4 @@ export interface SourceHealthHistoryEntry {
+      * is not this source's any more.
+      */
+     connection?: string;
+-    /** The day the account ends (Unix seconds); only while `ok`. */
+-    expiresAtSeconds?: number;
  }
- 
--type ScrollBox = Signal<ElementRef<HTMLElement> | undefined>;
--
- export interface EpisodeRowsNearPlaying<T> {
-     /** The episodes whose rows are built: those in sight first, then all. */
-     readonly built: Signal<readonly T[]>;
-@@ -41,15 +36,11 @@ export interface EpisodeRowsNearPlaying<T> {
-  *
-  * `tallest` is the most of the list the window can show, in px. A list no row
-  * of which plays has no place to open on: it is built at once, as before.
-- * `list` is the scroll box of rows that can be taller than the room kept for
-- * them: those in sight are held where they are.
-  */
- export function episodeRowsNearPlaying<T extends EpisodeRow>(
-     episodes: Signal<readonly T[]>,
--    tallest: (windowHeight: number) => number,
--    list?: ScrollBox
-+    tallest: (windowHeight: number) => number
- ): EpisodeRowsNearPlaying<T> {
--    const holdInPlace = list && holdsInPlace(list);
-     const document = inject(DOCUMENT);
-     const view = document.defaultView;
-     // The TV shell draws them all, as before.
-@@ -109,13 +100,12 @@ export function episodeRowsNearPlaying<T extends EpisodeRow>(
-         const { count } = place();
-         if (!view || (from === 0 && to >= count)) return;
-         onCleanup(
--            afterTheImage(view, () => {
--                if (from > 0) holdInPlace?.();
-+            afterTheImage(view, () =>
-                 range.set({
-                     from: Math.max(0, from - LOT),
-                     to: Math.min(count, to + LOT),
--                });
--            })
-+                })
-+            )
-         );
-     });
- 
-@@ -131,45 +121,3 @@ export function episodeRowsNearPlaying<T extends EpisodeRow>(
-         ),
-     };
- }
--
--/**
-- * What to call right before rows are added above those in sight: once they are
-- * there, and before the image, the list is scrolled by what they pushed. Left
-- * to the browser (`overflow-anchor`), the rows jumped by 705 px in Chrome: the
-- * list turns it off, or both would move it.
-- */
--function holdsInPlace(list: ScrollBox): () => void {
--    const injector = inject(Injector);
--    let held: { row: Element; top: number; scrollTop: number } | undefined;
--
--    return () => {
--        const box = list()?.nativeElement;
--        if (!box) return;
--        const topOf = (row: Element): number =>
--            row.getBoundingClientRect().top - box.getBoundingClientRect().top;
--
--        // The same row at the same place until the list is scrolled: what the
--        // pixel rounds off for one lot is not added to the next one's.
--        if (!held?.row.isConnected || held.scrollTop !== box.scrollTop) {
--            const rows = Array.from(box.querySelectorAll('[data-episode-id]'));
--            const row =
--                rows.find((one) => topOf(one) + one.clientHeight > 0) ??
--                rows[rows.length - 1];
--            if (!row) return;
--            held = { row, top: topOf(row), scrollTop: box.scrollTop };
--        }
--
--        const now = held;
--        afterNextRender(
--            {
--                earlyRead: () =>
--                    now.row.isConnected ? topOf(now.row) - now.top : 0,
--                write: (pushed) => {
--                    box.scrollTop += pushed;
--                    now.scrollTop = box.scrollTop;
--                },
--            },
--            { injector }
--        );
--    };
--}
-diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.scss b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.scss
-index 56271c7b..23764b87 100644
---- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.scss
-+++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.scss
-@@ -72,8 +72,6 @@
- 
- .episode-panel__list {
-     @include row.list;
--    // The list holds its own place (`episode-rows-near-playing.ts`).
--    overflow-anchor: none;
- }
- 
- .episode-panel__row {
+diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
+index 1035aad8..f769958d 100644
+--- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
++++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
+@@ -96,7 +96,16 @@
+                         <span>{{ 'PORTALS.SEASON_EMPTY' | translate }}</span>
+                     </li>
+                 } @else {
+-                    @for (item of season.episodes; track item.id) {
++                    <!-- The place of the rows built right after the
++                         first image. -->
++                    @if (rows.above(); as room) {
++                        <li
++                            class="episode-panel__room"
++                            aria-hidden="true"
++                            [style.height.px]="room"
++                        ></li>
++                    }
++                    @for (item of rows.built(); track item.id) {
+                         <li class="episode-panel__row">
+                             <button
+                                 type="button"
+@@ -204,6 +213,13 @@
+                             </button>
+                         </li>
+                     }
++                    @if (rows.below(); as room) {
++                        <li
++                            class="episode-panel__room"
++                            aria-hidden="true"
++                            [style.height.px]="room"
++                        ></li>
++                    }
+                 }
+             }
+         </ul>
 diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
-index 536dc7c3..623588f0 100644
+index ec2b6e83..623588f0 100644
 --- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
 +++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
-@@ -88,10 +88,7 @@ describe('FullscreenEpisodePanelComponent', () => {
-         component = fixture.componentInstance;
+@@ -529,6 +529,54 @@ describe('FullscreenEpisodePanelComponent', () => {
+         expect(list.scrollTop).toBe(0);
      });
  
--    afterEach(() => {
--        fixture.destroy();
--        jest.restoreAllMocks();
--    });
-+    afterEach(() => fixture.destroy());
- 
-     it('opens on the playing episode’s season and renders its rows with still, fallback numeral, marker and progress', () => {
-         fixture.componentRef.setInput('seasons', seasons(12));
-@@ -533,17 +530,26 @@ describe('FullscreenEpisodePanelComponent', () => {
-     });
- 
-     // 5-EPISODE-SUIVANTS-SOUS-L-ECRAN-F7: the rail's own spec holds the rest
--    // of the rule, and the web e2e the rows as a real browser draws them.
++    // 5-EPISODE-SUIVANTS-SOUS-L-ECRAN-F7: the rail's own spec holds the rest
 +    // of the rule, and the web e2e the rows staying where they are.
-     it.each([
--        ['left alone', 0],
--        ['scrolled by the user meanwhile', 300],
--    ])(
--        'builds the rows in sight first, then the others above and below a list %s, which stays where it is',
--        async (_name, scrolledUp) => {
--            const frames: FrameRequestCallback[] = [];
--            jest.spyOn(window, 'requestAnimationFrame').mockImplementation(
--                (callback) => frames.push(callback)
--            );
++    it.each([
 +        // jsdom's window is 768 px high: 5 rows on each side, 80 px or more.
 +        ['the rows in sight', true, 55, 65],
 +        [
@@ -1675,89 +1822,38 @@ index 536dc7c3..623588f0 100644
 +            },
 +        });
 +        try {
-             fixture.destroy();
-             fixture = TestBed.createComponent(FullscreenEpisodePanelComponent);
-             const episodes = Array.from({ length: 120 }, (_, index) =>
-@@ -554,66 +560,22 @@ describe('FullscreenEpisodePanelComponent', () => {
-             ]);
-             fixture.detectChanges();
- 
--            // jsdom's window is 768 px high: 5 rows on each side, 80 px or more.
--            const built = () =>
--                rows().map((row) => Number(row.dataset['episodeId']) - 999);
--            expect(built()).toEqual(
--                Array.from({ length: 11 }, (_, index) => 55 + index)
++            fixture.destroy();
++            fixture = TestBed.createComponent(FullscreenEpisodePanelComponent);
++            const episodes = Array.from({ length: 120 }, (_, index) =>
++                item(1000 + index, '1', index + 1, { isPlaying: index === 59 })
++            );
++            fixture.componentRef.setInput('seasons', [
++                { key: '1', loadState: 'loaded', episodes },
++            ]);
++            fixture.detectChanges();
++
 +            const codes = rows().map((row) =>
 +                row.querySelector('.episode-panel__code')?.textContent?.trim()
-             );
++            );
 +            expect(codes).toHaveLength(last - first + 1);
 +            expect(codes[0]).toBe(`E${String(first).padStart(2, '0')}`);
-             const rooms: HTMLElement[] = Array.from(
-                 fixture.nativeElement.querySelectorAll('.episode-panel__room')
-             );
--            expect(rooms.map((room) => room.style.height)).toEqual([
--                `${54 * 80}px`,
--                `${55 * 80}px`,
--            ]);
--
--            // A summary makes a row 109.4 px high; a scroll lands on a pixel.
--            const list = rows()[0].closest('ul') as HTMLElement;
--            let scrolled = 4700;
--            Object.defineProperty(list, 'scrollTop', {
--                get: () => scrolled,
--                set: (top: number) => (scrolled = Math.round(top)),
--            });
--            const tall = (line: Element): number =>
--                parseFloat((line as HTMLElement).style.height) || 109.4;
--            jest.spyOn(
--                Element.prototype,
--                'getBoundingClientRect'
--            ).mockImplementation(function (this: Element) {
--                const lines = Array.from(list.children);
--                const line = lines.indexOf(this.closest('li') as Element);
--                const above = lines.slice(0, Math.max(0, line));
--                return {
--                    top:
--                        line < 0
--                            ? 0
--                            : above.reduce((sum, one) => sum + tall(one), 0) -
--                              scrolled,
--                } as DOMRect;
--            });
--            const playingTop = (): number =>
--                rows()
--                    .find((row) => row.getAttribute('aria-current') === 'true')
--                    ?.getBoundingClientRect().top ?? NaN;
--
--            let top = playingTop();
--            const seen: number[] = [];
--            for (let lot = 0; lot < 3; lot++) {
--                frames.splice(0).forEach((frame) => frame(0));
--                await new Promise((done) => setTimeout(done, 0));
--                fixture.detectChanges();
--                seen.push(rows().length);
--                // Half a pixel at most, and never one lot's on the next one's.
--                expect(Math.abs(playingTop() - top)).toBeLessThan(0.501);
--                if (lot === 0 && scrolledUp) {
--                    list.scrollTop -= scrolledUp;
--                    top = playingTop();
--                }
--            }
--            expect(seen).toEqual([59, 107, 120]);
++            const rooms: HTMLElement[] = Array.from(
++                fixture.nativeElement.querySelectorAll('.episode-panel__room')
++            );
 +            expect(rooms.map((room) => room.style.height)).toEqual(
 +                anchors ? [`${54 * 80}px`, `${55 * 80}px`] : []
 +            );
 +        } finally {
 +            if (own) Object.defineProperty(window, 'CSS', own);
 +            else delete (window as { CSS?: unknown }).CSS;
-         }
--    );
++        }
 +    });
- 
++
      it('leaves the list where it is when the playing row is already fully visible', () => {
          fixture.componentRef.setInput('seasons', seasons(12));
+         fixture.componentRef.setInput('open', false);
 diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
-index 3c27519e..7110c9b9 100644
+index 9fb8768f..7110c9b9 100644
 --- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
 +++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
 @@ -1,9 +1,11 @@
@@ -1772,30 +1868,35 @@ index 3c27519e..7110c9b9 100644
      input,
      linkedSignal,
      output,
-@@ -104,15 +106,19 @@ export class FullscreenEpisodePanelComponent {
+@@ -15,6 +17,7 @@ import { MatIconModule } from '@angular/material/icon';
+ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+ import { TranslateModule } from '@ngx-translate/core';
+ import { SeasonTabsComponent } from '@iptvnator/ui/components';
++import { episodeRowsNearPlaying } from './episode-rows-near-playing';
+ import type {
+     FullscreenEpisodePanelItem,
+     FullscreenEpisodePanelSeason,
+@@ -103,6 +106,20 @@ export class FullscreenEpisodePanelComponent {
              );
          }
      );
 +    private readonly view = inject(DOCUMENT).defaultView;
-     /**
-      * The rows to build now: those in sight, then the whole season. A summary
--     * makes a row taller than the room kept for it: the list holds the rows in
--     * sight where they are as those above arrive.
++    /**
++     * The rows to build now: those in sight, then the whole season. A summary
 +     * makes a row taller than the room kept for it: the browser holds the rows
 +     * in sight where they are as those above arrive. One that does not (Safari)
 +     * gets them all at once, as before.
-      */
-     protected readonly rows = episodeRowsNearPlaying(
-         computed(() => this.selectedSeason()?.episodes ?? []),
--        (windowHeight) => windowHeight,
--        this.list
++     */
++    protected readonly rows = episodeRowsNearPlaying(
++        computed(() => this.selectedSeason()?.episodes ?? []),
 +        (windowHeight) =>
 +            this.view?.CSS?.supports?.('overflow-anchor', 'auto')
 +                ? windowHeight
 +                : Infinity
-     );
++    );
      private readonly shownSeasonKey = computed(
          () => this.selectedSeason()?.key ?? null
+     );
 diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-mappers.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-mappers.spec.ts
 index 390f0039..c9de5d0b 100644
 --- a/libs/workspace/dashboard/data-access/src/lib/dashboard-mappers.spec.ts
@@ -2157,6 +2258,329 @@ index a0a8d582..62e512ab 100644
              tvgId: String(xtreamId),
              categoryId: item.category_id,
          },
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.spec.ts
+index 11d4a8f8..17fedd03 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.spec.ts
+@@ -1,9 +1,5 @@
+ import { TestBed } from '@angular/core/testing';
+-import {
+-    sourceHealthFingerprint,
+-    SourceHealthHistoryService,
+-    SourceHealthService,
+-} from '@iptvnator/portal/shared/data-access';
++import { SourceHealthService } from '@iptvnator/portal/shared/data-access';
+ import {
+     XtreamApiService,
+     XtreamServerMirrorsService,
+@@ -62,7 +58,6 @@ describe('AccountFactsService (T19 Comptes)', () => {
+     let service: AccountFactsService;
+ 
+     beforeEach(() => {
+-        localStorage.clear();
+         getAccountInfo = jest.fn();
+         check = jest.fn();
+         TestBed.configureTestingModule({
+@@ -234,41 +229,6 @@ describe('AccountFactsService (T19 Comptes)', () => {
+         expect(getAccountInfo).toHaveBeenCalledTimes(2);
+     });
+ 
+-    // 5-COMPTES-DATE-DE-FIN-TOUT-DE-SUITE-F7: after a restart, « … » stood for
+-    // the date until the provider answered.
+-    it('gives the day read last time until the provider answers, never another connection’s', async () => {
+-        const account = xtream('salon');
+-        TestBed.inject(SourceHealthHistoryService).record(
+-            ['salon'],
+-            {
+-                state: 'active',
+-                reason: 'available',
+-                confirmedInactive: false,
+-                expiresAtSeconds: FEB_1,
+-                checkedAt: NOW,
+-            },
+-            sourceHealthFingerprint(account)
+-        );
+-        const waiting = { ...CHECKING_FACTS, expiresAtSeconds: FEB_1 };
+-        expect(service.factsOf(account)).toEqual(waiting);
+-        expect(service.factsOf({ ...account, password: 'new' })).toBe(
+-            CHECKING_FACTS
+-        );
+-        expect(service.readAt(account)).toBeNull();
+-
+-        // The provider has the last word, even without a date.
+-        getAccountInfo.mockResolvedValue(
+-            answer({ status: 'Active', exp_date: null })
+-        );
+-        const read = service.read([account], { nowMs: NOW });
+-        expect(service.factsOf(account)).toEqual(waiting);
+-        await read;
+-        expect(service.factsOf(account)).toMatchObject({
+-            reach: 'ok',
+-            expiresAtSeconds: null,
+-        });
+-    });
+-
+     it('reads a Stalker account through the health check, without connections or time', async () => {
+         check.mockResolvedValue({
+             state: 'active',
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.ts
+index e4c02752..30dfc0fe 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-facts.service.ts
+@@ -1,9 +1,5 @@
+ import { Injectable, inject, signal } from '@angular/core';
+-import {
+-    sourceHealthFingerprint,
+-    SourceHealthHistoryService,
+-    SourceHealthService,
+-} from '@iptvnator/portal/shared/data-access';
++import { SourceHealthService } from '@iptvnator/portal/shared/data-access';
+ import {
+     XtreamApiService,
+     xtreamConnectionState,
+@@ -81,25 +77,15 @@ export class AccountFactsService {
+     private readonly api = inject(XtreamApiService);
+     private readonly mirrors = inject(XtreamServerMirrorsService);
+     private readonly health = inject(SourceHealthService);
+-    private readonly history = inject(SourceHealthHistoryService);
+ 
+     private readonly entries = signal<ReadonlyMap<string, Entry>>(new Map());
+     private readonly inFlight = new Map<string, Promise<void>>();
+ 
+-    /**
+-     * The facts of an account, {@link CHECKING_FACTS} until it answers — with
+-     * the day it ends when this PC read it before, for this same address and
+-     * these credentials: Comptes shows it at once, even after a restart.
+-     */
++    /** The facts of an account, {@link CHECKING_FACTS} until it answers. */
+     factsOf(playlist: PlaylistMeta): AccountFacts {
+         const entry = this.entries().get(playlist._id);
+-        if (entry && entry.identity === sourceHealthKey(playlist)) {
+-            return entry.facts;
+-        }
+-        const kept = this.history.entries().get(playlist._id);
+-        return kept?.expiresAtSeconds &&
+-            kept.connection === sourceHealthFingerprint(playlist)
+-            ? { ...CHECKING_FACTS, expiresAtSeconds: kept.expiresAtSeconds }
++        return entry && entry.identity === sourceHealthKey(playlist)
++            ? entry.facts
+             : CHECKING_FACTS;
+     }
+ 
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.spec.ts
+index ee2cb7de..1608dfc9 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.spec.ts
+@@ -67,11 +67,6 @@ const FACTS: Record<string, AccountFacts> = {
+     },
+     bureau: ok(NOW / 1000 + 224.5 * DAY, 0, 3, 90),
+     down: { ...CHECKING_FACTS, reach: 'unreachable' },
+-    // Asked, not answered yet: the date is the one read last time.
+-    asked: {
+-        ...CHECKING_FACTS,
+-        expiresAtSeconds: Date.UTC(2027, 1, 1, 12) / 1000,
+-    },
+     garage: { ...ok(NOW / 1000 + 30 * DAY, 0, 1, 80), disabled: true },
+ };
+ 
+@@ -163,25 +158,6 @@ describe('AccountPosterComponent (T19 Comptes)', () => {
+         expect(q('.add-row__hint')).toBeNull();
+     });
+ 
+-    it('shows the date read last time while the provider is asked: « Vérification… », no connections or server yet', () => {
+-        const asked = account('asked', 'Mon abonnement');
+-        const { element } = render({ account: asked, others: [SALON, asked] });
+-        const q = (selector: string) => element.querySelector(selector);
+-
+-        expect(read(q('.poster__big'))).toBe('2 mois.');
+-        expect(read(q('.poster__sentence b'))).toBe('1er février 2027');
+-        expect(read(q('.state'))).toBe('Vérification…');
+-        expect(q('.state')?.classList).toContain('state--neutral');
+-        expect(read(element)).toContain('mesure en cours…');
+-
+-        // Its card too: its days, and its place, are there from the start.
+-        const cards = [...element.querySelectorAll('.card')].map(read);
+-        expect(cards).toHaveLength(2);
+-        expect(cards[0]).toContain('Salon');
+-        expect(cards[1]).toContain('74 jours');
+-        expect(cards[1]).toContain('Vérification…');
+-    });
+-
+     it('sets the other accounts as cards, the most urgent first, a click opening one', () => {
+         const { fixture, element } = render({
+             account: OPEN,
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.ts
+index 2b2b4ea3..25935dd6 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.component.ts
+@@ -28,7 +28,6 @@ import {
+     AccountFacts,
+     accountServerLine,
+     accountInitials,
+-    accountPill,
+     accountState,
+     AccountState,
+     accountTimeLeft,
+@@ -162,7 +161,6 @@ export class AccountPosterComponent {
+         const account = this.account();
+         const facts = this.facts.factsOf(account);
+         const left = accountTimeLeft(facts, Date.now());
+-        const pill = accountPill(facts, left);
+         const language = this.language();
+         const timeline = accountTimeline(
+             left,
+@@ -175,8 +173,8 @@ export class AccountPosterComponent {
+             : accountConnectionsLine(facts.connections);
+         return {
+             title: account.title,
+-            state: accountState(pill),
+-            stateText: this.stateText(pill),
++            state: accountState(left),
++            stateText: this.stateText(left),
+             big: this.bigText(accountBigLine(left)),
+             sentence: splitBold(this.sentence(left, language)),
+             timeline:
+@@ -249,8 +247,8 @@ export class AccountPosterComponent {
+         tone: AvatarTone,
+         language: string
+     ): AccountCard {
++        const state = accountState(left);
+         const facts = this.facts.factsOf(account);
+-        const pill = accountPill(facts, left);
+         const ended = left.kind === 'expired' || left.kind === 'disabled';
+         let days = '—';
+         let daysNote = '';
+@@ -290,8 +288,8 @@ export class AccountPosterComponent {
+             title,
+             initials: accountInitials(title),
+             tone,
+-            state: accountState(pill),
+-            stateText: this.stateText(pill),
++            state,
++            stateText: this.stateText(left),
+             days,
+             daysNote,
+             // Red: under two weeks, or over (expired or disabled).
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.spec.ts
+index a777773b..599ca3f3 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.spec.ts
+@@ -5,7 +5,6 @@ import {
+     accountServerLine,
+     AccountFacts,
+     accountInitials,
+-    accountPill,
+     accountState,
+     accountTimeLeft,
+     accountTimeline,
+@@ -98,22 +97,6 @@ describe('account poster (T19 Comptes)', () => {
+         expect(accountState(down)).toBe('ko');
+     });
+ 
+-    it('counts from the date read last time while the provider is asked, its pill still grey; a date gone by since says nothing', () => {
+-        const waiting = { ...CHECKING_FACTS, expiresAtSeconds: MARCH_20 };
+-        const left = accountTimeLeft(waiting, NOW);
+-        expect(left).toEqual({
+-            kind: 'active',
+-            days: 121,
+-            ends: new Date(MARCH_20 * 1000),
+-        });
+-        expect(accountState(accountPill(waiting, left))).toBe('neutral');
+-        const answered = facts({ expiresAtSeconds: MARCH_20 });
+-        expect(accountState(accountPill(answered, left))).toBe('ok');
+-        expect(
+-            accountTimeLeft({ ...CHECKING_FACTS, expiresAtSeconds: NOV_2 }, NOW)
+-        ).toEqual({ kind: 'checking' });
+-    });
+-
+     it('writes months from 60 days on (« 4 mois. »), days below', () => {
+         expect(
+             accountBigLine(
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.ts
+index 28383a32..865a83a2 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/account-poster.ts
+@@ -31,10 +31,7 @@ export const ACCOUNT_URGENT_DAYS = 14;
+ /** What the provider answered for one account, or that it is being read. */
+ export interface AccountFacts {
+     readonly reach: 'checking' | 'ok' | 'unreachable';
+-    /**
+-     * Unix seconds; null when the provider gives no date. While `checking`,
+-     * the date read last time, if any.
+-     */
++    /** Unix seconds; null when the provider gives no date. */
+     readonly expiresAtSeconds: number | null;
+     /** The provider says expired (with or without a date). */
+     readonly reportedExpired: boolean;
+@@ -122,18 +119,11 @@ export function accountTimeLeft(
+     facts: AccountFacts,
+     nowMs: number
+ ): AccountTimeLeft {
++    if (facts.reach === 'checking') return { kind: 'checking' };
+     if (facts.reach === 'unreachable') return { kind: 'unreachable' };
+     if (facts.disabled) return { kind: 'disabled' };
+     const at = facts.expiresAtSeconds;
+     const ends = at !== null && at > 0 ? new Date(at * 1000) : null;
+-    if (facts.reach === 'checking') {
+-        // The date read last time. One gone by since says nothing: the
+-        // account may have been renewed.
+-        const kept = at === null ? 0 : accountDaysLeft(at, nowMs);
+-        return ends && kept > 0
+-            ? { kind: 'active', days: kept, ends }
+-            : { kind: 'checking' };
+-    }
+     if (facts.reportedExpired) return { kind: 'expired', since: ends };
+     if (!ends || at === null) return { kind: 'no-date' };
+     const days = accountDaysLeft(at, nowMs);
+@@ -141,17 +131,6 @@ export function accountTimeLeft(
+     return { kind: 'active', days, ends };
+ }
+ 
+-/**
+- * What the pill says: a date read last time shows at once, « Actif » waits
+- * for the provider's answer.
+- */
+-export function accountPill(
+-    facts: AccountFacts,
+-    left: AccountTimeLeft
+-): AccountTimeLeft {
+-    return facts.reach === 'checking' ? { kind: 'checking' } : left;
+-}
+-
+ export type AccountState = 'ok' | 'ko' | 'neutral';
+ 
+ /** The pill: green while it plays, red when it cannot, grey while read. */
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.spec.ts
+index e8091012..e12a407e 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.spec.ts
+@@ -132,10 +132,6 @@ describe('serverHealthRows (4-19)', () => {
+         expect(cause(CHECKING_FACTS)).toBeNull();
+         expect(oneRow(silent).usable).toBe(false);
+         expect(oneRow(ok(30, 10)).usable).toBe(true);
+-        // The date read last time is no answer: nothing to measure yet.
+-        const { expiresAtSeconds } = ok(30, 10);
+-        const asked = oneRow({ ...CHECKING_FACTS, expiresAtSeconds });
+-        expect([asked.left.kind, asked.usable]).toEqual(['active', false]);
+     });
+ 
+     it('marks the principal: green, slow, silent with a backup serving, grey while read', () => {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.ts b/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.ts
+index e9fcd03a..d4da1a7c 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-sources/server-health.ts
+@@ -193,10 +193,7 @@ export function serverHealthRows(
+                     : 'amber';
+             const backups = accountBackupCount(account);
+             const answers = backups > 0 ? answersOf(account) : null;
+-            // A date read last time is no answer yet: nothing to measure.
+-            const usable =
+-                facts.reach === 'ok' &&
+-                (left.kind === 'active' || left.kind === 'no-date');
++            const usable = left.kind === 'active' || left.kind === 'no-date';
+             const { connections } = facts;
+             return {
+                 account,
 diff --git a/tools/aurora-speed/gestes-suite-3.cjs b/tools/aurora-speed/gestes-suite-3.cjs
 index c15d79ea..7034a406 100644
 --- a/tools/aurora-speed/gestes-suite-3.cjs

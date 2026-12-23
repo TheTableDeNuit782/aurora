@@ -346,9 +346,6 @@ export class StreamResolverService {
         items: UnifiedCollectionItem[]
     ): Promise<Map<string, EpgProgram>> {
         const known = new Map<string, EpgProgram>();
-        if (!this.epgPreferences.enabled() || !this.supportsProgramLookup) {
-            return known;
-        }
         const { nowMs } = this.epgLoadClock();
         const byPlaylist = new Map<string, UnifiedCollectionItem[]>();
         for (const item of items) {
@@ -1063,7 +1060,7 @@ export class StreamResolverService {
 
         const askNext = async (): Promise<void> => {
             for (const { key, streamId } of queue) {
-                let program: EpgProgram | null = null;
+                let program: EpgProgram | null;
                 try {
                     const items = await this.fetchXtreamEpgItems(
                         playlistId,
