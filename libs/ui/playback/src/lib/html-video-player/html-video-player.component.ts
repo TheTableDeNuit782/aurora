@@ -99,8 +99,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     @Input() seriesNavigation: SeriesPlaybackNavigation | null = null;
     readonly isLive = input(true);
     readonly interactionEnabled = input(true);
-    /** « Reconnexion… » shows: the film comes back, in full screen as it was. */
-    readonly reconnecting = input(false);
     readonly showCaptions = input(false);
     readonly mediaTitle = input<PlayerMediaTitle | null>(null);
     readonly upNext = input<PlayerUpNextItem | null>(null);
@@ -175,13 +173,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     /** Films and episodes whose sound Chromium cannot decode (AC-3, DTS). */
     private audioRelay: HtmlVideoAudioRelay | null = null;
     private legacyShortcuts: LegacyPlayerShortcuts | null = null;
-    /**
-     * 3R-RELAIS-COUPE-RELANCE-SANS-COMPTE-F1: the account has a place, the
-     * cut relay goes on in this player; false: it holds nothing to restart.
-     */
-    readonly restartCut = (): boolean => this.audioRelay?.resumeCut() ?? false;
-    /** Its connection was cut, and its place is somebody else's. */
-    readonly letGoOfCutFilm = (): void => this.videoSession?.letGoOfCutFilm();
 
     ngOnInit() {
         if (this.sharedControls) {
@@ -240,17 +231,15 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
             this.controlsBridge?.refreshInputs();
             this.captionTracks?.refreshInputs();
         }
-        // 3R-FILM-COUPE-SORT-PLEIN-ECRAN-F5: a cut film's wait takes the
-        // controls away, never the full screen; its failure takes both.
-        if (
-            (changes['interactionEnabled'] || changes['reconnecting']) &&
-            !this.interactionEnabled() &&
-            !this.reconnecting()
-        ) {
+        if (changes['interactionEnabled']?.currentValue === false) {
             exitOwnedFullscreen(
                 this.sharedControls,
                 this.fullscreenTarget() ?? this.playerRoot()?.nativeElement,
-                (error) => debugHtmlPlayer('Fullscreen exit failed:', error)
+                (error) =>
+                    debugHtmlPlayer(
+                        'Failed to exit HTML5 player fullscreen:',
+                        error
+                    )
             );
         }
         if (changes['volume']?.currentValue !== undefined) {
@@ -412,7 +401,9 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     private handleHlsError(url: string, data: ErrorData): void {
-        if (this.hlsRecovery?.handle(data)) return;
+        if (this.hlsRecovery?.handle(data)) {
+            return;
+        }
         emitFatalHlsPlaybackError(
             url,
             data,
@@ -468,7 +459,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
             restartCutStream: () =>
                 this.audioRelay?.restartCutStream() ?? false,
             sourceAnsweredEmpty: () => this.mpegTs.answeredEmpty,
-            isFilm: () => !this.isLive(),
         });
         return this.videoSession;
     }

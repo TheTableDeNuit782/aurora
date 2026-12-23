@@ -1,0 +1,892 @@
+diff --git a/apps/web-e2e/src/aurora-telephone-langue.e2e.ts b/apps/web-e2e/src/aurora-telephone-langue.e2e.ts
+index b43bff3..3032e04 100644
+--- a/apps/web-e2e/src/aurora-telephone-langue.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-langue.e2e.ts
+@@ -218,35 +218,6 @@ async function pastilles(page: Page): Promise<string[]> {
+         );
+ }
+ 
+-/** Les films du fournisseur sont gardés dans ce téléphone (3.39). */
+-async function filmsGardes(page: Page): Promise<boolean> {
+-    return page.evaluate(async () => {
+-        // Jamais ouverte avant l'app : elle la créerait vide à sa place.
+-        const bases = await indexedDB.databases();
+-        if (!bases.some((base) => base.name === 'aurora-catalog')) return false;
+-        return new Promise<boolean>((resolve) => {
+-            const ouverture = indexedDB.open('aurora-catalog');
+-            ouverture.onerror = () => resolve(false);
+-            ouverture.onsuccess = () => {
+-                const base = ouverture.result;
+-                const cles = base
+-                    .transaction('catalogs', 'readonly')
+-                    .objectStore('catalogs')
+-                    .getAllKeys();
+-                cles.onerror = () => resolve(false);
+-                cles.onsuccess = () => {
+-                    base.close();
+-                    resolve(
+-                        cles.result.some((cle) =>
+-                            /^provider:.+:movie$/.test(String(cle))
+-                        )
+-                    );
+-                };
+-            };
+-        });
+-    });
+-}
+-
+ test.use({ serviceWorkers: 'block', testIdAttribute: 'data-test-id' });
+ 
+ test.beforeEach(async ({ page, request }) => {
+@@ -322,29 +293,5 @@ test.describe('@telephone « Français seul » au téléphone', () => {
+         await expect
+             .poll(() => pastilles(page), { timeout: 20_000 })
+             .toContain(neerlandaise);
+-
+-        // 3.39 (Hugo, 23 déc. 2026 à 02:54 : « C'est vraiment tout le temps
+-        // l'écran de chargement ») : dans l'app du téléphone, que son petit
+-        // serveur dit par `AuroraPhone`, une page neuve montre les listes
+-        // gardées, sans rien redemander au fournisseur.
+-        await page.addInitScript(() => {
+-            Object.assign(window, { AuroraPhone: { tell: () => undefined } });
+-        });
+-        await page.reload();
+-        await expect
+-            .poll(() => filmsGardes(page), { timeout: 20_000 })
+-            .toBe(true);
+-        const demandes: string[] = [];
+-        page.on('request', (demande) => {
+-            const action = /action=(get_vod_\w+)/.exec(demande.url())?.[1];
+-            if (action) demandes.push(action);
+-        });
+-        await page.reload();
+-        await expect
+-            .poll(() => pastilles(page), { timeout: 20_000 })
+-            .toContain(neerlandaise);
+-        await expect(page.locator(CARTES).first()).toBeVisible();
+-        await importFini(page);
+-        expect(demandes).toEqual([]);
+     });
+ });
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-catalog-cache.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-catalog-cache.ts
+index cfe1d65..41cec0d 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-catalog-cache.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-catalog-cache.ts
+@@ -47,11 +47,6 @@ export interface PwaCatalogStore {
+     write(account: string, catalog: AuroraCatalog): Promise<boolean>;
+     /** The catalogs of an account that no longer exists; never throws. */
+     remove(account: string): Promise<void>;
+-    /**
+-     * The database itself, for the provider's own lists the phone app keeps
+-     * beside them (`provider-catalog-kept`); `null`: none here.
+-     */
+-    open?(): Promise<IDBDatabase | null>;
+ }
+ 
+ export const PWA_CATALOG_DB = 'aurora-catalog';
+@@ -184,7 +179,7 @@ export class IndexedDbPwaCatalogStore implements PwaCatalogStore {
+         }
+     }
+ 
+-    open(): Promise<IDBDatabase | null> {
++    private open(): Promise<IDBDatabase | null> {
+         if (!this.database) {
+             const opening = this.connect().then((database) => {
+                 // Nothing opened: the next call tries again.
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-catalog-cache.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-catalog-cache.spec.ts
+index babb33c..629a811 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-catalog-cache.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-catalog-cache.spec.ts
+@@ -16,7 +16,7 @@ import {
+     CONNECTION_KEY,
+     prepareSourceConnection,
+ } from '@iptvnator/services/source-sync/connection';
+-import type { AuroraCatalog, Playlist } from '@iptvnator/shared/interfaces';
++import type { AuroraCatalog } from '@iptvnator/shared/interfaces';
+ import { of } from 'rxjs';
+ import {
+     XtreamApiService,
+@@ -28,7 +28,6 @@ import {
+     type PwaCatalogStore,
+ } from './pwa-catalog-cache';
+ import { isPcCatalogRow } from './pc-catalog-rows';
+-import { PROVIDER_LISTS_DAY_MS, UNTOUCHED_MS } from './provider-catalog-kept';
+ import {
+     PWA_CATALOG_RELOAD_GATE,
+     PWA_CATALOG_STORE,
+@@ -109,8 +108,8 @@ interface FakeTransaction {
+ 
+ interface FakeObjectStore {
+     get(key: string): FakeRequest;
+-    put(value: unknown, key: string): FakeRequest;
+-    delete(key: string): FakeRequest;
++    put(value: unknown, key: string): void;
++    delete(key: string): void;
+ }
+ 
+ interface FakeIndexedDb {
+@@ -126,8 +125,7 @@ const copy = (value: unknown): unknown =>
+ /**
+  * The little of IndexedDB the store uses, kept across « page loads » (each
+  * new data source): a write is staged and lands only when its transaction
+- * completes — once its last request answered —, as in a browser;
+- * `failWrites` aborts every write (no room).
++ * completes, as in a browser; `failWrites` aborts every write (no room).
+  */
+ function fakeIndexedDb(
+     options: { readonly failWrites?: boolean } = {}
+@@ -141,37 +139,25 @@ function fakeIndexedDb(
+         transaction: (name: string, mode: string): FakeTransaction => {
+             if (!stores.has(name)) throw new Error('NotFoundError');
+             const staged: (() => void)[] = [];
+-            let waiting = 0;
+-            const answer = (result: () => unknown): FakeRequest => {
+-                const request: FakeRequest = {
+-                    result: undefined,
+-                    onsuccess: null,
+-                    onerror: null,
+-                };
+-                waiting++;
+-                later(() => {
+-                    request.result = result();
+-                    request.onsuccess?.();
+-                    if (--waiting > 0 || mode !== 'readwrite') return;
+-                    if (options.failWrites) {
+-                        transaction.onabort?.();
+-                        return;
+-                    }
+-                    for (const apply of staged) apply();
+-                    transaction.oncomplete?.();
+-                });
+-                return request;
+-            };
+             const objectStore: FakeObjectStore = {
+-                get: (key) => answer(() => copy(records.get(key))),
++                get: (key) => {
++                    const request: FakeRequest = {
++                        result: undefined,
++                        onsuccess: null,
++                        onerror: null,
++                    };
++                    later(() => {
++                        request.result = copy(records.get(key));
++                        request.onsuccess?.();
++                    });
++                    return request;
++                },
+                 put: (value, key) => {
+                     const kept = copy(value);
+                     staged.push(() => records.set(key, kept));
+-                    return answer(() => key);
+                 },
+                 delete: (key) => {
+                     staged.push(() => records.delete(key));
+-                    return answer(() => undefined);
+                 },
+             };
+             const transaction: FakeTransaction = {
+@@ -180,6 +166,16 @@ function fakeIndexedDb(
+                 onabort: null,
+                 objectStore: () => objectStore,
+             };
++            if (mode === 'readwrite') {
++                later(() => {
++                    if (options.failWrites) {
++                        transaction.onabort?.();
++                        return;
++                    }
++                    for (const apply of staged) apply();
++                    transaction.oncomplete?.();
++                });
++            }
+             return transaction;
+         },
+     };
+@@ -248,7 +244,6 @@ describe('PwaXtreamDataSource with the PC catalog (3R-TEL-CATALOGUE)', () => {
+     let dataSource: PwaXtreamDataSource;
+     let http: HttpTestingController;
+     let fake: FakeIndexedDb;
+-    let account: Partial<Playlist> | undefined;
+ 
+     function load(
+         store: PwaCatalogStore,
+@@ -264,7 +259,7 @@ describe('PwaXtreamDataSource with the PC catalog (3R-TEL-CATALOGUE)', () => {
+                 {
+                     provide: PlaylistsService,
+                     useValue: {
+-                        getPlaylistById: jest.fn(() => of(account)),
++                        getPlaylistById: jest.fn(() => of(undefined)),
+                         transformPlaylistMeta: jest.fn(() => of(null)),
+                     },
+                 },
+@@ -301,7 +296,6 @@ describe('PwaXtreamDataSource with the PC catalog (3R-TEL-CATALOGUE)', () => {
+         );
+         await prepareSourceConnection();
+         apiService = { getStreams: jest.fn(), getCategories: jest.fn() };
+-        account = undefined;
+         fake = fakeIndexedDb();
+         load(new IndexedDbPwaCatalogStore(() => fake.factory));
+     });
+@@ -1000,362 +994,4 @@ describe('PwaXtreamDataSource with the PC catalog (3R-TEL-CATALOGUE)', () => {
+             expect(focusListeners()).toBe(0);
+         });
+     });
+-
+-    // 3.39 — Hugo, 23 Dec 2026 at 02:26, on his phone: « quand je reviens
+-    // j'ai direct l'écran de chargement » ; 02:54: « C'est vraiment tout le
+-    // temps ». The phone app has no PC: each new page downloaded it all again.
+-    describe('the provider’s own lists, kept by the phone app (provider-catalog-kept)', () => {
+-        const HEAD = `provider:${ACCOUNT}:movie`;
+-        const phone = globalThis as { AuroraPhone?: unknown };
+-        const FILMS = {
+-            category_id: '201',
+-            category_name: 'Films',
+-            parent_id: 0,
+-        };
+-        const film = (index: number, more: object = {}) => ({
+-            stream_id: 50 + index,
+-            name: `Film ${index}`,
+-            category_id: '201',
+-            stream_icon: `https://img.example/${index}.jpg`,
+-            rating: 7,
+-            ...more,
+-        });
+-        const films = (count: number) =>
+-            Array.from({ length: count }, (_, index) => film(index));
+-
+-        function providerGives(
+-            rows: readonly object[],
+-            categories: readonly object[] = [FILMS]
+-        ): void {
+-            apiService.getStreams.mockReset().mockResolvedValue(rows);
+-            apiService.getCategories.mockReset().mockResolvedValue(categories);
+-        }
+-
+-        /** The app opened again on the same phone, the provider silent. */
+-        function newPage(
+-            gate?: () => Promise<void>,
+-            frenchOnly?: WritableSignal<boolean>,
+-            factory: IDBFactory = fake.factory
+-        ): void {
+-            apiService.getStreams
+-                .mockReset()
+-                .mockRejectedValue(new Error('No provider'));
+-            apiService.getCategories
+-                .mockReset()
+-                .mockRejectedValue(new Error('No provider'));
+-            load(new IndexedDbPwaCatalogStore(() => factory), gate, frenchOnly);
+-        }
+-
+-        /** Asked as the screens do, with what the account says now. */
+-        const movies = (options?: { onPhaseChange: (phase: string) => void }) =>
+-            dataSource.getContent(
+-                ACCOUNT,
+-                {
+-                    ...credentials,
+-                    serverUrl: account?.serverUrl ?? credentials.serverUrl,
+-                },
+-                'movie',
+-                undefined,
+-                undefined,
+-                options
+-            );
+-        const parts = () =>
+-            [...fake.records.keys()].map((key) => key.slice(HEAD.length));
+-
+-        beforeEach(async () => {
+-            localStorage.removeItem(CONNECTION_KEY);
+-            await prepareSourceConnection();
+-            phone.AuroraPhone = { tell: jest.fn() };
+-            account = {
+-                _id: ACCOUNT,
+-                title: 'Synthetic',
+-                serverUrl: credentials.serverUrl,
+-                username: credentials.username,
+-                password: credentials.password,
+-            };
+-        });
+-
+-        afterEach(() => {
+-            jest.useRealTimers();
+-            delete phone.AuroraPhone;
+-            delete (navigator as { connection?: unknown }).connection;
+-        });
+-
+-        it('a new page shows them at once, whole, without asking the provider, nor its loading screen', async () => {
+-            providerGives(films(2_500));
+-            const first = await movies();
+-            await settle();
+-            expect(first).toHaveLength(2_500);
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-            // In parts, which the page reads without holding still.
+-            expect(parts().sort()).toEqual(['', ':0', ':1', ':2']);
+-            expect(JSON.stringify([...fake.records])).not.toContain(
+-                credentials.password
+-            );
+-
+-            newPage();
+-            const onPhaseChange = jest.fn();
+-            await expect(movies({ onPhaseChange })).resolves.toEqual(first);
+-            // The one phase that never raises the loading screen.
+-            expect(onPhaseChange.mock.calls).toEqual([['loading-cached']]);
+-            newPage();
+-            await expect(
+-                dataSource.getCategories(ACCOUNT, credentials, 'vod')
+-            ).resolves.toEqual([FILMS]);
+-
+-            // What the store asks first, before any list.
+-            newPage();
+-            await expect(
+-                dataSource.hasCategories(ACCOUNT, 'movies')
+-            ).resolves.toBe(true);
+-            await expect(dataSource.hasContent(ACCOUNT, 'movie')).resolves.toBe(
+-                true
+-            );
+-            await expect(
+-                dataSource.hasContent(ACCOUNT, 'series')
+-            ).resolves.toBe(false);
+-            await settle();
+-            expect(apiService.getStreams).not.toHaveBeenCalled();
+-            expect(apiService.getCategories).not.toHaveBeenCalled();
+-        });
+-
+-        it('kept in every language: the box decides when they are read (3.38)', async () => {
+-            const english = { category_id: '2', category_name: '|AS| ENGLISH' };
+-            providerGives(
+-                [film(0), film(1, { category_id: '2' })],
+-                [FILMS, english]
+-            );
+-            const frenchOnly = signal(true);
+-            newPageKeeping(frenchOnly);
+-            await dataSource.getCategories(ACCOUNT, credentials, 'vod');
+-            expect(titles(await movies())).toEqual(['Film 0']);
+-            await settle();
+-
+-            newPage(undefined, frenchOnly);
+-            await expect(
+-                dataSource.getCategories(ACCOUNT, credentials, 'vod')
+-            ).resolves.toEqual([FILMS]);
+-            newPage(undefined, frenchOnly);
+-            expect(titles(await movies())).toEqual(['Film 0']);
+-            frenchOnly.set(false);
+-            expect(titles(await movies())).toEqual(['Film 0', 'Film 1']);
+-            await expect(
+-                dataSource.getCategories(ACCOUNT, credentials, 'vod')
+-            ).resolves.toEqual([FILMS, english]);
+-            expect(apiService.getStreams).not.toHaveBeenCalled();
+-        });
+-
+-        it('a day later: shown at once, asked again behind once nothing plays and no finger touches, then read by the open screens', async () => {
+-            jest.useFakeTimers();
+-            const day = await keptADayAgo(2_500);
+-            const openings: (() => void)[] = [];
+-            const gate = jest.fn(
+-                () => new Promise<void>((resolve) => openings.push(resolve))
+-            );
+-            newPage(gate);
+-            const mine = openCatalog(ACCOUNT);
+-            TestBed.inject(XTREAM_OPEN_CATALOGS).add(mine);
+-            providerGives(films(1));
+-
+-            expect(await timed(movies())).toHaveLength(2_500);
+-            await pass(UNTOUCHED_MS * 2);
+-            expect(gate).toHaveBeenCalledTimes(1);
+-            expect(apiService.getStreams).not.toHaveBeenCalled();
+-
+-            openings[0]();
+-            await pass(UNTOUCHED_MS - 100);
+-            document.dispatchEvent(new Event('pointerdown'));
+-            await pass(UNTOUCHED_MS - 100);
+-            expect(apiService.getStreams).not.toHaveBeenCalled();
+-            await pass(300);
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-
+-            // The screens wait again: a film may have started meanwhile.
+-            expect(gate).toHaveBeenCalledTimes(2);
+-            expect(mine.reloadCategories).not.toHaveBeenCalled();
+-            openings[1]();
+-            await pass(100);
+-            expect(mine.reloadCategories).toHaveBeenCalledTimes(1);
+-            expect(mine.reloadCachedContent).toHaveBeenCalledTimes(1);
+-            expect(titles(await timed(movies()))).toEqual(['Film 0']);
+-            // The parts no list uses any more left the phone.
+-            expect(parts().sort()).toEqual(['', ':0']);
+-            expect(fake.records.get(HEAD)).toMatchObject({ parts: 1 });
+-            expect(
+-                (fake.records.get(HEAD) as { savedAt: number }).savedAt
+-            ).toBeGreaterThan(day);
+-
+-            // Of today now: the app back on the screen asks nothing.
+-            document.dispatchEvent(new Event('visibilitychange'));
+-            await pass(UNTOUCHED_MS * 2);
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it('a provider that fails, or answers nothing, never takes them away; asked again when the app comes back', async () => {
+-            jest.useFakeTimers();
+-            await keptADayAgo(2);
+-            const before = copy([...fake.records]);
+-            newPage();
+-            expect(await timed(movies())).toHaveLength(2);
+-            await pass(UNTOUCHED_MS * 3);
+-            // Tried once, not again and again.
+-            expect(apiService.getCategories).toHaveBeenCalledTimes(1);
+-
+-            providerGives([]);
+-            document.dispatchEvent(new Event('visibilitychange'));
+-            await pass(UNTOUCHED_MS * 3);
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-            expect(await timed(movies())).toHaveLength(2);
+-            expect([...fake.records]).toEqual(before);
+-
+-            providerGives(films(3));
+-            document.dispatchEvent(new Event('visibilitychange'));
+-            await pass(UNTOUCHED_MS * 3);
+-            expect(await timed(movies())).toHaveLength(3);
+-        });
+-
+-        it('an app left open for a day asks again when it comes back', async () => {
+-            jest.useFakeTimers();
+-            providerGives(films(2));
+-            await timed(movies());
+-            providerGives(films(3));
+-            document.dispatchEvent(new Event('visibilitychange'));
+-            await pass(UNTOUCHED_MS * 2);
+-            expect(apiService.getStreams).not.toHaveBeenCalled();
+-
+-            jest.setSystemTime(Date.now() + PROVIDER_LISTS_DAY_MS);
+-            document.dispatchEvent(new Event('visibilitychange'));
+-            await pass(UNTOUCHED_MS * 2);
+-            expect(await timed(movies())).toHaveLength(3);
+-        });
+-
+-        it('on mobile data they wait for the Wi-Fi, a week at most', async () => {
+-            jest.useFakeTimers();
+-            await keptADayAgo(2);
+-            const network = { type: 'wifi' };
+-            Object.defineProperty(navigator, 'connection', {
+-                configurable: true,
+-                value: network,
+-            });
+-            const back = async () => {
+-                document.dispatchEvent(new Event('visibilitychange'));
+-                await pass(UNTOUCHED_MS * 2);
+-            };
+-            newPage();
+-            providerGives(films(3));
+-            expect(await timed(movies())).toHaveLength(2);
+-            // Out of the house before anything was asked.
+-            network.type = 'cellular';
+-            await pass(UNTOUCHED_MS * 2);
+-            await back();
+-            expect(apiService.getCategories).not.toHaveBeenCalled();
+-
+-            network.type = 'wifi';
+-            await back();
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-            expect(await timed(movies())).toHaveLength(3);
+-
+-            network.type = 'cellular';
+-            jest.setSystemTime(Date.now() + 6 * PROVIDER_LISTS_DAY_MS);
+-            await back();
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-            jest.setSystemTime(Date.now() + PROVIDER_LISTS_DAY_MS);
+-            await back();
+-            expect(apiService.getStreams).toHaveBeenCalledTimes(2);
+-        });
+-
+-        it('another address under the same account never shows the lists of the first', async () => {
+-            await kept(2);
+-            account = { ...account, serverUrl: 'http://other.test' };
+-            newPage();
+-            providerGives([film(7)]);
+-            expect(titles(await movies())).toEqual(['Film 7']);
+-            await settle();
+-
+-            newPage();
+-            expect(titles(await movies())).toEqual(['Film 7']);
+-
+-            // Edited while the provider answers: whose lists these are is
+-            // what was asked, not what the account says once they come.
+-            fake.records.clear();
+-            account = { ...account, serverUrl: credentials.serverUrl };
+-            newPage();
+-            providerGives([film(8)]);
+-            const asked = movies();
+-            account = { ...account, serverUrl: 'http://other.test' };
+-            await asked;
+-            await settle();
+-            expect(fake.records.size).toBe(0);
+-        });
+-
+-        it('a part missing, no room, an IndexedDB that refuses: the provider, as before', async () => {
+-            await kept(1_500);
+-            fake.records.delete(`${HEAD}:1`);
+-            newPage();
+-            providerGives(films(2));
+-            expect(await movies()).toHaveLength(2);
+-
+-            fake = fakeIndexedDb({ failWrites: true });
+-            for (let opening = 1; opening <= 2; opening++) {
+-                newPage();
+-                providerGives(films(2));
+-                expect(await movies()).toHaveLength(2);
+-                await settle();
+-                expect(apiService.getStreams).toHaveBeenCalledTimes(1);
+-            }
+-            expect(fake.records.size).toBe(0);
+-
+-            newPage(undefined, undefined, throwingIndexedDb);
+-            providerGives(films(2));
+-            expect(await movies()).toHaveLength(2);
+-            await settle();
+-        });
+-
+-        it('a deleted account takes its lists with it, and only its own', async () => {
+-            await kept(1_500);
+-            fake.records.set('provider:another-account:movie', { parts: 1 });
+-            await dataSource.deletePlaylist(ACCOUNT);
+-            expect([...fake.records.keys()]).toEqual([
+-                'provider:another-account:movie',
+-            ]);
+-        });
+-
+-        it('a plain web page keeps nothing', async () => {
+-            delete phone.AuroraPhone;
+-            await kept(2);
+-            expect(fake.open).not.toHaveBeenCalled();
+-        });
+-
+-        function newPageKeeping(frenchOnly: WritableSignal<boolean>): void {
+-            load(
+-                new IndexedDbPwaCatalogStore(() => fake.factory),
+-                undefined,
+-                frenchOnly
+-            );
+-        }
+-
+-        /** A first opening, its lists on the phone. */
+-        async function kept(count: number): Promise<void> {
+-            providerGives(films(count));
+-            await movies();
+-            await settle();
+-        }
+-
+-        const pass = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+-
+-        /** Under fake timers, the little IndexedDB answers as they advance. */
+-        async function timed<T>(asked: Promise<T>): Promise<T> {
+-            await pass(100);
+-            return asked;
+-        }
+-
+-        /** Kept, then a day goes by; when they were. */
+-        async function keptADayAgo(count: number): Promise<number> {
+-            providerGives(films(count));
+-            await timed(movies());
+-            const { savedAt } = fake.records.get(HEAD) as { savedAt: number };
+-            jest.setSystemTime(savedAt + PROVIDER_LISTS_DAY_MS);
+-            return savedAt;
+-        }
+-    });
+ });
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+index 5986dba..89c6abf 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+@@ -13,7 +13,6 @@ import {
+     type CatalogTitleMatch,
+     createSearchTitleMatcher,
+     ContentMetadataPatch,
+-    phoneApp,
+     Playlist,
+     PlaybackPositionData,
+     XtreamPendingRestoreState,
+@@ -121,14 +120,12 @@ type StoredXtreamPlaylistData = Omit<XtreamPlaylistData, 'password'> & {
+ 
+ /**
+  * PWA implementation of the Xtream data source.
+- * The lists come from the PC's server when this page has one, else from the
+- * provider; the phone app, which has no PC, keeps the provider's (3.39).
++ * Uses API-only strategy: always fetch from API, no database caching.
+  * Favorites, recently viewed and positions are stored in USER_DATA_STORAGE.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class PwaXtreamDataSource implements IXtreamDataSource {
+-    /** @internal Also the provider's kept lists' (`provider-catalog-kept`). */
+-    readonly apiService = inject(XtreamApiService);
++    private readonly apiService = inject(XtreamApiService);
+     /** Also lent to the PC catalog's lists (`PcCatalogOwner`). */
+     readonly injector = inject(Injector);
+     private readonly logger = createLogger('PwaXtreamDataSource');
+@@ -148,14 +145,12 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     // In-memory cache for the current session
+     /** @internal Also read by the PC's category lists (`pwa-pc-category-lists`). */
+     categoryCache = new Map<string, XtreamCategory[]>();
+-    /** @internal Also the provider's kept lists'. */
+-    contentCache = new Map<string, XtreamCachedContentItem[]>();
++    private contentCache = new Map<string, XtreamCachedContentItem[]>();
+     private playlistPasswords = new Map<string, string>();
+ 
+     // 3R-TEL-CATALOGUE: the PC's catalogs, kept on this device.
+     private readonly catalogStore = inject(PWA_CATALOG_STORE);
+-    /** @internal Also the provider's kept lists'. */
+-    readonly catalogReloadGate = inject(PWA_CATALOG_RELOAD_GATE);
++    private readonly catalogReloadGate = inject(PWA_CATALOG_RELOAD_GATE);
+     private readonly openCatalogs = inject(XTREAM_OPEN_CATALOGS);
+     /** `<playlist>-<type>`: this session's first read, shared by its lists. */
+     private readonly catalogOpens = new Map<string, Promise<boolean>>();
+@@ -249,7 +244,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+ 
+         // Clear cache
+         this.clearCacheForPlaylist(playlistId);
+-        // And its lists kept on this device: the PC's, the provider's.
++        // And the catalogs the PC sent for it, kept on this device.
+         await this.forgetAuroraCatalogs(playlistId);
+     }
+ 
+@@ -397,10 +392,9 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     /**
+      * 3R-DIRECT-VIDE-PORTAIL-INDISPO-F5: the lists on hand without the
+      * provider — this session's, else the PC's catalog (kept on this device,
+-     * or asked of the PC), else, in the phone app, the provider's own kept
+-     * there (3.39) — which the store shows while the portal does not answer.
+-     * The key is the one `getCategories` writes: Films' were looked for
+-     * under `movies`, kept under `vod`, and never found.
++     * or asked of the PC), which the store shows while the portal does not
++     * answer. The key is the one `getCategories` writes: Films' were looked
++     * for under `movies`, kept under `vod`, and never found.
+      */
+     async hasCategories(
+         playlistId: string,
+@@ -409,7 +403,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+         const categoryType: CategoryType = type === 'movies' ? 'vod' : type;
+         const cacheKey = `${playlistId}-${categoryType}-categories`;
+         if (!this.categoryCache.has(cacheKey)) {
+-            await this.openListsOnHand(
++            await this.openPcCatalog(
+                 playlistId,
+                 type === 'movies' ? 'movie' : type
+             );
+@@ -432,30 +426,25 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+             return this.categoriesUnderBox(playlistId, cachedCategories);
+         }
+ 
+-        // Then the catalog the PC sent (kept on this device, or asked for),
+-        // or, in the phone app, the provider's kept there. A plain web page
+-        // has neither: nothing waits, the same path as before.
++        // Then the catalog the PC sent (kept on this device, or asked for).
++        // Without the PC's server, nothing waits: the same path as before.
+         const phase = distinctPhases(options?.onPhaseChange);
+         const catalogType = type === 'vod' ? 'movie' : type;
+         const catalogUrl = this.auroraCatalogUrl(playlistId, catalogType);
+         if (
+-            catalogUrl
+-                ? await this.openAuroraCatalog(
+-                      playlistId,
+-                      catalogType,
+-                      catalogUrl,
+-                      phase,
+-                      'loading-categories'
+-                  )
+-                : phoneApp() &&
+-                  (await this.openKeptLists(playlistId, catalogType, phase))
++            catalogUrl &&
++            (await this.openAuroraCatalog(
++                playlistId,
++                catalogType,
++                catalogUrl,
++                phase,
++                'loading-categories'
++            ))
+         ) {
+             options?.signal?.throwIfAborted();
+-            const onHand = this.categoryCache.get(cacheKey);
+-            if (onHand) {
+-                return catalogUrl
+-                    ? onHand
+-                    : this.categoriesUnderBox(playlistId, onHand);
++            const fromPc = this.categoryCache.get(cacheKey);
++            if (fromPc) {
++                return fromPc;
+             }
+         }
+ 
+@@ -604,14 +593,14 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     // Content/Stream Operations (API + in-memory cache)
+     // =========================================================================
+ 
+-    /** As `hasCategories`: this session's lists, else those on hand. */
++    /** As `hasCategories`: this session's lists, else the PC's catalog. */
+     async hasContent(
+         playlistId: string,
+         type: 'live' | 'movie' | 'series'
+     ): Promise<boolean> {
+         const cacheKey = `${playlistId}-${type}-content`;
+         if (!this.contentCache.has(cacheKey)) {
+-            await this.openListsOnHand(playlistId, type);
++            await this.openPcCatalog(playlistId, type);
+         }
+         return this.contentCache.has(cacheKey);
+     }
+@@ -654,43 +643,43 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                   : 'loading-series';
+         const phase = distinctPhases(options?.onPhaseChange);
+ 
+-        // Then the lists on hand, as in `getCategories`.
++        // Then the catalog the PC sent (kept on this device, or asked for).
++        // Without the PC's server, nothing waits: the same path as before.
+         const catalogUrl = this.auroraCatalogUrl(playlistId, type);
+         if (
+-            catalogUrl
+-                ? await this.openAuroraCatalog(
+-                      playlistId,
+-                      type,
+-                      catalogUrl,
+-                      phase,
+-                      remotePhase
+-                  )
+-                : phoneApp() &&
+-                  (await this.openKeptLists(playlistId, type, phase))
++            catalogUrl &&
++            (await this.openAuroraCatalog(
++                playlistId,
++                type,
++                catalogUrl,
++                phase,
++                remotePhase
++            ))
+         ) {
+             options?.signal?.throwIfAborted();
+-            const onHand = this.contentCache.get(cacheKey);
+-            if (onHand) {
+-                onTotal?.(onHand.length);
+-                onProgress?.(onHand.length);
+-                if (options?.everyLanguage) return everyLanguage(onHand);
+-                return (
+-                    catalogUrl
+-                        ? onHand
+-                        : await this.contentUnderBox(playlistId, type, onHand)
+-                ) as XtreamLiveStream[] | XtreamVodStream[] | XtreamSerieItem[];
++            const fromPc = this.contentCache.get(cacheKey);
++            if (fromPc) {
++                onTotal?.(fromPc.length);
++                onProgress?.(fromPc.length);
++                if (options?.everyLanguage) return everyLanguage(fromPc);
++                return fromPc as
++                    XtreamLiveStream[] | XtreamVodStream[] | XtreamSerieItem[];
+             }
+         }
+ 
+         // Fetch from API
+         phase?.(remotePhase);
+         options?.signal?.throwIfAborted();
+-        const streams = await this.apiService.getStreams(
+-            credentials,
+-            type,
+-            ...(options?.signal ? ([{ signal: options.signal }] as const) : [])
++        const content = await this.normalizeContentItems(
++            await this.apiService.getStreams(
++                credentials,
++                type,
++                ...(options?.signal
++                    ? ([{ signal: options.signal }] as const)
++                    : [])
++            ),
++            type
+         );
+-        const content = await this.normalizeContentItems(streams, type);
+         options?.signal?.throwIfAborted();
+ 
+         // Report total and progress (PWA doesn't have incremental save, so report all at once)
+@@ -703,19 +692,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+ 
+         // Cache in memory
+         this.contentCache.set(cacheKey, content);
+-        // On the phone for the next page: the lists do not wait for the disk.
+-        if (!catalogUrl && phoneApp()) {
+-            void this.withKeptLists((kept, store) =>
+-                kept.keepProviderLists(
+-                    this,
+-                    store,
+-                    playlistId,
+-                    credentials,
+-                    type,
+-                    streams
+-                )
+-            );
+-        }
+ 
+         if (options?.everyLanguage) return content;
+         return this.contentUnderBox(playlistId, type, content);
+@@ -1460,56 +1436,15 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     }
+ 
+     /**
+-     * A type into this session's lists without asking the provider: the PC's
+-     * catalog when this page has a PC to ask (`openAuroraCatalog`), else, in
+-     * the phone app, the provider's own kept there. Never throws.
++     * The PC's catalog of a type into this session's lists, when this page
++     * has a PC to ask (`openAuroraCatalog`); never the provider, never throws.
+      */
+-    private async openListsOnHand(
++    private async openPcCatalog(
+         playlistId: string,
+         type: AuroraCatalogType
+     ): Promise<void> {
+         const url = this.auroraCatalogUrl(playlistId, type);
+         if (url) await this.openAuroraCatalog(playlistId, type, url);
+-        else if (phoneApp()) await this.openKeptLists(playlistId, type);
+-    }
+-
+-    /**
+-     * 3.39: the provider's lists this phone keeps, into this session's; shared
+-     * as the PC's are. `false`: none, the provider is asked. Never throws.
+-     */
+-    private openKeptLists(
+-        playlistId: string,
+-        type: AuroraCatalogType,
+-        phase?: (phase: string) => void
+-    ): Promise<boolean> {
+-        const key = `${playlistId}-${type}`;
+-        let open = this.catalogOpens.get(key);
+-        if (!open) {
+-            open = this.withKeptLists((kept, store) =>
+-                kept.openProviderLists(this, store, playlistId, type, phase)
+-            ).then((opened) => opened === true);
+-            this.catalogOpens.set(key, open);
+-        }
+-        return open;
+-    }
+-
+-    /** Their code loads with the first list, never at startup; never throws. */
+-    private async withKeptLists<T>(
+-        work: (
+-            kept: typeof import('./provider-catalog-kept'),
+-            store: PwaCatalogStore
+-        ) => Promise<T>
+-    ): Promise<T | undefined> {
+-        try {
+-            const [kept, { store }] = await Promise.all([
+-                import('./provider-catalog-kept'),
+-                this.auroraCatalogKit(),
+-            ]);
+-            return await work(kept, store);
+-        } catch (error) {
+-            this.logger.warn('The lists kept on this phone failed', { error });
+-            return undefined;
+-        }
+     }
+ 
+     private async loadAuroraCatalog(
+@@ -1699,10 +1634,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                 error,
+             });
+         }
+-        if (!phoneApp()) return;
+-        await this.withKeptLists((kept, store) =>
+-            kept.forgetProviderLists(this, store, playlistId)
+-        );
+     }
+ 
+     /**
