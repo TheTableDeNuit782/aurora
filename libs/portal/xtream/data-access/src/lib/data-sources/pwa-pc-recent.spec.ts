@@ -10,9 +10,9 @@ import {
     type AuroraRecentRow,
 } from '@iptvnator/shared/interfaces';
 import { NEVER, of, throwError } from 'rxjs';
-import { credentialsOf } from './provider-catalog-head';
 import {
     PROVIDER_LISTS_DAY_MS,
+    credentialsOf,
     forgetProviderLists,
     keepProviderLists,
 } from './provider-catalog-kept';

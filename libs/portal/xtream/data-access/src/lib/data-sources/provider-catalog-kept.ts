@@ -10,7 +10,6 @@ import type {
 } from '../services/xtream-api.service';
 import {
     asHead,
-    credentialsOf,
     keyOf,
     PROVIDER_LISTS_DAY_MS,
     ROWS_PER_PART,
@@ -36,6 +35,7 @@ import type { PwaXtreamDataSource } from './pwa-xtream-data-source';
 import {
     XTREAM_CONTENT_TYPES,
     type XtreamContentItem,
+    type XtreamPlaylistData,
 } from './xtream-data-source.interface';
 
 export { asHead, keyOf, sourceOf } from './provider-catalog-head';
@@ -84,6 +84,15 @@ type TakeKeptRows = (
 
 const categoryTypeOf = (type: AuroraCatalogType): CategoryType =>
     type === 'movie' ? 'vod' : type;
+
+export const credentialsOf = (
+    playlist: XtreamPlaylistData
+): XtreamCredentials => ({
+    serverUrl: playlist.serverUrl,
+    username: playlist.username,
+    password: playlist.password,
+    userAgent: playlist.userAgent?.trim() || undefined,
+});
 
 /** Each part is its own task. `null`: what was taken before is to drop. */
 function readKept(
