@@ -119,7 +119,7 @@ final class FilmPlayer extends PhonePart {
 
     private double said(String name) {
         Object whole = place.get("whole");
-        Object value = (whole instanceof Map ? (Map<?, ?>) whole : place).get(name);
+        Object value = place.get(name);
         return value instanceof Number ? ((Number) value).doubleValue() : 0;
     }
 
