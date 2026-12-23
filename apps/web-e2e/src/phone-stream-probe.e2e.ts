@@ -267,7 +267,7 @@ test.describe('phone probe through the PC @self-hosted', () => {
             } finally {
                 await pictureForCase(page, 'carte-erreur-copier-url');
             }
-            expect(await copies()).toEqual([first.body['url']]);
+            await expect.poll(copies).toEqual([first.body['url']]);
 
             // 3R-DIAG-SANS-CAUSE-F5, on the phone: the copy says the server
             // let no connection in.
