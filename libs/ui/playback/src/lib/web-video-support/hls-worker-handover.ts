@@ -1,4 +1,5 @@
 import Hls from 'hls.js';
+import { hlsWorkerConfig } from './hls-worker-config';
 
 /**
  * 5-DIRECT-DECOUPE-HORS-DE-L-AFFICHAGE-F3 (Hugo's idea 170, « Le Direct ne
@@ -29,11 +30,13 @@ export class HlsWorkerHandover {
         this.kept = hls;
     }
 
-    /** The player that starts: it has the worker with its first piece cut. */
-    follow(next: Hls): void {
+    /** The next player: it has the worker once its first piece is cut. */
+    start(): Hls {
+        const next = new Hls(hlsWorkerConfig());
         if (this.kept) {
             next.once(Hls.Events.FRAG_PARSED, () => this.release());
         }
+        return next;
     }
 
     /** No hls.js player follows: the worker ends with the one kept. */

@@ -343,7 +343,7 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
             expect(
                 lifecycle.filter((step) => /^hls:/.test(step)).slice(0, 3)
             ).toEqual(['hls:stopLoad', 'hls:detachMedia', 'hls:attachMedia']);
-            second.emit(MockHls.Events.MANIFEST_PARSED);
+            second.emit(MockHls.Events.MANIFEST_PARSED, { levels: [] });
             expect(first.destroy).not.toHaveBeenCalled();
 
             second.emit(MockHls.Events.FRAG_PARSED);

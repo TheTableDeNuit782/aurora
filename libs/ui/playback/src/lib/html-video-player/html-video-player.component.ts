@@ -18,7 +18,6 @@ import {
 import Hls, { type ErrorData, type ManifestParsedData } from 'hls.js';
 import mpegts from 'mpegts.js';
 import { HlsFatalRecovery } from '../web-video-support/hls-fatal-recovery';
-import { hlsWorkerConfig } from '../web-video-support/hls-worker-config';
 import { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
 import { type Channel, createDevLogger } from '@iptvnator/shared/interfaces';
 import { releaseVideoPictureInPicture } from '../player-controls/web-video-picture-in-picture-lifecycle';
@@ -277,11 +276,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
             // would overwrite that richer override.
 
             if (sourceKind === PlaybackSourceKind.Dash) {
-                debugHtmlPlayer(
-                    'Using Shaka Player for DASH stream:',
-                    channel.name,
-                    url
-                );
+                debugHtmlPlayer('DASH, Shaka Player:', channel.name, url);
                 const session = this.getShakaSession();
                 this.bindControlsSource({ kind: 'shaka', session });
                 session.start(this.videoPlayer.nativeElement, url, channel.drm);
@@ -297,11 +292,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
                 sourceKind === PlaybackSourceKind.MpegTs &&
                 mpegts.isSupported()
             ) {
-                debugHtmlPlayer(
-                    'Using mpegts.js for TS stream:',
-                    channel.name,
-                    url
-                );
+                debugHtmlPlayer('MPEG-TS, mpegts.js:', channel.name, url);
                 this.mpegTs.start(url, () =>
                     this.bindControlsSource({ kind: 'mpegts' })
                 );
@@ -315,9 +306,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
                 // containers never reach hls.js: fed an .mkv it raised a
                 // manifest error over media the browser plays by itself.
                 debugHtmlPlayer('Starting HLS playback');
-                const hls = new Hls(hlsWorkerConfig());
+                const hls = this.hlsHandover.start();
                 this.hls = hls;
-                this.hlsHandover.follow(hls);
                 this.hlsRecovery = new HlsFatalRecovery(hls, {
                     url,
                     isLive: () => this.isLive(),

@@ -16,7 +16,7 @@ index eb269d6..f59fe03 100644
          // (collapsed) it would draw again, counted.
          await expect(page.locator(GUIDE)).toContainText(
 diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
-index 53af7d7..67745bb 100644
+index 58f5726..67745bb 100644
 --- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
 +++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
 @@ -318,87 +318,6 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
@@ -48,7 +48,7 @@ index 53af7d7..67745bb 100644
 -            expect(
 -                lifecycle.filter((step) => /^hls:/.test(step)).slice(0, 3)
 -            ).toEqual(['hls:stopLoad', 'hls:detachMedia', 'hls:attachMedia']);
--            second.emit(MockHls.Events.MANIFEST_PARSED);
+-            second.emit(MockHls.Events.MANIFEST_PARSED, { levels: [] });
 -            expect(first.destroy).not.toHaveBeenCalled();
 -
 -            second.emit(MockHls.Events.FRAG_PARSED);
@@ -154,18 +154,19 @@ index 6a852e3..6a3d43f 100644
  jest.unstable_mockModule('hls.js', () => ({
      ...actualHlsModule,
 diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-index 1eca846..0de97d0 100644
+index c0c1688..0de97d0 100644
 --- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
 +++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-@@ -19,7 +19,6 @@ import Hls, { type ErrorData, type ManifestParsedData } from 'hls.js';
+@@ -18,7 +18,7 @@ import {
+ import Hls, { type ErrorData, type ManifestParsedData } from 'hls.js';
  import mpegts from 'mpegts.js';
  import { HlsFatalRecovery } from '../web-video-support/hls-fatal-recovery';
- import { hlsWorkerConfig } from '../web-video-support/hls-worker-config';
 -import { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
++import { hlsWorkerConfig } from '../web-video-support/hls-worker-config';
  import { type Channel, createDevLogger } from '@iptvnator/shared/interfaces';
  import { releaseVideoPictureInPicture } from '../player-controls/web-video-picture-in-picture-lifecycle';
  import {
-@@ -152,8 +151,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+@@ -151,8 +151,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
      hls: Hls | null = null;
      /** Brings a played stream back after a fatal hls.js error (H26-5-1). */
      private hlsRecovery: HlsFatalRecovery | null = null;
@@ -174,15 +175,42 @@ index 1eca846..0de97d0 100644
      /** mpegts.js for raw MPEG-TS streams, back after a live cut (H26-5-1b) */
      private readonly mpegTs = new HtmlVideoMpegTs({
          video: () => this.videoPlayer.nativeElement,
-@@ -317,7 +314,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+@@ -276,7 +274,11 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+             // would overwrite that richer override.
+ 
+             if (sourceKind === PlaybackSourceKind.Dash) {
+-                debugHtmlPlayer('DASH, Shaka Player:', channel.name, url);
++                debugHtmlPlayer(
++                    'Using Shaka Player for DASH stream:',
++                    channel.name,
++                    url
++                );
+                 const session = this.getShakaSession();
+                 this.bindControlsSource({ kind: 'shaka', session });
+                 session.start(this.videoPlayer.nativeElement, url, channel.drm);
+@@ -292,7 +294,11 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+                 sourceKind === PlaybackSourceKind.MpegTs &&
+                 mpegts.isSupported()
+             ) {
+-                debugHtmlPlayer('MPEG-TS, mpegts.js:', channel.name, url);
++                debugHtmlPlayer(
++                    'Using mpegts.js for TS stream:',
++                    channel.name,
++                    url
++                );
+                 this.mpegTs.start(url, () =>
+                     this.bindControlsSource({ kind: 'mpegts' })
+                 );
+@@ -306,7 +312,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+                 // containers never reach hls.js: fed an .mkv it raised a
+                 // manifest error over media the browser plays by itself.
                  debugHtmlPlayer('Starting HLS playback');
-                 const hls = new Hls(hlsWorkerConfig());
+-                const hls = this.hlsHandover.start();
++                const hls = new Hls(hlsWorkerConfig());
                  this.hls = hls;
--                this.hlsHandover.follow(hls);
                  this.hlsRecovery = new HlsFatalRecovery(hls, {
                      url,
-                     isLive: () => this.isLive(),
-@@ -360,7 +356,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+@@ -350,7 +356,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
      }
  
      private bindControlsSource(source: HtmlVideoControlsSource): void {
@@ -190,7 +218,7 @@ index 1eca846..0de97d0 100644
          this.controlsSource = source;
          this.controlsBridge?.setSource(source);
          this.captionTracks?.setSource(source);
-@@ -377,7 +372,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+@@ -367,7 +372,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
          this.hlsRecovery = null;
          const hls = this.hls;
          this.hls = null;
@@ -199,7 +227,7 @@ index 1eca846..0de97d0 100644
      }
  
      private getShakaSession(): ShakaVideoSession {
-@@ -447,7 +442,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+@@ -437,7 +442,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
          this.videoSession = null;
          this.mpegTs.stop();
          this.destroyHls();
