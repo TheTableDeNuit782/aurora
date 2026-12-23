@@ -1,7 +1,12 @@
+import type { TmdbCacheEntry } from '@iptvnator/shared/interfaces';
+import { TmdbAiringClient } from './tmdb-airing-client';
 import { TmdbApiClient } from './tmdb-api-client';
+import { TmdbCollectionClient } from './tmdb-collection-client';
 import { TmdbIdResolver } from './tmdb-id-resolver';
 import { TmdbMemoryCache } from './tmdb-memory-cache';
 import { TmdbMetadataClient } from './tmdb-metadata-client';
+import { TmdbPersonClient } from './tmdb-person-client';
+import { TmdbSeasonClient } from './tmdb-season-client';
 
 const movie = {
     id: 603,
@@ -109,6 +114,55 @@ it('recovers dead provider IDs, caches confident searches and reuses detail meta
         '/3/movie/603',
     ]);
 });
+// 5-TMDB-UNE-SEULE-DEMANDE-F6: the sheet waited for a second page.
+it.each(['movie', 'tv'] as const)(
+    'shows a %s without a French trailer in one request, with its original one',
+    async (kind) => {
+        const requests: URL[] = [];
+        jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+            requests.push(new URL(String(input)));
+            return Response.json({
+                ...movie,
+                name: movie.title,
+                first_air_date: movie.release_date,
+                content_ratings: { results: [] },
+                videos: {
+                    results: ['de', 'en'].map((iso_639_1) => ({
+                        site: 'YouTube',
+                        type: 'Trailer',
+                        key: iso_639_1,
+                        iso_639_1,
+                    })),
+                },
+            });
+        });
+        const french = { ...runtime, language: () => 'fr-FR' };
+        const api = new TmdbApiClient();
+        const cache = new TmdbMemoryCache();
+        const metadata = new TmdbMetadataClient(
+            french,
+            api,
+            cache,
+            new TmdbIdResolver(french, api, cache)
+        );
+        const query = { tmdbId: 603, title: 'The Matrix', year: 1999 };
+        const open = () =>
+            kind === 'movie'
+                ? metadata.enrichMovie(query)
+                : metadata.enrichTv(query);
+        for (const details of [await open(), await open()]) {
+            expect(details?.videos?.results?.map(({ key }) => key)).toEqual([
+                'en',
+            ]);
+        }
+        expect(requests.map(({ pathname }) => pathname)).toEqual([
+            `/3/${kind}/603`,
+        ]);
+        expect(requests[0].searchParams.get('include_video_language')).toMatch(
+            /^fr,en,/
+        );
+    }
+);
 it('does not replace a provider ID after an authentication or rate-limit failure', async () => {
     const fetch = jest
         .spyOn(globalThis, 'fetch')
@@ -160,6 +214,68 @@ it('passes caller cancellation to fetch and does not launch follow-up searches a
         })
     ).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
+});
+// 5-FICHES-TMDB-SANS-ATTENDRE-LA-BASE-F4 (Hugo, 20 Dec 2026 at 14:08: « tres
+// bien reduire tout le temps en ms de chaque truc de l'app »): a base busy with
+// an import writes late, and no answer waits for its row.
+it('shows every answer of TMDB while the base is still writing its row', async () => {
+    const answers: Record<string, unknown> = {
+        '/3/search/movie': { results: [movie] },
+        '/3/movie/603': movie,
+        '/3/tv/7/season/1': {
+            episodes: [{ episode_number: 1, name: 'Pilot', overview: 'Plot' }],
+        },
+        '/3/tv/7': {
+            next_episode_to_air: { season_number: 3, episode_number: 7 },
+            origin_country: ['US'],
+        },
+        '/3/person/10': { id: 10, name: 'New' },
+        '/3/person/11': { id: 11, biography: 'English life' },
+        '/3/collection/10': { id: 10, name: 'Saga', parts: [] },
+    };
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const answer = answers[new URL(String(input)).pathname];
+        return answer
+            ? Response.json(answer)
+            : new Response('', { status: 404 });
+    });
+    const french = { ...runtime, language: () => 'fr-FR' };
+    const api = new TmdbApiClient();
+    const cache = new TmdbMemoryCache();
+    await cache.set({
+        mediaType: 'person',
+        lookupKey: 'person:11',
+        language: 'fr-FR',
+        tmdbId: 11,
+        payload: JSON.stringify({ id: 11, name: 'Kept', biography: '' }),
+    });
+    const written: string[] = [];
+    jest.spyOn(cache, 'set').mockImplementation((entry: TmdbCacheEntry) => {
+        written.push(entry.lookupKey);
+        return new Promise<void>(() => undefined);
+    });
+
+    // A dead provider number, then the title search, then the film's page.
+    const found = await new TmdbMetadataClient(
+        runtime,
+        api,
+        cache,
+        new TmdbIdResolver(runtime, api, cache)
+    ).enrichMovie({ tmdbId: 404404, title: 'The Matrix', year: 1999 });
+    expect(found?.id).toBe(603);
+    expect(written).toHaveLength(3);
+    const seasons = new TmdbSeasonClient(runtime, api, cache);
+    const season = await seasons.getSeason(7, 1);
+    expect(season?.episodes?.[0].name).toBe('Pilot');
+    const people = new TmdbPersonClient(french, api, cache);
+    expect((await people.getPersonDetails(10))?.name).toBe('New');
+    const filled = await people.getPersonDetails(11);
+    expect(filled?.biography).toBe('English life');
+    const sagas = new TmdbCollectionClient(runtime, api, cache);
+    expect((await sagas.getCollection({ id: 10 }))?.name).toBe('Saga');
+    const dates = new TmdbAiringClient(runtime, api, cache);
+    expect((await dates.getAiring(7))?.country).toBe('US');
+    expect(written).toHaveLength(8);
 });
 it('keeps a bounded LRU cache with language/type separation and expiry', async () => {
     const cache = new TmdbMemoryCache(2);

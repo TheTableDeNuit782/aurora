@@ -9,6 +9,7 @@ import {
 import {
     decodedPictureWithoutSound,
     rememberSoundlessFilm,
+    soundToKeep,
 } from './html-video-audio-relay-sound';
 import { RelayCutStream } from './html-video-audio-relay-cut';
 import * as relayElement from './html-video-audio-relay-element';
@@ -81,7 +82,7 @@ export class HtmlVideoAudioRelay {
     readonly stream: AudioRelayStream;
     private attached = false;
     /** The subtitles of the relayed film, in the element's subtitle menu. */
-    private readonly filmSubtitles: WebVideoFilmSubtitles;
+    readonly filmSubtitles: WebVideoFilmSubtitles;
     /** C301 step 2: the menu asked for the film's subtitles. */
     private subtitlesAsked = false;
     /** That ask's relay is opening. */
@@ -102,11 +103,14 @@ export class HtmlVideoAudioRelay {
     private readonly cut = new RelayCutStream();
     /**
      * At the element's `ended`: true when the relay's stream was cut short
-     * of the film and restarts where it was — the film did not end
+     * of the film and restarts where it was, at once or once the account has
+     * a place ({@link resumeCut}) — the film did not end
      * ({@link RelayCutStream.restart}).
      */
     readonly restartCutStream = (): boolean =>
-        this.cut.restart(this, this.config.video);
+        this.cut.restart(this, this.config, this.source?.url);
+    /** The cut told by `onCut`, restarted; false: nothing to restart. */
+    readonly resumeCut = (): boolean => this.cut.resume(this);
 
     private readonly listeners: ReadonlyArray<
         readonly [event: string, listener: EventListener]
@@ -236,7 +240,7 @@ export class HtmlVideoAudioRelay {
         return this.active !== null;
     }
 
-    timeline(): { offsetSeconds: number; durationSeconds: number } | null {
+    timeline(): relayElement.RelayTimeline | null {
         return relayElement.relayTimeline(this.active);
     }
 
@@ -541,6 +545,7 @@ export class HtmlVideoAudioRelay {
             // C416 A: the sound chosen on the phone, alone; C423 B: else the
             // one wanted for the film, from its first frame.
             ...(track > 0 ? { audioTrack: track } : {}),
+            ...soundToKeep(source, video, result.audioCodecs),
         };
         // Read before load(), which pauses the element.
         const play = !ask || !video.paused;
@@ -548,11 +553,9 @@ export class HtmlVideoAudioRelay {
         this.subtitlesAskOpening = false;
         this.opening = false;
         this.active = active;
-        const readSubtitles = bridge.readAudioRelaySubtitles;
-        if (typeof readSubtitles === 'function') {
-            this.filmSubtitles.start(result.token, start, (token, after) =>
-                readSubtitles.call(bridge, token, after)
-            );
+        const read = bridge.readAudioRelaySubtitles?.bind(bridge);
+        if (read) {
+            this.filmSubtitles.start(result.token, start, read, result.url);
         }
         this.stream.load(active, start, play);
         this.config.onChange();

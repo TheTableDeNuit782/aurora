@@ -23,6 +23,15 @@ export interface TmdbSearchResult {
     poster_path?: string | null;
 }
 
+/** A person found by their name (idea 116), with what they are known for. */
+export interface TmdbPersonSearchResult {
+    id: number;
+    name: string;
+    profile_path?: string | null;
+    popularity?: number;
+    known_for?: TmdbSearchResult[];
+}
+
 /** One dashboard-ready trending title (movie or series) */
 export interface TmdbTrendingEntry {
     tmdbId: number;
@@ -44,6 +53,13 @@ export interface TmdbTrendingEntry {
 
 export interface TmdbSearchResponse {
     results?: TmdbSearchResult[];
+    total_pages?: number;
+}
+
+/** A platform TMDB offers in one country (`/watch/providers/…`). */
+export interface TmdbPlatformRow {
+    readonly provider_id: number;
+    readonly provider_name: string;
 }
 
 export interface TmdbCastMember {
@@ -123,6 +139,11 @@ interface TmdbDetailsBase {
     textless_backdrop_path_2?: string | null;
     credits?: TmdbCredits;
     videos?: { results?: TmdbVideo[] };
+    /**
+     * The original language's trailers came with this page (`withShownVideos`):
+     * none among `videos` means none exists. Absent on payloads cached before.
+     */
+    original_videos_read?: boolean;
     recommendations?: { results?: TmdbSearchResult[] };
     /** Present on both /movie and /tv details payloads */
     production_countries?: { iso_3166_1?: string; name?: string }[];
