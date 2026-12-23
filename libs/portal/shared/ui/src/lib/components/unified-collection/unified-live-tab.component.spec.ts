@@ -29,7 +29,10 @@ import { ResizableDirective } from '@iptvnator/ui/components';
 import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
 import { PlaybackHistoryGate } from '@iptvnator/playback/data-access';
 import { EpgItem, EpgProgram, VideoPlayer } from '@iptvnator/shared/interfaces';
-import { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
+import {
+    collectionEpgKey,
+    UnifiedCollectionItem,
+} from '@iptvnator/portal/shared/util';
 import {
     StreamResolverService,
     UnifiedRecentDataService,
@@ -219,6 +222,46 @@ describe('UnifiedLiveTabComponent', () => {
         expect(timeline.archivePlaybackAvailable()).toBe(false);
     });
 
+    // 5-FAVORIS-EMISSION-FINIE-RESTE-F8: it stayed until the page was left.
+    it('shows what follows on a row as its programme ends', async () => {
+        const ending = buildProgram('Ending');
+        const following: EpgProgram = {
+            ...buildProgram('Following'),
+            start: ending.stop,
+            stop: '2026-03-26T13:00:00.000Z',
+        };
+        // Shown an hour later: it ends an hour after the time the guide says.
+        epgOffsetMinutes.set(60);
+        jest.useFakeTimers({
+            now: Date.parse(ending.stop) + 60 * 60_000 - 42_000,
+        });
+        try {
+            const item = buildLiveItem('xtream');
+            const key = collectionEpgKey(item) as string;
+            streamResolver.loadEpgForItems
+                .mockResolvedValueOnce(new Map([[key, ending]]))
+                .mockResolvedValueOnce(new Map([[key, following]]));
+            fixture.destroy();
+            fixture = TestBed.createComponent(UnifiedLiveTabComponent);
+            fixture.componentRef.setInput('items', [item]);
+            fixture.componentRef.setInput('mode', 'favorites');
+            const titleAfter = async (ms: number) => {
+                fixture.detectChanges();
+                await jest.advanceTimersByTimeAsync(ms);
+                fixture.detectChanges();
+                const list = fixture.debugElement.query(
+                    By.directive(StubGlobalFavoritesListComponent)
+                ).componentInstance as StubGlobalFavoritesListComponent;
+                return list.epgMap().get(key)?.title;
+            };
+
+            expect(await titleAfter(41_000)).toBe('Ending');
+            expect(await titleAfter(1_000)).toBe('Following');
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it('asks only portals for EPG and hides the M3U EPG panel in browser/PWA playback', async () => {
         fixture.destroy();
         window.electron = undefined as unknown as typeof window.electron;
@@ -266,7 +309,10 @@ describe('UnifiedLiveTabComponent', () => {
         fixture.detectChanges();
         await fixture.whenStable();
 
-        expect(streamResolver.loadEpgForItems).toHaveBeenCalledWith([item]);
+        expect(streamResolver.loadEpgForItems).toHaveBeenCalledWith(
+            [item],
+            expect.any(Function)
+        );
         expect(streamResolver.loadM3uProgramsForItem).not.toHaveBeenCalled();
         const list = fixture.debugElement.query(
             By.directive(StubGlobalFavoritesListComponent)
@@ -805,7 +851,10 @@ describe('UnifiedLiveTabComponent', () => {
         await fixture.whenStable();
 
         expect(streamResolver.loadEpgItems).toHaveBeenCalledWith(item);
-        expect(streamResolver.loadEpgForItems).toHaveBeenCalledWith([item]);
+        expect(streamResolver.loadEpgForItems).toHaveBeenCalledWith(
+            [item],
+            expect.any(Function)
+        );
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         ).componentInstance as StubEpgTimelineComponent;
