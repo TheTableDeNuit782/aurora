@@ -213,6 +213,7 @@ public final class DecoderTestActivity extends Activity implements Player.Listen
         ExoPlayer leaving = player;
         player = null;
         leaving.release();
+        trial = null;
         picture.setKeepScreenOn(false);
     }
 
