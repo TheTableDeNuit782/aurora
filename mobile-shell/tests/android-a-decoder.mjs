@@ -746,6 +746,9 @@ try {
     screen = { short, long };
     console.log(`SEEN phone ${await adb('shell', 'getprop', 'ro.build.fingerprint')}`);
     console.log(`SEEN app ${/targetSdk=\d+/.exec(await adb('shell', 'dumpsys', 'package', APP))?.[0]}`);
+    console.log(`SEEN vendor ${await adb('shell', 'getprop', 'ro.vendor.api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
+    console.log(`SEEN first ${await adb('shell', 'getprop', 'ro.product.first_api_level').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
+    console.log(`SEEN memfd_class ${await adb('shell', 'cat', '/sys/fs/selinux/policy_capabilities/memfd_class').catch((error) => 'no: ' + error.message.slice(0, 80))}`);
     const checks = CASES.slice(0, 2).map((one) => [
         one.name,
         async () => {
