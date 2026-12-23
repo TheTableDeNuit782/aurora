@@ -223,6 +223,58 @@ async function noteTheNextKey(page: Page): Promise<void> {
             return `${event.key} received by ${target.tagName} ${target.className}`;
         };
         note('the key never reached the page');
+        const seen: string[] = [];
+        const say = (what: string) => {
+            seen.push(Math.round(performance.now()) + ' ' + what);
+            document.documentElement.setAttribute(
+                'data-e2e-seen',
+                seen.join(' | ')
+            );
+        };
+        const by = () =>
+            (new Error().stack ?? '')
+                .split(String.fromCharCode(10))
+                .slice(3, 8)
+                .join(' < ');
+        const native = Event.prototype.preventDefault;
+        Event.prototype.preventDefault = function (this: Event) {
+            if (this.type === 'keydown') say('taken by ' + by());
+            return native.call(this);
+        };
+        const videos = [...document.querySelectorAll('video')];
+        say(
+            videos.length +
+                ' video(s), volumes ' +
+                videos.map((v) => v.volume).join(', ') +
+                ', stored ' +
+                localStorage.getItem('volume')
+        );
+        const volume = Object.getOwnPropertyDescriptor(
+            HTMLMediaElement.prototype,
+            'volume'
+        );
+        if (volume?.set && volume.get) {
+            const { get, set } = volume;
+            Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+                configurable: true,
+                get,
+                set(this: HTMLMediaElement, value: number) {
+                    say(
+                        'volume ' +
+                            get.call(this) +
+                            ' to ' +
+                            value +
+                            ', video ' +
+                            videos.indexOf(this as HTMLVideoElement) +
+                            ', in the page ' +
+                            this.isConnected +
+                            ', by ' +
+                            by()
+                    );
+                    set.call(this, value);
+                },
+            });
+        }
         window.addEventListener(
             'keydown',
             (event) => note(`${receiver(event)}, stopped on its way`),
@@ -242,5 +294,6 @@ async function noteTheNextKey(page: Page): Promise<void> {
 
 async function fateOfTheKey(page: Page): Promise<string> {
     const fate = await page.locator('html').getAttribute('data-e2e-key');
-    return `volume unchanged: ${fate}`;
+    const seen = await page.locator('html').getAttribute('data-e2e-seen');
+    return `volume unchanged: ${fate} ; SEEN ${seen}`;
 }
