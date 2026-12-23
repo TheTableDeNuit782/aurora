@@ -152,7 +152,6 @@ try {
     key(WAKE);
     adb('shell', 'wm', 'dismiss-keyguard');
     adb('shell', 'am', 'force-stop', 'aurora.app');
-    localNetwork('grant');
     // Plugged in, Android counts nothing.
     adb('shell', 'dumpsys', 'battery', 'unplug');
     adb('shell', 'dumpsys', 'batterystats', '--reset');

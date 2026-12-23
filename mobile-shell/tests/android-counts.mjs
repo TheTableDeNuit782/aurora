@@ -527,7 +527,6 @@ try {
     key(WAKE);
     adb('shell', 'wm', 'dismiss-keyguard');
     adb('shell', 'am', 'force-stop', 'aurora.app');
-    localNetwork('grant');
     // Plugged in, Android counts no byte.
     adb('shell', 'dumpsys', 'battery', 'unplug');
     reversed = adb('reverse', 'tcp:0', `tcp:${provider.address().port}`);
