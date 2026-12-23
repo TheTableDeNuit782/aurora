@@ -75,6 +75,7 @@ export * from './lib/catalog-title-match.interface';
 export * from './lib/season-marker.util';
 export * from './lib/duplicate-title-key.util';
 export * from './lib/search-text-fold.util';
+export * from './lib/short-search-term.util';
 export * from './lib/folded-text-filter.util';
 export * from './lib/title-normalization.util';
 export * from './lib/tmdb.interface';
@@ -134,15 +135,10 @@ export * from './lib/hosted-server.interface';
 export * from './lib/aurora-sync-keys';
 export * from './lib/aurora-list-keys';
 export * from './lib/aurora-playing';
-export * from './lib/playback-cut';
 export * from './lib/aurora-catalog';
 export * from './lib/aurora-recent';
 export * from './lib/shared-app-settings';
 export * from './lib/aurora-tv';
-export * from './lib/phone-app';
-export * from './lib/phone-app-back';
-export * from './lib/phone-app-film';
-export * from './lib/phone-app-place';
 
 export { sourceIdentity } from './lib/playlist-source-identity.util';
 

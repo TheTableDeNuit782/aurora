@@ -10,6 +10,7 @@ import {
     onContentLanguageChange,
     RuntimeCapabilitiesService,
 } from '@iptvnator/services';
+import { rankedByShortTerm } from '@iptvnator/shared/interfaces';
 import {
     measureRendererPerformancePhase,
     RENDERER_PERFORMANCE_PHASE,
@@ -165,7 +166,16 @@ export function withSearch() {
                                 databaseFree
                             );
                         }
-                        const results = await query;
+                        const found = await query;
+                        // The database ranks what two letters find (idea
+                        // 117); a list held in memory finds them anywhere.
+                        const results = runtime.supportsXtreamSqliteDataSource
+                            ? found
+                            : rankedByShortTerm(
+                                  found,
+                                  searchTerm,
+                                  (row) => row.name || row.title || ''
+                              );
 
                         if (requestVersion !== searchRequestVersion) {
                             return results;
@@ -197,15 +207,6 @@ export function withSearch() {
                             searchError: true,
                         });
                         return [];
-                    }
-                },
-
-                /** The lists are read: the source may ready their search. */
-                prepareSearch(): void {
-                    const parent = store as ParentSearchStoreLike;
-                    const playlistId = parent.playlistId?.();
-                    if (playlistId) {
-                        dataSource.prepareSearch?.(playlistId);
                     }
                 },
 
