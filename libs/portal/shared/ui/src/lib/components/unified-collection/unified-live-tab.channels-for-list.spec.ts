@@ -10,10 +10,7 @@ import {
     StreamResolverService,
     UnifiedRecentDataService,
 } from '@iptvnator/portal/shared/data-access';
-import {
-    RuntimeCapabilitiesService,
-    SettingsStore,
-} from '@iptvnator/services';
+import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
 import { VideoPlayer } from '@iptvnator/shared/interfaces';
 import { UnifiedLiveTabComponent } from './unified-live-tab.component';
 import { buildLiveItem, buildProgram } from './unified-live-tab.spec-data';

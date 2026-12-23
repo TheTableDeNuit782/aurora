@@ -1,476 +1,145 @@
-diff --git a/libs/epg/data-access/src/lib/epg-current-programs.lookup.ts b/libs/epg/data-access/src/lib/epg-current-programs.lookup.ts
-index 7d4c5d00..428698f5 100644
---- a/libs/epg/data-access/src/lib/epg-current-programs.lookup.ts
-+++ b/libs/epg/data-access/src/lib/epg-current-programs.lookup.ts
-@@ -208,10 +208,16 @@ export class EpgCurrentProgramsLookup {
-                 this.ctx.guard(),
-                 timeout(5000),
-                 map((batchResult) => {
-+                    const cacheTimestamp = Date.now();
-                     channelsToFetch.forEach((channelId) => {
-                         const program = batchResult?.[channelId] ?? null;
-                         resultMap.set(channelId, program);
--                        this.ctx.cache.set(channelId, program, start);
-+                        this.ctx.cache.set(
-+                            channelId,
-+                            program,
-+                            start,
-+                            cacheTimestamp
-+                        );
-                     });
-                     return resultMap;
-                 }),
-diff --git a/libs/epg/data-access/src/lib/epg-program-cache.ts b/libs/epg/data-access/src/lib/epg-program-cache.ts
-index 12841180..cf842861 100644
---- a/libs/epg/data-access/src/lib/epg-program-cache.ts
-+++ b/libs/epg/data-access/src/lib/epg-program-cache.ts
-@@ -5,8 +5,7 @@ import { normalizeEpgUrls } from '@iptvnator/shared/m3u-utils';
- 
- export interface CachedProgram {
-     program: EpgProgram | null;
--    /** When it was asked: the answer is true of that minute. */
--    askedAtMs: number;
-+    timestamp: number;
-     /** Display offset the "now" verdict was computed with; a changed setting invalidates the entry. */
-     offsetMinutes: number;
- }
-@@ -16,25 +15,15 @@ export interface CachedProgram {
-  * and handed back to `set` with the answer.
-  */
- export interface EpgLookupStart {
--    readonly askedAtMs: number;
-     readonly offsetMinutes: number;
-     /** How many times the memory had been cleared by then. */
-     readonly clears: number;
- }
- 
--const MINUTE_MS = 60_000;
-+const CACHE_TTL_MS = 60000;
- 
- /**
-- * Programmes change on the minute, so an answer is worth the clock minute it
-- * was asked in (5-EMISSION-SUIVANTE-A-L-HEURE-F8). Kept for 60 s, the
-- * programme that had just ended was served for up to one minute more.
-- */
--function isSameMinute(askedAtMs: number, nowMs: number): boolean {
--    return Math.floor(askedAtMs / MINUTE_MS) === Math.floor(nowMs / MINUTE_MS);
--}
--
--/**
-- * The one-minute "currently airing" memory behind every lookup in `EpgService`,
-+ * The 60 s "currently airing" memory behind every lookup in `EpgService`,
-  * plus the in-flight requests sharing one answer.
-  *
-  * Owning it here keeps one rule in one place: an entry answers "what is on
-@@ -101,7 +90,7 @@ export class EpgProgramCache {
-         }
- 
-         if (
--            !isSameMinute(cached.askedAtMs, Date.now()) ||
-+            Date.now() - cached.timestamp >= CACHE_TTL_MS ||
-             cached.offsetMinutes !== this.offsetMinutes()
-         ) {
-             this.programs.delete(cacheKey);
-@@ -113,11 +102,7 @@ export class EpgProgramCache {
- 
-     /** Call it before the request leaves, never when its answer lands. */
-     startLookup(): EpgLookupStart {
--        return {
--            askedAtMs: Date.now(),
--            offsetMinutes: this.offsetMinutes(),
--            clears: this.clears,
--        };
-+        return { offsetMinutes: this.offsetMinutes(), clears: this.clears };
-     }
- 
-     /**
-@@ -128,7 +113,8 @@ export class EpgProgramCache {
-     set(
-         cacheKey: string,
-         program: EpgProgram | null,
--        start: EpgLookupStart
-+        start: EpgLookupStart,
-+        timestamp = Date.now()
-     ): void {
-         if (start.clears !== this.clears) {
-             return;
-@@ -136,7 +122,7 @@ export class EpgProgramCache {
- 
-         this.programs.set(cacheKey, {
-             program,
--            askedAtMs: start.askedAtMs,
-+            timestamp,
-             offsetMinutes: start.offsetMinutes,
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 3bef949f..a8510348 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -103,7 +103,6 @@ import {
+     WebPlayerViewComponent,
+ } from '@iptvnator/ui/playback';
+ import { LiveEpgPanelSummary } from '@iptvnator/ui/shared-portals';
+-import { onWallClock } from '@iptvnator/shared/epg';
+ import {
+     channelNameWithoutFrames,
+     EpgItem,
+@@ -790,9 +789,11 @@ export class LiveStreamLayoutComponent
+             }
          });
-     }
-@@ -144,7 +130,7 @@ export class EpgProgramCache {
-     /** Unexpired entry without the scope/offset checks `get` applies. */
-     getFresh(cacheKey: string, now: number): CachedProgram | undefined {
-         const cached = this.programs.get(cacheKey);
--        return cached && isSameMinute(cached.askedAtMs, now)
-+        return cached && now - cached.timestamp < CACHE_TTL_MS
-             ? cached
-             : undefined;
-     }
-diff --git a/libs/epg/data-access/src/lib/epg-scoped-batch.lookup.ts b/libs/epg/data-access/src/lib/epg-scoped-batch.lookup.ts
-index 1c50dd80..cf629afe 100644
---- a/libs/epg/data-access/src/lib/epg-scoped-batch.lookup.ts
-+++ b/libs/epg/data-access/src/lib/epg-scoped-batch.lookup.ts
-@@ -65,11 +65,13 @@ export class EpgScopedBatchLookup {
-             ).pipe(
-                 this.ctx.guard(),
-                 tap((fetchedMap) => {
-+                    const cacheTimestamp = Date.now();
-                     channelsToFetch.forEach((channelId) => {
-                         this.ctx.cache.set(
-                             this.ctx.cache.keyFor(channelId, sourceUrls),
-                             fetchedMap.get(channelId) ?? null,
--                            start
-+                            start,
-+                            cacheTimestamp
-                         );
-                     });
-                 }),
-diff --git a/libs/epg/data-access/src/lib/epg.service.spec.ts b/libs/epg/data-access/src/lib/epg.service.spec.ts
-index 7c9a6807..8d481e87 100644
---- a/libs/epg/data-access/src/lib/epg.service.spec.ts
-+++ b/libs/epg/data-access/src/lib/epg.service.spec.ts
-@@ -961,52 +961,6 @@ describe('EpgService', () => {
-         expect(epgBridge.getCurrentProgramsBatch).toHaveBeenCalledTimes(1);
-     });
- 
--    // 5-EMISSION-SUIVANTE-A-L-HEURE-F8: kept for 60 s, it hid what followed.
--    it.each([
--        ['one guide', { sourceUrls: ['https://playlist.example.com/a.xml'] }],
--        ['every guide', undefined],
--    ])(
--        'asks %s again as the clock minute turns, never within it',
--        async (_guide, options) => {
--            const at = (time: string) => Date.parse(`2026-05-23T${time}Z`);
--            const bulletin = (title: string) => ({
--                'guide-news': {
--                    channel: 'guide-news',
--                    start: '2026-05-23T10:00:00.000Z',
--                    stop: '2026-05-23T12:00:00.000Z',
--                    title,
--                },
--            });
--            const titleAt = async (time: string) => {
--                jest.setSystemTime(at(time));
--                const program = await firstValueFrom(
--                    currentProgramOf('guide-news', options)
--                );
--                return program?.title;
--            };
--            epgBridge.supportsProgramLookup = true;
--            epgBridge.supportsCurrentProgramBatch = true;
--            epgBridge.getCurrentProgramsBatch = jest
--                .fn()
--                .mockResolvedValueOnce(bulletin('First'))
--                .mockImplementationOnce(async () => {
--                    // Asked in one minute, answered in the next.
--                    jest.setSystemTime(at('11:01:00.010'));
--                    return bulletin('Second');
--                })
--                .mockResolvedValueOnce(bulletin('Third'));
--            jest.useFakeTimers();
--            try {
--                expect(await titleAt('10:59:00.040')).toBe('First');
--                expect(await titleAt('10:59:59.900')).toBe('First');
--                expect(await titleAt('11:00:00.000')).toBe('Second');
--                expect(await titleAt('11:01:00.020')).toBe('Third');
--            } finally {
--                jest.useRealTimers();
--            }
--        }
--    );
--
-     it('clears cached null current programs after a successful EPG import', async () => {
-         epgBridge.supportsImport = true;
-         epgBridge.supportsProgramLookup = true;
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.channels-for-list.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.channels-for-list.spec.ts
-index 5b34ace5..14b53f21 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.channels-for-list.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.channels-for-list.spec.ts
-@@ -2,10 +2,7 @@ import { signal } from '@angular/core';
- import { ComponentFixture, TestBed } from '@angular/core/testing';
- import { MatSnackBar } from '@angular/material/snack-bar';
- import { TranslateModule } from '@ngx-translate/core';
--import {
--    collectionEpgKey,
--    UnifiedCollectionItem,
--} from '@iptvnator/portal/shared/util';
-+import { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
- import {
-     StreamResolverService,
-     UnifiedRecentDataService,
-@@ -16,23 +13,15 @@ import {
- } from '@iptvnator/services';
- import { VideoPlayer } from '@iptvnator/shared/interfaces';
- import { UnifiedLiveTabComponent } from './unified-live-tab.component';
--import { buildLiveItem, buildProgram } from './unified-live-tab.spec-data';
- 
- /**
-- * Focused spec for the `channelsForList` row mapping and for what each row
-- * says is on now — kept separate from the main layout spec, which sits at the
-- * max-lines test budget.
-+ * Focused spec for the `channelsForList` row mapping — kept separate from
-+ * the main layout spec, which sits at the max-lines test budget.
-  */
- describe('UnifiedLiveTabComponent channelsForList', () => {
-     let fixture: ComponentFixture<UnifiedLiveTabComponent>;
--    const epgOffsetMinutes = signal(0);
--    const loadEpgForItems = jest.fn();
--    const runtime = { supportsEpg: false, supportsProviderEpg: false };
- 
-     beforeEach(async () => {
--        epgOffsetMinutes.set(0);
--        loadEpgForItems.mockReset().mockResolvedValue(new Map());
--        runtime.supportsProviderEpg = false;
-         await TestBed.configureTestingModule({
-             imports: [TranslateModule.forRoot(), UnifiedLiveTabComponent],
-             providers: [
-@@ -40,21 +29,26 @@ describe('UnifiedLiveTabComponent channelsForList', () => {
-                     provide: StreamResolverService,
-                     useValue: {
-                         resolveLiveDetail: jest.fn(),
--                        loadEpgForItems,
-+                        loadEpgForItems: jest
-+                            .fn()
-+                            .mockResolvedValue(new Map()),
-                     },
-                 },
-                 {
-                     provide: UnifiedRecentDataService,
-                     useValue: { recordLivePlayback: jest.fn() },
-                 },
--                { provide: RuntimeCapabilitiesService, useValue: runtime },
-+                {
-+                    provide: RuntimeCapabilitiesService,
-+                    useValue: { supportsEpg: false },
-+                },
-                 {
-                     provide: SettingsStore,
-                     useValue: {
-                         player: signal(VideoPlayer.Html5Player),
-                         stripCountryPrefix: signal(false),
-                         resolvedEpgViewMode: signal('timeline'),
--                        resolvedEpgOffsetMinutes: epgOffsetMinutes,
-+                        resolvedEpgOffsetMinutes: signal(0),
-                     },
-                 },
-                 { provide: MatSnackBar, useValue: { open: jest.fn() } },
-@@ -150,41 +144,4 @@ describe('UnifiedLiveTabComponent channelsForList', () => {
-             component.fullscreenPanelChannels().map((row) => row.uid)
-         ).toEqual([video.uid, radio.uid]);
-     });
--
--    // 5-FAVORIS-EMISSION-FINIE-RESTE-F8: it stayed until the page was left.
--    it('shows what follows on a row as its programme ends', async () => {
--        const ending = buildProgram('Ending');
--        const following = {
--            ...buildProgram('Following'),
--            start: ending.stop,
--            stop: '2026-03-26T13:00:00.000Z',
--        };
--        const item = buildLiveItem('xtream');
--        const key = collectionEpgKey(item) as string;
--        loadEpgForItems
--            .mockResolvedValueOnce(new Map([[key, ending]]))
--            .mockResolvedValueOnce(new Map([[key, following]]));
--        runtime.supportsProviderEpg = true;
--        // Shown an hour later: it ends an hour after the time the guide says.
--        epgOffsetMinutes.set(60);
--        jest.useFakeTimers({
--            now: Date.parse(ending.stop) + 60 * 60_000 - 42_000,
--        });
--        try {
--            fixture.destroy();
--            fixture = TestBed.createComponent(UnifiedLiveTabComponent);
--            fixture.componentRef.setInput('items', [item]);
--            fixture.componentRef.setInput('mode', 'favorites');
--            const titleAfter = async (ms: number) => {
--                fixture.detectChanges();
--                await jest.advanceTimersByTimeAsync(ms);
--                return fixture.componentInstance.epgMap().get(key)?.title;
--            };
--
--            expect(await titleAfter(41_000)).toBe('Ending');
--            expect(await titleAfter(1_000)).toBe('Following');
--        } finally {
--            jest.useRealTimers();
--        }
--    });
- });
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.spec.ts
-index a69c1714..abe2667a 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.spec.ts
-@@ -29,7 +29,10 @@ import { ResizableDirective } from '@iptvnator/ui/components';
- import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
- import { PlaybackHistoryGate } from '@iptvnator/playback/data-access';
- import { EpgItem, EpgProgram, VideoPlayer } from '@iptvnator/shared/interfaces';
--import { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
-+import {
-+    collectionEpgKey,
-+    UnifiedCollectionItem,
-+} from '@iptvnator/portal/shared/util';
- import {
-     StreamResolverService,
-     UnifiedRecentDataService,
-@@ -219,6 +222,46 @@ describe('UnifiedLiveTabComponent', () => {
-         expect(timeline.archivePlaybackAvailable()).toBe(false);
-     });
- 
-+    // 5-FAVORIS-EMISSION-FINIE-RESTE-F8: it stayed until the page was left.
-+    it('shows what follows on a row as its programme ends', async () => {
-+        const ending = buildProgram('Ending');
-+        const following: EpgProgram = {
-+            ...buildProgram('Following'),
-+            start: ending.stop,
-+            stop: '2026-03-26T13:00:00.000Z',
-+        };
-+        // Shown an hour later: it ends an hour after the time the guide says.
-+        epgOffsetMinutes.set(60);
-+        jest.useFakeTimers({
-+            now: Date.parse(ending.stop) + 60 * 60_000 - 42_000,
-+        });
-+        try {
-+            const item = buildLiveItem('xtream');
-+            const key = collectionEpgKey(item) as string;
-+            streamResolver.loadEpgForItems
-+                .mockResolvedValueOnce(new Map([[key, ending]]))
-+                .mockResolvedValueOnce(new Map([[key, following]]));
-+            fixture.destroy();
-+            fixture = TestBed.createComponent(UnifiedLiveTabComponent);
-+            fixture.componentRef.setInput('items', [item]);
-+            fixture.componentRef.setInput('mode', 'favorites');
-+            const titleAfter = async (ms: number) => {
-+                fixture.detectChanges();
-+                await jest.advanceTimersByTimeAsync(ms);
-+                fixture.detectChanges();
-+                const list = fixture.debugElement.query(
-+                    By.directive(StubGlobalFavoritesListComponent)
-+                ).componentInstance as StubGlobalFavoritesListComponent;
-+                return list.epgMap().get(key)?.title;
-+            };
+         effect((onCleanup) => {
+-            onCleanup(
+-                onWallClock(30_000, () => this.currentTimeMs.set(Date.now()))
+-            );
++            const intervalId = window.setInterval(() => {
++                this.currentTimeMs.set(Date.now());
++            }, 30_000);
 +
-+            expect(await titleAfter(41_000)).toBe('Ending');
-+            expect(await titleAfter(1_000)).toBe('Following');
-+        } finally {
-+            jest.useRealTimers();
-+        }
-+    });
-+
-     it('asks only portals for EPG and hides the M3U EPG panel in browser/PWA playback', async () => {
-         fixture.destroy();
-         window.electron = undefined as unknown as typeof window.electron;
-@@ -305,8 +348,6 @@ describe('UnifiedLiveTabComponent', () => {
++            onCleanup(() => clearInterval(intervalId));
+         });
+         // 3R-LIVE-RECLIC-RECHARGE-GUIDE-F2: the guide of the channel playing
+         // follows its sources — an XMLTV added or removed in the settings
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts
+index 3c9ab268..92df040a 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts
+@@ -4,7 +4,6 @@ import {
+     XtreamCredentials,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { createLogger } from '@iptvnator/portal/shared/util';
+-import { onWallClock } from '@iptvnator/shared/epg';
  
-         expect(list.mode()).toBe('recent');
-         expect(list.favoriteUids()).toBe(favoriteUids);
--        fixture.detectChanges();
--        expect(list.epgMap()).toBe(component.epgMap());
+ /** How often the rows on screen re-check the programme they are showing. */
+ export const EPG_REFRESH_INTERVAL_MS = 60_000;
+@@ -76,20 +75,23 @@ export class EpgRefreshCoordinator {
+     private readonly epgQueueService = inject(EpgQueueService);
+     private readonly logger = createLogger('EpgRefreshCoordinator');
+     private readonly participants = new Set<EpgRefreshParticipant>();
+-    private stopClock?: () => void;
++    private intervalId?: number;
  
-         list.favoriteToggled.emit(list.channels()[0]);
- 
-diff --git a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
-index 480fccc3..d7ebb496 100644
---- a/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
-+++ b/libs/ui/playback/src/lib/web-video-support/web-video-film-subtitles.ts
-@@ -15,7 +15,6 @@ import {
-     filmSubtitleLabel,
-     filmSubtitleLanguage,
- } from './web-video-film-subtitle-label';
--import { isUsableLine, lineKey } from './web-video-film-subtitle-lines';
- import * as filmTracks from './web-video-film-subtitle-tracks';
- import { addPictureCue, endPictureLine } from './web-video-subtitle-pictures';
- 
-@@ -546,3 +545,27 @@ export class WebVideoFilmSubtitles {
-         return elementLocale(this.config.video);
-     }
- }
-+
-+/** One line, however often it is sent; a picture keeps its number. */
-+function lineKey(line: AudioRelaySubtitleCue): string {
-+    if (line.picture) return `${line.track}|#${line.picture.id}`;
-+    return [
-+        line.track,
-+        Math.round(line.startSeconds * 1000),
-+        Math.round(line.endSeconds * 1000),
-+        line.text,
-+    ].join('|');
-+}
-+
-+function isUsableLine(
-+    line: AudioRelaySubtitleCue | null | undefined
-+): line is AudioRelaySubtitleCue {
-+    return (
-+        !!line &&
-+        Number.isInteger(line.track) &&
-+        Number.isFinite(line.startSeconds) &&
-+        Number.isFinite(line.endSeconds) &&
-+        line.endSeconds > line.startSeconds &&
-+        typeof line.text === 'string'
-+    );
-+}
-diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
-index 557456c8..f050ad1c 100644
---- a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
-+++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
-@@ -332,21 +332,6 @@ describe('DashboardPortalLiveEpgService', () => {
-         service.sync([entry(1)]);
-         await step();
-         expect(loadEpgForItems).toHaveBeenCalledTimes(2);
--
--        // Read 10 s before its end: asked again as it ends, floor or not
--        // (5-EMISSION-SUIVANTE-A-L-HEURE-F8).
--        service.sync([entry(2)]);
--        await step();
--        const endMs = Date.now() + 10_000;
--        await settle(
--            'xtream::p::2',
--            program('Nearly over', new Date(endMs).toISOString())
+-    /** Joins the shared tick, on the minute of the clock. Call the returned function on teardown. */
++    /** Joins the shared tick. Call the returned function on teardown. */
+     register(participant: EpgRefreshParticipant): () => void {
+         this.participants.add(participant);
+-        this.stopClock ??= onWallClock(EPG_REFRESH_INTERVAL_MS, () =>
+-            this.tick()
 -        );
--        await step();
--        jest.setSystemTime(endMs);
--        service.sync([entry(2)]);
--        await step();
--        expect(loadEpgForItems).toHaveBeenCalledTimes(4);
++        if (this.intervalId === undefined) {
++            this.intervalId = window.setInterval(
++                () => this.tick(),
++                EPG_REFRESH_INTERVAL_MS
++            );
++        }
+ 
+         return () => {
+             this.participants.delete(participant);
+-            if (this.participants.size === 0) {
+-                this.stopClock?.();
+-                this.stopClock = undefined;
++            if (this.participants.size === 0 && this.intervalId !== undefined) {
++                clearInterval(this.intervalId);
++                this.intervalId = undefined;
+             }
+         };
+     }
+diff --git a/libs/shared/epg/src/timeline.spec.ts b/libs/shared/epg/src/timeline.spec.ts
+index 71812392..2b5d01aa 100644
+--- a/libs/shared/epg/src/timeline.spec.ts
++++ b/libs/shared/epg/src/timeline.spec.ts
+@@ -36,13 +36,9 @@ describe('onWallClock (5-EMISSION-SUIVANTE-A-L-HEURE-F8)', () => {
+         'libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts',
+         'libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.ts',
+         'libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.ts',
+-        'libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts',
+-        'libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts',
+         'libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts',
+         'libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts',
+         'libs/ui/epg/src/lib/epg-guide/epg-guide-view-state.ts',
+-        'libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts',
+-        'libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts',
+         'libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg-clock.ts',
+     ])('is the clock of what is on now in %s', (file) => {
+         const source = readFileSync(join(process.cwd(), file), 'utf8');
+diff --git a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
+index 72663d3f..41770068 100644
+--- a/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
++++ b/libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts
+@@ -1,5 +1,4 @@
+ import { effect, untracked, WritableSignal } from '@angular/core';
+-import { onWallClock } from '@iptvnator/shared/epg';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { epgListen } from '../epg-listen';
+ import { EpgListScrollController } from './epg-list-scroll.controller';
+@@ -26,12 +25,15 @@ export interface EpgListViewEffectsContext {
+ export function registerEpgListViewEffects(
+     ctx: EpgListViewEffectsContext
+ ): void {
+-    // 30s tick, on the half minute of the clock, reclassifies past/now/future
+-    // and refreshes progress. The list is a controlled component
+-    // (activeProgram/isLivePlayback come from the host), so the tick never
+-    // clobbers active archive playback.
++    // 30s tick reclassifies past/now/future and refreshes progress. The list
++    // is a controlled component (activeProgram/isLivePlayback come from the
++    // host), so the tick never clobbers active archive playback.
+     effect((onCleanup) => {
+-        onCleanup(onWallClock(30_000, () => ctx.nowMs.set(Date.now())));
++        const intervalId = window.setInterval(
++            () => ctx.nowMs.set(Date.now()),
++            30_000
++        );
++        onCleanup(() => clearInterval(intervalId));
      });
  
-     it('expires an answer with no programme sooner than one with a programme', async () => {
-diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
-index 68fd3a95..4d7bd67a 100644
---- a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
-+++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
-@@ -25,9 +25,8 @@ interface CachedProgram {
- /**
-  * Same numbers `EpgQueueService` uses against real Xtream panels: two
-  * requests in flight, 200 ms between starts. A programme is trusted for a
-- * minute; a programme that ended since is asked again at once, and one that
-- * had ended when it was read (a portal returning the stale row) never more
-- * often than every 30 s.
-+ * minute; a programme that ended is asked again, but never more often than
-+ * every 30 s in case the portal keeps returning the stale row.
-  *
-  * An answer with no programme expires sooner (`emptyTtlMs`) because the
-  * collection resolver reports a failed portal and a channel with no guide
-@@ -149,14 +148,11 @@ export class DashboardPortalLiveEpgService implements OnDestroy {
-             return true;
-         }
-         const stopMs = dashboardPortalLiveEpgProgramStopMs(cached.program);
--        const clockMs = (atMs: number) =>
--            epgProviderClockMs(atMs, this.stateOffsetMinutes);
-         return (
-             stopMs !== null &&
--            clockMs(now) >= stopMs &&
--            (clockMs(cached.fetchedAt) < stopMs ||
--                now - cached.fetchedAt >=
--                    DASHBOARD_PORTAL_LIVE_EPG_TIMING.endedRefetchFloorMs)
-+            epgProviderClockMs(now, this.stateOffsetMinutes) >= stopMs &&
-+            now - cached.fetchedAt >=
-+                DASHBOARD_PORTAL_LIVE_EPG_TIMING.endedRefetchFloorMs
-         );
-     }
+     // Auto-focus the on-air row when a channel's EPG (re)loads or the list
+diff --git a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
+index 8be32e20..8a86d436 100644
+--- a/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
++++ b/libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts
+@@ -21,7 +21,6 @@ import { MatIcon } from '@angular/material/icon';
+ import { MatTooltip } from '@angular/material/tooltip';
+ import { normalizeDateLocale } from '@iptvnator/pipes';
+ import { injectTranslationTick } from '@iptvnator/services';
+-import { onWallClock } from '@iptvnator/shared/epg';
+ import { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import {
+@@ -305,7 +304,11 @@ export class EpgTimelineComponent {
  
+     constructor() {
+         effect((onCleanup) => {
+-            onCleanup(onWallClock(30_000, () => this.nowMs.set(Date.now())));
++            const intervalId = window.setInterval(
++                () => this.nowMs.set(Date.now()),
++                30_000
++            );
++            onCleanup(() => clearInterval(intervalId));
+         });
+ 
+         // Auto-focus the current programme whenever a channel's EPG (re)loads

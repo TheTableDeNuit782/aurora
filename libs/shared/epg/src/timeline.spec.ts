@@ -36,9 +36,13 @@ describe('onWallClock (5-EMISSION-SUIVANTE-A-L-HEURE-F8)', () => {
         'libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts',
         'libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.ts',
         'libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-tab.component.ts',
+        'libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts',
+        'libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts',
         'libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts',
         'libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts',
         'libs/ui/epg/src/lib/epg-guide/epg-guide-view-state.ts',
+        'libs/ui/epg/src/lib/epg-list-view/epg-list-view.effects.ts',
+        'libs/ui/epg/src/lib/epg-timeline/epg-timeline.component.ts',
         'libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg-clock.ts',
     ])('is the clock of what is on now in %s', (file) => {
         const source = readFileSync(join(process.cwd(), file), 'utf8');
