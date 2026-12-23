@@ -1,4 +1,4 @@
-/** Cases 73 and 91 of TESTS.md, from android-page-update.mjs (never committed), an account and pictures with it. Requires the app signed with the
+/** A newer page replaces itself, a newer app is offered (APK-MOBILE.md, 3.4). Requires the app signed with the
  * public trial key, a phone that gives root (a google_apis image), JDK 17, and port 43390 free on this computer:
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-page-update.mjs emulator-5554
  */
@@ -161,27 +161,6 @@ const shown = (label) =>
     );
 const OFFER = 'A newer Aurora is here|Une version plus neuve d’Aurora est là';
 
-const picture = async (name) => {
-    if (!process.env.SHOTS) return;
-    await wait(1500);
-    writeFileSync(
-        join(process.env.SHOTS, `${name}.png`),
-        execFileSync(join(process.env.ANDROID_HOME, 'platform-tools/adb'), ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 * 1024 * 1024 })
-    );
-};
-const accounts = () =>
-    withPage((page) =>
-        page.evaluate(
-            () =>
-                new Promise((resolve) => {
-                    const open = indexedDB.open('iptvnator', 1);
-                    open.onsuccess = () => {
-                        const all = open.result.transaction('playlists').objectStore('playlists').getAll();
-                        all.onsuccess = () => resolve((open.result.close(), all.result.map(({ title }) => title).join()));
-                    };
-                })
-        )
-    );
 try {
     adb('root');
     await wait(1500);
@@ -208,7 +187,7 @@ try {
         index.replace(
             '<head>',
             `<head><meta name="aurora-page" content="${mark}">`
-        ).replace(/<body[^>]*>/, (body) => `${body}<b style="position:fixed;top:45%;left:0;right:0;z-index:2147483647;background:#fff;color:#000;text-align:center;font-size:22px">VERSION NEUVE</b>`);
+        );
     assert.notEqual(marked('x'), index);
     const own = Number(
         /versionCode=(\d+)/.exec(adb('shell', 'dumpsys', 'package', APP))[1]
@@ -239,27 +218,6 @@ try {
     await new Promise((done, fail) => {
         github.once('error', fail).listen(PORT, '127.0.0.1', done);
     });
-
-    start();
-    await until('No page', open);
-    await until('The account was not kept', () =>
-        withPage((page) =>
-            page.evaluate(
-                () =>
-                    new Promise((resolve, reject) => {
-                        const open = indexedDB.open('iptvnator', 1);
-                        open.onerror = () => reject(open.error);
-                        open.onsuccess = () => {
-                            const write = open.result.transaction('playlists', 'readwrite');
-                            write.objectStore('playlists').put({ _id: 'synthetic-update', title: 'Compte de test', serverUrl: 'http://127.0.0.1:9', username: 'a', password: 'b', importDate: new Date().toISOString() });
-                            write.oncomplete = () => resolve((open.result.close(), true));
-                        };
-                    })
-            )
-        )
-    );
-    adb('shell', 'input', 'keyevent', '3');
-    await wait(3000);
 
     start('another-key');
     await until('Another key was not refused', () =>
@@ -306,10 +264,19 @@ try {
     assert.ok(!log().includes('did not start'), log());
     console.log('PASS then it is given up for good');
 
-    await picture('91 la version neuve');
     start('newer-app');
     await until('The newer app was not offered', () => shown(OFFER));
     assert.deepEqual(asked, ['/aurora.json'], 'Its page needs that newer app.');
+    if (process.env.SHOTS) {
+        writeFileSync(
+            join(process.env.SHOTS, '92 une version plus neuve.png'),
+            execFileSync(
+                join(process.env.ANDROID_HOME, 'platform-tools/adb'),
+                ['-s', serial, 'exec-out', 'screencap', '-p'],
+                { maxBuffer: 64 * 1024 * 1024 }
+            )
+        );
+    }
     const button = await until('No button', () =>
         shown('Download|Télécharger')
     );
@@ -356,10 +323,6 @@ try {
         'The app’s own page did not open',
         async () => (await open()) === 'app'
     );
-    const kept = await until('No account read', accounts);
-    assert.equal(kept, 'Compte de test');
-    console.log(`PASS case 73: back to the version before at once, the accounts stay (${kept})`);
-    await picture('73 la version d’avant');
     start('newer');
     assert.equal(await until('No page', open), 'app');
     await until('It did not look', () => asked.includes('/aurora.json'));

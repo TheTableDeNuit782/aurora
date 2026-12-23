@@ -1,0 +1,294 @@
+diff --git a/apps/web-e2e/src/inline-player-image-fit.e2e.ts b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
+index aae1afa8..d0bda92f 100644
+--- a/apps/web-e2e/src/inline-player-image-fit.e2e.ts
++++ b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
+@@ -217,10 +217,30 @@ async function lightAt(
+     );
+ }
+ 
++/** The PC has an RTX card, as Chromium names it (idea 1). */
++async function withRtxCard(page: Page): Promise<void> {
++    await page.addInitScript(() => {
++        const card = {
++            getExtension: (name: string) =>
++                name === 'WEBGL_debug_renderer_info'
++                    ? { UNMASKED_RENDERER_WEBGL: 0x9246 }
++                    : null,
++            getParameter: () =>
++                'ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti (0x00002803) Direct3D11 vs_5_0 ps_5_0, D3D11)',
++        };
++        const real = HTMLCanvasElement.prototype.getContext;
++        Object.assign(HTMLCanvasElement.prototype, {
++            getContext(this: HTMLCanvasElement, ...asked: [string]) {
++                return asked[0] === 'webgl' ? card : real.apply(this, asked);
++            },
++        });
++    });
++}
++
+ /**
+- * What keeps Chromium from handing the picture to the graphics card as it
+- * is: an effect on the video or around it, or a blur of what lies behind laid
+- * over it. The film then costs more to draw, and nothing says so (Chromium's
++ * Idea 1: the graphics card sharpens a film only when Chromium hands it the
++ * picture as it is. An effect on the video or around it, or a blur of what
++ * lies behind laid over it, takes that away without a word (Chromium's
+  * `dc_layer_overlay.cc`; Electron's issue 40054).
+  */
+ function effectsOnThePicture(video: Locator): Promise<string[]> {
+@@ -270,6 +290,7 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+         test.setTimeout(90_000);
+         const identity = createPwaMockIdentity(testInfo.parallelIndex);
+         await resetPwaMockServers(request, identity);
++        await withRtxCard(page);
+         await page.goto('/');
+         await interceptXtreamRequests(page);
+         await rewriteSeriesEpisodesToMp4(page);
+@@ -341,7 +362,7 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+         await stage.screenshot({
+             path: testInfo.outputPath('wide-with-rail.png'),
+         });
+-        // read once: an effect there for a moment is already one too many.
++        // read once: an effect there for a moment already stops the card.
+         expect(await effectsOnThePicture(video)).toEqual([]);
+ 
+         // 2. Wide, but too narrow for the rail: the picture fills the
+@@ -421,7 +442,18 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
+                 return box ? box.width / box.height : 0;
+             })
+             .toBeCloseTo(4 / 3, 2);
+-        // The wheel open changes nothing to that; read once, as above.
++        // Idea 1: the wheel says how the RTX card sharpens the film, and
++        // nothing here, the wheel open, keeps the card from doing it.
++        const card = page
++            .getByTestId('player-settings-rtx')
++            .getByRole('button', { name: 'Picture improved by your card' });
++        await expect(card).toHaveAttribute('aria-expanded', 'false');
++        await card.click();
++        await expect(
++            page.getByText('In the NVIDIA app, open System')
++        ).toBeInViewport({ ratio: 1 });
++        await page.screenshot({ path: testInfo.outputPath('rtx-card.png') });
++        // read once: an effect there for a moment already stops the card.
+         expect(await effectsOnThePicture(video)).toEqual([]);
+         await page.getByTestId('player-settings-close').click();
+         await format.click();
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index d4e417fd..e0602c16 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -825,6 +825,8 @@
+             "ASPECT_FILLED": "Filled",
+             "ASPECT_ENLARGED": "Enlarged",
+             "ASPECT_STRETCHED": "Stretched",
++            "RTX_VIDEO": "Picture improved by your card",
++            "RTX_VIDEO_NOTE": "Your RTX card can make 720p and 1080p films sharper. In the NVIDIA app, open System, then Video, and turn on “Super Resolution”; “Show status indicator on video” shows you when it is at work.",
+             "ENTER_PICTURE_IN_PICTURE": "Enter picture-in-picture",
+             "EXIT_PICTURE_IN_PICTURE": "Exit picture-in-picture",
+             "ENTER_FULLSCREEN": "Enter fullscreen",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 959f57c3..99694398 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -825,6 +825,8 @@
+             "ASPECT_FILLED": "Remplie",
+             "ASPECT_ENLARGED": "Agrandie",
+             "ASPECT_STRETCHED": "Étirée",
++            "RTX_VIDEO": "Image améliorée par ta carte",
++            "RTX_VIDEO_NOTE": "Ta carte RTX peut rendre plus nets les films en 720 et en 1080. Dans l'app NVIDIA, ouvre Système, puis Vidéo, et allume « Super Resolution » ; « Afficher l'indicateur d'état sur la vidéo » te montre quand elle agit.",
+             "ENTER_PICTURE_IN_PICTURE": "Activer le mode image dans l’image",
+             "EXIT_PICTURE_IN_PICTURE": "Quitter le mode image dans l’image",
+             "ENTER_FULLSCREEN": "Passer en plein écran",
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
+index 01fb8efa..ef4c370a 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.settings-panel.spec.ts
+@@ -151,6 +151,8 @@ describe('PlayerControlsComponent settings panel', () => {
+                     AUDIO_TRACKS: 'Audio tracks',
+                     ASPECT_RATIO: 'Aspect ratio',
+                     ASPECT_DEFAULT: 'Default',
++                    RTX_VIDEO: 'Picture improved by your card',
++                    RTX_VIDEO_NOTE: 'In the NVIDIA app, open System',
+                     ENTER_PICTURE_IN_PICTURE: 'Enter picture-in-picture',
+                     ENTER_FULLSCREEN: 'Enter fullscreen',
+                 },
+@@ -344,6 +346,99 @@ describe('PlayerControlsComponent settings panel', () => {
+                 query('[data-test-id="player-controls-settings-panel"]')
+             ).toBeNull();
+         });
++
++        // Idea 1: an RTX card can sharpen the film, once turned on in
++        // NVIDIA's app; the panel says how.
++        describe('and the graphics card of the PC', () => {
++            const WINDOWS = 'Windows NT 10.0; Win64; x64';
++            const RTX = 'NVIDIA GeForce RTX 4060 Ti (0x00002803)';
++            const line = () =>
++                query('[data-test-id="player-settings-rtx"] button');
++            const note = () => query('[data-test-id="player-settings-rtx"] p');
++            let waiting: (() => void)[];
++            let loseContext: jest.Mock;
++
++            const withCard = (card: string, system: string) => {
++                jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
++                    `Mozilla/5.0 (${system}) Chrome/150.0.0.0`
++                );
++                return jest
++                    .spyOn(HTMLCanvasElement.prototype, 'getContext')
++                    .mockReturnValue({
++                        getExtension: (name: string) =>
++                            name === 'WEBGL_lose_context'
++                                ? { loseContext }
++                                : { UNMASKED_RENDERER_WEBGL: 0x9246 },
++                        getParameter: (name: number) =>
++                            name === 0x9246
++                                ? `ANGLE (NVIDIA, ${card} Direct3D11, D3D11)`
++                                : 'WebKit WebGL',
++                    } as unknown as RenderingContext);
++            };
++            const openPanel = () => {
++                component.settings.open();
++                fixture.detectChanges();
++            };
++            const idle = () => {
++                waiting.splice(0).forEach((read) => read());
++                fixture.detectChanges();
++            };
++
++            beforeEach(() => {
++                waiting = [];
++                loseContext = jest.fn();
++                Object.assign(globalThis, {
++                    requestIdleCallback: (read: () => void) =>
++                        waiting.push(read),
++                });
++            });
++
++            afterEach(() => {
++                Reflect.deleteProperty(globalThis, 'requestIdleCallback');
++                jest.restoreAllMocks();
++            });
++
++            it('says how an RTX card sharpens the film, folded; the card is read once, never at the click', () => {
++                const read = withCard(RTX, WINDOWS);
++                openPanel();
++                expect(read).not.toHaveBeenCalled();
++                expect(line()).toBeNull();
++
++                idle();
++                expect(line()?.textContent).toContain(
++                    'Picture improved by your card'
++                );
++                expect(line()?.getAttribute('aria-expanded')).toBe('false');
++                expect(note()).toBeNull();
++                expect(loseContext).toHaveBeenCalledTimes(1);
++
++                line()?.click();
++                fixture.detectChanges();
++                expect(line()?.getAttribute('aria-expanded')).toBe('true');
++                expect(note()?.textContent).toContain('In the NVIDIA app');
++                line()?.click();
++                fixture.detectChanges();
++                expect(note()).toBeNull();
++
++                component.settings.close();
++                fixture.detectChanges();
++                openPanel();
++                expect(line()).not.toBeNull();
++                expect(waiting).toHaveLength(0);
++                expect(read).toHaveBeenCalledTimes(1);
++            });
++
++            it.each([
++                ['another NVIDIA card', 'NVIDIA GeForce GTX 1660', WINDOWS],
++                ['another make', 'AMD Radeon RX 7600', WINDOWS],
++                ['another system than Windows', RTX, 'X11; Linux x86_64'],
++            ])('says nothing with %s', (_, card, system) => {
++                withCard(card, system);
++                openPanel();
++                idle();
++                expect(line()).toBeNull();
++            });
++        });
+     });
+ 
+     describe('wide dock without room for extras', () => {
+diff --git a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
+index 317ea488..4eb390d4 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
++++ b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.html
+@@ -639,4 +639,29 @@
+             </div>
+         </section>
+     }
++
++    <!-- Idea 1: folded, since nothing tells whether it is on already. -->
++    @if (rtxCard()) {
++        <section
++            class="player-settings__group"
++            data-test-id="player-settings-rtx"
++        >
++            <button
++                type="button"
++                class="player-settings__option"
++                [attr.aria-expanded]="rtxNoteOpen()"
++                (click)="rtxNoteOpen.set(!rtxNoteOpen())"
++            >
++                <span>{{ 'EMBEDDED_MPV.PLAYER.RTX_VIDEO' | translate }}</span>
++                <mat-icon
++                    [svgIcon]="rtxNoteOpen() ? 'expand_less' : 'expand_more'"
++                />
++            </button>
++            @if (rtxNoteOpen()) {
++                <p #rtxNote class="player-settings__note">
++                    {{ 'EMBEDDED_MPV.PLAYER.RTX_VIDEO_NOTE' | translate }}
++                </p>
++            }
++        </section>
++    }
+ </div>
+diff --git a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
+index bf359c93..e771cb74 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-settings-panel.component.ts
+@@ -9,6 +9,8 @@ import {
+     inject,
+     input,
+     output,
++    signal,
++    viewChild,
+ } from '@angular/core';
+ import { MatButtonModule } from '@angular/material/button';
+ import { MatIconModule } from '@angular/material/icon';
+@@ -21,6 +23,7 @@ import type { ControlsSubtitleSettings } from './controls-subtitle-settings';
+ import { HoldRepeatDirective } from './hold-repeat.directive';
+ import { pictureFormatLabelKey } from './picture-format';
+ import type { PlayerController, PlayerTrack } from './player-controls.model';
++import { RtxVideoCardService } from './rtx-video-card.service';
+ import {
+     SettingsRadioDirective,
+     SettingsRadioGroupDirective,
+@@ -100,6 +103,12 @@ export class PlayerSettingsPanelComponent implements OnDestroy {
+     readonly subtitleDelayLabel = subtitleDelayLabel;
+     readonly aspectLabelKey = pictureFormatLabelKey;
+ 
++    /** Idea 1: this PC's card can sharpen the film; how, once unfolded. */
++    private readonly videoCard = inject(RtxVideoCardService);
++    readonly rtxCard = this.videoCard.present;
++    readonly rtxNoteOpen = signal(false);
++    private readonly rtxNote = viewChild<ElementRef<HTMLElement>>('rtxNote');
++
+     /** The control that opened the panel, and whether the keyboard did. */
+     private readonly opener = document.activeElement;
+     private readonly openedByKeyboard =
+@@ -130,6 +139,11 @@ export class PlayerSettingsPanelComponent implements OnDestroy {
+             }
+             queueMicrotask(() => this.scrollGroupIntoView(group));
+         });
++        this.videoCard.look();
++        // The last line of the panel: what it unfolds would stay below.
++        effect(() =>
++            this.rtxNote()?.nativeElement.scrollIntoView?.({ block: 'nearest' })
++        );
+     }
+ 
+     onFocusOut(event: FocusEvent): void {
