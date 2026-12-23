@@ -82,10 +82,6 @@ import {
     stopSoundTracksReading,
 } from '../services/sound-tracks-reading.instance';
 import {
-    startMovedPictures,
-    stopMovedPictures,
-} from '../services/moved-pictures.instance';
-import {
     startSeriesBackdropFill,
     stopSeriesBackdropFill,
 } from '../services/series-backdrop-fill.instance';
@@ -184,9 +180,6 @@ export async function finishStartupAfterFirstLoad(): Promise<void> {
     // Once per account: the series list backdrops an older import lacks (C158 a).
     startSeriesBackdropFill();
 
-    // The logos and posters whose site moved (idea 55).
-    startMovedPictures();
-
     // 3R-FIREBASE: last, once the window and the base are up — the read-back
     // first (2 a), then each change sent; nothing at all without a sign-in.
     startFirebaseBackup();
@@ -203,7 +196,6 @@ export function shutdownDeferredServices(): void {
     stopSoundTracksReading();
     // Nor a series list.
     stopSeriesBackdropFill();
-    stopMovedPictures();
     // Nor the backup: its last send is over (beforeQuitDeferredServices), but
     // a window reopened during it starts a new engine, which the quit then
     // left listening and writing to the end. What waits stays on the disk.
