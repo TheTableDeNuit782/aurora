@@ -114,6 +114,10 @@ jest.mock('../services/sound-tracks-reading.instance', () => ({
     registerSoundTracksReading: jest.fn(),
     stopSoundTracksReading: jest.fn(),
 }));
+jest.mock('../services/moved-pictures.instance', () => ({
+    startMovedPictures: jest.fn(),
+    stopMovedPictures: jest.fn(),
+}));
 jest.mock('../services/series-backdrop-fill.instance', () => ({
     startSeriesBackdropFill: jest.fn(),
     stopSeriesBackdropFill: jest.fn(),
@@ -383,9 +387,10 @@ describe('deferred startup without automatic updates', () => {
         );
     });
 
-    it('starts the fill of the series list backdrops once the database is ready, and stops it before the worker at quit (C158 a)', async () => {
+    it('starts the fill of the series list backdrops (C158 a) and the search of the moved pictures (idea 55) once the database is ready, and stops them before the worker at quit', async () => {
         const deferred = require('./deferred-events');
         const fill = require('../services/series-backdrop-fill.instance');
+        const pictures = require('../services/moved-pictures.instance');
         const { initDatabase } = require('../database/connection');
         const {
             databaseWorkerClient,
@@ -398,6 +403,10 @@ describe('deferred startup without automatic updates', () => {
         expect(
             fill.startSeriesBackdropFill.mock.invocationCallOrder[0]
         ).toBeGreaterThan(initDatabase.mock.invocationCallOrder[0]);
+        expect(pictures.startMovedPictures).toHaveBeenCalledTimes(1);
+        expect(
+            pictures.startMovedPictures.mock.invocationCallOrder[0]
+        ).toBeGreaterThan(initDatabase.mock.invocationCallOrder[0]);
 
         fill.stopSeriesBackdropFill.mockClear();
         databaseWorkerClient.shutdown.mockClear();
@@ -405,6 +414,12 @@ describe('deferred startup without automatic updates', () => {
         expect(fill.stopSeriesBackdropFill).toHaveBeenCalledTimes(1);
         expect(
             fill.stopSeriesBackdropFill.mock.invocationCallOrder[0]
+        ).toBeLessThan(
+            databaseWorkerClient.shutdown.mock.invocationCallOrder[0]
+        );
+        expect(pictures.stopMovedPictures).toHaveBeenCalledTimes(1);
+        expect(
+            pictures.stopMovedPictures.mock.invocationCallOrder[0]
         ).toBeLessThan(
             databaseWorkerClient.shutdown.mock.invocationCallOrder[0]
         );
