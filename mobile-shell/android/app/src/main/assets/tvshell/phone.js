@@ -431,7 +431,6 @@
         // The headphones just went, or the phone rings: nothing goes on, now or after.
         else if (order === 'pause') {
             cut();
-            hold();
         } else if (order === 'media') press(args[0], args[1]);
         else if (order === 'smallWindow') onSmallWindow(args[0]);
         else if (order === 'calm') onCalm(args[0]);

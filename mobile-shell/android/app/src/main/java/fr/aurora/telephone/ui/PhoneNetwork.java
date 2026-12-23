@@ -98,7 +98,7 @@ final class PhoneNetwork extends PhonePart {
 
     private static boolean heavyWaits(Context context, NetworkCapabilities network) {
         if (network == null) return false;
-        return isAbroad(network) || isCounted(network);
+        return isAbroad(network) || isCounted(network) && new Prefs(context).wifiOnly();
     }
 
     @Override
