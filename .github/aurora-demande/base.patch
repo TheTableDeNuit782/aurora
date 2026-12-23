@@ -1,296 +1,287 @@
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.spec.ts
-index 3ecb7c21..d407febc 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.spec.ts
-@@ -5,7 +5,6 @@ import { MatTooltip } from '@angular/material/tooltip';
- import { TranslatePipe } from '@ngx-translate/core';
- import { MockComponent, MockPipe } from 'ng-mocks';
- import { SettingsStore } from '@iptvnator/services';
--import { PicturesKept } from '@iptvnator/ui/components';
- import { drawnIcon, iconDrawing } from '@iptvnator/ui/icons/testing';
- import {
-     formatGridRating,
-@@ -279,25 +278,6 @@ describe('GridListComponent', () => {
-         );
-     });
- 
--    // 5-GRILLES-IMAGES-GARDEES-RETOUR-F8: a picture nothing holds goes with
--    // the next garbage collection; back here, it came from the disk again.
--    it('keeps the posters it drew once the grid is gone, for its own screen', () => {
--        const url = 'https://posters.example/dark.jpg';
--        fixture.componentRef.setInput('type', 'series');
--        fixture.componentRef.setInput('items', [
--            { xtream_id: 1, title: 'Dark', poster_url: url },
--        ]);
--        fixture.detectChanges();
--        (fixture.nativeElement as HTMLElement)
--            .querySelector(`img[src="${url}"]`)
--            ?.dispatchEvent(new Event('load'));
--        const kept = TestBed.inject(PicturesKept);
--        fixture.destroy();
--
--        expect(kept.of('series').has(url)).toBe(true);
--        expect(kept.of('vod').size).toBe(0);
--    });
--
-     it('shows the catch-up badge on live cards with a playable archive', () => {
-         fixture.componentRef.setInput('items', [
-             {
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
-index 48ba550e..5ff296c5 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
-@@ -32,10 +32,8 @@ import {
- } from '@iptvnator/portal/shared/util';
- import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
- import { LogoLoadedDirective } from '@iptvnator/pipes';
-+import { PosterFlight, PosterTwins } from '@iptvnator/ui/components';
- import {
--    keepPictures,
--    PosterFlight,
--    PosterTwins,
-     ProgressCapsuleComponent,
-     SheetPrefetchDirective,
-     WatchedBadgeComponent,
-@@ -500,11 +498,6 @@ export class GridListComponent {
-         Array.from({ length: 18 }, (_, index) => index)
-     );
- 
--    constructor() {
--        // Back on this screen, its posters draw in the first frame.
--        keepPictures(() => this.type() || 'cards');
--    }
--
-     restoreScrollPosition(top: number): void {
-         this.gridWindow.prepare(top);
-         this.host.scrollTo({ top });
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-index 905ac67b..9baa4a1a 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-@@ -23,7 +23,6 @@ import { ActivatedRoute, Router } from '@angular/router';
- import { TranslatePipe } from '@ngx-translate/core';
- import {
-     ChannelListSkeletonComponent,
--    keepPictures,
-     ListSearchFieldComponent,
-     MenuItemRadioCheckDirective,
-     MenuItemRadioDirective,
-@@ -301,9 +300,6 @@ export class UnifiedCollectionPageComponent implements AfterContentInit {
-     readonly isDetailPending = this.detailState.isPending;
- 
-     constructor() {
--        // Back on Favourites or the history, its pictures draw in the first
--        // frame.
--        keepPictures(() => this.mode());
-         // The phone's « Tout vider » in the bar.
-         setupHistoryClearPhoneAction(this.favorites, this.visibleItems);
-         const isOnScreen = () => this.isOnScreen();
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.favorites-all.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.favorites-all.spec.ts
-index cd04ed54..cb33b6d1 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.favorites-all.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.favorites-all.spec.ts
-@@ -7,7 +7,6 @@ import {
-     OpenLiveCollectionItemState,
-     UnifiedCollectionItem,
- } from '@iptvnator/portal/shared/util';
--import { PicturesKept } from '@iptvnator/ui/components';
- import { UnifiedCollectionPageComponent } from './unified-collection-page.component';
- import { unifiedCollectionPageBed } from './testing/unified-collection-page.bed';
- import {
-@@ -112,29 +111,6 @@ describe('UnifiedCollectionPageComponent — Favourites « Tout »', () => {
-         sort.setMode(order);
-     });
- 
--    // 5-GRILLES-IMAGES-GARDEES-RETOUR-F8: back here, they draw at once.
--    it('keeps the pictures it drew once he leaves, Favourites’ and the history’s apart', async () => {
--        await show([dune]);
--        const draw = (url: string) => {
--            const poster = document.createElement('img');
--            poster.src = url;
--            host().append(poster);
--            poster.dispatchEvent(new Event('load'));
--        };
--        draw('https://posters.example/dune.jpg');
--        fixture.componentRef.setInput('mode', 'recent');
--        draw('https://posters.example/ran.jpg');
--        const kept = TestBed.inject(PicturesKept);
--        fixture.destroy();
--
--        const favorites = kept.of('favorites');
--        expect(favorites.has('https://posters.example/dune.jpg')).toBe(true);
--        expect(favorites.size).toBe(1);
--        expect(kept.of('recent').has('https://posters.example/ran.jpg')).toBe(
--            true
--        );
--    });
--
-     it('keeps the pills’ place while loading, never IPTVnator’s switch; the history its bar’s', () => {
-         fixture.detectChanges();
- 
-diff --git a/libs/ui/components/src/index.ts b/libs/ui/components/src/index.ts
-index 1ef7b6ee..aa066a5c 100644
---- a/libs/ui/components/src/index.ts
-+++ b/libs/ui/components/src/index.ts
-@@ -31,7 +31,6 @@ export * from './lib/portal-detail-shell/content-about.component';
- export * from './lib/portal-detail-shell/detail-template.directives';
- export * from './lib/portal-detail-shell/portal-detail-shell.component';
- export * from './lib/password-visibility-toggle/password-visibility-toggle.directive';
--export * from './lib/pictures-kept/pictures-kept';
- export * from './lib/progress-capsule/progress-capsule.component';
- export * from './lib/resizable/resizable.directive';
- export * from './lib/season-container/episode-skeleton.component';
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pictures-kept.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pictures-kept.spec.ts
-index 4a4879e2..ba3a8524 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pictures-kept.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pictures-kept.spec.ts
-@@ -5,13 +5,7 @@ import { Router } from '@angular/router';
- import { TranslateService } from '@ngx-translate/core';
- import { Subject } from 'rxjs';
- import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
--import {
--    DialogService,
--    LARGE_PICTURES_KEPT,
--    PICTURES_KEPT,
--    PicturesKept,
--    ScreenPictures,
--} from '@iptvnator/ui/components';
-+import { DialogService } from '@iptvnator/ui/components';
- import { WORKSPACE_SHELL_ACTIONS } from '@iptvnator/workspace/shell/util';
- import {
-     DashboardDataService,
-@@ -20,6 +14,11 @@ import {
-     DashboardUpcomingService,
- } from '@iptvnator/workspace/dashboard/data-access';
- import { DashboardLiveEpgPresenter } from './dashboard-live-epg.presenter';
-+import {
-+    DASHBOARD_LARGE_PICTURES_KEPT,
-+    DASHBOARD_PICTURES_KEPT,
-+    DashboardPicturesKept,
-+} from './dashboard-pictures-kept';
- import { WorkspaceDashboardRailsComponent } from './workspace-dashboard-rails.component';
- 
- // 3R-ACCUEIL-SERIES-LENTEUR-HORS-VITRINE-F2 (21 Dec 2026): until 4c5603e211
-@@ -27,9 +26,7 @@ import { WorkspaceDashboardRailsComponent } from './workspace-dashboard-rails.co
- // with it its pictures — back on the home page they drew in its first frame.
- // Without that leak they waited for the disk cache, 2-3 frames (the profiles
- // of notes/fenetre-2-plan-lourd/verrous-nuit21/profil-accueil/0928). The home
--// page now keeps them on purpose, its pictures only, bounded; every other
--// screen of posters and logos since, each its own
--// (5-GRILLES-IMAGES-GARDEES-RETOUR-F8).
-+// page now keeps them on purpose, its pictures only, bounded.
- 
- const POSTER = 342 * 513;
- const BACKDROP = 3840 * 2160;
-@@ -43,14 +40,12 @@ function picture(src: string, pixels = POSTER): HTMLImageElement {
-     return image;
- }
- 
--describe('PicturesKept', () => {
--    let all: PicturesKept;
--    let kept: ScreenPictures;
-+describe('DashboardPicturesKept', () => {
-+    let kept: DashboardPicturesKept;
- 
-     beforeEach(() => {
-         TestBed.resetTestingModule();
--        all = TestBed.inject(PicturesKept);
--        kept = all.of('home');
-+        kept = TestBed.inject(DashboardPicturesKept);
-     });
- 
-     it('holds a detached image of its own for each address', () => {
-@@ -65,11 +60,11 @@ describe('PicturesKept', () => {
-     });
- 
-     it('lets the oldest go past its count, the ones kept again stay', () => {
--        for (let n = 0; n < PICTURES_KEPT; n++)
-+        for (let n = 0; n < DASHBOARD_PICTURES_KEPT; n++)
-             kept.keep(`https://cdn/${n}.jpg`, POSTER);
-         kept.keep('https://cdn/0.jpg', POSTER); // drawn again: the newest
-         kept.keep('https://cdn/new.jpg', POSTER);
--        expect(kept.size).toBe(PICTURES_KEPT);
-+        expect(kept.size).toBe(DASHBOARD_PICTURES_KEPT);
-         expect(kept.has('https://cdn/0.jpg')).toBe(true);
-         expect(kept.has('https://cdn/1.jpg')).toBe(false);
-         expect(kept.has('https://cdn/new.jpg')).toBe(true);
-@@ -77,21 +72,13 @@ describe('PicturesKept', () => {
- 
-     it('keeps the large pictures apart: backdrops never push out a poster', () => {
-         kept.keep('https://cdn/poster.jpg', POSTER);
--        for (let n = 0; n < LARGE_PICTURES_KEPT + 3; n++)
-+        for (let n = 0; n < DASHBOARD_LARGE_PICTURES_KEPT + 3; n++)
-             kept.keep(`https://tmdb/original/${n}.jpg`, BACKDROP);
-         expect(kept.has('https://cdn/poster.jpg')).toBe(true);
--        expect(kept.size).toBe(1 + LARGE_PICTURES_KEPT);
-+        expect(kept.size).toBe(1 + DASHBOARD_LARGE_PICTURES_KEPT);
-         expect(kept.has('https://tmdb/original/0.jpg')).toBe(false);
-     });
- 
--    it('keeps each screen’s apart: a long scroll in Films never empties Series’', () => {
--        all.of('series').keep('https://cdn/series.jpg', POSTER);
--        for (let n = 0; n <= PICTURES_KEPT; n++)
--            all.of('vod').keep(`https://cdn/${n}.jpg`, POSTER);
--        expect(all.of('series').has('https://cdn/series.jpg')).toBe(true);
--        expect(all.of('vod').size).toBe(PICTURES_KEPT);
--    });
--
-     it('never keeps one address twice, nor an inline picture', () => {
-         kept.keep('https://cdn/a.jpg', POSTER);
-         kept.keep('https://cdn/a.jpg', BACKDROP);
-@@ -104,7 +91,7 @@ describe('PicturesKept', () => {
-         const page = document.createElement('div');
-         const image = picture('https://cdn/b.jpg');
-         page.append(image);
--        const stop = all.watch(page, () => 'home');
-+        const stop = kept.watch(page);
-         image.dispatchEvent(new Event('load')); // `load` does not bubble
-         expect(kept.has('https://cdn/b.jpg')).toBe(true);
-         stop();
-@@ -172,7 +159,7 @@ describe('the home page keeps its pictures once he leaves it', () => {
-         const poster = picture('https://cdn/poster-1.jpg');
-         host.append(poster);
-         homePage(host);
--        const kept = TestBed.inject(PicturesKept).of('home');
-+        const kept = TestBed.inject(DashboardPicturesKept);
-         poster.dispatchEvent(new Event('load'));
-         TestBed.resetTestingModule(); // the page destroyed
-         host.remove();
-@@ -191,6 +178,6 @@ describe('the home page keeps its pictures once he leaves it', () => {
- 
-     it('made bare (no host), keeps nothing and still builds', () => {
-         expect(() => homePage(null)).not.toThrow();
--        expect(TestBed.inject(PicturesKept).of('home').size).toBe(0);
-+        expect(TestBed.inject(DashboardPicturesKept).size).toBe(0);
+diff --git a/apps/web-e2e/src/aurora-telephone-collections.e2e.ts b/apps/web-e2e/src/aurora-telephone-collections.e2e.ts
+index 2d75db59..a3fd457c 100644
+--- a/apps/web-e2e/src/aurora-telephone-collections.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-collections.e2e.ts
+@@ -193,9 +193,6 @@ test.describe('@telephone Historique et Favoris, téléphone tenu debout', () =>
+                 )
+             ).toBe(6);
+             expect(Math.round(etoile.y - affiche.y)).toBe(6);
+-            await page.screenshot({
+-                path: test.info().outputPath('tel-favoris-etoile.png'),
+-            });
+         });
      });
  });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
-index 958096f1..ba00a417 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/workspace-dashboard-rails.component.ts
-@@ -26,7 +26,7 @@ import {
-     WORKSPACE_SHELL_ACTIONS,
-     WorkspacePlaylistType,
- } from '@iptvnator/workspace/shell/util';
--import { DialogService, keepPictures } from '@iptvnator/ui/components';
-+import { DialogService } from '@iptvnator/ui/components';
- import { provideWorkspaceSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
+diff --git a/apps/web/src/app/app-date-locales.spec.ts b/apps/web/src/app/app-date-locales.spec.ts
+index 182a01cb..df76ead4 100644
+--- a/apps/web/src/app/app-date-locales.spec.ts
++++ b/apps/web/src/app/app-date-locales.spec.ts
+@@ -155,17 +155,9 @@ describe('AppDateLocaleService', () => {
+ describe('AppDateLocaleService switch completion', () => {
+     afterEach(() => localStorage.removeItem(PREFERRED_LANGUAGE_STORAGE_KEY));
+ 
+-    const setDefaultLang = jest.fn();
+-
+     function serviceWith(use: jest.Mock): AppDateLocaleService {
+-        setDefaultLang.mockClear();
+         TestBed.configureTestingModule({
+-            providers: [
+-                {
+-                    provide: TranslateService,
+-                    useValue: { use, setDefaultLang },
+-                },
+-            ],
++            providers: [{ provide: TranslateService, useValue: { use } }],
+         });
+         return TestBed.inject(AppDateLocaleService);
+     }
+@@ -193,8 +185,6 @@ describe('AppDateLocaleService switch completion', () => {
+         translations.next({});
+         await switching;
+         expect(switched).toBe(true);
+-        // Nothing failed: no second file is read.
+-        expect(setDefaultLang).not.toHaveBeenCalled();
+     });
+ 
+     it('still resolves when the translation file fails to load', async () => {
+@@ -203,17 +193,5 @@ describe('AppDateLocaleService switch completion', () => {
+ 
+         await expect(service.use(Language.FRENCH)).resolves.toBeUndefined();
+         expect(use).toHaveBeenCalledWith(Language.FRENCH);
+-        // English instead of raw keys.
+-        expect(setDefaultLang).toHaveBeenCalledWith(Language.ENGLISH);
+-    });
+-
+-    it('asks for no fallback when English itself fails to load', async () => {
+-        const service = serviceWith(
+-            jest.fn(() => throwError(() => new Error('404 en.json')))
+-        );
+-
+-        await service.use(Language.ENGLISH);
+-
+-        expect(setDefaultLang).not.toHaveBeenCalled();
+     });
+ });
+diff --git a/apps/web/src/app/app-date-locales.ts b/apps/web/src/app/app-date-locales.ts
+index b43b6ed4..91990a4b 100644
+--- a/apps/web/src/app/app-date-locales.ts
++++ b/apps/web/src/app/app-date-locales.ts
+@@ -6,7 +6,6 @@ import { firstValueFrom } from 'rxjs';
+ import { normalizeDateLocale } from '@iptvnator/pipes/date-format';
  import {
-     dashboardBrowseMoviesLink,
-@@ -72,6 +72,7 @@ import { injectDashboardUpcoming } from './dashboard-upcoming';
- import { connectDashboardRecentlyAdded } from './dashboard-recently-added-reload';
- import { injectNewTitlesLink } from './dashboard-new-titles-link';
- import { connectDashboardSeenPositions } from './dashboard-rail-seen';
-+import { keepDashboardPictures } from './dashboard-pictures-kept';
- import { DashboardRailComponent } from './dashboard-rail.component';
- import { DashboardRailSkeletonComponent } from './dashboard-rail-skeleton.component';
- import type {
-@@ -448,7 +449,7 @@ export class WorkspaceDashboardRailsComponent {
+     createDevLogger,
+-    Language,
+     normalizeAppLanguage,
+ } from '@iptvnator/shared/interfaces';
+ import { rememberLanguage } from './app-language-preference';
+@@ -111,13 +110,8 @@ export class AppDateLocaleService {
+             await firstValueFrom(this.translate.use(normalizedLanguage));
+         } catch (error) {
+             // A translation file that fails to load keeps the previous
+-            // language; callers only wait for the attempt to end. At the
+-            // launch there is none: English shows then, never raw keys. It
+-            // is read here only, not at each launch.
++            // language; callers only wait for the attempt to end.
+             debug('Could not load the translations', error);
+-            if (normalizedLanguage !== Language.ENGLISH) {
+-                this.translate.setDefaultLang(Language.ENGLISH);
+-            }
+         }
+     }
+ }
+diff --git a/apps/web/src/app/app.component.spec.ts b/apps/web/src/app/app.component.spec.ts
+index 0ec17fec..3ead6a36 100644
+--- a/apps/web/src/app/app.component.spec.ts
++++ b/apps/web/src/app/app.component.spec.ts
+@@ -251,9 +251,9 @@ describe('AppComponent', () => {
+         expect(storeDispatchSpy).toHaveBeenCalledWith(
+             PlaylistActions.loadPlaylists()
+         );
+-        // 5-LANCEMENT-ANGLAIS-LU-POUR-RIEN-F8: a second language set here is
+-        // a second 188 KB file read at each launch, for no text shown.
+-        expect(translateService.setDefaultLang).not.toHaveBeenCalled();
++        expect(translateService.setDefaultLang).toHaveBeenCalledWith(
++            Language.ENGLISH
++        );
+         expect(component.initSettings).toHaveBeenCalledTimes(1);
+     });
  
-         // Its pictures stay loaded once he leaves: back here, they draw in
-         // the first frame (3R-ACCUEIL-SERIES-LENTEUR-HORS-VITRINE-F2).
--        keepPictures(() => 'home');
-+        keepDashboardPictures();
+@@ -397,6 +397,9 @@ describe('AppComponent', () => {
  
-         this.liveEpg.connect(this.enabledLiveCards);
+         component.ngOnInit();
  
++        expect(translateService.setDefaultLang).toHaveBeenCalledWith(
++            Language.ENGLISH
++        );
+         expect(dateLocales.use).toHaveBeenCalledWith(Language.FRENCH);
+     });
+ 
+diff --git a/apps/web/src/app/app.component.ts b/apps/web/src/app/app.component.ts
+index c4f2108f..650d9b62 100644
+--- a/apps/web/src/app/app.component.ts
++++ b/apps/web/src/app/app.component.ts
+@@ -12,6 +12,7 @@ import {
+ import { Router, RouterOutlet } from '@angular/router';
+ import { Actions, ofType } from '@ngrx/effects';
+ import { Store } from '@ngrx/store';
++import { TranslateService } from '@ngx-translate/core';
+ import {
+     EpgProgressService,
+     EpgRuntimeBridgeService,
+@@ -31,6 +32,7 @@ import {
+ } from '@iptvnator/services';
+ import {
+     AUTO_UPDATE_PLAYLISTS,
++    Language,
+     Settings,
+     STORE_KEY,
+     createDevLogger,
+@@ -97,6 +99,7 @@ export class AppComponent implements OnInit {
+     private epgService = inject(EpgService);
+     private router = inject(Router);
+     private store = inject(Store);
++    private translate = inject(TranslateService);
+     private settingsService = inject(SettingsService);
+     private settingsStore = inject(SettingsStore);
+     private readonly epgSources = inject(EpgSourceSettingsService);
+@@ -105,6 +108,12 @@ export class AppComponent implements OnInit {
+     private hostedMirrorIncoming = inject(HostedMirrorIncomingService);
+     private runtime = inject(RuntimeCapabilitiesService);
+ 
++    /**
++     * Fallback for a key not translated yet: English, the reference every
++     * key is written in first. The language shown is set in `ngOnInit`.
++     */
++    private readonly DEFAULT_LANG = Language.ENGLISH;
++
+     constructor() {
+         startAppMenuActions();
+         startHiddenToTrayPause();
+@@ -143,12 +152,10 @@ export class AppComponent implements OnInit {
+ 
+     ngOnInit() {
+         this.store.dispatch(PlaylistActions.loadPlaylists());
++        this.translate.setDefaultLang(this.DEFAULT_LANG);
+         // Show the remembered language (French on a first start, choice
+-        // C33 A) right away while the saved settings load; their language,
+-        // read next, wins if it differs. No English fallback is set here:
+-        // French has every key (french-only.spec.ts), and its file (188 KB)
+-        // was read at each launch, then every text on screen worked out a
+-        // second time. AppDateLocaleService asks for it if a file fails.
++        // C33 A) right away instead of the English fallback while the saved
++        // settings load; their language, read next, wins if it differs.
+         void this.dateLocales.use(getInitialLanguage());
+ 
+         this.initSettings();
+diff --git a/apps/web/src/app/entrance-first-frame.spec.ts b/apps/web/src/app/entrance-first-frame.spec.ts
+index f188570a..80637420 100644
+--- a/apps/web/src/app/entrance-first-frame.spec.ts
++++ b/apps/web/src/app/entrance-first-frame.spec.ts
+@@ -106,6 +106,8 @@ const MAY_BLUR: Record<string, string> = {
+         'the arrows of the one row under the mouse',
+     'series-playback-navigation-controls.component.scss blur(16px)':
+         'the player’s two buttons',
++    'unified-favorites-families-phone.scss blur(8px)':
++        'the star of a favourite on a phone, until it is measured',
+ };
+ /** The opening film plays by itself: no click before it. */
+ const NOT_AN_ANSWER = 'apps/web/src/app/intro/startup-intro.ts';
+diff --git a/apps/web/src/app/french-only.spec.ts b/apps/web/src/app/french-only.spec.ts
+index c55fa2d0..a66536bb 100644
+--- a/apps/web/src/app/french-only.spec.ts
++++ b/apps/web/src/app/french-only.spec.ts
+@@ -5,10 +5,8 @@ import { DEFAULT_APP_LANGUAGE } from '@iptvnator/shared/interfaces';
+ /*
+  * Aurora's interface is French only (Hugo, 17 Nov 2026 at 01:28: « Il faudrait
+  * que le français se lance au démarrage, qu'il n'y ait pas de problème, qu'il
+- * manque pas des mots »). en.json stays, unseen: read only if fr.json fails to
+- * load (app-date-locales.ts), and the language of the E2E expectations. No
+- * fallback is read at the launch: a key missing in French would show raw, so
+- * the third test below holds it. tools/i18n/check-drift.mjs guards the
++ * manque pas des mots »). en.json stays, unseen: ngx-translate's fallback and
++ * the language of the E2E expectations. tools/i18n/check-drift.mjs guards the
+  * same keys, but only `pnpm run i18n:validate` runs it; this runs with the
+  * app's tests.
+  */
+diff --git a/apps/web/src/app/services/document-language.spec.ts b/apps/web/src/app/services/document-language.spec.ts
+index 8bd3d7bd..5ae948da 100644
+--- a/apps/web/src/app/services/document-language.spec.ts
++++ b/apps/web/src/app/services/document-language.spec.ts
+@@ -45,8 +45,8 @@ describe('document language', () => {
+     });
+ 
+     it('follows the fallback language while no language is active', () => {
+-        // Startup seeds the fallback from the stored hint; a language file
+-        // that fails to load turns it to English.
++        // Startup seeds the fallback from the stored hint, then resets it to
++        // English when no settings exist, without ever calling use().
+         TestBed.configureTestingModule({
+             imports: [
+                 HostComponent,
+diff --git a/apps/web/src/app/services/document-language.ts b/apps/web/src/app/services/document-language.ts
+index e0087af2..837ff5c8 100644
+--- a/apps/web/src/app/services/document-language.ts
++++ b/apps/web/src/app/services/document-language.ts
+@@ -29,8 +29,8 @@ export function toDocumentLanguage(appLanguage?: string | null): string {
+ /**
+  * Keeps `<html lang>` in step with the language the UI renders, whichever
+  * code path switches it (startup, settings). With no active language the UI
+- * renders the fallback: startup seeds it from the stored hint, and a language
+- * file that fails to load turns it to English.
++ * renders the fallback: startup seeds it from the stored hint and then resets
++ * it to English when no settings exist, without an active-language change.
+  * Must run in an injection context.
+  */
+ export function syncDocumentLanguage(): void {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.scss b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.scss
+index d802c399..cba5ca98 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.scss
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.scss
+@@ -112,12 +112,10 @@
+             display: none;
+         }
+ 
+-        // The lit star top right, in a 30px round (`.rond.mini.verre
++        // The lit star top right, in a 30px glass round (`.rond.mini.verre
+         // .actif`): 6px from the poster's edge (`.fav-affiche .rond`), the
+         // zone's 1px frame included, as the PC's 5px. 48px under the finger:
+-        // up to the poster's corner, the rest over the poster. Dark enough
+-        // without the mock-up's blur, made again per poster at each image of
+-        // a scroll: 4.5 to 1 over a white poster (0.55 gave 2.5).
++        // up to the poster's corner, the rest over the poster.
+         .content-card .content-card__fav-zone .content-card__fav {
+             @include touch-zone.sides(-6px -6px -14px -14px);
+             top: 5px;
+@@ -129,7 +127,8 @@
+             height: 30px;
+             border: 1px solid rgba(255, 255, 255, 0.2);
+             border-radius: 50%;
+-            background: rgba(12, 12, 18, 0.72);
++            background: rgba(12, 12, 18, 0.55);
++            backdrop-filter: blur(8px);
+         }
+ 
+         .content-card .content-card__fav-zone .content-card__fav mat-icon {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.spec.ts
+index e7177926..8a784edf 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families-phone.spec.ts
+@@ -213,7 +213,7 @@ describe('UnifiedFavoritesFamiliesComponent — « Tout » on a phone held uprig
+         ).toContain('margin-top: 6px;');
+     });
+ 
+-    it('draws the lit star in a dark 30px round without a blur, top right', () => {
++    it('draws the lit star in a 30px glass round, top right', () => {
+         const star = declarations(phone, '.content-card__fav');
+         expect(star).toContain('width: 30px;');
+         expect(star).toContain('border-radius: 50%;');
+@@ -221,8 +221,7 @@ describe('UnifiedFavoritesFamiliesComponent — « Tout » on a phone held uprig
+         expect(star).toContain('right: 5px;');
+         expect(star).toContain('bottom: auto;');
+         expect(star).toContain('left: auto;');
+-        expect(star).toContain('background: rgba(12, 12, 18, 0.72);');
+-        expect(star).not.toContain('backdrop-filter');
++        expect(star).toContain('backdrop-filter: blur(8px);');
+         expect(declarations(phone, '.content-card__fav mat-icon')).toContain(
+             'color: #f5b941;'
+         );

@@ -155,9 +155,17 @@ describe('AppDateLocaleService', () => {
 describe('AppDateLocaleService switch completion', () => {
     afterEach(() => localStorage.removeItem(PREFERRED_LANGUAGE_STORAGE_KEY));
 
+    const setDefaultLang = jest.fn();
+
     function serviceWith(use: jest.Mock): AppDateLocaleService {
+        setDefaultLang.mockClear();
         TestBed.configureTestingModule({
-            providers: [{ provide: TranslateService, useValue: { use } }],
+            providers: [
+                {
+                    provide: TranslateService,
+                    useValue: { use, setDefaultLang },
+                },
+            ],
         });
         return TestBed.inject(AppDateLocaleService);
     }
@@ -185,6 +193,8 @@ describe('AppDateLocaleService switch completion', () => {
         translations.next({});
         await switching;
         expect(switched).toBe(true);
+        // Nothing failed: no second file is read.
+        expect(setDefaultLang).not.toHaveBeenCalled();
     });
 
     it('still resolves when the translation file fails to load', async () => {
@@ -193,5 +203,17 @@ describe('AppDateLocaleService switch completion', () => {
 
         await expect(service.use(Language.FRENCH)).resolves.toBeUndefined();
         expect(use).toHaveBeenCalledWith(Language.FRENCH);
+        // English instead of raw keys.
+        expect(setDefaultLang).toHaveBeenCalledWith(Language.ENGLISH);
+    });
+
+    it('asks for no fallback when English itself fails to load', async () => {
+        const service = serviceWith(
+            jest.fn(() => throwError(() => new Error('404 en.json')))
+        );
+
+        await service.use(Language.ENGLISH);
+
+        expect(setDefaultLang).not.toHaveBeenCalled();
     });
 });
