@@ -1,435 +1,166 @@
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
-index e8eb49c4..65e09d8d 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
-@@ -1,20 +1,8 @@
--import {
--    createEnvironmentInjector,
--    EnvironmentInjector,
--    runInInjectionContext,
--    signal,
--} from '@angular/core';
-+import { signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
--import {
--    NavigationCancel,
--    NavigationEnd,
--    NavigationStart,
--    Router,
--} from '@angular/router';
- import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
- import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
- import { announceContentLanguageChange } from '@iptvnator/services';
--import { Subject } from 'rxjs';
- import { injectCatalogReadAhead } from './dashboard-catalog-ahead';
- import { XTREAM_CATALOG_CHANGED_EVENT } from './dashboard-recently-added-reload';
- 
-@@ -25,27 +13,9 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-     const before = scope.requestIdleCallback;
-     const ready = signal(false);
-     const provider = signal<string | null>('xtreams');
--    const playlist = signal<{ _id: string; updateDate?: number } | null>(null);
--    const ALL_THREE = [
--        ['mine', 'movie'],
--        ['mine', 'series'],
--        ['mine', 'live'],
--    ];
--    const CHANGES = [
--        [
--            'the catalog was updated',
--            () => window.dispatchEvent(new Event(XTREAM_CATALOG_CHANGED_EVENT)),
--        ],
--        ['a title was heard in French', announceContentLanguageChange],
--        [
--            'an update found nothing new',
--            () => playlist.set({ _id: 'mine', updateDate: 2 }),
--        ],
--    ] as const;
-+    const playlist = signal<{ _id: string } | null>({ _id: 'mine' });
-     let idle: (() => void)[];
-     let readAhead: jest.Mock;
--    let navigation: Subject<unknown>;
--    let home: EnvironmentInjector;
- 
-     /** The page has nothing to do: what waits for it runs. */
-     const rest = async (): Promise<void> => {
-@@ -57,23 +27,13 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-         }
+diff --git a/tools/aurora-speed/measure.cjs b/tools/aurora-speed/measure.cjs
+index 2797899b..f68c25c4 100644
+--- a/tools/aurora-speed/measure.cjs
++++ b/tools/aurora-speed/measure.cjs
+@@ -31,9 +31,6 @@
+ // read anything), Live, then Series again (the witness: a warm visit that A does not touch). The other tours never see it.
+ // MESURE_DIRECT_D_ABORD=1 (window 4, 24 Dec 2026, 5-DIRECT-1RE-VISITE-LUE-D-AVANCE-F4): the same with Live first — nothing else opened
+ // before it, so its categories and channels are read at the click unless the home page read them —, Movies, then Live again (the witness).
+-// MESURE_HORS_ACCUEIL=1 (window 4, 24 Dec 2026, 5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4): the tours of « Series first », but after the
+-// catalog changed while another page than Home was open: Favorites opened, the catalog's number raised in the pass's copy (no provider
+-// asked), 4 s, then Series — read again at the click unless the app read it ahead there. "prepare": that number, before and after.
+ // MESURE_DEMARRAGE_SEUL=1 (window 1, 24 Dec 2026): the launch and nothing else, "etapes" left empty — about 10 s a pass.
+ // MESURE_CODE=1 (window 4, 27 Nov 2026, 4-R5): the "fiche" tours also list the scripts asked from the click to the address
+ // ("codeAvantAdresse") and to the content ("codeAvantContenu"), read from CDP's Network domain (code-du-clic.cjs), and every
+@@ -44,7 +41,6 @@ const fs = require('fs');
+ const { chromium } = require('@playwright/test');
+ const { beforePage, portFile } = require('./before-page.cjs');
+ const { codeEntre } = require('./code-du-clic.cjs');
+-const { ECRANS } = require('./measure-pages.cjs');
+ const CODE_APRES_CLIC_MS = 1500;
+ const [port, sortie, option] = process.argv.slice(2);
+ if (!port || !sortie) {
+@@ -520,38 +516,6 @@ async function ficheSurvol(page, ecran) {
      };
- 
--    /** A click leaves the home page; the next one is not there yet. */
--    const click = (): void => {
--        navigation.next(new NavigationStart(1, '/favorites'));
--        home.destroy();
--    };
--    const arrive = (): void =>
--        navigation.next(new NavigationEnd(1, '/favorites', '/favorites'));
--
-     beforeEach(() => {
--        jest.useFakeTimers();
-         idle = [];
-         scope.requestIdleCallback = (run) => idle.push(run);
-         ready.set(false);
-         provider.set('xtreams');
--        playlist.set({ _id: 'mine', updateDate: 1 });
-+        playlist.set({ _id: 'mine' });
-         readAhead = jest.fn(async () => undefined);
--        navigation = new Subject();
-         TestBed.configureTestingModule({
-             providers: [
-                 {
-@@ -83,20 +43,14 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-                         activePlaylist: playlist,
-                     },
-                 },
--                { provide: Router, useValue: { events: navigation } },
-                 { provide: XTREAM_DATA_SOURCE, useValue: { readAhead } },
-             ],
-         });
--        home = createEnvironmentInjector(
--            [],
--            TestBed.inject(EnvironmentInjector)
--        );
--        runInInjectionContext(home, () => injectCatalogReadAhead(ready));
-+        TestBed.runInInjectionContext(() => injectCatalogReadAhead(ready));
-     });
- 
-     afterEach(() => {
-         scope.requestIdleCallback = before;
--        jest.useRealTimers();
-     });
- 
-     it('waits for the home page’s rows, then for its rest', async () => {
-@@ -106,23 +60,20 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-         TestBed.tick();
-         expect(readAhead).not.toHaveBeenCalled();
-         await rest();
--        expect(readAhead.mock.calls).toEqual(ALL_THREE);
--    });
--
--    it('waits for the home page’s rows, however long they take', async () => {
--        arrive();
--        jest.advanceTimersByTime(20_000);
--        await rest();
--        expect(readAhead).not.toHaveBeenCalled();
-+        expect(readAhead.mock.calls).toEqual([
-+            ['mine', 'movie'],
-+            ['mine', 'series'],
-+            ['mine', 'live'],
-+        ]);
-     });
- 
-     it('reads an account once, and the next one when it changes', async () => {
-         ready.set(true);
-         await rest();
--        playlist.set({ _id: 'mine', updateDate: 1 });
-+        playlist.set({ _id: 'mine' });
-         await rest();
-         expect(readAhead).toHaveBeenCalledTimes(3);
--        playlist.set({ _id: 'other', updateDate: 1 });
-+        playlist.set({ _id: 'other' });
-         await rest();
-         expect(readAhead.mock.calls.slice(3)).toEqual([
-             ['other', 'movie'],
-@@ -131,13 +82,23 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-         ]);
-     });
- 
--    it.each(CHANGES)('reads all three again once %s', async (_what, change) => {
-+    it.each([
-+        [
-+            'the catalog was updated',
-+            () => window.dispatchEvent(new Event(XTREAM_CATALOG_CHANGED_EVENT)),
-+        ],
-+        ['a title was heard in French', announceContentLanguageChange],
-+    ] as const)('reads all three again once %s', async (_what, change) => {
-         ready.set(true);
-         await rest();
-         readAhead.mockClear();
-         change();
-         await rest();
--        expect(readAhead.mock.calls).toEqual(ALL_THREE);
-+        expect(readAhead.mock.calls).toEqual([
-+            ['mine', 'movie'],
-+            ['mine', 'series'],
-+            ['mine', 'live'],
-+        ]);
-     });
- 
-     it('reads nothing for an account without a saved catalog', async () => {
-@@ -150,73 +111,15 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
-     it('stops at the click: the page left asks for no other list', async () => {
-         ready.set(true);
-         TestBed.tick();
--        click();
--        await rest();
-+        TestBed.resetTestingModule();
-+        await rest().catch(() => undefined);
-         expect(readAhead).not.toHaveBeenCalled();
-     });
- 
--    it('starts again after a click that led nowhere', async () => {
--        ready.set(true);
--        TestBed.tick();
--        navigation.next(new NavigationStart(1, '/favorites'));
--        await rest();
--        expect(readAhead).not.toHaveBeenCalled();
--        navigation.next(new NavigationCancel(1, '/favorites', ''));
--        await rest();
--        expect(readAhead.mock.calls).toEqual(ALL_THREE);
--    });
--
-     it('leaves a failed read to the click', async () => {
-         readAhead.mockRejectedValue(new Error('the database is busy'));
-         ready.set(true);
-         await rest();
-         expect(readAhead).toHaveBeenCalledTimes(1);
-     });
--
--    // 5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4.
--    describe('away from the home page', () => {
--        it('goes on with what the click stopped, once the page has settled', async () => {
--            readAhead.mockImplementationOnce(async () => click());
--            ready.set(true);
--            await rest();
--            expect(readAhead.mock.calls).toEqual([['mine', 'movie']]);
--            arrive();
--            jest.advanceTimersByTime(999);
--            await rest();
--            expect(readAhead).toHaveBeenCalledTimes(1);
--            jest.advanceTimersByTime(1);
--            await rest();
--            expect(readAhead.mock.calls.slice(1)).toEqual(ALL_THREE);
--        });
--
--        it.each(CHANGES)('reads again once %s', async (_what, change) => {
--            ready.set(true);
--            await rest();
--            click();
--            arrive();
--            jest.advanceTimersByTime(1000);
--            await rest();
--            readAhead.mockClear();
--            change();
--            await rest();
--            expect(readAhead.mock.calls).toEqual(ALL_THREE);
--        });
--
--        it('leaves a film or a channel its first image', async () => {
--            const player = document.createElement('video');
--            document.body.append(player);
--            try {
--                click();
--                arrive();
--                jest.advanceTimersByTime(10_999);
--                await rest();
--                expect(readAhead).not.toHaveBeenCalled();
--                jest.advanceTimersByTime(1);
--                await rest();
--                expect(readAhead.mock.calls).toEqual(ALL_THREE);
--            } finally {
--                player.remove();
--            }
--        });
--    });
- });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
-index 20127c37..2b7afae8 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
-@@ -1,20 +1,11 @@
- import {
--    computed,
-     DestroyRef,
-     effect,
-     inject,
--    Injectable,
-     Signal,
-     signal,
-     untracked,
- } from '@angular/core';
--import {
--    NavigationCancel,
--    NavigationEnd,
--    NavigationError,
--    NavigationStart,
--    Router,
--} from '@angular/router';
- import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
- import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
- import { contentLanguageRevision } from '@iptvnator/services';
-@@ -24,10 +15,6 @@ type IdleScheduler = (run: () => void, options: { timeout: number }) => number;
- 
- /** Idle at last: past it, the read is worth more than the wait. */
- const IDLE_MS = 5000;
--/** A page just opened has its own reads first. */
--const PAGE_MS = 1000;
--/** A film or a channel on it: its first image first. */
--const PLAYER_MS = 10_000;
- 
- function idle(): Promise<void> {
-     const request = (globalThis as { requestIdleCallback?: IdleScheduler })
-@@ -47,126 +34,51 @@ function idle(): Promise<void> {
-  * do, it reads Films', Séries' then Direct's of the account their tabs open,
-  * one after the other: the database answers one read at a time. Direct's also
-  * serve Films and Séries, which publish the channels before their own titles.
-- *
-- * Born with the first home page, it outlives it
-- * (5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4): the catalog is updated every
-- * hour he uses the app, wherever he is, and the lists read before are then no
-- * longer the database's — the click would wait as before. A click stops it;
-- * it goes on where it was left on the page opened, once that one has settled.
-- * Asking again costs no read while the lists are still true
-- * (`CatalogReadAhead`), so each page settled asks: what changed the database
-- * without a word is made up for there.
-+ * Again when the catalog or the titles heard in French changed since: the
-+ * lists read before are no longer the database's, and the click would wait as
-+ * before.
-  */
--@Injectable({ providedIn: 'root' })
--export class CatalogAhead {
--    private readonly source = inject(XTREAM_DATA_SOURCE);
--    private readonly context = inject(PlaylistContextFacade);
--    /** Whether the home page has its rows; null on any other page. */
--    private readonly home = signal<Signal<boolean> | null>(null);
--    private readonly navigating = signal(false);
--    private readonly settled = signal(false);
--    private readonly changes = signal(0);
--    private readonly resting = computed(() => {
--        const ready = this.home();
--        return ready ? ready() && !this.navigating() : this.settled();
--    });
--    private readonly account = computed(() =>
--        this.context.activeProvider() === 'xtreams'
--            ? (this.context.activePlaylist()?._id ?? null)
--            : null
--    );
--    /** An update that found nothing new says no more than its date. */
--    private readonly updateDate = computed(
--        () => this.context.activePlaylist()?.updateDate
--    );
--    private settling: ReturnType<typeof setTimeout> | undefined;
--    private turn = 0;
--
--    constructor() {
--        const catalogChanged = (): void =>
--            this.changes.update((count) => count + 1);
--        window.addEventListener(XTREAM_CATALOG_CHANGED_EVENT, catalogChanged);
--        const navigation = inject(Router).events.subscribe((event) => {
--            if (event instanceof NavigationStart) {
--                this.leave();
--            } else if (
--                event instanceof NavigationEnd ||
--                event instanceof NavigationCancel ||
--                event instanceof NavigationError
--            ) {
--                this.open();
--            }
--        });
--        inject(DestroyRef).onDestroy(() => {
--            clearTimeout(this.settling);
--            navigation.unsubscribe();
--            window.removeEventListener(
--                XTREAM_CATALOG_CHANGED_EVENT,
--                catalogChanged
--            );
--        });
--
--        effect(() => {
--            const account = this.account();
--            const resting = this.resting();
--            this.updateDate();
--            this.changes();
--            contentLanguageRevision();
--            this.turn += 1;
--            if (!resting || account === null) {
--                return;
--            }
--            const turn = this.turn;
--            // A failed read is the click's to make again.
--            untracked(
--                () => void this.read(account, turn).catch(() => undefined)
--            );
--        });
-+export function injectCatalogReadAhead(ready: Signal<boolean>): void {
-+    const source = inject(XTREAM_DATA_SOURCE, { optional: true });
-+    // The PC's database alone reads ahead: the web keeps its lists in memory.
-+    if (!source?.readAhead) {
-+        return;
-     }
--
--    /** The home page is open: its own rows first, then at once. */
--    onHome(ready: Signal<boolean>, destroyRef: DestroyRef): void {
--        untracked(() => this.home.set(ready));
--        destroyRef.onDestroy(() =>
--            this.home.update((home) => (home === ready ? null : home))
-+    const context = inject(PlaylistContextFacade);
-+    let readFor: string | null = null;
-+    let left = false;
-+    const changes = signal(0);
-+    const catalogChanged = (): void => changes.update((count) => count + 1);
-+    window.addEventListener(XTREAM_CATALOG_CHANGED_EVENT, catalogChanged);
-+    inject(DestroyRef).onDestroy(() => {
-+        left = true;
-+        window.removeEventListener(
-+            XTREAM_CATALOG_CHANGED_EVENT,
-+            catalogChanged
-         );
--    }
--
--    private leave(): void {
--        clearTimeout(this.settling);
--        this.navigating.set(true);
--        this.settled.set(false);
--    }
--
--    private open(): void {
--        clearTimeout(this.settling);
--        this.navigating.set(false);
--        const settle = (): void => this.settled.set(true);
--        this.settling = setTimeout(() => {
--            if (document.querySelector('video')) {
--                this.settling = setTimeout(settle, PLAYER_MS);
--            } else {
--                settle();
--            }
--        }, PAGE_MS);
--    }
-+    });
- 
--    private async read(account: string, turn: number): Promise<void> {
-+    const read = async (account: string, asked: string): Promise<void> => {
-         for (const type of ['movie', 'series', 'live'] as const) {
-             await idle();
--            if (turn !== this.turn || !untracked(this.resting)) {
-+            if (left || readFor !== asked) {
-                 return;
-             }
--            await this.source.readAhead?.(account, type);
-+            await source.readAhead?.(account, type);
-         }
--    }
--}
-+    };
- 
--/** Called by the home page, in its injection context. */
--export function injectCatalogReadAhead(ready: Signal<boolean>): void {
--    // The PC's database alone reads ahead: the web keeps its lists in memory.
--    if (!inject(XTREAM_DATA_SOURCE, { optional: true })?.readAhead) {
--        return;
--    }
--    inject(CatalogAhead).onHome(ready, inject(DestroyRef));
-+    effect(() => {
-+        const account =
-+            context.activeProvider() === 'xtreams'
-+                ? (context.activePlaylist()?._id ?? null)
-+                : null;
-+        const asked = `${account}:${changes()}:${contentLanguageRevision()}`;
-+        if (!ready() || account === null || asked === readFor) {
-+            return;
-+        }
-+        readFor = asked;
-+        // A failed read is the click's to make again.
-+        untracked(() => void read(account, asked).catch(() => undefined));
-+    });
  }
+ 
+-// Le catalogue change pendant que Favoris est ouvert, comme une mise à jour de l'heure : une écriture de la base qui monte son numéro,
+-// puis l'annonce que l'app se fait à elle-même. La clé ne sert à rien d'autre, et ne vit que dans la copie du profil de ce passage.
+-const AVANCE_MS = 4000;
+-async function changerLeCatalogueHorsAccueil(page) {
+-    // L'Accueil finit d'abord de lire d'avance : c'est cette lecture-là que le changement périme.
+-    await pause(AVANCE_MS);
+-    await page
+-        .locator('[data-test-id="bar-tab-favorites"]')
+-        .evaluate((onglet) => onglet.click());
+-    await page
+-        .locator(ECRANS.favoris.contenu)
+-        .first()
+-        .waitFor({ state: 'visible', timeout: 15000 });
+-    await pause(2000);
+-    const prepare = await page.evaluate(async () => {
+-        const avant = await window.electron.dbGetCatalogRevision();
+-        await window.electron.dbSetAppState(
+-            'aurora-mesure-hors-accueil',
+-            String(Date.now())
+-        );
+-        const apres = await window.electron.dbGetCatalogRevision();
+-        window.dispatchEvent(new CustomEvent('aurora-xtream-catalog-changed'));
+-        return { avant, apres, page: location.href.replace(/^.*?#/, '#') };
+-    });
+-    if (!(prepare.apres > prepare.avant))
+-        throw new Error(
+-            `le numéro du catalogue n'a pas monté : ${JSON.stringify(prepare)}`
+-        );
+-    await pause(AVANCE_MS);
+-    return prepare;
+-}
+-
+ (async () => {
+     const nav = await connecter();
+     let page = null;
+@@ -615,12 +579,9 @@ async function changerLeCatalogueHorsAccueil(page) {
+         ['films', '/vod$', 1],
+         ['direct', '/live$', 2],
+     ];
+-    const horsAccueil = process.env.MESURE_HORS_ACCUEIL === '1';
+-    if (horsAccueil)
+-        resultat.prepare = await changerLeCatalogueHorsAccueil(page);
+     const tours = demarrageSeul
+         ? []
+-        : process.env.MESURE_SERIES_D_ABORD === '1' || horsAccueil
++        : process.env.MESURE_SERIES_D_ABORD === '1'
+           ? seriesDAbord
+           : process.env.MESURE_DIRECT_D_ABORD === '1'
+             ? directDAbord
+diff --git a/tools/aurora-speed/run-speed-locks.sh b/tools/aurora-speed/run-speed-locks.sh
+index e839955f..a5ab4564 100644
+--- a/tools/aurora-speed/run-speed-locks.sh
++++ b/tools/aurora-speed/run-speed-locks.sh
+@@ -13,7 +13,7 @@
+ # 23 Dec), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
+ # Nouveautés at its end). One heavy command at a time.
+ # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
+-# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, gestes-5, gestes-rouvrir, pages, fiches, direct, direct-abord, hors-accueil, chaine, defile, chargement, noms, moteur, base, ouverture; a part not asked for counts as held. Without it: all of them, as before.
++# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, gestes-5, gestes-rouvrir, pages, fiches, direct, direct-abord, chaine, defile, chargement, noms, moteur, base, ouverture; a part not asked for counts as held. Without it: all of them, as before.
+ # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
+ # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
+ # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
+@@ -23,7 +23,7 @@
+ # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
+ # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
+ set -u
+-ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,gestes-5,gestes-rouvrir,pages,fiches,direct,direct-abord,hors-accueil,chaine,defile,chargement,noms,moteur,base,ouverture
++ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,gestes-5,gestes-rouvrir,pages,fiches,direct,direct-abord,chaine,defile,chargement,noms,moteur,base,ouverture
+ PARTS=$ALL_PARTS
+ case "${1:-}" in
+     --parties=*)
+@@ -51,7 +51,7 @@ mkdir -p "$OUT"
+ export PASS_MALGRE=1
+ echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
+ failed=0
+-code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 gestes5=0 rouvrir=0 pages=0 fiches=0 direct=0 abord=0 hors=0 chaine=0 defile=0 chargement=0 noms=0 moteur=0 base=0 ouverture=0
++code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 gestes5=0 rouvrir=0 pages=0 fiches=0 direct=0 abord=0 chaine=0 defile=0 chargement=0 noms=0 moteur=0 base=0 ouverture=0
+ if wanted ecrans; then
+     for n in 1 2 3; do
+         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
+@@ -257,13 +257,6 @@ if wanted direct-abord; then
+     MESURE_DIRECT_D_ABORD=1 probe_part direct-abord measure.cjs direct-abord-ceilings-f4.json
+     abord=$?
+ fi
+-# Series visited first after the catalog changed while another page than Home was open (window 4's
+-# 5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4, 24 Dec 2026): what Home had read ahead is no longer the database's. Series, Live, Series again;
+-# nothing is played, no provider asked.
+-if wanted hors-accueil; then
+-    MESURE_HORS_ACCUEIL=1 probe_part hors-accueil measure.cjs hors-accueil-ceilings-f4.json
+-    hors=$?
+-fi
+ # A sheet's gestures (window 4's 5-FICHES-F4, 22 Dec 2026): a season, an actor, a saga, the versions — opened, searched, left. Hugo's provider answers
+ # its sheets only: no stream, his one place is not taken.
+ if wanted fiches; then
+@@ -376,7 +369,6 @@ fi
+ [ "$code" = 0 ] && code=$fiches
+ [ "$code" = 0 ] && code=$direct
+ [ "$code" = 0 ] && code=$abord
+-[ "$code" = 0 ] && code=$hors
+ [ "$code" = 0 ] && code=$chaine
+ [ "$code" = 0 ] && code=$defile
+ [ "$code" = 0 ] && code=$chargement
+diff --git a/tools/aurora-speed/run-speed-locks.test.cjs b/tools/aurora-speed/run-speed-locks.test.cjs
+index 11e4a3f0..275e73c7 100644
+--- a/tools/aurora-speed/run-speed-locks.test.cjs
++++ b/tools/aurora-speed/run-speed-locks.test.cjs
+@@ -106,7 +106,6 @@ function run(args, codes = {}, ceilings = CEILINGS) {
+                 path.join(speed, file),
+                 `nom=${name}\n[ -n "\${PASS_MALGRE:-}" ] || nom=$nom-qui-s-arrete\n[ -n "\${MESURE_SERIES_D_ABORD:-}" ] && nom=$nom-series\n` +
+                     `[ "\${MESURE_DIRECT_D_ABORD:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-abord-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+-                    `[ "\${MESURE_HORS_ACCUEIL:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-hors-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = measure-m3u.cjssemer-m3u.cjs ] && nom=$nom-m3u-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-4.cjsgestures-f6/semer.cjs ] && nom=$nom-cadre-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-5.cjs ] && nom=$nom-colonne-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+@@ -121,7 +120,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
+         fs.writeFileSync(
+             path.join(speed, 'check-speed-locks.mjs'),
+             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
+-                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
++                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-[^-]+|direct-abord|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-[^-]+|direct-abord|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
+                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
+                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
+         );
+@@ -328,7 +327,7 @@ test('« fond » : the click made during the background work is judged once the
+     );
+ });
+ 
+-test("the other suites of window 1's gestures, the pages, window 4's sheets, Live first and Series after a change: each its own suite and ceilings; without them, nothing measured", () => {
++test("the other suites of window 1's gestures, the pages, window 4's sheets and Live first: each its own suite and ceilings; without them, nothing measured", () => {
+     const parts = {
+         'gestes-2': ['gestes-2-ceilings-f1.json', 'gestes-suite-2'],
+         'gestes-3': ['gestes-3-ceilings-f1.json', 'gestes-suite-3-seme'],
+@@ -341,7 +340,6 @@ test("the other suites of window 1's gestures, the pages, window 4's sheets, Liv
+         pages: ['pages-ceilings-f2.json', 'pages'],
+         fiches: ['fiches-ceilings-f4.json', 'fiche-cases'],
+         'direct-abord': ['direct-abord-ceilings-f4.json', 'abord'],
+-        'hors-accueil': ['hors-accueil-ceilings-f4.json', 'hors'],
+     };
+     for (const [part, [file, probe]] of Object.entries(parts)) {
+         const r = run([`--parties=${part}`], {}, [file]);
