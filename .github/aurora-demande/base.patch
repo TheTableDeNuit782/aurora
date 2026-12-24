@@ -1,237 +1,487 @@
-diff --git a/libs/portal/downloads/feature/src/lib/download-free-space.ts b/libs/portal/downloads/feature/src/lib/download-free-space.ts
-index ea9bfc58..88d94741 100644
---- a/libs/portal/downloads/feature/src/lib/download-free-space.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-free-space.ts
-@@ -1,31 +1,20 @@
--import { inject, Injectable, type Signal } from '@angular/core';
-+import { inject, type Signal } from '@angular/core';
- import { toObservable, toSignal } from '@angular/core/rxjs-interop';
- import { DownloadsService } from '@iptvnator/services';
--import { asyncScheduler, map, merge, switchMap, tap, throttleTime } from 'rxjs';
-+import { asyncScheduler, merge, switchMap, throttleTime } from 'rxjs';
+diff --git a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+index 3384f299..ffe25ce6 100644
+--- a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+@@ -9,10 +9,6 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
  
- /** A running download refreshes the list twice a second. */
- export const FREE_SPACE_EVERY_MS = 5_000;
- /** Under it, room for one or two films is left: the figure warns. */
- export const LOW_SPACE_BYTES = 10 * 1024 ** 3;
+ // ---------------------------------------------------------------------------
+ // The old Aurora's Films page (Hugo, 17 Nov 2026 at 13:22: "films on garde
+@@ -23,9 +19,6 @@ import {
+ // header.
+ // ---------------------------------------------------------------------------
  
--/** What the disk of a folder had free when it was last read. */
--@Injectable({ providedIn: 'root' })
--class LastFreeSpace {
--    read: { folder: string; bytes: number | null } | null = null;
--}
+-/** What the showcase asks the database. */
+-const NEWEST_QUESTION = 'DB_GET_GLOBAL_RECENTLY_ADDED';
 -
- /**
-  * Idea 132: what is free on the disk of the download folder, read again when
-  * the folder or the list changes (the page also re-reads its list when the
-  * window comes back). `null` when nobody can tell: the page then says nothing.
-- *
-- * The page opened again says at once what it read last of the same folder, and
-- * reads the disk all the same: the figure came after the page at each visit
-- * (5-TELECHARGEMENTS-PLACE-LIBRE-DES-LA-1RE-IMAGE-F4).
-  */
- export function injectFreeBytes(): Signal<number | null> {
-     const { downloadFolder, downloads } = inject(DownloadsService);
--    const last = inject(LastFreeSpace);
-     return toSignal(
-         merge(
-             toObservable(downloadFolder),
-@@ -35,18 +24,8 @@ export function injectFreeBytes(): Signal<number | null> {
-                     trailing: true,
-                 })
-             )
--        ).pipe(
--            switchMap(async () => ({
--                folder: downloadFolder(),
--                bytes: await readFreeBytes(),
--            })),
--            tap((read) => (last.read = read)),
--            map(({ bytes }) => bytes)
--        ),
--        {
--            initialValue:
--                last.read?.folder === downloadFolder() ? last.read.bytes : null,
+ /** The bar's band (barre.md § 1.5). */
+ const BAR_BAND = 90;
+ 
+@@ -335,9 +328,7 @@ test.describe("Films as the old Aurora's", () => {
+     }) => {
+         test.setTimeout(300_000);
+         await resetMockServers(request, ['xtream']);
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            NEWEST_QUESTION,
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         const page = app.mainWindow;
+         try {
+             await page.setViewportSize({ width: 1600, height: 900 });
+@@ -562,21 +553,7 @@ test.describe("Films as the old Aurora's", () => {
+             await expect(toggle).toHaveAttribute('aria-pressed', 'true', {
+                 timeout: 15_000,
+             });
+-            // The showcase has the titles it had, the database not answering
+-            // yet: it came back as a skeleton and waited for it
+-            // (5-FILMS-REVENU-GRANDE-IMAGE-DES-LA-1RE-IMAGE-F4).
+-            const newest = await holdIpcChannel(app, NEWEST_QUESTION);
+             await page.goBack();
+-            await newest.waitUntilHeld();
+-            const lead = page.getByTestId('catalog-showcase-lead');
+-            await expect(lead.locator('.hero__title').first()).not.toBeEmpty();
+-            await expect(
+-                lead.getByTestId('dashboard-hero-skeleton')
+-            ).toHaveCount(0);
+-            await page.screenshot({
+-                path: test.info().outputPath('films-vitrine-revenue.png'),
+-            });
+-            await newest.release();
+             const seen = grid.getByTestId('grid-card-seen').first();
+             await expect(seen).toBeVisible({ timeout: 30_000 });
+ 
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+index 30514b4d..3c62dad3 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+@@ -1,17 +1,10 @@
+-import {
+-    computed,
+-    EnvironmentInjector,
+-    Injector,
+-    type Signal,
+-    signal,
+-} from '@angular/core';
++import { computed, type Signal, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import {
+     XtreamHiddenTitlesService,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+-    DatabaseService,
+     DownloadsService,
+     RuntimeCapabilitiesService,
+ } from '@iptvnator/services';
+@@ -213,17 +206,6 @@ describe('CatalogHeroSources', () => {
+         ),
+     };
+ 
+-    /** The page opened again: its own reader, the app's memory kept. */
+-    function openAgain(contentType: 'vod' | 'series' = 'vod') {
+-        const sources = Injector.create({
+-            providers: [{ provide: CatalogHeroSources }],
+-            parent: TestBed.inject(EnvironmentInjector),
+-        }).get(CatalogHeroSources);
+-        sources.contentType.set(contentType);
+-        sources.playlistId.set('p1');
+-        return sources;
+-    }
+-
+     function create(): CatalogHeroSources {
+         TestBed.configureTestingModule({
+             providers: [
+@@ -583,69 +565,6 @@ describe('CatalogHeroSources', () => {
+         expect(titles(sources.sources())).toEqual(['Film 3']);
+     });
+ 
+-    // The lock of 5-FILMS-REVENU-GRANDE-IMAGE-DES-LA-1RE-IMAGE-F4: each visit
+-    // started from a skeleton and waited for the database.
+-    it('opens again on the titles it showed, before the database, which has the last word', async () => {
+-        const answers: ((items: PortalAddedItem[] | Error) => void)[] = [];
+-        read.mockImplementation(
+-            () =>
+-                new Promise<PortalAddedItem[]>((resolve, reject) =>
+-                    answers.push((items) =>
+-                        items instanceof Error ? reject(items) : resolve(items)
+-                    )
+-                )
+-        );
+-        const answer = async (items: PortalAddedItem[] | Error) => {
+-            answers.pop()?.(items);
+-            await settleRead();
+-        };
+-        const first = create();
+-        first.playlistId.set('p1');
+-        await settleRead();
+-        expect(first.loading()).toBe(true);
+-        await answer([film(1, 'p1'), film(2, 'p1')]);
+-
+-        // The same titles read again: nothing is drawn again.
+-        const back = openAgain();
+-        await settleRead();
+-        expect(read).toHaveBeenCalledTimes(2);
+-        expect(back.loading()).toBe(false);
+-        const shown = back.sources();
+-        expect(titles(shown)).toEqual(['Film 1', 'Film 2']);
+-        await answer([film(1, 'p1'), film(2, 'p1')]);
+-        expect(back.sources()).toBe(shown);
+-
+-        // Others since: the database's; and Series never shows Films'.
+-        const later = openAgain();
+-        await settleRead();
+-        await answer([film(3, 'p1')]);
+-        expect(titles(later.sources())).toEqual(['Film 3']);
+-        const series = openAgain('series');
+-        await settleRead();
+-        expect(series.loading()).toBe(true);
+-        await answer([]);
+-
+-        // A read that fails leaves the titles on screen.
+-        const warn = jest.spyOn(console, 'warn').mockImplementation();
+-        const failed = openAgain();
+-        await settleRead();
+-        await answer(new Error('database closed'));
+-        expect(titles(failed.sources())).toEqual(['Film 3']);
+-        warn.mockRestore();
+-
+-        // A category hidden while a read runs, then its answer: what was
+-        // asked before is not shown again.
+-        const hiding = openAgain();
+-        await settleRead();
+-        TestBed.inject(DatabaseService).visibilityWrites += 1;
+-        await answer([film(3, 'p1')]);
+-        expect(titles(hiding.sources())).toEqual(['Film 3']);
+-        const hidden = openAgain();
+-        await settleRead();
+-        expect(hidden.loading()).toBe(true);
+-        expect(hidden.sources()).toEqual([]);
+-    });
+-
+     // Measured in the e2e (17 Nov 2026): an account just added is still being
+     // written to the database when Films first opens; the first read finds
+     // nothing, and the showcase stayed empty.
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.ts
+index 7dc29fd6..6771f991 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.ts
+@@ -27,7 +27,6 @@ import {
+     dashboardHeroItemKey,
+     type DashboardHeroSource,
+ } from '../rails/dashboard-hero-slides.utils';
+-import { CatalogHeroKept } from './catalog-hero-kept';
+ import { createStoreTitlesReader } from './catalog-hero-store-titles';
+ 
+ /** The old Films showcase's five rotating titles (`VITRINE_TITRES`, D732). */
+@@ -98,7 +97,6 @@ export class CatalogHeroSources implements DashboardHeroSourcesOverride {
+     private readonly shown = inject(DashboardHeroShownTitles);
+     private readonly downloads = inject(DownloadsService);
+     private readonly injector = inject(Injector);
+-    private readonly kept = inject(CatalogHeroKept);
+     /**
+      * T-CATALOGUE-A (Hugo, 7 Dec 2026 at 19:53, #2170: « fait les autres
+      * ecrans de telephone »): the catalogue database is the desktop app's
+@@ -196,14 +194,10 @@ export class CatalogHeroSources implements DashboardHeroSourcesOverride {
+         revision: number
+     ): Promise<void> {
+         const read = ++this.reads;
+-        const page = `${playlistId}::${contentType}`;
+-        // The store answers at once: nothing to show meanwhile.
+-        const kept = this.fromStore ? null : this.kept.open(page);
+         if (fresh) {
+-            // Another account or type: its titles only, the ones it showed
+-            // last until this read answers; the first time, a skeleton.
+-            this.itemsFor = page;
+-            this.items.set(kept?.last ?? null);
++            // Another account or type: its titles only, after a skeleton.
++            this.itemsFor = `${playlistId}::${contentType}`;
++            this.items.set(null);
+         }
+         let items: readonly PortalAddedItem[] | null = null;
+         try {
+@@ -235,15 +229,15 @@ export class CatalogHeroSources implements DashboardHeroSourcesOverride {
+         this.answered.set(revision);
+         // A failed re-read keeps the titles on screen; a failed first read
+         // shows nothing rather than a skeleton for ever.
+-        if (items === null && this.items() !== null) {
++        if (items === null && !fresh && this.items() !== null) {
+             return;
+         }
+-        if (items) kept?.keep(items);
+         const next = items ?? [];
+         const before = this.items();
+         // The same titles: the slides stay as they are (no restart when the
+         // catalogue changes further down).
+         if (
++            !fresh &&
+             before !== null &&
+             sameTitles(
+                 this.pick(before, playlistId),
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
+index 9ffc57a9..b53c897b 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
+@@ -22,7 +22,6 @@ import {
+     series,
+     setDecodeImage,
+     show,
+-    tmdbAnswers,
+     tmdbEnabled,
+ } from './dashboard-hero-slides.presenter.spec-helpers';
+ 
+@@ -358,48 +357,6 @@ describe('DashboardHeroSlidesPresenter', () => {
+                 });
+             });
+ 
+-            // 5-FILMS-REVENU-GRANDE-IMAGE-DES-LA-1RE-IMAGE-F4: TMDB's
+-            // answers were asked for again at each visit.
+-            it('opened again, decodes at once what TMDB already answered, asking nothing', async () => {
+-                const { done } = pending();
+-                tmdbEnabled.set(true);
+-                const answer = {
+-                    backdropUrl: 'https://tmdb/titled.jpg',
+-                    textlessBackdropUrl: 'https://tmdb/textless.jpg',
+-                    rating: null,
+-                    genres: [],
+-                    overview: null,
+-                    year: null,
+-                };
+-                tmdbAnswers.set('en-US//Film 1', answer);
+-                tmdbAnswers.set('en-US//Film 2', null);
+-                // Wide images of their own: the showcase keeps to them.
+-                const presenter = create(
+-                    1024,
+-                    filmsOwn(added([noWide(1), wide(2), wide(3)])),
+-                    true
+-                );
+-                TestBed.tick();
+-
+-                expect(
+-                    getExtras.mock.calls.map(([item]) => item.title)
+-                ).toEqual(['Film 3']);
+-                expect(
+-                    decodeImage.mock.calls.map(([url]) => url).sort()
+-                ).toEqual([
+-                    'https://images.example.test/wide-2.jpg',
+-                    'https://images.example.test/wide-3.jpg',
+-                    'https://tmdb/textless.jpg',
+-                    'https://tmdb/titled.jpg',
+-                ]);
+-
+-                done['https://tmdb/textless.jpg']();
+-                await settle();
+-                expect(presenter.slides()[0].backdropUrl).toBe(
+-                    'https://tmdb/textless.jpg'
+-                );
+-            });
+-
+             it('leaves the home page showing its wide images at once', () => {
+                 pending();
+                 const presenter = create();
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec-helpers.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec-helpers.ts
+index 40683e28..556fa99f 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec-helpers.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec-helpers.ts
+@@ -111,8 +111,6 @@ export let remember: jest.Mock;
+ export let tmdbEnabled: ReturnType<typeof signal<boolean>>;
+ export let tmdbLanguage: ReturnType<typeof signal<string>>;
+ export let getExtras: jest.Mock;
+-/** What TMDB answered before the showcase opened. */
+-export let tmdbAnswers: Map<string, unknown>;
+ export let decodeImage: jest.Mock;
+ export let recentLoading: ReturnType<typeof signal<boolean>>;
+ export let favoritesLoading: ReturnType<typeof signal<boolean>>;
+@@ -167,7 +165,6 @@ export function resetHeroSlidesPresenterState(): void {
+     tmdbEnabled = signal(false);
+     tmdbLanguage = signal('en-US');
+     getExtras = jest.fn().mockResolvedValue(null);
+-    tmdbAnswers = new Map();
+     // Never decoded unless a test says so
+     decodeImage = jest.fn(() => new Promise<void>(() => undefined));
+     recentLoading = signal(false);
+@@ -274,7 +271,6 @@ export function create(
+                     keyFor: (item: PortalActivityItem) =>
+                         `${tmdbLanguage()}//${item.title}`,
+                     getExtras,
+-                    answers: tmdbAnswers,
+                 },
+             },
+             {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.ts
+index 9502e0b6..1eb536ee 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.ts
+@@ -47,7 +47,6 @@ import {
+     DASHBOARD_HERO_IMAGE_DECODER,
+     DASHBOARD_HERO_SCREEN_PIXELS,
+ } from './dashboard-hero-image-decoder';
+-import { DashboardHeroImages } from './dashboard-hero-images';
+ import {
+     dashboardHeroActionsFor,
+     dashboardHeroDownloadFor,
+@@ -108,9 +107,7 @@ export class DashboardHeroSlidesPresenter {
+         this.translate.instant(key, params);
+     private readonly languageTick = injectTranslationTick();
+ 
+-    private readonly images = new DashboardHeroImages(
+-        inject(DASHBOARD_HERO_IMAGE_DECODER)
+-    );
++    private readonly decodeImage = inject(DASHBOARD_HERO_IMAGE_DECODER);
+     private readonly screenPixels = inject(DASHBOARD_HERO_SCREEN_PIXELS);
+     /** Films and Series: every wide image decoded apart before it shows (#11). */
+     private readonly decodeFirst = inject(DASHBOARD_HERO_DECODE_FIRST);
+@@ -119,11 +116,14 @@ export class DashboardHeroSlidesPresenter {
+         optional: true,
+     });
+     private readonly shownTitles = inject(DashboardHeroShownTitles);
+-    private readonly failedImages = this.images.failed;
+-    private readonly readyImages = this.images.ready;
++    private readonly failedImages = signal<Record<string, true>>({});
++    /** Patched-in images, loaded and decoded: a slide may switch to them. */
++    private readonly readyImages = signal<Record<string, true>>({});
++    /** Decodes on their way: each image decodes once, however often asked. */
++    private readonly decodingImages = new Set<string>();
+     private readonly tmdbExtras = signal<
+         ReadonlyMap<string, DashboardHeroTmdbExtras | null>
+-    >(new Map(this.heroTmdb.answers));
++    >(new Map());
+     private readonly requestedTmdbKeys = new Set<string>();
+ 
+     /**
+@@ -322,15 +322,15 @@ export class DashboardHeroSlidesPresenter {
+                         ).find((url) => !failed[url])
+                     )
+                     .filter((url): url is string => !!url);
+-                untracked(() =>
+-                    urls.forEach((url) => this.images.prepare(url))
+-                );
++                untracked(() => urls.forEach((url) => this.prepareImage(url)));
+             });
+         }
+     }
+ 
+     markImageFailed(url: string): void {
+-        this.images.markFailed(url);
++        this.failedImages.update((state) =>
++            state[url] ? state : { ...state, [url]: true }
++        );
+     }
+ 
+     private loadTmdbExtras(item: PortalActivityItem, key: string): void {
+@@ -338,24 +338,15 @@ export class DashboardHeroSlidesPresenter {
+             return;
+         }
+         this.requestedTmdbKeys.add(key);
+-        const known = this.tmdbExtras().get(key);
+-        if (known !== undefined) {
+-            this.prepareTextless(known);
+-            return;
 -        }
-+        ).pipe(switchMap(readFreeBytes)),
-+        { initialValue: null }
-     );
- }
+         void this.heroTmdb.getExtras(item).then((extras) => {
+             this.tmdbExtras.update((state) => new Map(state).set(key, extras));
+-            this.prepareTextless(extras);
++            const textless = this.sharpBackdrop(extras?.textlessBackdropUrl);
++            if (textless) {
++                this.prepareImage(textless);
++            }
+         });
+     }
  
-diff --git a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
-index 0961b84c..2dc65227 100644
---- a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
-@@ -445,7 +445,7 @@ describe('DownloadsComponent', () => {
-         );
-     });
- 
--    it('says beside the folder what its disk has free, at once when opened again, and warns under 10 GB (idea 132)', async () => {
-+    it('says beside the folder what its disk has free, and warns under 10 GB (idea 132)', async () => {
-         const free = () => {
-             const shown = byTestId('downloads-free-space');
-             const low = shown?.classList.contains('is-low') ? ' LOW' : '';
-@@ -455,43 +455,21 @@ describe('DownloadsComponent', () => {
-         const seen = [free()];
-         const bridge = window as unknown as { electron?: unknown };
-         const before = bridge.electron;
--        const GB = 1024 ** 3;
--        const disks: Record<string, number | null> = {
--            '/films': 349.6 * GB,
--            '/usb': 10 * GB - 1,
--            '/unplugged': null,
--        };
-+        const answers = [349.6 * 1024 ** 3, 10 * 1024 ** 3 - 1, null];
-         bridge.electron = {
--            downloadsDiskSpace: async () => ({
--                freeBytes: disks[downloadsService.downloadFolder()],
--            }),
-+            downloadsDiskSpace: async () => ({ freeBytes: answers.shift() }),
-         };
--        // The page opened again: what its first picture says, before the disk
--        // (5-TELECHARGEMENTS-PLACE-LIBRE-DES-LA-1RE-IMAGE-F4: nothing).
--        const again: unknown[] = [];
--        const reopen = (folder: string) => {
--            fixture.destroy();
--            downloadsService.downloadFolder.set(folder);
--            fixture = TestBed.createComponent(DownloadsComponent);
--            fixture.detectChanges();
--            again.push(free());
--        };
--        for (const folder of Object.keys(disks)) {
-+        for (const folder of ['/films', '/usb', '/unplugged']) {
-             downloadsService.downloadFolder.set(folder);
-             fixture.detectChanges();
-             await new Promise((resolve) => setTimeout(resolve));
-             fixture.detectChanges();
-             seen.push(free());
--            // Never the figure of the folder last read.
--            reopen('/elsewhere');
--            reopen(folder);
-         }
-         bridge.electron = before;
-         const text = (words: RegExp) => expect.stringMatching(words);
-         const films = text(/^349\.6\s\S+ free$/);
--        const low = text(/ free LOW$/);
--        expect(seen).toEqual([null, films, low, null]);
--        expect(again).toEqual([null, films, null, low, null, null]);
-+        expect(seen).toEqual([null, films, text(/ free LOW$/), null]);
-     });
- 
-     it('keeps the folder tail visible while exposing the complete path, and changes it within the click', () => {
-@@ -879,6 +857,12 @@ describe('DownloadsComponent', () => {
-         expect(page.rescanState()).toBe('idle');
-     });
- 
-+    it('keeps inline filters synchronized with the shell context', () => {
-+        component.setFilter('in-progress');
-+
-+        expect(collectionContext.selectedCategoryId()).toBe('in-progress');
-+    });
-+
-     it('restores the selected filter from the manager query parameters', () => {
-         queryParams.next(
-             convertToParamMap({ q: 'northwind', filter: 'series' })
-@@ -889,9 +873,8 @@ describe('DownloadsComponent', () => {
-         expect(component.model().active).toEqual([]);
-     });
- 
--    it('tells the shell a filter chosen in the page, and stores it in the current history entry for focused-detail Back', () => {
-+    it('stores filter changes in the current history entry for focused-detail Back', () => {
-         component.setFilter('movie');
--        expect(collectionContext.selectedCategoryId()).toBe('movie');
-         TestBed.flushEffects();
- 
-         expect(router.navigate).toHaveBeenCalledWith([], {
-@@ -920,15 +903,23 @@ describe('DownloadsComponent', () => {
-         expect(component.model().active).toEqual([]);
-     });
- 
--    const PARTIAL = [
--        'Remove partial download?',
--        'Retained partial download data will be deleted',
--    ] as const;
-     it.each([
-         ['completed', 'Remove from the list?', 'only its row leaves the list'],
--        ['paused', ...PARTIAL],
--        ['failed', ...PARTIAL],
--        ['canceled', ...PARTIAL],
-+        [
-+            'paused',
-+            'Remove partial download?',
-+            'Retained partial download data will be deleted',
-+        ],
-+        [
-+            'failed',
-+            'Remove partial download?',
-+            'Retained partial download data will be deleted',
-+        ],
-+        [
-+            'canceled',
-+            'Remove partial download?',
-+            'Retained partial download data will be deleted',
-+        ],
-     ] as const)(
-         'uses truthful %s removal confirmation copy',
-         async (status, title, message) => {
-@@ -1020,7 +1011,7 @@ describe('DownloadsComponent', () => {
-         }
-     );
- 
--    it('describes both finalized and retained-partial outcomes when clearing, of one source on its route', async () => {
-+    it('describes both finalized and retained-partial outcomes when clearing', async () => {
-         component.clearFinished();
- 
-         expect(dialogConfigs[0]).toEqual(
-@@ -1033,30 +1024,45 @@ describe('DownloadsComponent', () => {
- 
-         await dialogConfigs[0].onConfirm();
-         expect(downloadsService.clearCompleted).toHaveBeenCalledWith(undefined);
-+    });
- 
-+    it('passes playlist scope when clearing a scoped route', async () => {
-         routeParams.next(convertToParamMap({ id: 'playlist-a' }));
-         fixture.detectChanges();
-+
-         component.clearFinished();
--        await dialogConfigs[1].onConfirm();
--        expect(downloadsService.clearCompleted).toHaveBeenLastCalledWith(
-+        await dialogConfigs[0].onConfirm();
-+
-+        expect(downloadsService.clearCompleted).toHaveBeenCalledWith(
-             'playlist-a'
-         );
-     });
- 
--    it('holds an item pending until the authoritative operation settles, never dispatched twice', async () => {
-+    it('holds an item pending until the authoritative operation settles', async () => {
-         const operation = deferred<{ success: boolean }>();
--        downloadsService.pauseDownload.mockReturnValue(operation.promise);
-+        downloadsService.pauseDownload.mockReturnValueOnce(operation.promise);
-         const item = download(8, { status: 'downloading' });
- 
--        const first = component.runAction({ type: 'pause', item });
-+        const action = component.runAction({ type: 'pause', item });
-+
-         expect(component.pendingIds().has(8)).toBe(true);
-+        operation.resolve({ success: true });
-+        await expect(action).resolves.toBe('success');
-+        expect(component.pendingIds().has(8)).toBe(false);
-+    });
-+
-+    it('does not dispatch the same pending item twice', async () => {
-+        const operation = deferred<{ success: boolean }>();
-+        downloadsService.pauseDownload.mockReturnValue(operation.promise);
-+        const item = download(9, { status: 'downloading' });
-+
-+        const first = component.runAction({ type: 'pause', item });
-         const second = component.runAction({ type: 'pause', item });
-+
-         expect(downloadsService.pauseDownload).toHaveBeenCalledTimes(1);
-         await expect(second).resolves.toBe('ignored');
+-    private prepareTextless(extras: DashboardHeroTmdbExtras | null): void {
+-        const textless = this.sharpBackdrop(extras?.textlessBackdropUrl);
+-        if (textless) {
+-            this.images.prepare(textless);
+-        }
+-    }
 -
-         operation.resolve({ success: true });
-         await expect(first).resolves.toBe('success');
--        expect(component.pendingIds().has(8)).toBe(false);
+     /** A backdrop address at the size the screen needs to keep it sharp. */
+     private sharpBackdrop(url: string | null | undefined): string | null {
+         return dashboardHeroBackdropUrl(url, this.screenPixels) ?? null;
+@@ -451,6 +442,24 @@ export class DashboardHeroSlidesPresenter {
+         ].filter((url): url is string => !!url);
+     }
+ 
++    private prepareImage(url: string): void {
++        if (
++            this.readyImages()[url] ||
++            this.failedImages()[url] ||
++            this.decodingImages.has(url)
++        ) {
++            return;
++        }
++        this.decodingImages.add(url);
++        this.decodeImage(url).then(
++            () =>
++                this.readyImages.update((state) =>
++                    state[url] ? state : { ...state, [url]: true }
++                ),
++            () => this.markImageFailed(url)
++        );
++    }
++
+     private toSlide(source: DashboardHeroSource): DashboardHeroSlide {
+         const item = source.item;
+         const extras = this.extrasFor(item);
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
+index 3e48f1c4..92539a5c 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
+@@ -251,15 +251,10 @@ describe('DashboardHeroTmdbService', () => {
+     it('memoizes results per lookup identity', async () => {
+         const service = createService();
+ 
+-        const boys = { title: 'The Boys', type: 'series' } as const;
+-        const asked = service.getExtras(boys);
+-        expect(service.answers.size).toBe(0);
+-        const extras = await asked;
+-        await service.getExtras(boys);
++        await service.getExtras({ title: 'The Boys', type: 'series' });
++        await service.getExtras({ title: 'The Boys', type: 'series' });
+ 
+         expect(enrichTv).toHaveBeenCalledTimes(1);
+-        // What a showcase opened again starts from.
+-        expect([...service.answers]).toEqual([[service.keyFor(boys), extras]]);
      });
  
-     it('reports operation failures through the existing snackbar path', async () => {
+     describe('stalker items', () => {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
+index 791f0f53..06269809 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
+@@ -58,18 +58,6 @@ export class DashboardHeroTmdbService {
+         string,
+         Promise<DashboardHeroTmdbExtras | null>
+     >();
+-    private readonly answered = new Map<
+-        string,
+-        DashboardHeroTmdbExtras | null
+-    >();
+-
+-    /**
+-     * What TMDB answered in this session, by `keyFor`: a showcase opened
+-     * again starts from it, with nothing to wait for.
+-     */
+-    get answers(): ReadonlyMap<string, DashboardHeroTmdbExtras | null> {
+-        return this.answered;
+-    }
+ 
+     /** Reactive when read inside a computed (settings signal underneath) */
+     isEnabled(): boolean {
+@@ -101,10 +89,7 @@ export class DashboardHeroTmdbService {
+             return cached;
+         }
+ 
+-        const pending = this.loadExtras(attempts).then((extras) => {
+-            this.answered.set(key, extras);
+-            return extras;
+-        });
++        const pending = this.loadExtras(attempts);
+         this.memo.set(key, pending);
+         return pending;
+     }
