@@ -1,0 +1,789 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-downloads-order.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-order.e2e.ts
+index b5e65614..ebefe359 100644
+--- a/apps/electron-backend-e2e/src/aurora-downloads-order.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-downloads-order.e2e.ts
+@@ -5,11 +5,9 @@ import { join } from 'path';
+ import type { Page } from '@playwright/test';
+ import {
+     addXtreamPortal,
+-    clickFirstGridListCard,
+     closeElectronApp,
+     expect,
+     launchElectronApp,
+-    openWorkspaceSection,
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+@@ -24,8 +22,7 @@ import { openDownloads } from './workspace-bar.helpers';
+ // once — the running one steps aside and resumes where it was —, the order
+ // survives a restart; a server that cannot resume is never cut. 4-40 (idea
+ // 40): the one a restart cut off starts again on its own, where it was; one
+-// paused by hand stays paused. The one cut off is known for his own by the
+-// next Aurora (DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT).
++// paused by hand stays paused.
+ 
+ const ETAG = '"e2e-order-etag"';
+ 
+@@ -167,25 +164,6 @@ async function storedStatus(page: Page, id: number): Promise<string | null> {
+     );
+ }
+ 
+-/**
+- * A film's page: what counts his streams (« Compte plein ») is made with the
+- * first one — or 30 s after the launch, never in these runs.
+- */
+-async function openAFilm(page: Page): Promise<void> {
+-    await openWorkspaceSection(page, 'Movies');
+-    await clickFirstGridListCard(page);
+-    await expect(page.locator('app-portal-detail-shell')).toBeVisible({
+-        timeout: 20000,
+-    });
+-}
+-
+-/** The streams the next Aurora takes for his own. */
+-async function streamsOnDisk(page: Page): Promise<unknown> {
+-    return page.evaluate(() =>
+-        JSON.parse(localStorage.getItem('aurora-stopped-streams') ?? '[]')
+-    );
+-}
+-
+ async function downloadFirst(page: Page, id: number, title: string) {
+     await row(page, id)
+         .getByRole('button', { name: `More actions for ${title}` })
+@@ -319,18 +297,6 @@ test.describe('Electron download queue order (4-22)', () => {
+                         entry.path.endsWith('/Order-B.mp4') && entry.range
+                 );
+             expect(bRanges()).toHaveLength(0);
+-            await openAFilm(app.mainWindow);
+-            const [aStopped, bStopped] = ['Order-A', 'Order-B'].map((name) => ({
+-                url: server.url(name),
+-                at: expect.any(Number),
+-            }));
+-            // A was done before that first page: it counts too.
+-            await expect
+-                .poll(() => streamsOnDisk(app.mainWindow))
+-                .toEqual([
+-                    { ...aStopped, download: 'ended' },
+-                    { ...bStopped, download: 'running' },
+-                ]);
+ 
+             await closeElectronApp(app);
+             app = await launchElectronApp(dataDir);
+@@ -348,12 +314,6 @@ test.describe('Electron download queue order (4-22)', () => {
+                 .toBe('completed');
+             // C, paused by hand, stays paused: never started again.
+             expect(await storedStatus(app.mainWindow, c)).toBe('paused');
+-            // The B Aurora closed on: a stop of his, not another device's
+-            // (B's own end, a moment ago, may be there as well).
+-            await openAFilm(app.mainWindow);
+-            await expect
+-                .poll(() => streamsOnDisk(app.mainWindow))
+-                .toEqual(expect.arrayContaining([aStopped, bStopped]));
+             await openDownloadsPage(app.mainWindow);
+             await expectStatus(app.mainWindow, c, 'Paused');
+             await expect
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+index 7c8e13d2..9a57f63c 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+@@ -69,16 +69,13 @@ const downloadsBecome = (rows: DownloadItem[]) => {
+ function setup(
+     userInfo: unknown,
+     answer: boolean | undefined = false,
+-    downloads: DownloadItem[] = [],
+-    /** What the last run left on disk. */
+-    leftOnDisk: () => void = () => undefined
++    downloads: DownloadItem[] = []
+ ) {
+     // C319 b: the stream service reads the stops on disk when it is made —
+     // each setup is an app that knows nothing yet, not the previous one
+     // reopened (that case: playing-streams.service.spec.ts).
+     localStorage.removeItem('aurora-stopped-streams');
+     localStorage.removeItem(OTHERS_SEEN_KEY);
+-    leftOnDisk();
+     const getAccountInfo = jest.fn().mockResolvedValue({
+         user_info: userInfo,
+     });
+@@ -448,40 +445,6 @@ describe('AccountFullCheckService (compte plein)', () => {
+         }
+     );
+ 
+-    // DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT.
+-    it.each([
+-        ['ended', true],
+-        ['running', true],
+-        ['nothing', false],
+-    ] as const)(
+-        'Aurora closed and opened again a minute after a download (%s): his own place, no sheet',
+-        async (download, starts) => {
+-            // What the last run left on disk, read by the PC's page alone.
+-            const host = window as unknown as { electron?: unknown };
+-            host.electron = {
+-                hostedServerPcStops: () => Promise.resolve(undefined),
+-            };
+-            try {
+-                const at = Date.now() - 60_000;
+-                const { service, open } = setup(FULL, false, [], () => {
+-                    sessionStorage.clear();
+-                    if (download === 'nothing') return;
+-                    localStorage.setItem(
+-                        'aurora-stopped-streams',
+-                        JSON.stringify([{ url: DOWNLOADING.url, at, download }])
+-                    );
+-                });
+-                await expect(service.confirmStart(ACCOUNT)).resolves.toBe(
+-                    starts
+-                );
+-                expect(open).toHaveBeenCalledTimes(starts ? 0 : 1);
+-            } finally {
+-                TestBed.resetTestingModule();
+-                delete host.electron;
+-            }
+-        }
+-    );
+-
+     it('takes the place of a download the provider cut for somebody else’s', async () => {
+         const { service } = setup(FULL, false, [DOWNLOADING]);
+         // It waits for its place, or gave up.
+diff --git a/libs/services/src/lib/downloads.service.spec.ts b/libs/services/src/lib/downloads.service.spec.ts
+index 320fedbd..b20321e7 100644
+--- a/libs/services/src/lib/downloads.service.spec.ts
++++ b/libs/services/src/lib/downloads.service.spec.ts
+@@ -147,7 +147,6 @@ describe('DownloadsService', () => {
+             settledDownloads: downloads,
+             downloadFolder,
+             resumingIds: signal<readonly number[]>([]),
+-            firstList: null,
+             isAvailable: () => true,
+             downloadListLoadState,
+             isLoadingDownloads: downloadListLoadState.isLoading,
+@@ -286,7 +285,6 @@ describe('DownloadsService', () => {
+         expect(service.isLoadingDownloads()).toBe(true);
+         expect(service.hasAuthoritativeDownloadList()).toBe(false);
+         expect(service.hasLoadedDownloads()).toBe(false);
+-        expect(service.firstList).toBeNull();
+         expect(electron.downloadsGetList).toHaveBeenCalledWith();
+ 
+         pending.resolve([item]);
+@@ -296,11 +294,6 @@ describe('DownloadsService', () => {
+         expect(service.isLoadingDownloads()).toBe(false);
+         expect(service.hasAuthoritativeDownloadList()).toBe(true);
+         expect(service.hasLoadedDownloads()).toBe(true);
+-
+-        electron.downloadsGetList.mockResolvedValue([]);
+-        await service.loadDownloads();
+-        expect(service.downloads()).toEqual([]);
+-        expect(service.firstList).toEqual([item]);
+     });
+ 
+     it('uses the main-process authorized download folder instead of renderer storage', async () => {
+diff --git a/libs/services/src/lib/downloads.service.ts b/libs/services/src/lib/downloads.service.ts
+index 7be66a0f..b41768f1 100644
+--- a/libs/services/src/lib/downloads.service.ts
++++ b/libs/services/src/lib/downloads.service.ts
+@@ -35,13 +35,6 @@ export class DownloadsService implements OnDestroy {
+     /** Signal for the list of downloads */
+     readonly downloads = signal<DownloadItem[]>([]);
+ 
+-    /**
+-     * The first list read, left as it was: what a service made later needs to
+-     * tell a download finished since the launch from one finished before it
+-     * (DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT).
+-     */
+-    firstList: readonly DownloadItem[] | null = null;
+-
+     /**
+      * The same list, left as it is while only the bytes move (twice a second
+      * for each running download): a page that shows no progress reads this
+@@ -129,7 +122,6 @@ export class DownloadsService implements OnDestroy {
+         return this.downloadListLoadState.run(async () => {
+             try {
+                 const list = await window.electron.downloadsGetList();
+-                this.firstList ??= list;
+                 this.downloads.set(list);
+                 this.throughput.observe(list);
+                 this.waits.follow(list);
+diff --git a/libs/ui/playback/src/lib/web-player-view/downloads-just-ended.service.ts b/libs/ui/playback/src/lib/web-player-view/downloads-just-ended.service.ts
+index b543ee82..aa47e0c4 100644
+--- a/libs/ui/playback/src/lib/web-player-view/downloads-just-ended.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/downloads-just-ended.service.ts
+@@ -1,11 +1,4 @@
+-import {
+-    computed,
+-    effect,
+-    inject,
+-    Injectable,
+-    signal,
+-    untracked,
+-} from '@angular/core';
++import { computed, effect, inject, Injectable, untracked } from '@angular/core';
+ import { DownloadsService } from '@iptvnator/services';
+ import {
+     AURORA_PLAYING_STOPPED_MS,
+@@ -20,26 +13,19 @@ import {
+  * another device. Finished, paused or cancelled here, its place was ours; cut
+  * or refused (it waits again, or failed), it went to somebody else.
+  *
+- * From what the list showed running: a row's own date moves when its title or
+- * its picture does. Made with the app on the PC (`PlayingStreamsService`), or
+- * a download that ended before the first fiche would be missed; kept on disk
+- * with that service's own stops, for an Aurora closed and opened again
+- * (DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT). His phone hears of
+- * them from the PC's main process, which notes them itself
+- * (`hosted-pc-stops.ts`).
++ * In memory, from what the list showed running: a row's own date moves when
++ * its title or its picture does. Made with the app on the PC
++ * (`PlayingStreamsService`), or a download that ended before the first fiche
++ * would be missed. His phone hears of them from the PC's main process, which
++ * notes them itself (`hosted-pc-stops.ts`).
+  */
+ @Injectable({ providedIn: 'root' })
+ export class DownloadsJustEndedService {
+-    private readonly service = inject(DownloadsService);
+-    private readonly downloads = this.service.downloads;
++    private readonly downloads = inject(DownloadsService).downloads;
+     private running = new Map<number, string>();
+     private ends: readonly AuroraElsewhereStop[] = [];
+-    private readonly changeCount = signal(0);
+-    /** One more each time a download starts or stops running. */
+-    readonly changes = this.changeCount.asReadonly();
+ 
+     constructor() {
+-        this.countThoseBefore(Date.now());
+         // Its progress wakes nothing.
+         const running = computed(() =>
+             this.downloads()
+@@ -58,35 +44,6 @@ export class DownloadsJustEndedService {
+         return this.ends.filter(({ at }) => nowMs - at < withinMs);
+     }
+ 
+-    /** The addresses of those running now. */
+-    runningUrls(): string[] {
+-        return [...this.running.values()];
+-    }
+-
+-    /** Those the page knew before it was loaded again. */
+-    restore(ends: readonly AuroraElsewhereStop[]): void {
+-        this.ends = [...ends, ...this.ends];
+-    }
+-
+-    /**
+-     * Made at the first fiche, or half a minute after the launch: a download
+-     * cut by the last run starts again by itself, and may be done by then. It
+-     * ended since the first list, no later than now.
+-     */
+-    private countThoseBefore(nowMs: number): void {
+-        const first = this.service.firstList;
+-        if (!first) return;
+-        const done = new Set(
+-            first
+-                .filter(({ status }) => status === 'completed')
+-                .map(({ id }) => id)
+-        );
+-        this.ends = this.downloads()
+-            .filter(({ id, status }) => status === 'completed' && !done.has(id))
+-            .map(({ url }) => ({ url, at: nowMs }));
+-        if (this.ends.length) this.changeCount.set(1);
+-    }
+-
+     private follow(nowMs: number): void {
+         const rows = this.downloads();
+         const now = new Map(
+@@ -105,8 +62,6 @@ export class DownloadsJustEndedService {
+             ...this.within(AURORA_PLAYING_STOPPED_MS, nowMs),
+             ...ended,
+         ];
+-        const moved = this.running.size > 0 || now.size > 0;
+         this.running = now;
+-        if (moved) this.changeCount.update((count) => count + 1);
+     }
+ }
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+index dbcf4f88..6f8caf5f 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+@@ -19,12 +19,8 @@ import {
+ 
+ // C319 b: the service keeps its stops on disk; each test starts and ends
+ // with an empty store, or one would read another's stops.
+-const forget = () => {
+-    localStorage.clear();
+-    sessionStorage.clear();
+-};
+-beforeEach(forget);
+-afterEach(forget);
++beforeEach(() => localStorage.clear());
++afterEach(() => localStorage.clear());
+ 
+ describe('PlayingStreamsService (compte plein)', () => {
+     it('lists the streams read now, and keeps each stop for the given time', () => {
+@@ -788,7 +784,6 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+     let downloads: WritableSignal<
+         { id: number; url: string; status: string; progress?: number }[]
+     >;
+-    let firstList: ReturnType<typeof downloads> | null;
+     const start = () => {
+         TestBed.configureTestingModule({
+             providers: [
+@@ -803,10 +798,7 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+                             ),
+                     },
+                 },
+-                {
+-                    provide: DownloadsService,
+-                    useValue: { downloads, firstList },
+-                },
++                { provide: DownloadsService, useValue: { downloads } },
+             ],
+         });
+         const streams = TestBed.inject(PlayingStreamsService);
+@@ -824,7 +816,6 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+         opened = [];
+         streamsOpened = signal(0);
+         downloads = signal([]);
+-        firstList = null;
+     });
+     afterEach(() => {
+         TestBed.resetTestingModule();
+@@ -1068,148 +1059,8 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+         ).toEqual([{ url: pulled, at }]);
+     });
+ 
+-    // DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT: a film downloaded,
+-    // Aurora closed and opened again within the provider's five minutes: his
+-    // own download was « un autre appareil ».
+-    describe('its downloads, on disk for the next run', () => {
+-        const DONE = 'http://x/movie/u/p/5.mkv';
+-        const PULLED = 'http://x/movie/u/p/6.mkv';
+-        const CUT = 'http://x/movie/u/p/7.mkv';
+-        const kept = () =>
+-            JSON.parse(localStorage.getItem('aurora-stopped-streams') ?? '[]');
+-        const rows = (...statuses: string[]) =>
+-            [DONE, PULLED, CUT].map((url, id) => ({
+-                id,
+-                url,
+-                status: statuses[id],
+-            }));
+-        const become = (...statuses: string[]) => {
+-            downloads.set(rows(...statuses));
+-            TestBed.tick();
+-        };
+-        const endsKnown = () =>
+-            TestBed.inject(DownloadsJustEndedService).within(
+-                AURORA_PLAYING_STOPPED_MS,
+-                Date.now()
+-            );
+-        /** Its page gone with no goodbye (killed), the next one starts. */
+-        const next = () => {
+-            TestBed.resetTestingModule();
+-            downloads.set([]);
+-            send.mockClear();
+-            jest.advanceTimersByTime(60_000);
+-            const streams = start();
+-            jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+-            return streams;
+-        };
+-
+-        it('keeps each end, and those still running every 30 s — none the provider cut, nothing once none runs', () => {
+-            const streams = start();
+-            become('downloading', 'downloading', 'downloading');
+-            expect(kept()).toEqual(
+-                [DONE, PULLED, CUT].map((url) => ({
+-                    url,
+-                    at: T,
+-                    download: 'running',
+-                }))
+-            );
+-
+-            jest.advanceTimersByTime(1_000);
+-            become('completed', 'downloading', 'queued');
+-            const done = { url: DONE, at: T + 1_000, download: 'ended' };
+-            expect(kept()).toEqual([
+-                done,
+-                { url: PULLED, at: T + 1_000, download: 'running' },
+-            ]);
+-            jest.advanceTimersByTime(60_000);
+-            expect(kept()).toEqual([
+-                done,
+-                { url: PULLED, at: T + 60_000, download: 'running' },
+-            ]);
+-
+-            // A film closed meanwhile: the download still runs, and is
+-            // still written.
+-            streams.begin(FILM)();
+-            jest.advanceTimersByTime(30_000);
+-            expect(kept()).toContainEqual({
+-                url: PULLED,
+-                at: T + 90_000,
+-                download: 'running',
+-            });
+-
+-            const setItem = jest.spyOn(Storage.prototype, 'setItem');
+-            try {
+-                become('completed', 'paused', 'queued');
+-                const paused = { url: PULLED, at: Date.now() };
+-                expect(kept()).toContainEqual({ ...paused, download: 'ended' });
+-                setItem.mockClear();
+-                jest.advanceTimersByTime(10 * 60_000);
+-                expect(setItem).not.toHaveBeenCalled();
+-            } finally {
+-                setItem.mockRestore();
+-            }
+-        });
+-
+-        it('forgets those from before a place was lost there', () => {
+-            const streams = start();
+-            become('completed', 'downloading', 'downloading');
+-            become('completed', 'paused', 'completed');
+-            expect(kept()).toHaveLength(2);
+-            streams.noteLoss(FILM);
+-            expect(kept()).toEqual([]);
+-        });
+-
+-        it('counts one that ended before the first fiche, never one done before the launch', () => {
+-            firstList = rows('queued', 'completed', 'queued');
+-            downloads.set(rows('completed', 'completed', 'queued'));
+-            start();
+-            const done = { url: DONE, at: T };
+-            expect(endsKnown()).toEqual([done]);
+-            expect(kept()).toEqual([{ ...done, download: 'ended' }]);
+-        });
+-
+-        it('Aurora opened again: they are its stops, said to its server and to the phone', () => {
+-            start();
+-            become('downloading', 'downloading');
+-            become('completed', 'downloading');
+-            sessionStorage.clear();
+-            const streams = next();
+-            const stops = [DONE, PULLED].map((url) => ({ url, at: T }));
+-            expect(send.mock.calls).toEqual([[stops]]);
+-            expect(
+-                streams.stoppedWithin(AURORA_PLAYING_STOPPED_MS, Date.now())
+-            ).toEqual([DONE, PULLED]);
+-            expect(endsKnown()).toEqual([]);
+-            expect(kept()).toEqual(stops);
+-        });
+-
+-        it('its page loaded again: those ended still count, not said twice; those running run', () => {
+-            start();
+-            become('downloading', 'downloading');
+-            become('completed', 'downloading');
+-            const streams = next();
+-            const done = { url: DONE, at: T };
+-            expect(send.mock.calls).toEqual([[[]]]);
+-            expect(
+-                streams.stoppedWithin(AURORA_PLAYING_STOPPED_MS, Date.now())
+-            ).toEqual([]);
+-            expect(endsKnown()).toEqual([done]);
+-
+-            become('completed', 'downloading');
+-            become('completed', 'completed');
+-            const pulled = { url: PULLED, at: Date.now() };
+-            expect(endsKnown()).toEqual([done, pulled]);
+-            // Aurora closed, then: the next run takes both.
+-            expect(kept()).toEqual(
+-                [done, pulled].map((end) => ({ ...end, download: 'ended' }))
+-            );
+-        });
+-    });
+-
+     it('sends nothing, and waits on no probe, on the phone or without the bridge', () => {
+-        downloads.set([{ id: 1, url: PROBED, status: 'downloading' }]);
+         for (const electron of [undefined, {}]) {
+-            localStorage.clear();
+             if (electron) host.electron = electron;
+             else delete host.electron;
+             const streamsOpenedRead = jest.fn(() => 0);
+@@ -1220,18 +1071,11 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+                         provide: StreamProbeService,
+                         useValue: { streamsOpened: streamsOpenedRead },
+                     },
+-                    { provide: DownloadsService, useValue: { downloads } },
+                 ],
+             });
+             TestBed.inject(PlayingStreamsService).begin(FILM)();
+             TestBed.tick();
+             expect(jest.getTimerCount()).toBe(0);
+-            // The downloads it lists are its PC's: not its own to keep.
+-            expect(
+-                JSON.parse(
+-                    localStorage.getItem('aurora-stopped-streams') ?? '[]'
+-                )
+-            ).toEqual([{ url: FILM, at: T }]);
+             expect(streamsOpenedRead).not.toHaveBeenCalled();
+             TestBed.resetTestingModule();
+         }
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+index 7526b758..4076f2e1 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+@@ -25,14 +25,13 @@ import { DownloadsJustEndedService } from './downloads-just-ended.service';
+ import { PlaceLosses } from './place-losses';
+ import { refusedAtFirstRequest } from './refused-at-first-request';
+ import {
+-    pageLoadedAgain,
+     readStoppedStreams,
+     writeStoppedStreams,
+     type StoppedStream,
+ } from './stopped-streams-storage';
+ 
+ /**
+- * How often the streams still open are written again (C319 b): an app
++ * How often the streams still playing are written again (C319 b): an app
+  * killed or crashed, with no `pagehide`, counts them as stopped at the last
+  * write when it opens again — at worst 30 s of the 6 min grace lost, the
+  * provider holding a stopped stream about 5 min 10 s.
+@@ -58,8 +57,7 @@ export const PC_STOPS_SEND_MS = 1_000;
+  * `StreamProbeService` (R4-compte-plein-faux, 30 Nov 2026). The players'
+  * stops outlive the app (C319 b, `stopped-streams-storage.ts`): an Aurora
+  * closed, reloaded or killed and opened again within the provider's minutes
+- * still knows them for its own; the probes' stay in memory. On the PC, its
+- * downloads' too (DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT).
++ * still knows them for its own; the probes' stay in memory.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class PlayingStreamsService {
+@@ -87,12 +85,10 @@ export class PlayingStreamsService {
+     readonly losses = new PlaceLosses();
+     /** This app's stops, the last run's included: read once, at the start. */
+     private stopped: StoppedStream[] = readStoppedStreams(Date.now());
+-    /** On the PC alone: his phone downloads nothing itself. */
+-    private downloadEnds: DownloadsJustEndedService | null = null;
+     /** One more at each stop counted (C407 D: the PC tells its server). */
+     private readonly stopCount = signal(0);
+     private nextId = 0;
+-    /** Writes the streams still open again, while there is one (C319 b). */
++    /** Writes the streams still playing again, while one plays (C319 b). */
+     private rewriting: ReturnType<typeof setInterval> | null = null;
+     private destroyed = false;
+ 
+@@ -185,15 +181,7 @@ export class PlayingStreamsService {
+         if (typeof tellServer === 'function') {
+             const downloads = inject(DownloadsService);
+             // From the start: one may end before « Compte plein » is asked.
+-            const ends = inject(DownloadsJustEndedService);
+-            this.takeDownloadsBack(ends);
+-            effect(() => {
+-                if (!ends.changes()) return;
+-                untracked(() => {
+-                    this.save();
+-                    this.keepRewriting();
+-                });
+-            });
++            inject(DownloadsJustEndedService);
+             const pulling = computed(() =>
+                 downloads
+                     .downloads()
+@@ -266,7 +254,7 @@ export class PlayingStreamsService {
+         this.playing.set(id, url);
+         this.tellReading();
+         this.save();
+-        this.keepRewriting();
++        this.startRewriting();
+         return () => {
+             if (!this.playing.delete(id)) return;
+             this.tellReading();
+@@ -278,7 +266,7 @@ export class PlayingStreamsService {
+                 this.stopped.push({ url, at: now() });
+                 this.stopCount.update((count) => count + 1);
+             }
+-            this.keepRewriting();
++            if (!this.playing.size) this.stopRewriting();
+             this.save();
+         };
+     }
+@@ -510,67 +498,18 @@ export class PlayingStreamsService {
+     }
+ 
+     /**
+-     * DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT (24 Dec 2026): a film
+-     * downloaded, Aurora closed and opened again within the provider's five
+-     * minutes, « Compte plein » said « un autre appareil » for his own
+-     * download. Opened again, the main process knows nothing any more: the
+-     * downloads of the last run are stops like the others, said to it and to
+-     * his phone. The page alone loaded again, it still counts those that ended
+-     * and runs the others: nothing to say twice.
+-     */
+-    private takeDownloadsBack(ends: DownloadsJustEndedService): void {
+-        this.downloadEnds = ends;
+-        const again = pageLoadedAgain();
+-        if (!this.stopped.some(({ download }) => download)) return;
+-        const plain = ({ url, at }: StoppedStream) => ({ url, at });
+-        if (again) {
+-            ends.restore(
+-                this.stopped
+-                    .filter(({ download }) => download === 'ended')
+-                    .map(plain)
+-            );
+-            this.stopped = this.stopped.filter(({ download }) => !download);
+-        } else {
+-            this.stopped = this.stopped.map(plain);
+-        }
+-        this.save();
+-    }
+-
+-    /**
+-     * C319 b: the stops on disk, and each stream still open, a player's or a
+-     * download's, as stopped now — what the next run must take for its own if
+-     * this one ends here. Never a download that lost its place.
++     * C319 b: the stops on disk, and each stream still playing as stopped
++     * now — what the next run must take for its own if this one ends here.
+      */
+     private save(): void {
+         const nowMs = Date.now();
+         const playingAsStopped = [...this.playing]
+             .filter(([id]) => this.holdsPlace(id))
+             .map(([, url]) => ({ url, at: nowMs }));
+-        const downloadsEnded = (
+-            this.downloadEnds?.within(AURORA_PLAYING_STOPPED_MS, nowMs) ?? []
+-        )
+-            .filter((end) => this.losses.mayCount(end))
+-            .map((end) => ({ ...end, download: 'ended' as const }));
+-        const downloadsRunning = (this.downloadEnds?.runningUrls() ?? []).map(
+-            (url) => ({ url, at: nowMs, download: 'running' as const })
+-        );
+-        writeStoppedStreams(
+-            [
+-                ...this.stopped,
+-                ...playingAsStopped,
+-                ...downloadsEnded,
+-                ...downloadsRunning,
+-            ],
+-            nowMs
+-        );
++        writeStoppedStreams([...this.stopped, ...playingAsStopped], nowMs);
+     }
+ 
+-    /** While a player reads or a download runs, and no longer. */
+-    private keepRewriting(): void {
+-        if (!this.playing.size && !this.downloadEnds?.runningUrls().length) {
+-            this.stopRewriting();
+-            return;
+-        }
++    private startRewriting(): void {
+         if (this.rewriting !== null || this.destroyed) return;
+         this.rewriting = setInterval(() => this.save(), STILL_PLAYING_WRITE_MS);
+     }
+diff --git a/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.spec.ts b/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.spec.ts
+index b254d900..d5468fc5 100644
+--- a/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.spec.ts
+@@ -1,6 +1,5 @@
+ import {
+     MAX_STOPPED_STREAMS,
+-    pageLoadedAgain,
+     readStoppedStreams,
+     STOPPED_STREAMS_KEPT_MS,
+     STOPPED_STREAMS_KEY,
+@@ -14,29 +13,25 @@ describe('the streams this app let go, on disk (C319 b)', () => {
+     const stored = () =>
+         JSON.parse(localStorage.getItem(STOPPED_STREAMS_KEY) ?? 'null');
+ 
+-    beforeEach(() => {
+-        localStorage.clear();
+-        sessionStorage.clear();
+-    });
++    beforeEach(() => localStorage.clear());
+     afterEach(() => {
+         jest.restoreAllMocks();
+         localStorage.clear();
+-        sessionStorage.clear();
+     });
+ 
+     it('reads what it wrote, the oldest stop first, one entry per stop', () => {
+         writeStoppedStreams(
+             [
+-                { url: FILM, at: NOW - 1_000, download: 'ended' },
++                { url: FILM, at: NOW - 1_000 },
+                 { url: CHANNEL, at: NOW - 3_000 },
+-                { url: FILM, at: NOW, download: 'running' },
++                { url: FILM, at: NOW },
+             ],
+             NOW
+         );
+         const kept = [
+             { url: CHANNEL, at: NOW - 3_000 },
+-            { url: FILM, at: NOW - 1_000, download: 'ended' },
+-            { url: FILM, at: NOW, download: 'running' },
++            { url: FILM, at: NOW - 1_000 },
++            { url: FILM, at: NOW },
+         ];
+         expect(stored()).toEqual(kept);
+         expect(readStoppedStreams(NOW + 60_000)).toEqual(kept);
+@@ -117,8 +112,7 @@ describe('the streams this app let go, on disk (C319 b)', () => {
+                 { url: 7, at: NOW },
+                 { url: FILM, at: String(NOW) },
+                 { url: FILM, at: null },
+-                // The stop is known, whatever this says of it.
+-                { url: CHANNEL, at: NOW - 1, download: 'lost' },
++                { url: CHANNEL, at: NOW - 1 },
+             ])
+         );
+         expect(readStoppedStreams(NOW)).toEqual([
+@@ -177,15 +171,6 @@ describe('the streams this app let go, on disk (C319 b)', () => {
+             throw new Error('denied');
+         });
+         expect(readStoppedStreams(NOW)).toEqual([]);
+-        expect(pageLoadedAgain()).toBe(false);
+-    });
+-
+-    it('tells the page loaded again in its window from an app just opened', () => {
+-        expect(pageLoadedAgain()).toBe(false);
+-        expect(pageLoadedAgain()).toBe(true);
+-        // The window closed with the app: the next one knows nothing.
+-        sessionStorage.clear();
+-        expect(pageLoadedAgain()).toBe(false);
+     });
+ 
+     it('brings a time in the future (the clock went back) to now, never later', () => {
+diff --git a/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.ts b/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.ts
+index 8300a195..45f895ed 100644
+--- a/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.ts
++++ b/libs/ui/playback/src/lib/web-player-view/stopped-streams-storage.ts
+@@ -25,32 +25,6 @@ export interface StoppedStream {
+     readonly url: string;
+     /** When it stopped, in ms since the epoch. */
+     readonly at: number;
+-    /**
+-     * A download of this app's: `ended` a moment ago, or `running` when this
+-     * was written — stopped then, if Aurora closed. Without it, a player's.
+-     */
+-    readonly download?: 'ended' | 'running';
+-}
+-
+-/** The `sessionStorage` key: this window has read the stops once. */
+-export const STOPPED_STREAMS_READ_KEY = 'aurora-stopped-streams-read';
+-
+-/**
+- * Whether this window had read the stops before: its page was loaded again,
+- * the main process never stopped, and the downloads went on. That store lasts
+- * as long as the window — hidden near the clock, never closed —, so as long as
+- * Aurora itself. To ask once per page: the answer is `true` from then on. No
+- * store: an Aurora just opened.
+- */
+-export function pageLoadedAgain(): boolean {
+-    try {
+-        const store = globalThis.sessionStorage;
+-        const again = store.getItem(STOPPED_STREAMS_READ_KEY) !== null;
+-        store.setItem(STOPPED_STREAMS_READ_KEY, '1');
+-        return again;
+-    } catch {
+-        return false;
+-    }
+ }
+ 
+ /**
+@@ -131,11 +105,8 @@ function readableStop(entry: unknown, nowMs: number): StoppedStream | null {
+     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+         return null;
+     }
+-    const { url, at, download } = entry as Record<string, unknown>;
++    const { url, at } = entry as { url?: unknown; at?: unknown };
+     if (typeof url !== 'string' || url === '') return null;
+     if (typeof at !== 'number' || !Number.isFinite(at)) return null;
+-    const stop = { url, at: Math.min(at, nowMs) };
+-    return download === 'ended' || download === 'running'
+-        ? { ...stop, download }
+-        : stop;
++    return { url, at: Math.min(at, nowMs) };
+ }
