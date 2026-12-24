@@ -1,164 +1,377 @@
-diff --git a/tools/aurora-speed/card-titles-ceilings-f5.json b/tools/aurora-speed/card-titles-ceilings-f5.json
-index 3e54ba2c..5e626642 100644
---- a/tools/aurora-speed/card-titles-ceilings-f5.json
-+++ b/tools/aurora-speed/card-titles-ceilings-f5.json
-@@ -2,7 +2,6 @@
-     "_lire": "Le plafond des noms des cartes, lus en premier à chaque lancement (5-NOMS-DES-CARTES-PLAFOND-25-F1 ; card-titles-speed.sh le juge, la fenêtre 5 seule écrit ce fichier). Il est celui de Hugo, 22 déc. 2026 à 17:54 : « nous des cartes au lancement, on est entre 13 à 20, faudrait pas monter au-dessus de 25 par exemple » ; la règle des plafonds serrés (le temps mesuré, plus un sixième, 20 ms au moins) donne le même. Au-dessus, la lecture « tombe » si le témoin est sous le sien, sinon la machine est chargée (relancer). Sa cause a son verrou : tmdb-card-titles.operations.sqlite.spec.ts (la demande passe par son index).",
-     "noms": {
-         "nom": "Les noms des cartes lus au lancement (12 076 noms dans une table de 153 862 lignes, la taille de la sienne)",
--        "commit": "5-LANCEMENT-F4 (tmdb-card-titles.operations.ts, l'index)",
-         "maxMs": 25,
-         "mesure_du": "23 déc. 2026 à 16:19, trois séries de 15 tours : médianes de 5,5 à 5,6 ms"
-     },
-diff --git a/tools/aurora-speed/run-speed-locks.sh b/tools/aurora-speed/run-speed-locks.sh
-index 4cbe8e60..7ddb4b45 100644
---- a/tools/aurora-speed/run-speed-locks.sh
-+++ b/tools/aurora-speed/run-speed-locks.sh
-@@ -13,7 +13,7 @@
- # 23 Dec), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
- # Nouveautés at its end). One heavy command at a time.
- # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
--# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, pages, fiches, direct, chaine, defile, noms, moteur, ouverture; a part not asked for counts as held. Without it: all of them, as before.
-+# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, pages, direct, chaine, defile, noms, moteur, ouverture; a part not asked for counts as held. Without it: all of them, as before.
- # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
- # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
- # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
-@@ -23,7 +23,7 @@
- # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
- # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
- set -u
--ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,pages,fiches,direct,chaine,defile,noms,moteur,ouverture
-+ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,pages,direct,chaine,defile,noms,moteur,ouverture
- PARTS=$ALL_PARTS
- case "${1:-}" in
-     --parties=*)
-@@ -51,7 +51,7 @@ mkdir -p "$OUT"
- export PASS_MALGRE=1
- echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
- failed=0
--code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 pages=0 fiches=0 direct=0 chaine=0 defile=0 noms=0 moteur=0 ouverture=0
-+code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 pages=0 direct=0 chaine=0 defile=0 noms=0 moteur=0 ouverture=0
- if wanted ecrans; then
-     for n in 1 2 3; do
-         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
-@@ -242,12 +242,6 @@ if wanted pages; then
-     probe_part pages measure-pages.cjs pages-ceilings-f2.json
-     pages=$?
- fi
--# A sheet's gestures (window 4's 5-FICHES-F4, 22 Dec 2026): a season, an actor, a saga, the versions — opened, searched, left. Hugo's provider answers
--# its sheets only: no stream, his one place is not taken.
--if wanted fiches; then
--    FICHES_SUITE=cases probe_part fiches gestures-f4/gestes-fiche/measure-fiches.cjs fiches-ceilings-f4.json
--    fiches=$?
--fi
- # Direct's and the TV guide's gestures (window 5's 5-DIRECT-F5 and 5-GUIDE-F5, 22 Dec 2026): sort, fold, open the guide, search it. A
- # channel is chosen, its stream stopped before it leaves (direct-guide-flux.cjs): the provider has one place, it is Hugo's.
- # Without its ceilings (set on the first measure) the part says so and measures nothing, like the gestures above.
-@@ -327,7 +321,6 @@ fi
- [ "$code" = 0 ] && code=$gestes3
- [ "$code" = 0 ] && code=$gestes4
- [ "$code" = 0 ] && code=$pages
--[ "$code" = 0 ] && code=$fiches
- [ "$code" = 0 ] && code=$direct
- [ "$code" = 0 ] && code=$chaine
- [ "$code" = 0 ] && code=$defile
-diff --git a/tools/aurora-speed/run-speed-locks.test.cjs b/tools/aurora-speed/run-speed-locks.test.cjs
-index 081efbfc..6e1fee96 100644
---- a/tools/aurora-speed/run-speed-locks.test.cjs
-+++ b/tools/aurora-speed/run-speed-locks.test.cjs
-@@ -104,7 +104,6 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-                     `[ "\${SPEED_PROBE:-}" = measure-gestes.cjs ] && nom=$nom-gestes\n` +
-                     `[ -n "\${GESTES_SUITE:-}" ] && nom=$nom-suite-$GESTES_SUITE\${SPEED_BEFORE_EXE:+-seme}-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}" = measure-pages.cjs ] && nom=$nom-pages-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
--                    `[ "\${SPEED_PROBE:-}" = gestures-f4/gestes-fiche/measure-fiches.cjs ] && nom=$nom-fiche-$FICHES_SUITE-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}" = measure-direct-guide.cjs ] && nom=$nom-direct\n` +
-                     `echo "$nom" >> "$TRACE"\nexit ${codes[name] || 0}\n`
+diff --git a/apps/electron-backend-e2e/src/epg.e2e.ts b/apps/electron-backend-e2e/src/epg.e2e.ts
+index e22c03a5..882f545a 100644
+--- a/apps/electron-backend-e2e/src/epg.e2e.ts
++++ b/apps/electron-backend-e2e/src/epg.e2e.ts
+@@ -1150,44 +1150,6 @@ test.describe('Electron EPG', () => {
+                 'Other Playlist Bulletin',
+                 { timeout: 30000 }
              );
-@@ -112,7 +111,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-         fs.writeFileSync(
-             path.join(speed, 'check-speed-locks.mjs'),
-             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
--                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : /(gestes-.|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-.|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-+                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : /(gestes-.|pages)-ceilings/.test(p) ? 'juge-' + /(gestes-.|pages)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
-                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
-         );
-@@ -308,13 +307,12 @@ test('« fond » : the click made during the background work is judged once the
-     );
- });
+-
+-            // The page opened again: the card says it from its first picture.
+-            // It came without, then filled
+-            // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
+-            await openWorkspaceSection(app.mainWindow, 'Live TV');
+-            await expect(card).toHaveCount(0);
+-            await app.mainWindow.evaluate(() => {
+-                const seen: string[] = [];
+-                new MutationObserver(() => {
+-                    const now = Array.from(
+-                        document.querySelectorAll(
+-                            '[data-test-id="dashboard-live-favorites-rail-card"]'
+-                        )
+-                    )
+-                        .find((each) =>
+-                            each.textContent?.includes('Mirror News')
+-                        )
+-                        ?.querySelector('.rail__channel-now')
+-                        ?.textContent?.trim();
+-                    if (now !== undefined && seen[seen.length - 1] !== now)
+-                        seen.push(now);
+-                }).observe(document.body, {
+-                    characterData: true,
+-                    childList: true,
+-                    subtree: true,
+-                });
+-                Object.assign(window, { homeCardNow: seen });
+-            });
+-            await goToDashboard(app.mainWindow);
+-            await expect(card).toBeVisible({ timeout: 20000 });
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('accueil-chaine-emission.png'),
+-            });
+-            const said = await app.mainWindow.evaluate(
+-                () =>
+-                    (window as unknown as { homeCardNow: string[] }).homeCardNow
+-            );
+-            expect(said).toEqual(['Other Playlist Bulletin']);
+         } finally {
+             await closeElectronApp(app);
+             await guidelessServer.close();
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
+index 14ecfd67..48675cca 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
+@@ -1,11 +1,6 @@
+-import {
+-    computed,
+-    createEnvironmentInjector,
+-    EnvironmentInjector,
+-    signal,
+-} from '@angular/core';
++import { computed, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
++import { BehaviorSubject, EMPTY, of, throwError } from 'rxjs';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import {
+     DEFAULT_DASHBOARD_RAILS_SETTINGS,
+@@ -13,7 +8,7 @@ import {
+     type PlaylistMeta,
+     type PortalActivityItem,
+ } from '@iptvnator/shared/interfaces';
+-import { EpgSourceSettingsService, SettingsStore } from '@iptvnator/services';
++import { SettingsStore } from '@iptvnator/services';
+ import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
+ import { DashboardLiveEpgPresenter } from './dashboard-live-epg.presenter';
+ import { DashboardPortalLiveEpgPresenter } from './dashboard-portal-live-epg.presenter';
+@@ -48,7 +43,6 @@ describe('DashboardLiveEpgPresenter', () => {
+     let presenter: DashboardLiveEpgPresenter;
+     let getCurrentProgramsForChannels: jest.Mock;
+     let epgAvailable: BehaviorSubject<boolean>;
+-    let offsetMinutes: number;
+     let playlists: ReturnType<typeof signal<PlaylistMeta[]>>;
+     let recentItems: ReturnType<typeof signal<PortalActivityItem[]>>;
+     let favoriteLiveItems: ReturnType<typeof signal<PortalActivityItem[]>>;
+@@ -76,7 +70,6 @@ describe('DashboardLiveEpgPresenter', () => {
+         jest.setSystemTime(new Date('2026-05-23T10:30:00.000Z'));
+         getCurrentProgramsForChannels = jest.fn(() => of(new Map()));
+         epgAvailable = new BehaviorSubject(false);
+-        offsetMinutes = 0;
+         playlists = signal<PlaylistMeta[]>([
+             m3uPlaylist('a', [guideA]),
+             m3uPlaylist('a2', [guideA]),
+@@ -123,7 +116,7 @@ describe('DashboardLiveEpgPresenter', () => {
+                 {
+                     provide: SettingsStore,
+                     useValue: {
+-                        resolvedEpgOffsetMinutes: () => offsetMinutes,
++                        resolvedEpgOffsetMinutes: () => 0,
+                         dashboardRails,
+                     },
+                 },
+@@ -428,105 +421,6 @@ describe('DashboardLiveEpgPresenter', () => {
+         expect(presenter.detailsFor(fromA)?.nowPlayingTitle).toBe('Corrected');
+     });
  
--test("the other suites of window 1's gestures, the pages and window 4's sheets: each its own suite and ceilings; without them, nothing measured", () => {
-+test("the other suites of window 1's gestures, and the pages: each its own suite and ceilings; without them, nothing measured", () => {
-     const parts = {
-         'gestes-2': ['gestes-2-ceilings-f1.json', 'gestes-suite-2'],
-         'gestes-3': ['gestes-3-ceilings-f1.json', 'gestes-suite-3-seme'],
-         'gestes-4': ['gestes-4-ceilings-f1.json', 'gestes-suite-4-f1'],
-         pages: ['pages-ceilings-f2.json', 'pages'],
--        fiches: ['fiches-ceilings-f4.json', 'fiche-cases'],
-     };
-     for (const [part, [file, probe]] of Object.entries(parts)) {
-         const r = run([`--parties=${part}`], {}, [file]);
-@@ -338,7 +336,7 @@ test("the other suites of window 1's gestures, the pages and window 4's sheets:
-         const all = run([], fell, [file]);
-         assert.equal(
-             all.ran.filter((x) => x.startsWith('juge-gestes')).length,
--            part.startsWith('gestes') ? 1 : 0,
-+            part === 'pages' ? 0 : 1,
-             all.out
-         );
-         assert.equal(all.code, 1);
-@@ -432,54 +430,6 @@ test("the pages' probe refuses a content already there before the click: it woul
-     assert.equal(clicks, 0);
- });
- 
--test("a sheet's gestures (window 4): every one has its ceiling or the reason it has none, and no profile but the bench's own is opened", (t) => {
--    const probe = path.join(
--        __dirname,
--        'gestures-f4',
--        'gestes-fiche',
--        'measure-fiches.cjs'
--    );
--    const played = (args, env) =>
--        spawnSync(process.execPath, [probe, ...args], {
--            encoding: 'utf8',
--            windowsHide: true,
--            env: { ...process.env, FICHES_SUITE: 'cases', ...env },
+-    // The lock of the cause (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4): the
+-    // page opened again showed no programme, then the guide's.
+-    describe('opened again', () => {
+-        const channel = card({
+-            id: 'a',
+-            epgLookupKey: 'ard.de',
+-            epgPlaylistId: 'a',
 -        });
--    const list = played(['--liste']);
--    assert.equal(list.status, 0, list.stderr);
--    const gestures = list.stdout
--        .trim()
--        .split('\n')
--        .map((line) => line.trim().split(/\s+/)[1]);
--    const { temoin, verrous, sansPlafond } = JSON.parse(
--        fs.readFileSync(path.join(__dirname, 'fiches-ceilings-f4.json'), 'utf8')
--    );
--    const held = new Set(verrous.map((lock) => lock.ecran));
--    assert.ok(gestures.includes(temoin.ecran), list.stdout);
--    for (const screen of held) assert.ok(gestures.includes(screen), screen);
--    for (const { ecran, raison } of sansPlafond) {
--        assert.ok(gestures.includes(ecran), ecran);
--        assert.ok(raison.length > 40, `${ecran}: no reason`);
--        held.add(ecran);
+-        const answer = (title: string) => new Map([['ard.de', program(title)]]);
+-        /** The page's next visit: what it provides itself is new. */
+-        const openAgain = (cards = signal([channel])) => {
+-            presenter = createEnvironmentInjector(
+-                [DashboardLiveEpgClock, DashboardLiveEpgPresenter],
+-                TestBed.inject(EnvironmentInjector)
+-            ).get(DashboardLiveEpgPresenter);
+-            presenter.connect(cards);
+-        };
+-        const title = () => presenter.detailsFor(channel)?.nowPlayingTitle;
+-
+-        beforeEach(() => {
+-            getCurrentProgramsForChannels.mockImplementation(() =>
+-                of(answer('Tagesschau'))
+-            );
+-            setup([channel]);
+-        });
+-
+-        it('has the programme in its first picture, and asks for it all the same', () => {
+-            const asked = new Subject<Map<string, EpgProgram | null>>();
+-            getCurrentProgramsForChannels.mockReturnValue(asked);
+-            openAgain();
+-            expect(title()).toBe('Tagesschau');
+-            TestBed.tick();
+-            expect(title()).toBe('Tagesschau');
+-            expect(getCurrentProgramsForChannels).toHaveBeenCalledTimes(2);
+-
+-            // The same answer: nothing is drawn again.
+-            const details = TestBed.runInInjectionContext(() =>
+-                computed(() => presenter.detailsFor(channel))
+-            );
+-            const before = details();
+-            asked.next(answer('Tagesschau'));
+-            asked.complete();
+-            TestBed.tick();
+-            expect(details()).toBe(before);
+-
+-            // Another one keeps the last word.
+-            getCurrentProgramsForChannels.mockReturnValue(
+-                of(answer('Corrected'))
+-            );
+-            epgAvailable.next(true);
+-            TestBed.tick();
+-            expect(title()).toBe('Corrected');
+-        });
+-
+-        it('has it too when its channels are read after it opened', () => {
+-            getCurrentProgramsForChannels.mockReturnValue(new Subject());
+-            const cards = signal<DashboardRailCard[]>([]);
+-            openAgain(cards);
+-            TestBed.tick();
+-            cards.set([channel]);
+-            TestBed.tick();
+-            expect(title()).toBe('Tagesschau');
+-        });
+-
+-        it.each([
+-            { offset: 0, shown: undefined },
+-            // The guide runs an hour ahead: it is still on.
+-            { offset: 60, shown: 'Tagesschau' },
+-        ])(
+-            'shows no programme that ended meanwhile, at the provider clock ($offset min)',
+-            ({ offset, shown }) => {
+-                getCurrentProgramsForChannels.mockReturnValue(new Subject());
+-                jest.setSystemTime(new Date('2026-05-23T11:00:00.000Z'));
+-                offsetMinutes = offset;
+-                openAgain();
+-                TestBed.tick();
+-                expect(title()).toBe(shown);
+-            }
+-        );
+-
+-        it.each(['changed$', 'edited$'] as const)(
+-            'forgets it once a guide has changed (%s), what was asked before included',
+-            (change) => {
+-                const asked = new Subject<Map<string, EpgProgram | null>>();
+-                getCurrentProgramsForChannels.mockReturnValue(asked);
+-                tick(10);
+-                expect(getCurrentProgramsForChannels).toHaveBeenCalledTimes(2);
+-
+-                TestBed.inject(EpgSourceSettingsService)[change].next();
+-                asked.next(answer('Of the guide before'));
+-                asked.complete();
+-                getCurrentProgramsForChannels.mockReturnValue(new Subject());
+-                openAgain();
+-                TestBed.tick();
+-                expect(presenter.detailsFor(channel)).toBeNull();
+-            }
+-        );
+-    });
+-
+     it('moves progress on every clock tick while the programme is unchanged', () => {
+         const fromA = card({
+             id: 'a',
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
+index 3631d955..57056cc7 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
+@@ -4,13 +4,11 @@ import {
+     Injectable,
+     signal,
+     type Signal,
+-    untracked,
+ } from '@angular/core';
+ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+ import {
+     catchError,
+     combineLatest,
+-    concat,
+     defaultIfEmpty,
+     distinctUntilChanged,
+     filter,
+@@ -19,7 +17,6 @@ import {
+     merge,
+     of,
+     skip,
+-    startWith,
+     switchMap,
+     tap,
+ } from 'rxjs';
+@@ -35,7 +32,6 @@ import { EpgPreferencesService, SettingsStore } from '@iptvnator/services';
+ import { normalizeEpgUrls } from '@iptvnator/shared/m3u-utils';
+ import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
+ import type { DashboardRailCard } from './dashboard-rail.component';
+-import { DashboardKeptGuideService } from './dashboard-kept-guide.service';
+ import { DashboardLiveEpgClock } from './dashboard-live-epg-clock';
+ import { DashboardPortalLiveEpgPresenter } from './dashboard-portal-live-epg.presenter';
+ import {
+@@ -94,7 +90,6 @@ export class DashboardLiveEpgPresenter {
+     /** Xtream/Stalker cards are answered by their portal, not by XMLTV. */
+     private readonly portal = inject(DashboardPortalLiveEpgPresenter);
+     private readonly clock = inject(DashboardLiveEpgClock);
+-    private readonly keptGuide = inject(DashboardKeptGuideService);
+ 
+     private readonly cards = signal<Signal<
+         readonly DashboardRailCard[]
+@@ -150,8 +145,6 @@ export class DashboardLiveEpgPresenter {
+     // programme ended, a key is still without one, or the answer is older
+     // than LIVE_EPG_MAX_ANSWER_AGE_MS. An unchanged answer is not
+     // re-emitted, so the rails rebuild on a tick only for the progress bars.
+-    // The page opens on what the guide said at its last visit and is still on
+-    // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
+     private readonly programs = toSignal(
+         combineLatest([
+             toObservable(this.lookupGroups),
+@@ -164,7 +157,7 @@ export class DashboardLiveEpgPresenter {
+                 let answers: ReadonlyMap<string, EpgProgram | null> | null =
+                     null;
+                 let answeredAt = 0;
+-                const asked = merge(
++                return merge(
+                     this.now$,
+                     this.guideChanged$.pipe(tap(() => (answers = null)))
+                 ).pipe(
+@@ -177,26 +170,20 @@ export class DashboardLiveEpgPresenter {
+                                 epgProviderClockMs(nowMs, offsetMinutes)
+                             )
+                     ),
+-                    switchMap(() => {
+-                        const keep = this.keptGuide.keeper();
+-                        return forkJoin(
++                    switchMap(() =>
++                        forkJoin(
+                             groups.map((group) => this.askScope(group))
+-                        ).pipe(
+-                            map((scopes) => mergeAnswers(scopes)),
+-                            tap(keep)
+-                        );
+-                    }),
++                        ).pipe(map((scopes) => mergeAnswers(scopes)))
++                    ),
+                     tap((merged) => {
+                         answers = merged;
+                         answeredAt = Date.now();
+-                    })
++                    }),
++                    distinctUntilChanged(sameLiveEpgAnswers)
+                 );
+-                return concat(of(this.keptAnswers()), asked);
+-            }),
+-            startWith(this.keptAnswers()),
+-            distinctUntilChanged(sameLiveEpgAnswers)
++            })
+         ),
+-        { requireSync: true }
++        { initialValue: new Map<string, EpgProgram | null>() }
+     );
+ 
+     // The Xtream/Stalker live rows behind the two live rails. Their
+@@ -293,13 +280,6 @@ export class DashboardLiveEpgPresenter {
+         );
+     }
+ 
+-    /** What the guide said last and is still on, at the provider's clock. */
+-    private keptAnswers(): ReadonlyMap<string, EpgProgram | null> {
+-        return this.keptGuide.onAir(
+-            epgProviderClockMs(Date.now(), untracked(this.offsetMinutes))
+-        );
 -    }
--    held.add(temoin.ecran);
--    assert.deepEqual([...held].sort(), [...gestures].sort());
--    assert.equal(played(['--liste'], { FICHES_SUITE: 'case' }).status, 2);
 -
--    // A missing copy of the profile, then one still tied to the online backup: refused before any page is touched.
--    const main = fs.mkdtempSync(path.join(os.tmpdir(), 'fiches-f4-'));
--    t.after(() => fs.rmSync(main, { recursive: true, force: true }));
--    const env = { AURORA_MAIN: main, SPEED_WINDOW: 'essai' };
--    const measure = () => played(['1', path.join(main, 'out.json')], env);
--    assert.equal(measure().status, 4);
--    const profile = path.join(main, '.aurora', 'profil-mesure-speed-essai');
--    fs.mkdirSync(profile, { recursive: true });
--    fs.writeFileSync(path.join(profile, 'firebase-backup.json'), '{}');
--    const tied = measure();
--    assert.equal(tied.status, 4, tied.stderr);
--    assert.match(tied.stderr, /REFUS/);
--});
+     /** The XMLTV scope a live card's programme must be resolved in. */
+     private sourceUrlsForCard(card: DashboardRailCard): string[] {
+         const byPlaylistId = this.sourceUrlsByPlaylist();
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
+index 6197254d..864ef9a5 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
+@@ -6,7 +6,6 @@ import {
+     liveEpgProgramKey,
+     calcEpgProgress,
+     formatEpgTimeRange,
+-    isLiveEpgProgramOnAir,
+     sameLiveEpgAnswers,
+ } from './dashboard-live-epg.utils';
+ 
+@@ -166,23 +165,6 @@ describe('dashboard-live-epg.utils', () => {
+         });
+     });
+ 
+-    describe('isLiveEpgProgramOnAir', () => {
+-        it.each([
+-            ['before it starts', START.getTime() - 1, false],
+-            ['as it starts', START.getTime(), true],
+-            ['just before it ends', STOP.getTime() - 1, true],
+-            ['as it ends', STOP.getTime(), false],
+-        ])('%s', (_, clockMs, onAir) => {
+-            expect(isLiveEpgProgramOnAir(program(), clockMs)).toBe(onAir);
+-        });
 -
- test('an unknown or an empty part runs nothing', () => {
-     for (const args of [
-         ['--parties=import,gide'],
+-        it.each(['start', 'stop'])('never without its %s', (side) => {
+-            expect(
+-                isLiveEpgProgramOnAir(program({ [side]: '' }), MIDPOINT_MS)
+-            ).toBe(false);
+-        });
+-    });
+-
+     describe('sameLiveEpgAnswers', () => {
+         const answers = (row: EpgProgram | null) =>
+             new Map<string, EpgProgram | null>([['key', row]]);
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
+index acf18d82..865d01a1 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
+@@ -37,20 +37,6 @@ function epgTimestampMs(
+     return Number.isFinite(ms) ? ms : null;
+ }
+ 
+-export function isLiveEpgProgramOnAir(
+-    program: EpgProgram,
+-    providerClockMs: number
+-): boolean {
+-    const start = epgTimestampMs(program, 'start');
+-    const stop = epgTimestampMs(program, 'stop');
+-    return (
+-        start !== null &&
+-        stop !== null &&
+-        start <= providerClockMs &&
+-        providerClockMs < stop
+-    );
+-}
+-
+ function formatEpgTime(ms: number): string {
+     const d = new Date(ms);
+     return `${d.getHours().toString().padStart(2, '0')}:${d
