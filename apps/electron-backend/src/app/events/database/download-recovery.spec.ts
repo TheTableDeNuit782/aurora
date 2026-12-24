@@ -464,16 +464,25 @@ describe('resetStaleDownloads', () => {
                 status: 'completed',
                 totalBytes: 100,
             },
+            // Cut off too, then started again by hand while the disk woke.
+            { filePath: null, id: 5, status: 'queued', totalBytes: null },
         ];
+        const newOne = { ...rows[4], id: 6 };
         const set = jest.fn(() => ({
             where: jest.fn().mockResolvedValue(undefined),
         }));
         const db = {
-            select: jest.fn(() => ({
-                from: jest.fn(() => ({
-                    where: async (which: SQL) => rowsAskedFor(rows, which),
-                })),
-            })),
+            select: jest.fn(() => {
+                // Asked for by hand while the disk woke.
+                if (asked.length > 0 && !rows.includes(newOne)) {
+                    rows.push(newOne);
+                }
+                return {
+                    from: jest.fn(() => ({
+                        where: async (which: SQL) => rowsAskedFor(rows, which),
+                    })),
+                };
+            }),
             update: jest.fn(() => ({ set })),
         };
 
@@ -493,7 +502,7 @@ describe('resetStaleDownloads', () => {
         let handed: number[];
         try {
             const { resetStaleDownloads } = await import('./download-recovery');
-            handed = await resetStaleDownloads();
+            handed = await resetStaleDownloads((id) => id === 5);
         } finally {
             statSyncOverride = null;
         }

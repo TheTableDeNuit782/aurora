@@ -197,8 +197,14 @@ export async function removeLeftPartials(): Promise<void> {
  * (4-40, download-startup-resume.ts): never a download paused by hand — that
  * one was already 'paused' and is not read here —, nor one whose partial is
  * gone (it fails, as before). Empty when the pass itself failed.
+ *
+ * A disk asleep takes seconds to answer, and the window is open: one asked for
+ * meanwhile is new, or `isRunning`, and was cut off by nothing
+ * (5-DISQUE-ENDORMI-TELECHARGEMENT-DU-MOMENT-F4).
  */
-export async function resetStaleDownloads(): Promise<number[]> {
+export async function resetStaleDownloads(
+    isRunning: (downloadId: number) => boolean = () => false
+): Promise<number[]> {
     try {
         const db = await getDatabase();
         const cutOff = inArray(schema.downloads.status, [
@@ -206,11 +212,15 @@ export async function resetStaleDownloads(): Promise<number[]> {
             'downloading',
         ]);
         const files = await db
-            .select({ filePath: schema.downloads.filePath })
+            .select({
+                filePath: schema.downloads.filePath,
+                id: schema.downloads.id,
+            })
             .from(schema.downloads)
             .where(cutOff);
+        if (files.length === 0) return [];
         await askDisk(files.flatMap((row) => filesOfDownload(row.filePath)));
-        const rows = await db
+        const found = await db
             .select({
                 filePath: schema.downloads.filePath,
                 contentType: schema.downloads.contentType,
@@ -219,7 +229,16 @@ export async function resetStaleDownloads(): Promise<number[]> {
                 totalBytes: schema.downloads.totalBytes,
             })
             .from(schema.downloads)
-            .where(cutOff);
+            .where(
+                and(
+                    cutOff,
+                    inArray(
+                        schema.downloads.id,
+                        files.map((row) => row.id)
+                    )
+                )
+            );
+        const rows = found.filter((row) => !isRunning(row.id));
         const proofs = await readArchiveFinalizations(
             db,
             rows
