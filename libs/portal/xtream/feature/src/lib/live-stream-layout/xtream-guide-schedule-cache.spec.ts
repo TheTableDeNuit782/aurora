@@ -23,6 +23,8 @@ describe('XtreamGuideScheduleCache', () => {
             await cache.load('1', () => undefined, fetch);
             expect(fetch).toHaveBeenCalledTimes(1);
             clock.mockReturnValue(300_000);
+            expect(cache.peek('1')).toBeUndefined();
+            expect(cache.last('1')).toEqual([]);
             await cache.load('1', () => undefined, fetch);
             expect(fetch).toHaveBeenCalledTimes(2);
         } finally {
@@ -144,16 +146,21 @@ describe('XtreamGuideScheduleCache', () => {
                 );
             return asked;
         };
+        const last = () => ['full', 'empty'].map((id) => cache.last(id));
         const first = await load();
         const again = await load();
         cache.stop();
+        const knownAfterStop = last();
         const afterStop = await load();
         cache.clear();
+        const knownAfterClear = last();
         const afterClear = await load();
 
         expect(first).toEqual(['full', 'empty']);
         expect(again).toEqual([]);
+        expect(knownAfterStop).toEqual(['full', 'empty']);
         expect(afterStop).toEqual(['empty']);
+        expect(knownAfterClear).toEqual([undefined, undefined]);
         expect(afterClear).toEqual(['full', 'empty']);
     });
 

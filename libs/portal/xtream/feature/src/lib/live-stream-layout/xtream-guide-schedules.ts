@@ -119,7 +119,7 @@ export function injectXtreamGuideSchedules(
     let api: XtreamApiService | undefined;
     let cachedRevision: ScheduleRevision | undefined;
     // A channel left empty weighs nothing: it stays known beyond the schedules
-    // kept, and is asked again when the guide opens next.
+    // kept. The guide opened next shows it empty, and asks it again.
     const cache = new XtreamGuideScheduleCache<XtreamGuideSchedule>(
         (sessionId) => void api?.cancelSession(sessionId),
         ({ programs }) => programs.length > 0
@@ -244,6 +244,28 @@ export function injectXtreamGuideSchedules(
                 reportPrograms?.(id, matches ?? null);
             }
             return covered;
+        },
+        /**
+         * What was already read of a row, there at once; `rowExpiresAt` says
+         * whether it is asked again. An old answer with nothing at these hours
+         * is not shown, unless the channel had no programme at all.
+         */
+        knownWindow(
+            id: string,
+            window: Pick<EpgGuideWindow, 'fromMs' | 'toMs'>
+        ): EpgProgram[] | undefined {
+            const item = scopedRows().get(id);
+            if (!item || !session() || cachedRevision !== revision())
+                return undefined;
+            const last = cache.last(scheduleKey(item))?.programs;
+            const shown = last?.filter((program) =>
+                programmeOverlapsGuideWindow(program, window)
+            );
+            return shown?.length ||
+                !last?.length ||
+                expiresAt(item) > Date.now()
+                ? shown
+                : undefined;
         },
         clear: () => cache.clear(),
         stop: () => cache.stop(),
