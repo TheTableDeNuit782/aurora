@@ -1,166 +1,142 @@
-diff --git a/tools/aurora-speed/measure.cjs b/tools/aurora-speed/measure.cjs
-index 2797899b..f68c25c4 100644
---- a/tools/aurora-speed/measure.cjs
-+++ b/tools/aurora-speed/measure.cjs
-@@ -31,9 +31,6 @@
- // read anything), Live, then Series again (the witness: a warm visit that A does not touch). The other tours never see it.
- // MESURE_DIRECT_D_ABORD=1 (window 4, 24 Dec 2026, 5-DIRECT-1RE-VISITE-LUE-D-AVANCE-F4): the same with Live first — nothing else opened
- // before it, so its categories and channels are read at the click unless the home page read them —, Movies, then Live again (the witness).
--// MESURE_HORS_ACCUEIL=1 (window 4, 24 Dec 2026, 5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4): the tours of « Series first », but after the
--// catalog changed while another page than Home was open: Favorites opened, the catalog's number raised in the pass's copy (no provider
--// asked), 4 s, then Series — read again at the click unless the app read it ahead there. "prepare": that number, before and after.
- // MESURE_DEMARRAGE_SEUL=1 (window 1, 24 Dec 2026): the launch and nothing else, "etapes" left empty — about 10 s a pass.
- // MESURE_CODE=1 (window 4, 27 Nov 2026, 4-R5): the "fiche" tours also list the scripts asked from the click to the address
- // ("codeAvantAdresse") and to the content ("codeAvantContenu"), read from CDP's Network domain (code-du-clic.cjs), and every
-@@ -44,7 +41,6 @@ const fs = require('fs');
- const { chromium } = require('@playwright/test');
- const { beforePage, portFile } = require('./before-page.cjs');
- const { codeEntre } = require('./code-du-clic.cjs');
--const { ECRANS } = require('./measure-pages.cjs');
- const CODE_APRES_CLIC_MS = 1500;
- const [port, sortie, option] = process.argv.slice(2);
- if (!port || !sortie) {
-@@ -520,38 +516,6 @@ async function ficheSurvol(page, ecran) {
-     };
- }
+diff --git a/tools/aurora-speed/phone-page-server.mjs b/tools/aurora-speed/phone-page-server.mjs
+index af826e27..268a3921 100644
+--- a/tools/aurora-speed/phone-page-server.mjs
++++ b/tools/aurora-speed/phone-page-server.mjs
+@@ -7,23 +7,6 @@ import path from 'node:path';
+ /** The folder of the archive the PC serves to the phone (electron-builder.json, « hosted-pwa »). */
+ export const PAGE_FOLDER = 'hosted-pwa';
  
--// Le catalogue change pendant que Favoris est ouvert, comme une mise à jour de l'heure : une écriture de la base qui monte son numéro,
--// puis l'annonce que l'app se fait à elle-même. La clé ne sert à rien d'autre, et ne vit que dans la copie du profil de ce passage.
--const AVANCE_MS = 4000;
--async function changerLeCatalogueHorsAccueil(page) {
--    // L'Accueil finit d'abord de lire d'avance : c'est cette lecture-là que le changement périme.
--    await pause(AVANCE_MS);
--    await page
--        .locator('[data-test-id="bar-tab-favorites"]')
--        .evaluate((onglet) => onglet.click());
--    await page
--        .locator(ECRANS.favoris.contenu)
--        .first()
--        .waitFor({ state: 'visible', timeout: 15000 });
--    await pause(2000);
--    const prepare = await page.evaluate(async () => {
--        const avant = await window.electron.dbGetCatalogRevision();
--        await window.electron.dbSetAppState(
--            'aurora-mesure-hors-accueil',
--            String(Date.now())
--        );
--        const apres = await window.electron.dbGetCatalogRevision();
--        window.dispatchEvent(new CustomEvent('aurora-xtream-catalog-changed'));
--        return { avant, apres, page: location.href.replace(/^.*?#/, '#') };
+-/**
+- * What the phone's browser runs before the page: `window.firstScreen`, the time of the first image that shows Aurora, its splash gone.
+- * Text, never a function: tsx wraps a named function in a helper of its own (`__name`) that a browser does not have, the script died
+- * without a word and the page was waited for 30 s (24 Dec 2026).
+- */
+-export const FIRST_SCREEN = `new MutationObserver(() => {
+-    if (
+-        window.firstScreen ||
+-        !document.querySelector('app-root *') ||
+-        document.getElementById('initial-splash')
+-    )
+-        return;
+-    requestAnimationFrame(() => {
+-        window.firstScreen ??= performance.now();
 -    });
--    if (!(prepare.apres > prepare.avant))
--        throw new Error(
--            `le numéro du catalogue n'a pas monté : ${JSON.stringify(prepare)}`
--        );
--    await pause(AVANCE_MS);
--    return prepare;
--}
+-}).observe(document, { childList: true, subtree: true });`;
 -
- (async () => {
-     const nav = await connecter();
-     let page = null;
-@@ -615,12 +579,9 @@ async function changerLeCatalogueHorsAccueil(page) {
-         ['films', '/vod$', 1],
-         ['direct', '/live$', 2],
-     ];
--    const horsAccueil = process.env.MESURE_HORS_ACCUEIL === '1';
--    if (horsAccueil)
--        resultat.prepare = await changerLeCatalogueHorsAccueil(page);
-     const tours = demarrageSeul
-         ? []
--        : process.env.MESURE_SERIES_D_ABORD === '1' || horsAccueil
-+        : process.env.MESURE_SERIES_D_ABORD === '1'
-           ? seriesDAbord
-           : process.env.MESURE_DIRECT_D_ABORD === '1'
-             ? directDAbord
-diff --git a/tools/aurora-speed/run-speed-locks.sh b/tools/aurora-speed/run-speed-locks.sh
-index e839955f..a5ab4564 100644
---- a/tools/aurora-speed/run-speed-locks.sh
-+++ b/tools/aurora-speed/run-speed-locks.sh
-@@ -13,7 +13,7 @@
- # 23 Dec), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
- # Nouveautés at its end). One heavy command at a time.
- # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
--# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, gestes-5, gestes-rouvrir, pages, fiches, direct, direct-abord, hors-accueil, chaine, defile, chargement, noms, moteur, base, ouverture; a part not asked for counts as held. Without it: all of them, as before.
-+# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, gestes-5, gestes-rouvrir, pages, fiches, direct, direct-abord, chaine, defile, chargement, noms, moteur, base, ouverture; a part not asked for counts as held. Without it: all of them, as before.
- # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
- # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
- # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
-@@ -23,7 +23,7 @@
- # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
- # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
- set -u
--ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,gestes-5,gestes-rouvrir,pages,fiches,direct,direct-abord,hors-accueil,chaine,defile,chargement,noms,moteur,base,ouverture
-+ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,gestes-5,gestes-rouvrir,pages,fiches,direct,direct-abord,chaine,defile,chargement,noms,moteur,base,ouverture
- PARTS=$ALL_PARTS
- case "${1:-}" in
-     --parties=*)
-@@ -51,7 +51,7 @@ mkdir -p "$OUT"
- export PASS_MALGRE=1
- echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
- failed=0
--code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 gestes5=0 rouvrir=0 pages=0 fiches=0 direct=0 abord=0 hors=0 chaine=0 defile=0 chargement=0 noms=0 moteur=0 base=0 ouverture=0
-+code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 gestes5=0 rouvrir=0 pages=0 fiches=0 direct=0 abord=0 chaine=0 defile=0 chargement=0 noms=0 moteur=0 base=0 ouverture=0
- if wanted ecrans; then
-     for n in 1 2 3; do
-         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
-@@ -257,13 +257,6 @@ if wanted direct-abord; then
-     MESURE_DIRECT_D_ABORD=1 probe_part direct-abord measure.cjs direct-abord-ceilings-f4.json
-     abord=$?
- fi
--# Series visited first after the catalog changed while another page than Home was open (window 4's
--# 5-PAGES-LUES-D-AVANCE-HORS-DE-L-ACCUEIL-F4, 24 Dec 2026): what Home had read ahead is no longer the database's. Series, Live, Series again;
--# nothing is played, no provider asked.
--if wanted hors-accueil; then
--    MESURE_HORS_ACCUEIL=1 probe_part hors-accueil measure.cjs hors-accueil-ceilings-f4.json
--    hors=$?
--fi
- # A sheet's gestures (window 4's 5-FICHES-F4, 22 Dec 2026): a season, an actor, a saga, the versions — opened, searched, left. Hugo's provider answers
- # its sheets only: no stream, his one place is not taken.
- if wanted fiches; then
-@@ -376,7 +369,6 @@ fi
- [ "$code" = 0 ] && code=$fiches
- [ "$code" = 0 ] && code=$direct
- [ "$code" = 0 ] && code=$abord
--[ "$code" = 0 ] && code=$hors
- [ "$code" = 0 ] && code=$chaine
- [ "$code" = 0 ] && code=$defile
- [ "$code" = 0 ] && code=$chargement
-diff --git a/tools/aurora-speed/run-speed-locks.test.cjs b/tools/aurora-speed/run-speed-locks.test.cjs
-index 11e4a3f0..275e73c7 100644
---- a/tools/aurora-speed/run-speed-locks.test.cjs
-+++ b/tools/aurora-speed/run-speed-locks.test.cjs
-@@ -106,7 +106,6 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-                 path.join(speed, file),
-                 `nom=${name}\n[ -n "\${PASS_MALGRE:-}" ] || nom=$nom-qui-s-arrete\n[ -n "\${MESURE_SERIES_D_ABORD:-}" ] && nom=$nom-series\n` +
-                     `[ "\${MESURE_DIRECT_D_ABORD:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-abord-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
--                    `[ "\${MESURE_HORS_ACCUEIL:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-hors-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = measure-m3u.cjssemer-m3u.cjs ] && nom=$nom-m3u-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-4.cjsgestures-f6/semer.cjs ] && nom=$nom-cadre-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-5.cjs ] && nom=$nom-colonne-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-@@ -121,7 +120,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-         fs.writeFileSync(
-             path.join(speed, 'check-speed-locks.mjs'),
-             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
--                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-+                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-[^-]+|direct-abord|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-[^-]+|direct-abord|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
-                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
-         );
-@@ -328,7 +327,7 @@ test('« fond » : the click made during the background work is judged once the
-     );
- });
+ /**
+  * Writes the phone's page of an exe into `to`, and says how many files it has.
+  * An archive starts with four numbers: the 2nd is the size of what comes before the files (8 bytes aside), the 4th the length of
+diff --git a/tools/aurora-speed/phone-page-speed.mts b/tools/aurora-speed/phone-page-speed.mts
+index beff7914..4ed96e1e 100644
+--- a/tools/aurora-speed/phone-page-speed.mts
++++ b/tools/aurora-speed/phone-page-speed.mts
+@@ -22,11 +22,7 @@ import { dirname, join, resolve } from 'node:path';
+ import { fileURLToPath, pathToFileURL } from 'node:url';
+ import { median } from './import-ceiling.mjs';
+ import { judgePhonePage } from './phone-page-ceiling.mjs';
+-import {
+-    auroraStarts,
+-    FIRST_SCREEN,
+-    unpackPage,
+-} from './phone-page-server.mjs';
++import { auroraStarts, unpackPage } from './phone-page-server.mjs';
  
--test("the other suites of window 1's gestures, the pages, window 4's sheets, Live first and Series after a change: each its own suite and ceilings; without them, nothing measured", () => {
-+test("the other suites of window 1's gestures, the pages, window 4's sheets and Live first: each its own suite and ceilings; without them, nothing measured", () => {
-     const parts = {
-         'gestes-2': ['gestes-2-ceilings-f1.json', 'gestes-suite-2'],
-         'gestes-3': ['gestes-3-ceilings-f1.json', 'gestes-suite-3-seme'],
-@@ -341,7 +340,6 @@ test("the other suites of window 1's gestures, the pages, window 4's sheets, Liv
-         pages: ['pages-ceilings-f2.json', 'pages'],
-         fiches: ['fiches-ceilings-f4.json', 'fiche-cases'],
-         'direct-abord': ['direct-abord-ceilings-f4.json', 'abord'],
--        'hors-accueil': ['hors-accueil-ceilings-f4.json', 'hors'],
-     };
-     for (const [part, [file, probe]] of Object.entries(parts)) {
-         const r = run([`--parties=${part}`], {}, [file]);
+ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+ const app = (file: string) =>
+@@ -143,7 +139,24 @@ async function open(context: BrowserContext, port: number): Promise<Opening> {
+         demandes += 1;
+         bytes += e.encodedDataLength;
+     });
+-    await tab.addInitScript({ content: FIRST_SCREEN });
++    await tab.addInitScript(() => {
++        const seen = window as unknown as { firstScreen?: number };
++        const look = () => {
++            if (
++                seen.firstScreen ||
++                !document.querySelector('app-root *') ||
++                document.getElementById('initial-splash')
++            )
++                return;
++            requestAnimationFrame(() => {
++                seen.firstScreen ??= performance.now();
++            });
++        };
++        new MutationObserver(look).observe(document, {
++            childList: true,
++            subtree: true,
++        });
++    });
+     await tab.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'commit' });
+     const first = await tab.waitForFunction(
+         () => (window as unknown as { firstScreen?: number }).firstScreen,
+diff --git a/tools/aurora-speed/phone-page.test.mjs b/tools/aurora-speed/phone-page.test.mjs
+index 1f66e967..55130c71 100644
+--- a/tools/aurora-speed/phone-page.test.mjs
++++ b/tools/aurora-speed/phone-page.test.mjs
+@@ -5,13 +5,8 @@ import fs, { existsSync, readFileSync } from 'node:fs';
+ import os from 'node:os';
+ import path from 'node:path';
+ import test from 'node:test';
+-import vm from 'node:vm';
+ import { judgePhonePage } from './phone-page-ceiling.mjs';
+-import {
+-    auroraStarts,
+-    FIRST_SCREEN,
+-    unpackPage,
+-} from './phone-page-server.mjs';
++import { auroraStarts, unpackPage } from './phone-page-server.mjs';
+ 
+ const CEILINGS = {
+     ouverture: { maxMs: 1000, maxKo: 1400, maxDemandes: 77 },
+@@ -187,51 +182,6 @@ test('the page comes out of the archive byte for byte, its folders too, and noth
+         ]);
+     }));
+ 
+-test('the browser gets a text that runs on its own: the time of the first image without the splash, kept', () => {
+-    const shown = new Set(['initial-splash']);
+-    const frames = [];
+-    let changed;
+-    let watched;
+-    let now = 0;
+-    // Nothing else than a browser's own names: one more (tsx's `__name`) and the text does not run.
+-    const browser = vm.createContext({
+-        document: {
+-            querySelector: (s) =>
+-                s === 'app-root *' && shown.has('app') ? {} : null,
+-            getElementById: (id) => (shown.has(id) ? {} : null),
+-        },
+-        MutationObserver: class {
+-            constructor(callback) {
+-                changed = callback;
+-            }
+-            observe(_page, options) {
+-                watched = options;
+-            }
+-        },
+-        performance: { now: () => now },
+-        requestAnimationFrame: (frame) => frames.push(frame),
+-    });
+-    browser.window = browser;
+-    vm.runInContext(FIRST_SCREEN, browser);
+-    assert.ok(watched.childList && watched.subtree);
+-    changed();
+-    shown.add('app');
+-    changed();
+-    assert.equal(frames.length, 0);
+-    shown.delete('initial-splash');
+-    changed();
+-    changed();
+-    assert.equal(browser.firstScreen, undefined);
+-    for (now of [420, 437]) frames.shift()();
+-    assert.equal(browser.firstScreen, 420);
+-    changed();
+-    assert.equal(frames.length, 0);
+-
+-    const speed = new URL('./phone-page-speed.mts', import.meta.url);
+-    const sent = readFileSync(speed, 'utf8').match(/addInitScript\(.*\)/g);
+-    assert.deepEqual(sent, ['addInitScript({ content: FIRST_SCREEN })']);
+-});
+-
+ test('an archive without the page, or a file of the page kept out of it, is refused', () =>
+     inFolder((dir) => {
+         const asar = path.join(dir, 'app.asar');
