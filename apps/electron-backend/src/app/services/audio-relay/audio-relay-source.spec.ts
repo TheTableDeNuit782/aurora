@@ -455,26 +455,6 @@ describe('what a relayed film keeps of its two ends', () => {
             }
         }, 60000);
 
-        it('asks the provider again for a film it was told to forget', async () => {
-            provider.film = film;
-            const relay = new AudioRelayServer({
-                binary: () => FFMPEG,
-                sources: new RelaySources(undefined, 3000),
-            });
-            const listed = async () =>
-                (await relay.inspectDetails({ url: filmUrl })).verdict;
-            try {
-                expect(await listed()).toBe('relay');
-                provider.instead = (req) => !!req.socket.destroy();
-                // Its head is kept: the listing hears nothing of the provider.
-                expect(await listed()).toBe('relay');
-                relay.forget({ url: filmUrl });
-                expect(await listed()).toBe('unknown');
-            } finally {
-                relay.shutdown();
-            }
-        }, 60000);
-
         // A panel whose film address leads to an HLS list elsewhere: the list's
         // own addresses start from there, not from this server.
         it('plays a film whose address leads to a list, as without it', async () => {

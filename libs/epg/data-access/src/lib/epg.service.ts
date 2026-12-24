@@ -20,7 +20,6 @@ import {
 } from './epg-runtime-bridge.service';
 import { normalizeEpgPrograms } from './epg-program-normalization.util';
 import { EpgOpenChannelPrograms } from './epg-open-channel-programs';
-import { EpgChannelLogoMemory } from './epg-channel-logo-memory';
 import { EpgProgramCache } from './epg-program-cache';
 import { EpgLookupLoader } from './epg-lookup-loader';
 import type { EpgLookupContext } from './epg-lookup-context';
@@ -67,8 +66,6 @@ export class EpgService {
         () => this.epgOffsetMinutes(),
         () => this.sourceSettings.guard()
     );
-
-    private readonly logoMemory = new EpgChannelLogoMemory();
 
     /** The whole "what is on air" scope ladder, single channel or batch. */
     private readonly lookupContext: EpgLookupContext = {
@@ -233,24 +230,6 @@ export class EpgService {
         );
     }
 
-    /**
-     * What the guide said last of these channels and is still on, at once: a
-     * page opened again shows it in its first picture, and asks
-     * `getCurrentProgramsForChannels` all the same
-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
-     */
-    lastProgramsForChannels(
-        channelIds: string[],
-        options?: EpgLookupOptions
-    ): Map<string, EpgProgram | null> {
-        const sourceUrls = normalizeLookupSourceUrls(options);
-        return this.programCache.lastOnAir(
-            channelIds,
-            sourceUrls.length > 0 ? sourceUrls : this.getGlobalEpgSourceUrls(),
-            this.epgClockMs()
-        );
-    }
-
     getChannelMetadataForChannels(
         channelIds: string[],
         options?: EpgLookupOptions
@@ -267,33 +246,14 @@ export class EpgService {
             return of(new Map());
         }
 
-        return this.lookups
-            .run(
-                ({ metadata }) =>
-                    metadata.forChannels(
-                        normalizedChannelIds,
-                        normalizeLookupSourceUrls(options)
-                    ),
-                new Map<string, EpgChannelMetadata | null>()
-            )
-            .pipe(tap(this.logoMemory.asking(this.guidesAsked(options))));
-    }
-
-    /**
-     * The logos these guides gave last, at once: a page opened again shows
-     * them in its first picture, and asks `getChannelMetadataForChannels` all
-     * the same (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
-     */
-    lastChannelLogos(options?: EpgLookupOptions): ReadonlyMap<string, string> {
-        return this.logoMemory.last(this.guidesAsked(options));
-    }
-
-    /** The guides a logo is looked up in: the caller's own, then the Settings'. */
-    private guidesAsked(options?: EpgLookupOptions): string {
-        return JSON.stringify([
-            normalizeLookupSourceUrls(options),
-            this.getGlobalEpgSourceUrls(),
-        ]);
+        return this.lookups.run(
+            ({ metadata }) =>
+                metadata.forChannels(
+                    normalizedChannelIds,
+                    normalizeLookupSourceUrls(options)
+                ),
+            new Map<string, EpgChannelMetadata | null>()
+        );
     }
 
     private getGlobalEpgSourceUrls(excluding: string[] = []): string[] {
@@ -304,11 +264,10 @@ export class EpgService {
     }
 
     /**
-     * Forgets the programmes and the logos (useful when EPG is refreshed)
+     * Clears the program cache (useful when EPG is refreshed)
      */
     clearCache(): void {
         this.programCache.clear();
         this.openChannel.forget();
-        this.logoMemory.clear();
     }
 }

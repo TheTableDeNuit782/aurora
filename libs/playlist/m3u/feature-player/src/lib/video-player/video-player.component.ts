@@ -72,7 +72,6 @@ import {
     filter,
     map,
     of,
-    startWith,
     switchMap,
     take,
 } from 'rxjs';
@@ -429,12 +428,7 @@ export class VideoPlayerComponent
             this.settingsStore.stripCountryPrefix?.()
         )
     );
-    /**
-     * Channel logo from the EPG feed (M3U playlists often lack tvg-logo): the
-     * one its tile or its row just showed, until the guide answers. It came
-     * late, the previous channel's in its place meanwhile
-     * (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
-     */
+    /** Channel logo from the EPG feed (M3U playlists often lack tvg-logo). */
     private readonly epgChannelLogo = toSignal(
         toObservable(this.activeChannel).pipe(
             switchMap((channel) => {
@@ -442,19 +436,14 @@ export class VideoPlayerComponent
                 if (!key) {
                     return of('');
                 }
-                const sourceUrls = this.activePlaylistMeta()?.epgUrls ?? [];
-                const last =
-                    this.epgService.lastChannelLogos({ sourceUrls }).get(key) ??
-                    '';
                 return this.epgService
                     .getChannelMetadataForChannels([key])
                     .pipe(
                         map(
                             (metadata) =>
-                                metadata.get(key)?.iconUrl?.trim() || last
+                                metadata.get(key)?.iconUrl?.trim() || ''
                         ),
-                        catchError(() => of(last)),
-                        startWith(last)
+                        catchError(() => of(''))
                     );
             })
         ),

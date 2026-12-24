@@ -70,18 +70,6 @@ module.exports = [
     },
     { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
     { prepare: 'films-par-date' },
-    // 62 (la 3, 24 déc. 2026, 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3) : de Favoris, la loupe et Entrée, jusqu'au groupe « Favoris », en
-    // tête. Avant elle, il attendait la base et poussait les résultats. Le film mis en étoile plus haut y est.
-    { va: onglet('favorites'), jusqua: '.fav-pill' },
-    { va: '.fav-pill[data-pill="movie"]', jusqua: 'app-content-card' },
-    { prepare: 'mot-d-un-favori' },
-    {
-        geste: 'recherche-ouvrir-favoris',
-        ligne: 62,
-        sur: '#workspace-shell-search-input',
-        par: 'Entree',
-        vu: T('search-group-favorites'),
-    },
     // 69 (la 3, 24 déc. 2026, 5-DIRECT-ETOILES-RETOUR-VIDES-F3) : revenir sur Direct jusqu'à « · 4 dans tes favoris » : avant elle, il arrivait après
     // le reste de la ligne, comme les étoiles de la liste des chaînes. La copie du profil a des chaînes en favori.
     { va: onglet('live'), jusqua: T('live-page-favorites') },
@@ -94,19 +82,6 @@ module.exports = [
         ligne: 69,
         sur: onglet('live'),
         vu: T('live-page-favorites'),
-    },
-    // 28 encore (la 3, 24 déc. 2026, 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3) : revenir de l'Accueil à Films, jusqu'à la ligne « ⊘ 122 d'une autre
-    // langue ». Avant elle, la base relisait les catégories d'abord, et la ligne poussait la liste vers le bas. Direct a la sienne : de l'Accueil.
-    {
-        va: onglet('movies'),
-        jusqua: `body:has(app-grid-list mat-card[data-poster-flight]) ${T('context-foreign-hidden-chip')}`,
-    },
-    { va: T('bar-brand'), jusqua: '.rails-page img' },
-    {
-        geste: 'films-retour-autre-langue',
-        ligne: 28,
-        sur: onglet('movies'),
-        vu: T('context-foreign-hidden-chip'),
     },
 
     // 63 (la 3, 24 déc. 2026, 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3) : d'un mot tapé au bouton « À la télé », sous des titres trouvés. La copie n'a
@@ -126,18 +101,6 @@ module.exports = [
         texte: 'titanic',
         vu: T('search-on-tv'),
         reseau: true,
-    },
-    // 63 encore (la 3, 24 déc. 2026, 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3) : revenir de la fiche d'un film trouvé, jusqu'au même bouton. Avant
-    // elle, le guide du PC était relu d'abord. Un film seulement, jamais une chaîne : elle prendrait la place du compte.
-    {
-        va: 'app-search-layout app-content-card:has(.type-badge.movie)',
-        jusqua: 'app-content-hero .details__title',
-    },
-    {
-        geste: 'recherche-retour-a-la-tele',
-        ligne: 63,
-        sur: T('workspace-header-back'),
-        vu: T('search-on-tv'),
     },
 
     { va: onglet('m3u'), jusqua: 'app-source-row' },

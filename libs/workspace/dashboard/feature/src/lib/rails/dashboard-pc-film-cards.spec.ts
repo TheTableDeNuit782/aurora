@@ -26,8 +26,6 @@ describe('« Sur ton PC » (idea 137)', () => {
     const films = signal<readonly AuroraPcFilm[]>([]);
     const refresh = jest.fn(() => Promise.resolve());
 
-    beforeEach(() => refresh.mockClear());
-
     function cards() {
         TestBed.configureTestingModule({
             providers: [

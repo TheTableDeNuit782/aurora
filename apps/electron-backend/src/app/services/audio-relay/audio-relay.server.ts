@@ -340,11 +340,6 @@ export class AudioRelayServer {
         this.hls.close(token);
     }
 
-    /** Listed, then not relayed: nothing of the film stays kept. */
-    forget(source: AudioRelaySource): void {
-        this.deps.sources?.forget(source.url);
-    }
-
     /** Every session a closed page left behind. */
     closeOwner(owner: number): void {
         for (const [token, session] of [...this.sessions]) {

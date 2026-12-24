@@ -1,32 +1,378 @@
-diff --git a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
-index 0853be66..6035d22f 100644
---- a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
-+++ b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
-@@ -1,7 +1,6 @@
- import type { Locator, Page } from '@playwright/test';
- import { expect, test } from './fixtures';
- import { configureMockProviderBackend } from './provider-target-route';
--import { importFini } from './telephone-import.fixture';
+diff --git a/apps/electron-backend-e2e/src/epg-guide.e2e.ts b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
+index bb370f39..0ebfa6e9 100644
+--- a/apps/electron-backend-e2e/src/epg-guide.e2e.ts
++++ b/apps/electron-backend-e2e/src/epg-guide.e2e.ts
+@@ -297,23 +297,6 @@ test('@epg @electron opens the programme guide with the playlist channels, switc
+             )
+         ).toHaveCount(1);
+ 
+-        // 5-M3U-PROGRAMME-DE-LA-CHAINE-D-AVANT-F2: no guide knows the channel
+-        // now playing. Folded, its panel says so, never what was on the
+-        // previous one.
+-        const fold = timeline.locator('.epg-timeline__collapse');
+-        await fold.click();
+-        await expect(timeline.locator('.epg-timeline__heading b')).toHaveText(
+-            'Guide Silent'
+-        );
+-        const folded = timeline.locator('.epg-timeline__summary-title');
+-        await expect(folded).toBeVisible();
+-        await app.mainWindow.screenshot({
+-            path: test.info().outputPath('m3u-panneau-replie.png'),
+-        });
+-        await expect(folded).toHaveText('No program information available');
+-        await fold.click();
+-        await expect(folded).toHaveCount(0);
+-
+         // G reopens it; the header shortcut is highlighted while open.
+         await app.mainWindow.keyboard.press('g');
+         await expect(guide).toBeVisible();
+diff --git a/libs/epg/data-access/src/lib/epg.service.ts b/libs/epg/data-access/src/lib/epg.service.ts
+index ddc6467a..fa828258 100644
+--- a/libs/epg/data-access/src/lib/epg.service.ts
++++ b/libs/epg/data-access/src/lib/epg.service.ts
+@@ -1,7 +1,7 @@
+ import { inject, Injectable } from '@angular/core';
+ import { LazySnackBar } from '@iptvnator/services/lazy-snack-bar';
+ import { TranslateService } from '@ngx-translate/core';
+-import { BehaviorSubject, EMPTY, from, Observable, of } from 'rxjs';
++import { BehaviorSubject, from, Observable, of } from 'rxjs';
+ import { catchError, map, tap, timeout } from 'rxjs/operators';
  import {
-     addXtreamPortal,
-     interceptXtreamRequests,
-@@ -683,8 +682,6 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
-         await fluxIllisible(page, 'movie');
-         await page.reload();
-         await expect(lire).toBeVisible({ timeout: 20_000 });
--        // Le compte relu : son écran de chargement s'ouvrirait par-dessus.
--        await importFini(page);
-         await lire.click();
-         await expect(lecteur(page)).toBeVisible({ timeout: 15_000 });
-         await expect(
-@@ -744,10 +741,6 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
-         await page.reload();
-         const premier = page.locator('.episode-item').first();
-         await expect(premier).toBeVisible({ timeout: 20_000 });
--        // 5-SUITE-ENTIERE-DOUZE-ROUGES-F2 : la page rechargée relit le compte ;
--        // plus long que 450 ms, son écran de chargement s'ouvrait par-dessus le
--        // lecteur (3 tours sur 10, son logo devant Retour).
--        await importFini(page);
-         await premier.click();
-         await expect(
-             page.getByTestId('playback-diagnostic-banner')
+     createDevLogger,
+@@ -19,7 +19,6 @@ import {
+     EpgRuntimeBridgeService,
+ } from './epg-runtime-bridge.service';
+ import { normalizeEpgPrograms } from './epg-program-normalization.util';
+-import { EpgOpenChannelPrograms } from './epg-open-channel-programs';
+ import { EpgProgramCache } from './epg-program-cache';
+ import { EpgLookupLoader } from './epg-lookup-loader';
+ import type { EpgLookupContext } from './epg-lookup-context';
+@@ -46,7 +45,7 @@ export class EpgService {
+         let wasEnabled = this.epgPreferences.enabled();
+         this.sourceSettings.changed$.subscribe(() => {
+             this.clearCache();
+-            this.openChannel.reset();
++            this.currentEpgPrograms.next([]);
+             const enabled = this.epgPreferences.enabled();
+             this.epgAvailable.next(enabled);
+             if (enabled && !wasEnabled) {
+@@ -59,7 +58,7 @@ export class EpgService {
+     }
+ 
+     private epgAvailable = new BehaviorSubject<boolean>(false);
+-    private readonly openChannel = new EpgOpenChannelPrograms();
++    private currentEpgPrograms = new BehaviorSubject<EpgProgram[]>([]);
+ 
+     /** 60 s "currently airing" memory, keyed by scope + display offset. */
+     private readonly programCache = new EpgProgramCache(
+@@ -101,9 +100,7 @@ export class EpgService {
+     }
+ 
+     readonly epgAvailable$ = this.epgAvailable.asObservable();
+-    /** The programmes of the channel `getChannelPrograms` was last asked. */
+-    readonly currentEpgPrograms$ = this.openChannel.programs$;
+-    readonly currentEpgProgramsAwaited$ = this.openChannel.awaited$;
++    readonly currentEpgPrograms$ = this.currentEpgPrograms.asObservable();
+ 
+     /**
+      * Fetches EPG from the given URLs
+@@ -160,8 +157,7 @@ export class EpgService {
+     }
+ 
+     /**
+-     * Opens a channel's programmes in `currentEpgPrograms$`. One without any
+-     * lookup key has none: the previous channel's go all the same.
++     * Gets EPG programs for a specific channel
+      */
+     getChannelPrograms(channelId: string): void {
+         if (
+@@ -169,28 +165,26 @@ export class EpgService {
+             !this.epgBridge.supportsProgramLookup
+         )
+             return;
+-        if (!channelId) {
+-            this.openChannel.open(channelId, of([]));
+-            return;
+-        }
+         debugEpgService('Fetching EPG for channel ID:', channelId);
+ 
+-        this.openChannel.open(
+-            channelId,
+-            from(this.epgBridge.getChannelPrograms(channelId)).pipe(
++        from(this.epgBridge.getChannelPrograms(channelId))
++            .pipe(
+                 this.sourceSettings.guard(),
+                 this.epgPreferences.guard(),
+                 timeout(3000),
+                 map((programs) => normalizeEpgPrograms(programs ?? [])),
+-                tap((programs) => this.epgAvailable.next(programs.length > 0)),
+                 catchError((err) => {
+                     console.error('EPG get programs error:', err);
+                     this.showErrorSnackbar();
++                    this.currentEpgPrograms.next([]);
+                     this.epgAvailable.next(false);
+-                    return EMPTY;
++                    return of([]);
+                 })
+             )
+-        );
++            .subscribe((programs) => {
++                this.epgAvailable.next(programs.length > 0);
++                this.currentEpgPrograms.next(programs);
++            });
+     }
+ 
+     /**
+@@ -268,6 +262,5 @@ export class EpgService {
+      */
+     clearCache(): void {
+         this.programCache.clear();
+-        this.openChannel.forget();
+     }
+ }
+diff --git a/libs/m3u-state/src/lib/effects.spec.ts b/libs/m3u-state/src/lib/effects.spec.ts
+index 3afb7cf1..f4d4b6bd 100644
+--- a/libs/m3u-state/src/lib/effects.spec.ts
++++ b/libs/m3u-state/src/lib/effects.spec.ts
+@@ -233,14 +233,6 @@ describe('PlaylistEffects with stored settings that still name MPV or VLC', () =
+             expect(run.emitted).toContainEqual(
+                 ChannelActions.setActiveChannelSuccess({ channel })
+             );
+-            // One the guide cannot be asked about is told too: the previous
+-            // one's programmes leave (5-M3U-PROGRAMME-DE-LA-CHAINE-D-AVANT-F2).
+-            run.actions$.next(
+-                ChannelActions.setActiveChannel({
+-                    channel: { ...channel, name: '', tvg: undefined } as never,
+-                })
+-            );
+-            expect(run.getChannelPrograms).toHaveBeenLastCalledWith('');
+             run.stop();
+         }
+     );
+diff --git a/libs/m3u-state/src/lib/effects.ts b/libs/m3u-state/src/lib/effects.ts
+index 81347911..535d212c 100644
+--- a/libs/m3u-state/src/lib/effects.ts
++++ b/libs/m3u-state/src/lib/effects.ts
+@@ -156,11 +156,11 @@ export class PlaylistEffects {
+             map((action) => {
+                 const { channel } = action;
+ 
+-                // A channel without any key is told too: the previous one's
+-                // programmes leave with it.
+-                this.epgService.getChannelPrograms(
+-                    resolveChannelEpgLookupKey(channel)
+-                );
++                // Use modern EPG service to get channel programs
++                const channelId = resolveChannelEpgLookupKey(channel);
++                if (channelId) {
++                    this.epgService.getChannelPrograms(channelId);
++                }
+ 
+                 void window.electron
+                     ?.setUserAgent(
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+index e4959bb4..e3a4e2bb 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+@@ -183,7 +183,6 @@ describe('VideoPlayerComponent — M3U movie recognition gate', () => {
+                     provide: EpgService,
+                     useValue: {
+                         currentEpgPrograms$: epgPrograms$.asObservable(),
+-                        currentEpgProgramsAwaited$: of(false),
+                         getChannelMetadataForChannels: () => of(new Map()),
+                     },
+                 },
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+index ec8cf942..0d8a27a9 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+@@ -220,7 +220,6 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+                     provide: EpgService,
+                     useValue: {
+                         currentEpgPrograms$: epgPrograms$.asObservable(),
+-                        currentEpgProgramsAwaited$: of(false),
+                         getChannelMetadataForChannels: () => of(new Map()),
+                     },
+                 },
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+index 70795204..528cad0d 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+@@ -180,7 +180,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+                     provide: EpgService,
+                     useValue: {
+                         currentEpgPrograms$: of([] as EpgProgram[]),
+-                        currentEpgProgramsAwaited$: of(false),
+                         getChannelMetadataForChannels: () => of(new Map()),
+                     },
+                 },
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.html b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.html
+index bd6cceba..1eb65737 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.html
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.html
+@@ -127,7 +127,6 @@
+                         [program]="guideNowPlayingProgram()"
+                         [channelLogo]="timelineChannelLogo()"
+                         [schedule]="epgPrograms()"
+-                        [loading]="epgProgramsAwaited()"
+                         [offsetMinutes]="epgOffsetMinutes()"
+                         [collapsed]="guideDockCollapsed()"
+                         (closeRequested)="closeGuide()"
+@@ -148,7 +147,6 @@
+                         @if (epgViewMode() === 'list') {
+                             <app-epg-list-view
+                                 [programs]="epgPrograms()"
+-                                [loading]="epgProgramsAwaited()"
+                                 [offsetMinutes]="epgOffsetMinutes()"
+                                 [channelName]="timelineChannelName()"
+                                 [channelLogo]="timelineChannelLogo()"
+@@ -183,7 +181,6 @@
+                         } @else {
+                             <app-epg-timeline
+                                 [programs]="epgPrograms()"
+-                                [loading]="epgProgramsAwaited()"
+                                 [offsetMinutes]="epgOffsetMinutes()"
+                                 [channelName]="timelineChannelName()"
+                                 [channelLogo]="timelineChannelLogo()"
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+index 5b9af9a2..c5265924 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+@@ -43,7 +43,6 @@ import {
+     currentEpgProgram$,
+     dataServiceMock,
+     epgPrograms$,
+-    epgProgramsAwaited$,
+     epgServiceMock,
+     epgUrlSetting,
+     epgViewMode,
+@@ -831,49 +830,23 @@ describe('VideoPlayerComponent', () => {
+         );
+     });
+ 
+-    it('sums up the programme on air of the open channel, never the previous one, and waits for its guide', () => {
++    it('renders the current EPG program summary for the inline panel', () => {
+         syncStoreState(sampleChannel);
+         player.set(VideoPlayer.Html5Player);
+-        // The store keeps the previous channel's across a switch.
+-        currentEpgProgram.set(buildAiringProgram('Retained Show'));
+-        epgPrograms$.next([buildAiringProgram('Current Show')]);
++        currentEpgProgram.set(buildProgram('Current Show'));
++        currentEpgProgram$.next(buildProgram('Current Show'));
++
+         fixture.detectChanges();
+-        const panel = fixture.debugElement.query(
+-            By.directive(StubEpgTimelineComponent)
+-        ).componentInstance as StubEpgTimelineComponent;
+ 
+-        expect(panel.summary()).toEqual(
++        const timeline = fixture.debugElement.query(
++            By.directive(StubEpgTimelineComponent)
++        );
++        expect(timeline.componentInstance.summary()).toEqual(
+             expect.objectContaining({ title: 'Current Show' })
+         );
+-        expect(panel.summaryLabelKey()).toBe('EPG.CURRENT_PROGRAM');
+-        expect(panel.loading()).toBe(false);
+-
+-        epgPrograms$.next([]);
+-        epgProgramsAwaited$.next(true);
+-        fixture.detectChanges();
+-        expect(panel.summary()).toBeNull();
+-        // No guide anywhere: nothing to wait for, the panel says so at once.
+-        expect(panel.loading()).toBe(false);
+-        epgUrlSetting.set(['https://example.org/guide.xml']);
+-        fixture.detectChanges();
+-        expect(panel.loading()).toBe(true);
+-        epgViewMode.set('list');
+-        fixture.detectChanges();
+-        const list = fixture.debugElement.query(
+-            By.directive(StubEpgTimelineComponent)
++        expect(timeline.componentInstance.summaryLabelKey()).toBe(
++            'EPG.CURRENT_PROGRAM'
+         );
+-        expect(list.name).toBe('app-epg-list-view');
+-        expect(list.componentInstance.loading()).toBe(true);
+-        epgViewMode.set('timeline');
+-
+-        component.openGuide();
+-        fixture.detectChanges();
+-        const strip = fixture.debugElement.query(
+-            By.directive(StubEpgGuideNowPlayingComponent)
+-        ).componentInstance as StubEpgGuideNowPlayingComponent;
+-        expect(strip.loading()).toBe(true);
+-        epgProgramsAwaited$.next(false);
+-        epgUrlSetting.set([]);
+     });
+ 
+     it('uses the active playback override url when archive playback is active', () => {
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+index 6d965044..de9f325d 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+@@ -62,6 +62,7 @@ import {
+     selectActivePlaylist,
+     selectChannels,
+     selectChannelsLoading,
++    selectCurrentEpgProgram,
+     selectFavorites,
+ } from '@iptvnator/m3u-state';
+ import {
+@@ -387,17 +388,6 @@ export class VideoPlayerComponent
+     readonly epgPrograms = toSignal(this.epgService.currentEpgPrograms$, {
+         initialValue: [] as EpgProgram[],
+     });
+-    private readonly epgAnswerAwaited = toSignal(
+-        this.epgService.currentEpgProgramsAwaited$,
+-        { initialValue: false }
+-    );
+-    /**
+-     * They are on their way: the panels wait, they do not say « none ».
+-     * Without any guide to wait for, they say so at once.
+-     */
+-    readonly epgProgramsAwaited = computed(
+-        () => this.epgAnswerAwaited() && this.liveEpgEmptyReason() === 'none'
+-    );
+     /** Catch-up programmes from `utc` up to `lutc` as seek-bar segments. */
+     readonly catchupTimelineSegments = computed(() => {
+         const playbackUrl = this.activePlaybackUrl();
+@@ -552,8 +542,11 @@ export class VideoPlayerComponent
+     ) as Observable<Channel[]>;
+ 
+     /** Current epg program */
++    readonly epgProgram = this.store.selectSignal(selectCurrentEpgProgram);
+     readonly liveEpgPanelSummary = computed(() =>
+-        this.toLiveEpgPanelSummary(this.guideNowPlayingProgram())
++        this.toLiveEpgPanelSummary(
++            this.activeEpgProgramOrNull() ?? this.epgProgram()
++        )
+     );
+     readonly liveEpgPanelSummaryLabelKey = computed(() =>
+         this.activeEpgProgramOrNull()
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+index a5f8ecf6..d45e8409 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+@@ -31,10 +31,8 @@ export const channels$ = new BehaviorSubject<Channel[]>([]);
+ export const activeChannel$ = new BehaviorSubject<Channel | null>(null);
+ export const currentEpgProgram$ = new BehaviorSubject<EpgProgram | null>(null);
+ export const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
+-export const epgProgramsAwaited$ = new BehaviorSubject(false);
+ export const epgServiceMock = {
+     currentEpgPrograms$: epgPrograms$.asObservable(),
+-    currentEpgProgramsAwaited$: epgProgramsAwaited$.asObservable(),
+     getChannelMetadataForChannels: () => of(new Map()),
+ };
+ 
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-stubs.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-stubs.ts
+index 8106f567..1ff2e990 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-stubs.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-stubs.ts
+@@ -132,7 +132,6 @@ export class StubEpgGuideNowPlayingComponent {
+     readonly collapsible = input(true);
+     readonly channelLogo = input('');
+     readonly schedule = input<readonly EpgProgram[]>([]);
+-    readonly loading = input(false);
+     readonly closeRequested = output<void>();
+     readonly collapsedChange = output<boolean>();
+ }

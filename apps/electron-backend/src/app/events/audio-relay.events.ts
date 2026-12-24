@@ -149,13 +149,8 @@ export async function openAudioRelay(
         (inspection.video ?? 'h264') === 'h264';
     const pictureToGive = convertVideo || rewrapVideo;
     if (verdict === 'no-audio' || verdict === 'unsupported-video') {
-        if (!pictureToGive || (verdict === 'no-audio' && !inspection.video)) {
-            // Opened again, it is asked of its provider: listed from what was
-            // kept, one that lets nobody in since then went unseen, and the
-            // player said « cut » for « your provider is not answering ».
-            relay.forget(source);
+        if (!pictureToGive || (verdict === 'no-audio' && !inspection.video))
             return { ok: false, reason: verdict };
-        }
     }
     // Its subtitle tracks; null when unread: the first request lists them.
     const subtitles = listedSubtitleTracks(inspection);

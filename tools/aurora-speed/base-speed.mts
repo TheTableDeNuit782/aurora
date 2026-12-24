@@ -6,7 +6,7 @@
 //   pays       the titles a country tells apart, for Home's cards (5-ACCUEIL-PAYS-DES-TITRES-TOUT-LE-CATALOGUE-F6)
 //   lot        a batch of 25 TMDB names written, the searches' names read again (5-LANCEMENT-NOMS-RECHERCHE-TOUTE-LA-TABLE-F6)
 //   compte     does the account hold films, asked of his and of one that holds none (5-COMPTE-A-DES-TITRES-LES-COMPTE-TOUS-F6)
-//   titres     200 TMDB titles looked for in the accounts, ten at a time as a sheet asks (5-TITRES-TMDB-FILTRE-PESE-A-CHAQUE-TITRE-F6)
+//   titres     200 TMDB titles looked for in the accounts, five at a time as a sheet asks (5-TITRES-TMDB-FILTRE-PESE-A-CHAQUE-TITRE-F6)
 // The app's own functions, on a database file of the temporary folder made and opened by the app's own code, the size and shape of Hugo's
 // base (counted on 23 Dec 2026: 107 285 films, 25 763 series, 21 850 channels; 153 861 French rows of TMDB, 12 076 names; 100 000 titles
 // heard, 740 of them in French, with 487 French copies), « Show French content only » on, as his. Every answer is checked, and the same at
@@ -286,10 +286,9 @@ const ASK: Record<Demand, () => Promise<unknown>> = {
     ],
     titres: async () => {
         const matches: unknown[] = [];
-        // TITLE_MATCH_REQUEST_SIZE (catalog-title-match.service.ts)
-        for (let from = 0; from < asked.length; from += 10)
+        for (let from = 0; from < asked.length; from += 5)
             matches.push(
-                ...(await matchTitles(db, asked.slice(from, from + 10)))
+                ...(await matchTitles(db, asked.slice(from, from + 5)))
             );
         return matches;
     },

@@ -307,18 +307,6 @@ async function preparer(page, profil, quoi) {
             localStorage.setItem('aurora-hidden-titles', JSON.stringify(noms));
             dispatchEvent(new Event('aurora-lists-taken'));
         });
-    // (la 3, 24 déc.) Un mot du 1er favori montré, écrit dans la loupe sans Entrée : son groupe a donc toujours une carte.
-    else if (quoi === 'mot-d-un-favori')
-        await page.evaluate(() => {
-            const nom = document
-                .querySelector('app-content-card .content-card__activation')
-                .getAttribute('aria-label');
-            const loupe = document.querySelector(
-                '#workspace-shell-search-input'
-            );
-            loupe.value = (nom.match(/\p{L}{4,}/u) ?? [nom])[0];
-            loupe.dispatchEvent(new Event('input', { bubbles: true }));
-        });
     // (la 1, 23 déc., 14:20) Le tri de Films, choisi dans sa liste comme à la souris ; il se garde dans la copie seulement.
     else if (quoi === 'films-par-nom' || quoi === 'films-par-date') {
         await page

@@ -12,11 +12,6 @@ import {
 } from '@iptvnator/portal/xtream/data-access';
 import { WorkspaceShellContextDrawerService } from '@iptvnator/workspace/shell/util';
 
-import {
-    type CategoryListRequest,
-    categoryListRequest,
-    EveryXtreamCategoryService,
-} from './every-xtream-category.service';
 import { WorkspaceContextPanelComponent } from './workspace-context-panel.component';
 import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
 
@@ -112,17 +107,13 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
             ],
         }).compileComponents();
 
-        open();
-    });
-
-    function open(): void {
         fixture = TestBed.createComponent(WorkspaceContextPanelComponent);
         fixture.componentRef.setInput('context', {
             provider: 'xtreams',
             playlistId: 'playlist-1',
         });
         fixture.componentRef.setInput('section', 'vod');
-    }
+    });
 
     it('gives the 3 shown when 5 exist, reading every film category of the account', async () => {
         fixture.componentRef.setInput('showcase', true);
@@ -227,60 +218,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
         expect(await known()).not.toBeNull();
         shown.update((list) => [...list]);
         expect(await known()).toBeNull();
-    });
-
-    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: at each visit the button came
-    // without its number, and the dialog read its list, until the base spoke.
-    it('has its number, and the dialog its list, from the first image of another visit', async () => {
-        const reopen = () => {
-            fixture.destroy();
-            open();
-            fixture.componentRef.setInput('showcase', true);
-            fixture.detectChanges();
-            return fixture.componentInstance;
-        };
-        reopen();
-        await settle();
-        everyCategory.mockReturnValue(new Promise(() => undefined));
-
-        const panel = reopen();
-        expect(panel.xtreamShownCategoryCount()).toBe(3);
-        panel.loadXtreamCategoryDialog = async () => class DialogStub {};
-        const dialog = TestBed.inject(MatDialog).open as jest.Mock;
-        dialog.mockReturnValueOnce({ afterClosed: () => of(false) });
-        await panel.openManageCategories();
-        expect(dialog.mock.lastCall?.[1].data.known.categories).toHaveLength(5);
-
-        // Another list on screen: kept beside it, the total may be wrong.
-        shown.update((list) => [...list]);
-        expect(reopen().xtreamShownCategoryCount()).toBeNull();
-    });
-
-    it('shares its read with the line and the notice; the last one asked has the last word', async () => {
-        const every = TestBed.inject(EveryXtreamCategoryService);
-        const films = categoryListRequest(
-            'playlist-1',
-            'vod'
-        ) as CategoryListRequest;
-        let answerFirst: (rows: object[]) => void = () => undefined;
-        everyCategory.mockReturnValueOnce(
-            new Promise((resolve) => {
-                answerFirst = resolve;
-            })
-        );
-        void every.read(films, shown());
-        fixture.componentRef.setInput('showcase', true);
-        fixture.detectChanges();
-        await settle();
-        expect(everyCategory).toHaveBeenCalledTimes(1);
-
-        shown.update((list) => [...list]);
-        await settle();
-        expect(everyCategory).toHaveBeenCalledTimes(2);
-        answerFirst(new Array(9).fill({}));
-        await settle();
-        expect(every.known(films.key)?.categories).toHaveLength(5);
-        expect(every.known(films.key)?.shown).toBe(shown());
     });
 
     it('reads the series of the account on Series, the channels on Direct', async () => {
