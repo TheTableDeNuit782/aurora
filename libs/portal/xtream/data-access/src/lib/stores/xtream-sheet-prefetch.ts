@@ -7,13 +7,13 @@ import {
 import { createLogger } from '@iptvnator/portal/shared/util/logger';
 import {
     getXtreamVodInfo,
-    type TmdbEnrichedCastMember,
     type XtreamSerieDetails,
     type XtreamVodDetails,
 } from '@iptvnator/shared/interfaces';
 import { pickCreators } from '@iptvnator/shared/tmdb';
 import { XTREAM_DATA_SOURCE } from '../data-sources/xtream-data-source.interface';
 import { XtreamApiService } from '../services/xtream-api.service';
+import { backdropAhead, type SeriesHead } from './xtream-backdrop-ahead';
 import { stripXtreamSerieInfoPlaceholders } from './xtream-detail-metadata';
 import { XtreamCategoryRowsAhead } from './xtream-category-rows-ahead';
 import { xtreamDetailsAnswerKey } from './xtream-details-request-guard';
@@ -100,6 +100,7 @@ export class XtreamSheetPrefetch {
     private readonly phoneCalm = inject(PHONE_CALM);
     private readonly logger = createLogger('XtreamSheetPrefetch');
     private readonly queue = createSheetPrefetchQueue();
+    private readonly askBackdrop = backdropAhead();
     private readonly withStore = createSheetAheadStores(
         (playlistId, seriesId) =>
             this.store.seriesRowsAhead(playlistId, seriesId)
@@ -351,14 +352,15 @@ export class XtreamSheetPrefetch {
     }
 
     /**
-     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, asked before its
-     * sheet opens instead of once it is drawn. The opening never waits for it.
+     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, and its wide
+     * picture, asked before its sheet opens instead of once it is drawn. The
+     * opening never waits for them.
      */
     private askSaga(source: SheetAheadSource, drawn: unknown): void {
         if (!source.isCurrent()) return;
-        this.tmdb.askSagaAhead(
-            getXtreamVodInfo(drawn as XtreamVodDetails)?.tmdb_collection
-        );
+        const info = getXtreamVodInfo(drawn as XtreamVodDetails);
+        this.tmdb.askSagaAhead(info?.tmdb_collection);
+        this.askBackdrop(info?.backdrop_path);
     }
 
     private async series(
@@ -420,14 +422,10 @@ export class XtreamSheetPrefetch {
             JSON.parse(known) as XtreamSerieDetails
         );
         const info = sheet.drawSeries(item).item['info'] as
-            | {
-                  tmdb_id?: unknown;
-                  tmdb_directors?: TmdbEnrichedCastMember[];
-              }
-            | null
-            | undefined;
+            SeriesHead | null | undefined;
         const tmdbId = info?.tmdb_id;
         if (typeof tmdbId !== 'number') return;
+        this.askBackdrop(info?.backdrop_path);
         void this.airing
             .getAiring(tmdbId)
             .catch((error) =>

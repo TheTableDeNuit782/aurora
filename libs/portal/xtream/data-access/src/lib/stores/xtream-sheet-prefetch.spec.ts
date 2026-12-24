@@ -44,6 +44,25 @@ const settle = async (turns = 30) => {
         await new Promise((done) => setTimeout(done, 0));
 };
 
+/** The pictures asked ahead, by a mouse or by a finger alone. */
+function pictures(touch = false) {
+    const asked: string[] = [];
+    class FakeImage {
+        set src(url: string) {
+            asked.push(url);
+        }
+        decode = () => Promise.reject(new Error('refused'));
+    }
+    const kept = { Image: globalThis.Image, matchMedia: globalThis.matchMedia };
+    Object.assign(globalThis, {
+        Image: FakeImage,
+        matchMedia: () => ({ matches: touch }),
+    });
+    putBack = () => Object.assign(globalThis, kept);
+    return asked;
+}
+let putBack = () => undefined as unknown;
+
 const film = (id: string) => ({
     info: {
         tmdb_id: 603,
@@ -211,6 +230,8 @@ const filmSelection = (
     }).selection as Record<string, unknown>;
 
 afterEach(() => {
+    putBack();
+    putBack = () => undefined;
     TestBed.resetTestingModule();
     jest.useRealTimers();
 });
@@ -777,15 +798,18 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
         expect(airing.getAiring).toHaveBeenCalledTimes(2);
     });
 
-    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
+    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture once", async () => {
+        const asked = pictures();
         const { prefetch, tmdb } = setUp();
         const merge = deferred<unknown>();
         tmdb.enrichMovie.mockImplementationOnce(() => merge.promise as never);
         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
         await settle();
         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
+        expect(asked).toEqual([]);
         merge.resolve({
             id: 603,
+            backdrop_path: '/film.jpg',
             overview: 'TMDB overview',
             belongs_to_collection: { id: 2344, name: 'Synthetic - Saga' },
         });
@@ -795,15 +819,19 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
         await settle();
         expect(tmdb.askSagaAhead.mock.calls).toEqual([[saga], [saga]]);
+        // Held, not asked again.
+        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/film.jpg']);
         expect(tmdb.enrichMovie).toHaveBeenCalledTimes(1);
         expect(tmdb.askPersonAhead).not.toHaveBeenCalled();
     });
 
-    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
+    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture, never by touch", async () => {
+        let asked = pictures();
         const { prefetch, tmdb } = setUp();
         tmdb.enrichTv.mockResolvedValue({
             id: 1399,
             overview: 'TMDB tv',
+            backdrop_path: '/series.jpg',
             created_by: [
                 { id: 1, name: 'A' },
                 { id: 2, name: 'B' },
@@ -814,6 +842,21 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
         await settle();
         expect(tmdb.askPersonAhead.mock.calls).toEqual([[1], [2]]);
         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
+        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/series.jpg']);
+
+        putBack();
+        TestBed.resetTestingModule();
+        asked = pictures(true);
+        const phone = setUp();
+        phone.tmdb.enrichTv.mockResolvedValue({
+            id: 1399,
+            overview: 'TMDB tv',
+            backdrop_path: '/series.jpg',
+        } as never);
+        phone.prefetch.prefetch({ kind: 'series', id: 7 }, false);
+        await settle();
+        expect(phone.airing.getAiring).toHaveBeenCalledWith(1399);
+        expect(asked).toEqual([]);
     });
 
     it('asks the next episode beside the season, not after it', async () => {
