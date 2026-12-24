@@ -481,6 +481,14 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
                 ['vod', 20],
                 ['series', 10],
             ]);
+            // Both say every card stays laid out (the sheet is read below).
+            const grids: NodeListOf<HTMLElement> =
+                page.fixture.nativeElement.querySelectorAll('app-grid-list');
+            expect(
+                Array.from(grids, (grid) =>
+                    grid.classList.contains('grid-list--laid-out')
+                )
+            ).toEqual([true, true]);
         });
 
         it('a few films leave their room to the series, at once', async () => {
@@ -807,6 +815,13 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
 
             expect(phone).toContain(
                 `minmax(${sizes.phoneCover}px, 1fr)); gap: 14px ${sizes.phoneGap}px;`
+            );
+
+            // A card skipped, then shown, laid the whole grid out again: 733 ms
+            // in 90 times for 5,000px of wheel, 67 in 80 in Series (window 3,
+            // 24 Dec 2026).
+            expect(sheet(`${grid}/grid-list.component.scss`)).toContain(
+                ':host.grid-list--laid-out .grid-list__grid mat-card { content-visibility: visible; contain: layout style paint; }'
             );
         });
     });

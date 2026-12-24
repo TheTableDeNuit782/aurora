@@ -5,8 +5,6 @@ import {
     AURORA_HOME_HIDDEN_STORAGE_KEY,
     AURORA_LISTS_TAKEN_EVENT,
     AURORA_SHEET_CHOICE_KEY_PREFIX,
-    AURORA_TITLE_LISTS_EVENT,
-    AURORA_TITLE_LISTS_STORAGE_KEY,
     AURORA_WAITED_SEARCHES_STORAGE_KEY,
     type AuroraBackupLists,
     type ElectronBridgeApi,
@@ -16,10 +14,7 @@ import {
 import {
     auroraHomeHiddenMarksOf,
     auroraHomeHiddenWrite,
-    auroraTitleListsText,
-    mergeAuroraTitleLists,
     parseAuroraHomeHiddenStore,
-    parseAuroraTitleLists,
 } from '@iptvnator/shared/interfaces/aurora-sync';
 
 /**
@@ -51,10 +46,6 @@ import {
  * hand too, a key each here, one list in the base. « Automatique » takes a key
  * away: once this window held one, none left is handed as an empty list, so a
  * choice given up never comes back from the base.
- *
- * Idea 122 (22 Dec 2026): his own lists of films and series are merged at
- * each read-back, title by title, as the Home marks are, and handed to the
- * base at each gesture.
  */
 export type BackupLists = AuroraBackupLists;
 
@@ -95,7 +86,6 @@ export function readWindowLists(storage: Storage): BackupLists {
     try {
         for (const [name, key] of [
             ['homeHidden', AURORA_HOME_HIDDEN_STORAGE_KEY],
-            ['titleLists', AURORA_TITLE_LISTS_STORAGE_KEY],
             ...OWN_LISTS,
         ] as const) {
             const text = storage.getItem(key);
@@ -172,22 +162,6 @@ export async function mergeHomeHidden(
     if (next === null) return false;
     storage.setItem(AURORA_HOME_HIDDEN_STORAGE_KEY, next);
     return true;
-}
-
-/** Merges his own lists read back into this window's; true when they moved. */
-function mergeTitleLists(storage: Storage, read: string): boolean {
-    try {
-        const kept = storage.getItem(AURORA_TITLE_LISTS_STORAGE_KEY);
-        const mine = parseAuroraTitleLists(kept);
-        const next = auroraTitleListsText(
-            mergeAuroraTitleLists(mine, parseAuroraTitleLists(read))
-        );
-        if (next === auroraTitleListsText(mine)) return false;
-        storage.setItem(AURORA_TITLE_LISTS_STORAGE_KEY, next);
-        return true;
-    } catch {
-        return false; // A storage that refuses: the next read-back tries again.
-    }
 }
 
 /** Starts the lists' backup on this window; answers its stop. */
@@ -279,9 +253,7 @@ export function startBackupLists(
         }
         if (taken)
             host.window.dispatchEvent(new Event(AURORA_LISTS_TAKEN_EVENT));
-        const { homeHidden, sheetChoices, titleLists } = lists;
-        if (isListText(titleLists) && mergeTitleLists(storage, titleLists))
-            host.window.dispatchEvent(new Event(AURORA_TITLE_LISTS_EVENT));
+        const { homeHidden, sheetChoices } = lists;
         if (
             !chose &&
             isListText(sheetChoices) &&
@@ -320,13 +292,10 @@ export function startBackupLists(
         if (host.document.visibilityState === 'hidden') send();
     };
     host.document.addEventListener('visibilitychange', onVisibility);
-    // « Vider », « Retirer de ton accueil », the phone's marks, a title put in
-    // one of his lists: at once.
-    const onMoved = (): void => send();
-    host.window.addEventListener(AURORA_HOME_HIDDEN_EVENT, onMoved);
-    host.window.addEventListener(AURORA_TITLE_LISTS_EVENT, onMoved);
-    // Every read-back: a new PC takes the lists, any PC merges the Home marks
-    // and his own lists of titles.
+    // « Vider », « Retirer de ton accueil », the phone's marks: at once.
+    const onHomeHidden = (): void => send();
+    host.window.addEventListener(AURORA_HOME_HIDDEN_EVENT, onHomeHidden);
+    // Every read-back: a new PC takes the lists, any PC merges the Home marks.
     const stopReadBack = bridge.onFirebaseBackupSettingsRestored?.(() =>
         readBack()
     );
@@ -336,8 +305,7 @@ export function startBackupLists(
         stopped = true;
         clearInterval(timer);
         host.document.removeEventListener('visibilitychange', onVisibility);
-        host.window.removeEventListener(AURORA_HOME_HIDDEN_EVENT, onMoved);
-        host.window.removeEventListener(AURORA_TITLE_LISTS_EVENT, onMoved);
+        host.window.removeEventListener(AURORA_HOME_HIDDEN_EVENT, onHomeHidden);
         stopReadBack?.();
     };
 }
