@@ -1,34 +1,519 @@
-diff --git a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
-index d771eb74..521cca09 100644
---- a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
-+++ b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.spec.ts
-@@ -175,20 +175,16 @@ describe('VodMoreMenuComponent', () => {
-         trigger().click();
-         fixture.detectChanges();
-         // The click comes before the file its row asked for: the dialog asks
--        // for its titles, the row no longer does. Both in one timer: zone.js,
--        // loaded by the tests alone, hands the file over between two listeners
--        // of a click made outside a task, while the menu is still open.
--        setTimeout(() => {
--            fixture.componentInstance.rowReached({
--                id: 'tmdb-match',
--                labelKey: 'TMDB_MATCH.MENU',
+diff --git a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+index 644de035..d8d40cf6 100644
+--- a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+@@ -3,15 +3,12 @@ import {
+     addXtreamPortal,
+     closeElectronApp,
+     expect,
++    launchElectronApp,
+     openGlobalFavorites,
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+ 
+ // ---------------------------------------------------------------------------
+ // H26 4-R10 (window 1, 27 Nov 2026 at 12:10, the exe of 12:05: Favoris ›
+@@ -21,17 +18,11 @@ import {
+ // which the grid's star sent and the sheet's did not.
+ // ---------------------------------------------------------------------------
+ 
+-/** Whether one title is a favourite, asked of the base by its sheet. */
+-const IS_FAVORITE = 'DB_IS_FAVORITE';
+-
+-const filmCard = (page: Page, rank: number) =>
+-    page
+-        .locator('app-grid-list.category-content-grid--showcase mat-card')
+-        .nth(rank);
+-
+ /** Stars the film card at `rank` of Films' first grid; its title. */
+ async function starFilm(page: Page, rank: number): Promise<string> {
+-    const card = filmCard(page, rank);
++    const card = page
++        .locator('app-grid-list.category-content-grid--showcase mat-card')
++        .nth(rank);
+     await expect(card).toBeVisible({ timeout: 30_000 });
+     const star = card.getByTestId('grid-card-fav');
+     await expect(star).toHaveAttribute('aria-pressed', 'false', {
+@@ -49,12 +40,10 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+     test('a film unstarred in its sheet is gone from Favourites on « Retour », the other one stays', async ({
+         dataDir,
+         request,
+-    }, testInfo) => {
++    }) => {
+         test.setTimeout(240_000);
+         await resetMockServers(request, ['xtream']);
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            IS_FAVORITE,
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         const page = app.mainWindow;
+         try {
+             await page.setViewportSize({ width: 1600, height: 900 });
+@@ -66,31 +55,6 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+             const taken = await starFilm(page, 1);
+             expect(taken).not.toBe(kept);
+ 
+-            // 5-FICHE-ETOILE-DE-LA-FICHE-D-AVANT-F3 (24 Dec 2026): opened
+-            // after a favourite's, a sheet showed its star lit until the base
+-            // had answered. The answer is held back here: the star is off.
+-            const sheetStar = page
+-                .locator('[data-testid="vod-favorite-toggle"]:visible')
+-                .first();
+-            const back = page.locator('[data-test-id="workspace-header-back"]');
+-            await filmCard(page, 0).click();
+-            await expect(sheetStar).toHaveAttribute('aria-pressed', 'true', {
+-                timeout: 20_000,
 -            });
--            overlay
--                .querySelector<HTMLButtonElement>(
--                    '[data-test-id="tmdb-match-menu"]'
--                )!
--                .click();
-+        // for its titles, the row no longer does.
-+        fixture.componentInstance.rowReached({
-+            id: 'tmdb-match',
-+            labelKey: 'TMDB_MATCH.MENU',
+-            await back.click();
+-            await expect(filmCard(page, 2)).toBeVisible();
+-            const answer = await holdIpcChannel(app, IS_FAVORITE);
+-            await filmCard(page, 2).click();
+-            await expect(sheetStar).toBeVisible({ timeout: 20_000 });
+-            await answer.waitUntilHeld();
+-            await page.screenshot({
+-                path: testInfo.outputPath('film-after-a-favourite.png'),
+-            });
+-            await expect(sheetStar).toHaveAttribute('aria-pressed', 'false');
+-            await answer.release();
+-            await back.click();
+-            await expect(filmCard(page, 0)).toBeVisible();
+-
+             await openGlobalFavorites(page);
+             const cover = (title: string) =>
+                 page
+@@ -102,6 +66,9 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+             // The sheet opens over the page, at the same address
+             // (`global-collection-route.component.ts`): the list stays alive.
+             await cover(taken).locator('.content-card__activation').click();
++            const sheetStar = page
++                .locator('[data-testid="vod-favorite-toggle"]:visible')
++                .first();
+             await expect(sheetStar).toHaveAttribute('aria-pressed', 'true', {
+                 timeout: 20_000,
+             });
+@@ -112,6 +79,7 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+             await expect(sheetStar).toBeVisible();
+             await expect(sheetStar).toHaveAttribute('aria-pressed', 'false');
+ 
++            const back = page.locator('[data-test-id="workspace-header-back"]');
+             await back.click();
+             const clicked = Date.now();
+             await expect(cover(kept)).toBeVisible({ timeout: 10_000 });
+diff --git a/apps/electron-backend/src/app/database/operations/favorites.operations.ts b/apps/electron-backend/src/app/database/operations/favorites.operations.ts
+index 370285e6..152183a0 100644
+--- a/apps/electron-backend/src/app/database/operations/favorites.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/favorites.operations.ts
+@@ -1,9 +1,6 @@
+ import { and, eq, sql } from 'drizzle-orm';
+ import * as schema from '@iptvnator/shared/database/schema';
+-import {
+-    GLOBAL_FAVORITES_LIMIT,
+-    XTREAM_FAVORITE_IDENTITY_CONFLICT,
+-} from '@iptvnator/shared/interfaces';
++import { XTREAM_FAVORITE_IDENTITY_CONFLICT } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+ import {
+     chunkValues,
+@@ -114,7 +111,7 @@ export async function getFavoritesForBackup(
+ }
+ 
+ export async function getAllGlobalFavorites(db: AppDatabase) {
+-    return selectFavoriteRows(db).limit(GLOBAL_FAVORITES_LIMIT);
++    return selectFavoriteRows(db).limit(500);
+ }
+ 
+ export async function reorderGlobalFavorites(
+diff --git a/libs/portal/xtream/data-access/src/lib/seen-favorites.ts b/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
+index d3a9c829..02160f91 100644
+--- a/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
++++ b/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
+@@ -1,21 +1,8 @@
+ import { DestroyRef, inject, Injectable } from '@angular/core';
+ import { collectionWriteStamp } from '@iptvnator/portal/shared/util/tokens';
+-import {
+-    GLOBAL_FAVORITES_LIMIT,
+-    isCatalogUnavailable,
+-} from '@iptvnator/shared/interfaces';
++import { isCatalogUnavailable } from '@iptvnator/shared/interfaces';
+ import type { FavoriteItem } from './services/favorite-item.interface';
+ 
+-/** What is read of a favourite here, whichever reading it comes from. */
+-type FavoriteRow = Pick<
+-    FavoriteItem,
+-    'content_id' | 'catalog_status' | 'xtream_id'
+-> & { readonly type: string };
+-
+-/** The same of every account at once, where the catalogue's row is `id`. */
+-type GlobalFavoriteRow = Omit<FavoriteRow, 'content_id'> &
+-    Pick<FavoriteItem, 'playlist_id'> & { readonly id: number | null };
+-
+ /** An account's favourites of one type, by provider id. */
+ export interface XtreamFavoriteIds {
+     readonly playlistId: string;
+@@ -48,7 +35,7 @@ export const xtreamFavoritesInCatalog = (read: XtreamFavoriteIds): number =>
+ function favoritesOfType(
+     playlistId: string,
+     type: XtreamFavoriteIds['type'],
+-    items: readonly FavoriteRow[]
++    items: readonly FavoriteItem[]
+ ): XtreamFavoriteIds {
+     const ids = new Set<string>();
+     const there = new Set<string>();
+@@ -120,7 +107,7 @@ export class XtreamSeenFavorites {
+      */
+     keepRead(
+         playlistId: string,
+-        items: readonly FavoriteRow[],
++        items: readonly FavoriteItem[],
+         stamp: string
+     ): Record<XtreamFavoriteIds['type'], XtreamFavoriteIds> {
+         const live = favoritesOfType(playlistId, 'live', items);
+@@ -130,33 +117,6 @@ export class XtreamSeenFavorites {
+         return { live, movie, series };
+     }
+ 
+-    /**
+-     * Home's reading of every account at once: a sheet opened from there, and
+-     * the first visit of Films, Series and Direct, have their stars at the
+-     * first image (5-FICHE-ETOILE-DE-LA-FICHE-D-AVANT-F3). None at all may be
+-     * a base that did not answer, and a full list one cut short: neither says
+-     * what is not a favourite, so neither is kept. `accounts`: those known by
+-     * then, for the ones without a favourite.
+-     */
+-    keepAll(
+-        accounts: readonly string[],
+-        rows: readonly GlobalFavoriteRow[],
+-        stamp: string
+-    ): void {
+-        if (!rows.length || rows.length >= GLOBAL_FAVORITES_LIMIT) return;
+-        // A star changed meanwhile: what a page has read since stays.
+-        if (stamp !== this.stamp()) return;
+-        const named = rows.map((row) => row.playlist_id);
+-        for (const playlistId of new Set([...accounts, ...named])) {
+-            const own = rows.filter((row) => row.playlist_id === playlistId);
+-            this.keepRead(
+-                playlistId,
+-                own.map((row) => ({ ...row, content_id: row.id })),
+-                stamp
+-            );
+-        }
+-    }
+-
+     /**
+      * One star turned, a sheet's or a grid's: as clicked at once, then, by
+      * what this gives back, as the base holds it (null: nothing was written).
+diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
+index cdc4a0b4..45c176e8 100644
+--- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
+@@ -524,74 +524,6 @@ describe('withFavorites', () => {
          });
-+        overlay
-+            .querySelector<HTMLButtonElement>(
-+                '[data-test-id="tmdb-match-menu"]'
-+            )!
-+            .click();
-         await opened;
-         await new Promise((done) => setTimeout(done));
-         expect(searchMovie).not.toHaveBeenCalled();
+     });
+ 
+-    // 5-FICHE-ETOILE-DE-LA-FICHE-D-AVANT-F3: opened after a favourite, a
+-    // sheet showed its star lit until the base had answered twice.
+-    describe('the star of a sheet opened after a favourite', () => {
+-        let answer: (isFavorite: boolean) => void;
+-        const seenFilms = (...ids: string[]) =>
+-            TestBed.inject(XtreamSeenFavorites).keep({
+-                playlistId: 'p1',
+-                type: 'movie',
+-                ids: new Set(ids),
+-                gone: new Set(),
+-            });
+-
+-        beforeEach(async () => {
+-            dataSource.getContentByXtreamId.mockImplementation(
+-                async (id: number) => ({ id })
+-            );
+-            dataSource.isFavorite.mockResolvedValue(true);
+-            await store.checkFavoriteStatus(42, 'p1', 'movie');
+-            expect(store.isFavorite()).toBe(true);
+-            dataSource.isFavorite.mockImplementation(
+-                () => new Promise((resolve) => (answer = resolve))
+-            );
+-        });
+-
+-        it.each([
+-            ['off while nothing is known of it', null, false],
+-            ['lit when the pages have read it lit', ['7'], true],
+-            ['off when the pages have read it off', ['42'], false],
+-        ])('is %s, and the base has the last word', async (_case, ids, lit) => {
+-            if (ids) seenFilms(...ids);
+-            const checking = store.checkFavoriteStatus(7, 'p1', 'movie');
+-            expect(store.isFavorite()).toBe(lit);
+-            await new Promise((resolve) => setTimeout(resolve, 0));
+-            answer(!lit);
+-            await checking;
+-            expect(store.isFavorite()).toBe(!lit);
+-        });
+-
+-        it('turns at the click when the pages have read it', async () => {
+-            seenFilms('7');
+-            void store.checkFavoriteStatus(7, 'p1', 'movie');
+-            const toggling = store.toggleFavorite(7, 'p1', 'movie');
+-            expect(store.isFavorite()).toBe(false);
+-            await new Promise((resolve) => setTimeout(resolve, 0));
+-            answer(true);
+-            await toggling;
+-            expect(dataSource.removeFavorite).toHaveBeenCalledTimes(1);
+-            expect(store.isFavorite()).toBe(false);
+-        });
+-
+-        it('leaves a click to the base while nothing is known of it', async () => {
+-            void store.checkFavoriteStatus(7, 'p1', 'movie');
+-            const toggling = store.toggleFavorite(7, 'p1', 'movie');
+-            await new Promise((resolve) => setTimeout(resolve, 0));
+-            // Saved already: what was shown meanwhile was no answer.
+-            answer(true);
+-            await toggling;
+-            expect(dataSource.removeFavorite).toHaveBeenCalledTimes(1);
+-            expect(store.isFavorite()).toBe(false);
+-        });
+-
+-        it('does not blink when the same title is checked again with its identity', async () => {
+-            seenFilms('7');
+-            void store.checkFavoriteStatus(42, 'p1', 'movie', { tmdbId: 949 });
+-            expect(store.isFavorite()).toBe(true);
+-        });
+-    });
+-
+     it('resolves the displayed SQLite identity for status and toggle across conflicting duplicates', async () => {
+         runtime.supportsXtreamSqliteDataSource = true;
+         dataSource.getContentByXtreamId.mockImplementation(
+diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
+index de116cc0..d0dfd120 100644
+--- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
+@@ -405,22 +405,6 @@ export const withFavorites = function () {
+                             patchState(store, { isFavorite: shown });
+                             return;
+                         }
+-                        // Another title than the star's: never the star of
+-                        // the sheet before until the base answers, but the
+-                        // one the pages have read, or none. A click under
+-                        // way keeps its own.
+-                        if (
+-                            !clicks.has(item) &&
+-                            !isSameTitle(known, targetKey)
+-                        ) {
+-                            const kept = seen.of(playlistId, contentType)?.ids;
+-                            known = kept ? targetKey : '';
+-                            patchState(store, {
+-                                isFavorite:
+-                                    kept?.has(String(normalizedXtreamId)) ??
+-                                    false,
+-                            });
+-                        }
+ 
+                         const target = await resolveTarget(
+                             normalizedXtreamId,
+diff --git a/libs/shared/interfaces/src/lib/xtream-favorite.interface.ts b/libs/shared/interfaces/src/lib/xtream-favorite.interface.ts
+index 2f62d819..0a8ae5ee 100644
+--- a/libs/shared/interfaces/src/lib/xtream-favorite.interface.ts
++++ b/libs/shared/interfaces/src/lib/xtream-favorite.interface.ts
+@@ -26,12 +26,6 @@ export type XtreamFavoriteRemovalRef = number | { favoriteId: number };
+ export const XTREAM_FAVORITE_IDENTITY_CONFLICT =
+     'XTREAM_FAVORITE_IDENTITY_CONFLICT';
+ 
+-/**
+- * How many favorites the reading of every account's gives at most: a list
+- * this long may be cut short, so what it leaves out is unknown.
+- */
+-export const GLOBAL_FAVORITES_LIMIT = 500;
+-
+ export function isCatalogUnavailable(item: {
+     catalogStatus?: XtreamFavoriteCatalogStatus;
+ }): boolean {
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
+index a456609e..ce6b3282 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
+@@ -17,7 +17,6 @@ import {
+     SourceActivityService,
+ } from '@iptvnator/services';
+ import {
+-    GLOBAL_FAVORITES_LIMIT,
+     PlaybackPositionData,
+     Playlist,
+     PlaylistMeta,
+@@ -25,7 +24,6 @@ import {
+ import { auroraHomeHiddenMark } from '@iptvnator/shared/interfaces/aurora-sync';
+ import {
+     collectionWriteStamp,
+-    noteCollectionWrite,
+     PORTAL_PLAYBACK_POSITIONS,
+     getOpenCollectionDetailItemState,
+ } from '@iptvnator/portal/shared/util';
+@@ -37,7 +35,6 @@ import {
+     HIDDEN_TITLES_STORAGE_KEY,
+     XTREAM_DATA_SOURCE,
+     XtreamHiddenTitlesService,
+-    XtreamSeenFavorites,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+     DASHBOARD_HIDDEN_FROM_HOME_STORAGE_KEY,
+@@ -652,79 +649,6 @@ describe('DashboardDataService', () => {
+         );
+     });
+ 
+-    // 5-FICHE-ETOILE-DE-LA-FICHE-D-AVANT-F3: a sheet opened from Home, and the
+-    // first visit of a page, draw their stars before the base answers.
+-    describe('gives its favorites to the sheets and the pages', () => {
+-        const row = (over: Record<string, unknown> = {}) => ({
+-            id: 501,
+-            category_id: 19,
+-            title: 'Saved Film',
+-            added_at: '2026-04-22T10:00:00.000Z',
+-            poster_url: '',
+-            xtream_id: 5501,
+-            type: 'movie',
+-            playlist_id: 'xtream-1',
+-            playlist_name: 'Xtream Playlist',
+-            ...over,
+-        });
+-        const seen = (type: 'live' | 'movie' | 'series', id = 'xtream-1') =>
+-            TestBed.inject(XtreamSeenFavorites).of(id, type);
+-
+-        it('by account, a title gone from the catalogue told apart', async () => {
+-            dbServiceMock.getAllGlobalFavorites.mockResolvedValue([
+-                row(),
+-                row({ id: null, xtream_id: 5502 }),
+-                row({ xtream_id: 9, playlist_id: 'not-listed-yet' }),
+-            ]);
+-            await service.reloadGlobalFavorites();
+-            expect([...(seen('movie')?.ids ?? [])]).toEqual(['5501', '5502']);
+-            expect([...(seen('movie')?.gone ?? [])]).toEqual(['5502']);
+-            expect(seen('series')?.ids.size).toBe(0);
+-            expect([...(seen('movie', 'not-listed-yet')?.ids ?? [])]).toEqual([
+-                '9',
+-            ]);
+-        });
+-
+-        it('an account without any among them too', async () => {
+-            dbServiceMock.getAllGlobalFavorites.mockResolvedValue([
+-                row({ playlist_id: 'another' }),
+-            ]);
+-            await service.reloadGlobalFavorites();
+-            expect(seen('movie')?.ids.size).toBe(0);
+-        });
+-
+-        it.each([
+-            ['an empty list: the base may not have answered', 0],
+-            ['a list as long as it can be', GLOBAL_FAVORITES_LIMIT],
+-        ])('but nothing of %s', async (_case, length) => {
+-            dbServiceMock.getAllGlobalFavorites.mockResolvedValue(
+-                Array.from({ length }, (_, i) => row({ xtream_id: i + 1 }))
+-            );
+-            await service.reloadGlobalFavorites();
+-            expect(seen('movie')).toBeNull();
+-        });
+-
+-        it('nor of a reading during which a star was changed', async () => {
+-            const reading = createPendingItems<ReturnType<typeof row>>();
+-            dbServiceMock.getAllGlobalFavorites.mockReturnValue(
+-                reading.promise
+-            );
+-            const reload = service.reloadGlobalFavorites();
+-            noteCollectionWrite('favorites');
+-            // What a page has read since then stays.
+-            TestBed.inject(XtreamSeenFavorites).keep({
+-                playlistId: 'xtream-1',
+-                type: 'movie',
+-                ids: new Set(['7']),
+-                gone: new Set(),
+-            });
+-            reading.resolve([row()]);
+-            await reload;
+-            expect([...(seen('movie')?.ids ?? [])]).toEqual(['7']);
+-            expect(seen('series')).toBeNull();
+-        });
+-    });
+-
+     it('reloads M3U favorites when playlists finish loading before the first global favorites reload completes', async () => {
+         playlistsLoadedSignal.set(false);
+         playlistsSignal.set([]);
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
+index 6290bb0c..6a0f2df2 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
+@@ -57,7 +57,6 @@ import {
+     XTREAM_DATA_SOURCE,
+     XtreamHiddenTitlesService,
+     XtreamRecentItem,
+-    XtreamSeenFavorites,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { withoutHiddenDashboardTitles } from './dashboard-hidden-titles.util';
+ import {
+@@ -1045,13 +1044,7 @@ export class DashboardDataService {
+         }
+ 
+         try {
+-            const stamp = this.seenFavorites.stamp();
+             const favorites = await this.dbService.getAllGlobalFavorites();
+-            this.seenFavorites.keepAll(
+-                this.getXtreamPlaylists().map((playlist) => playlist._id),
+-                favorites,
+-                stamp
+-            );
+             const normalized = favorites.map((item) =>
+                 mapDbFavoriteToItem(item)
+             );
+@@ -1496,8 +1489,6 @@ export class DashboardDataService {
+     );
+     private readonly clickedStars = new ClickedStars();
+     private readonly starNotes = inject(ClickedStarNotes);
+-    /** What the sheets and the pages show of a star before the base answers. */
+-    private readonly seenFavorites = inject(XtreamSeenFavorites);
+     /** The star being written; the next click waits for it. */
+     private starWriting: Promise<void> = Promise.resolve();
+     private favoritesReload: Promise<void> = Promise.resolve();
+diff --git a/tools/aurora-speed/gestes-suite-4.cjs b/tools/aurora-speed/gestes-suite-4.cjs
+index 8f1ae011..b4ad352e 100644
+--- a/tools/aurora-speed/gestes-suite-4.cjs
++++ b/tools/aurora-speed/gestes-suite-4.cjs
+@@ -12,8 +12,6 @@ const onglet = (cle) => `${T(`bar-tab-${cle}`)}, ${T(`rail-more-tab-${cle}`)}`;
+ const MENU = '.mat-mdc-menu-panel';
+ const ETOILE_D_UN_FILM =
+     'app-grid-list mat-card[data-poster-flight] [data-test-id="grid-card-fav"][aria-pressed="true"]';
+-const film = (favori) =>
+-    `app-grid-list mat-card[data-poster-flight]:has([data-test-id="grid-card-fav"][aria-pressed="${favori}"])`;
+ 
+ module.exports = [
+     { va: T('bar-brand'), jusqua: '.rails-page img' },
+@@ -43,9 +41,9 @@ module.exports = [
+         vu: 'app-grid-list mat-card[data-poster-flight]',
+     },
+     // Le même retour, jusqu'à l'étoile d'un favori (la 3, 24 déc. 2026, 5-ETOILES-RETOUR-VIDES-F3) : avant elle, l'affiche arrivait sans étoile, qui
+-    // s'allumait quand la base avait relu tous les favoris. Elle est mise sur la 1re affiche sans étoile, dans la copie (au 2e tour, la suivante).
++    // s'allumait quand la base avait relu tous les favoris. Elle est mise sur la 1re affiche, dans la copie.
+     {
+-        va: 'app-grid-list mat-card[data-poster-flight] [data-test-id="grid-card-fav"][aria-pressed="false"]',
++        va: 'app-grid-list mat-card[data-poster-flight] [data-test-id="grid-card-fav"]',
+         jusqua: ETOILE_D_UN_FILM,
+     },
+     {
+@@ -58,17 +56,6 @@ module.exports = [
+         sur: onglet('movies'),
+         vu: ETOILE_D_UN_FILM,
+     },
+-    // 56 (la 3, 24 déc. 2026, 5-FICHE-ETOILE-DE-LA-FICHE-D-AVANT-F3) : la fiche d'un favori, jusqu'à son étoile allumée. Avant elle, la fiche gardait
+-    // l'étoile de la fiche d'avant tant que la base n'avait pas été lue deux fois : un film pas en favori est donc ouvert d'abord.
+-    { va: film(false), jusqua: 'app-content-hero .details__title' },
+-    { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
+-    {
+-        geste: 'favori-fiche-etoile',
+-        ligne: 56,
+-        sur: film(true),
+-        vu: '[data-testid="vod-favorite-toggle"][aria-pressed="true"]',
+-    },
+-    { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
+     { prepare: 'films-par-date' },
+     // 69 (la 3, 24 déc. 2026, 5-DIRECT-ETOILES-RETOUR-VIDES-F3) : revenir sur Direct jusqu'à « · 4 dans tes favoris » : avant elle, il arrivait après
+     // le reste de la ligne, comme les étoiles de la liste des chaînes. La copie du profil a des chaînes en favori.
