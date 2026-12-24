@@ -1,57 +1,278 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-index 253b0473..8cb7aede 100644
---- a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-@@ -236,37 +236,6 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
-         await onlyFilms.click();
-         await filter.fill('Escale');
-         await expect(keptCard).toHaveCount(0);
--        await page.screenshot({
--            path: test.info().outputPath('champ-sur-le-disque.png'),
--            animations: 'disabled',
--        });
--        // DEFAUT-DISQUE-CHAMP-CONTOUR-COUPE (24 Dec 2026): the field's ring is
--        // whole, no box around it cuts one of its sides.
--        const ring = await filter.evaluate((input) => {
--            const field = input.closest(
--                '.downloads-disk__filter'
--            ) as HTMLElement;
--            const drawn = getComputedStyle(field);
--            const width =
--                parseFloat(drawn.outlineWidth) +
--                parseFloat(drawn.outlineOffset);
--            const at = field.getBoundingClientRect();
--            const cutBy: string[] = [];
--            for (let box = field.parentElement; box; box = box.parentElement) {
--                if (getComputedStyle(box).overflow === 'visible') continue;
--                const edge = box.getBoundingClientRect();
--                if (
--                    edge.top > at.top - width ||
--                    edge.right < at.right + width ||
--                    edge.bottom < at.bottom + width ||
--                    edge.left > at.left - width
--                ) {
--                    cutBy.push(box.className);
--                }
+diff --git a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+index b65e99b2..ebfd7bea 100644
+--- a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+@@ -9,7 +9,6 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import { brightestPoint, hoveredCard } from './card-hover.helpers';
+ import {
+     holdIpcChannel,
+     launchElectronWithChannelHolds,
+@@ -106,31 +105,6 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+             await expect(cover(kept)).toHaveCount(1, { timeout: 30_000 });
+             await expect(cover(taken)).toHaveCount(1);
+ 
+-            // DEFAUT-FAVORIS-TITRE-NOIRCI-SOURIS (choice C677 B, 24 Dec 2026):
+-            // neither the veil nor the shadow darkens the name of the film
+-            // pointed at; the round stays at the card's middle.
+-            const name = cover(taken).locator('.card-info h3');
+-            const inkAtRest = await brightestPoint(name);
+-            await cover(taken).hover();
+-            await expect(cover(taken).locator('.content-card__veil')).toHaveCSS(
+-                'opacity',
+-                '1'
+-            );
+-            await page.waitForTimeout(300);
+-            await page.screenshot({
+-                path: testInfo.outputPath('favoris-sous-la-souris.png'),
+-            });
+-            expect(await brightestPoint(name)).toBeGreaterThan(
+-                inkAtRest * 0.95
+-            );
+-            const pointed = await hoveredCard(cover(taken), {
+-                veil: '.content-card__veil',
+-                poster: '.thumbnail-wrapper',
+-                round: '.content-card__play',
+-            });
+-            expect(pointed.veil).toEqual(pointed.poster);
+-            expect(pointed.round).toEqual([0, 0]);
+-
+             // The sheet opens over the page, at the same address
+             // (`global-collection-route.component.ts`): the list stays alive.
+             await cover(taken).locator('.content-card__activation').click();
+diff --git a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+index 51bc336d..3384f299 100644
+--- a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+@@ -9,7 +9,6 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import { brightestPoint, hoveredCard } from './card-hover.helpers';
+ import {
+     holdIpcChannel,
+     launchElectronWithChannelHolds,
+@@ -475,8 +474,6 @@ test.describe("Films as the old Aurora's", () => {
+                 height: Math.round(poster.height - 60),
+             };
+             const gapBefore = await page.screenshot({ clip: gap });
+-            const name = first.locator('.title');
+-            const inkAtRest = await brightestPoint(name);
+             await first.hover();
+             await expect
+                 .poll(() =>
+@@ -514,22 +511,6 @@ test.describe("Films as the old Aurora's", () => {
+             await page.waitForTimeout(300);
+             const gapAfter = await page.screenshot({ clip: gap });
+             expect(gapAfter.equals(gapBefore)).toBe(false);
+-            await page.screenshot({
+-                path: test.info().outputPath('films-sous-la-souris.png'),
+-            });
+-            // DEFAUT-FAVORIS-TITRE-NOIRCI-SOURIS (choice C677 B, 24 Dec 2026):
+-            // neither the veil nor the shadow darkens the name of the film
+-            // pointed at; the round stays at the card's middle.
+-            expect(await brightestPoint(name)).toBeGreaterThan(
+-                inkAtRest * 0.95
+-            );
+-            const pointed = await hoveredCard(first, {
+-                veil: '.grid-card-overlay',
+-                poster: '.card-thumbnail-container',
+-                round: '.grid-card-play',
+-            });
+-            expect(pointed.veil).toEqual(pointed.poster);
+-            expect(pointed.round).toEqual([0, 0]);
+ 
+             // Elsewhere the round takes the theme's action colour, its arrow
+             // the ink IPTVnator sets on it: at least 3:1 (white on dark's
+diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card-aurora.scss b/libs/portal/shared/ui/src/lib/components/content-card/content-card-aurora.scss
+index 889c9910..9a3cefdd 100644
+--- a/libs/portal/shared/ui/src/lib/components/content-card/content-card-aurora.scss
++++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card-aurora.scss
+@@ -53,8 +53,7 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+                 );
+     }
+ 
+-    // The old `.cardOverlay`, its round at the card's middle, its veil on the
+-    // poster alone, as Films' cards (C677 B, `grid-list-aurora.scss`).
++    // The old `.cardOverlay`: over the whole card, darker at its foot.
+     .content-card__veil {
+         position: absolute;
+         inset: 0;
+@@ -62,27 +61,14 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         display: flex;
+         align-items: center;
+         justify-content: center;
++        background: linear-gradient(
++            180deg,
++            transparent 35%,
++            rgba(0, 0, 0, 0.62)
++        );
+         opacity: 0;
+         pointer-events: none;
+         transition: opacity 130ms ease -16ms;
+-
+-        // The poster's frame, 1px around its 2/3 picture, as the star's zone.
+-        &::before {
+-            content: '';
+-            position: absolute;
+-            inset: 0 0 auto;
+-            box-sizing: content-box;
+-            aspect-ratio: 2 / 3;
+-            border: 1px solid transparent;
+-            border-radius: 14px;
+-            background: linear-gradient(
+-                    180deg,
+-                    transparent calc(35% + 15px),
+-                    rgba(0, 0, 0, 0.62) calc(100% + 36px)
+-                )
+-                border-box;
+-            transition: transform 220ms $ease;
+-        }
+     }
+ 
+     .content-card__play {
+@@ -115,10 +101,6 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+     .content-card:hover {
+         .content-card__veil {
+             opacity: 1;
+-
+-            &::before {
+-                transform: translateY(-4px);
 -            }
--            return { style: drawn.outlineStyle, width, cutBy };
--        });
--        expect(ring).toEqual({ style: 'solid', width: 4, cutBy: [] });
-         const disk = {
-             box: '.downloads-disk__content',
-             title: '.download-library__artwork-button',
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-index 25937081..bb36b676 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-+++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.scss
-@@ -26,10 +26,6 @@
-     flex-direction: column;
-     min-width: 0;
-     min-height: 0;
--    // Room for the field's focus ring (2px, 2px off), taken back above it: cut
--    // here, its top was missing (24 Dec 2026).
--    margin-top: -4px;
--    padding-top: 4px;
-     overflow: hidden;
-     color: var(--app-heading-color, var(--mat-sys-on-surface));
- }
+         }
+ 
+         .content-card__play {
+@@ -126,10 +108,8 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         }
+     }
+ 
+-    // The old `.mediaTitle`: 13px, 1.35, two lines, the page's ink. Drawn
+-    // over the lifted poster's shadow, which dimmed it.
++    // The old `.mediaTitle`: 13px, 1.35, two lines, the page's ink.
+     .card-info {
+-        position: relative;
+         padding: 0;
+ 
+         h3 {
+@@ -205,7 +185,6 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+     @media (prefers-reduced-motion: reduce) {
+         .thumbnail-wrapper,
+         .content-card__veil,
+-        .content-card__veil::before,
+         .content-card__play,
+         .content-card__fav-zone {
+             transition: none;
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-aurora.scss b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-aurora.scss
+index 0075d172..6195a204 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-aurora.scss
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-aurora.scss
+@@ -5,9 +5,8 @@
+ // 140 small, 220 large), 16px apart; the poster framed and lifted on hover;
+ // the name on the left, 6px under it. As in the old card (films.md § 6.2,
+ // "Où se calent les couches"), only the language sits on the poster: the
+-// round, « NOUVEAU », « VU » and the tags sit on the card (Material's is
+-// `position: relative`), so they stay put while the poster lifts; the veil
+-// lifts with it. The values match the
++// veil, « NOUVEAU », « VU » and the tags sit on the card (Material's is
++// `position: relative`), so they stay put while the poster lifts. The values match the
+ // home page's cards (`dashboard-rail.component.scss`), drawn from the same
+ // old rules.
+ @use './grid-card-language' as language;
+@@ -144,9 +143,7 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         }
+ 
+         // The old `.mediaTitle`: 13px, 1.35, two lines, the page's ink.
+-        // Drawn over the lifted poster's shadow, which dimmed it.
+         .title {
+-            position: relative;
+             margin-top: 6px;
+             padding: 0;
+             text-align: start;
+@@ -156,11 +153,8 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         }
+     }
+ 
+-    // The old `.cardOverlay`: the round "open" button that pops in at the
+-    // card's middle (`.cardPlay`, 46px), over a veil darker at its foot. The
+-    // veil stops at the poster's foot and lifts with it (choice C677 B, Hugo,
+-    // 24 Dec 2026): over the whole card, as the old one, it blackened the
+-    // name. Its px keep the picture's shades where the card's height put them.
++    // The old `.cardOverlay`: a veil over the whole card, darker at its foot,
++    // and the round "open" button that pops in (`.cardPlay`, 46px).
+     .grid-card-overlay {
+         position: absolute;
+         inset: 0;
+@@ -168,23 +162,14 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         display: flex;
+         align-items: center;
+         justify-content: center;
++        background: linear-gradient(
++            180deg,
++            transparent 35%,
++            rgba(0, 0, 0, 0.62)
++        );
+         opacity: 0;
+         pointer-events: none;
+         transition: opacity 130ms ease -16ms;
+-
+-        &::before {
+-            content: '';
+-            position: absolute;
+-            inset: 0 0 auto;
+-            aspect-ratio: 2 / 3;
+-            border-radius: 14px;
+-            background: linear-gradient(
+-                180deg,
+-                transparent calc(35% + 15px),
+-                rgba(0, 0, 0, 0.62) calc(100% + 36px)
+-            );
+-            transition: transform 220ms $ease;
+-        }
+     }
+ 
+     .grid-card-play {
+@@ -214,10 +199,6 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+     mat-card:hover {
+         .grid-card-overlay {
+             opacity: 1;
+-
+-            &::before {
+-                transform: translateY(-4px);
+-            }
+         }
+ 
+         .grid-card-play {
+@@ -346,7 +327,6 @@ $ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+         .grid-list__grid mat-card .grid-poster-initials,
+         .grid-card-fav-zone,
+         .grid-card-overlay,
+-        .grid-card-overlay::before,
+         .grid-card-play {
+             transition: none;
+         }
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.html b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.html
+index 1cfa3245..e5fdd1eb 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.html
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.html
+@@ -747,14 +747,13 @@
+                          it (axe « label-content-name-mismatch », 20 Nov
+                          2026): a card is read title first, as its name
+                          says it. All of them sit absolutely on the card,
+-                         above the title, so neither their place nor their
+-                         stacking moves. -->
++                         and the title is not positioned, so neither their
++                         place nor their stacking moves. -->
+                     @if (labels) {
+                         <!-- On the card, as the old ones (they stay put while
+-                         the poster lifts, but for the veil): the round "open"
+-                         button on its hover veil, « VU » or « NOUVEAU » top
+-                         left, the quality tags top right, under IPTVnator's
+-                         rating. -->
++                         the poster lifts): the hover veil and its round
++                         "open" button, « VU » or « NOUVEAU » top left, the
++                         quality tags top right, under IPTVnator's rating. -->
+                         <!-- The chevron is the icon font alone, with
+                          MatIcon's own classes: one component per card
+                          cost 260 DOM mutations before Films' first page
