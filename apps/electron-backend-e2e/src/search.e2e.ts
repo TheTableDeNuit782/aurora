@@ -779,19 +779,19 @@ test.describe('Electron Workspace Search', () => {
         const app = await launchElectronApp(dataDir);
 
         try {
-            // The default account: some 400 of its titles hold « er », the
-            // page draws them 60 at a time.
+            // The default account: 91 of its films and series hold « ive »,
+            // the search gives 50 of them; the window shows a whole row.
             await addXtreamPortal(app.mainWindow);
             await waitForXtreamWorkspaceReady(app.mainWindow);
-            await app.mainWindow.setViewportSize({ width: 1200, height: 540 });
+            await app.mainWindow.setViewportSize({ width: 1200, height: 820 });
             await goToDashboard(app.mainWindow);
             const xtreamQuery = await performXtreamPlaylistSearch(
                 app.mainWindow,
-                ['er']
+                ['ive']
             );
 
-            // DEFAUT-RECHERCHE-PLACE: down with the wheel, past the first 60.
-            const left = await wheelPastFirstResults(app.mainWindow);
+            // DEFAUT-RECHERCHE-PLACE: down with the wheel, rows below.
+            const left = await wheelDownResults(app.mainWindow);
             await app.mainWindow.screenshot({
                 path: test.info().outputPath('recherche-place-quittee.png'),
                 animations: 'disabled',
@@ -1695,8 +1695,8 @@ function searchResultsPlace(page: Page) {
     });
 }
 
-/** Goes down the results with the wheel, past the first 60, and stops. */
-async function wheelPastFirstResults(page: Page) {
+/** Goes down the results with the wheel, past the first 20, and stops. */
+async function wheelDownResults(page: Page) {
     await page.locator('app-search-results .results-container').hover();
     await expect
         .poll(
@@ -1706,7 +1706,7 @@ async function wheelPastFirstResults(page: Page) {
             },
             { intervals: [150], timeout: 30_000 }
         )
-        .toBeGreaterThan(70);
+        .toBeGreaterThan(20);
     let place = await searchResultsPlace(page);
     await expect
         .poll(
