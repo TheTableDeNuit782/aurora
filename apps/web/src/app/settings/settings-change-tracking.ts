@@ -16,6 +16,7 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
     showFrenchContentOnly: 'general',
     xtreamUpdatePeriod: 'general',
     portalConnectivityGuard: 'general',
+    waitDuringGames: 'general',
     player: 'playback',
     streamFormat: 'playback',
     showCaptions: 'playback',

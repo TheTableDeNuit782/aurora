@@ -267,6 +267,13 @@ describe('Direct plays the version that plays, for a channel that just failed', 
         component.playVersion(copy.xtream_id);
         component.chooseLiveVersion({ line: fhd, row: fhd });
         expect(xtreamStore.constructStreamUrl).not.toHaveBeenCalled();
+
+        // Picked on a line a search found, the HD not among its results: the
+        // category of that line stays, never the HD's own.
+        browsed.set([fhd, tf1]);
+        component.chooseLiveVersion({ line: fhd, row: hd });
+        expect(component.activePlayback()?.streamUrl).toBe(urlOf(hd.xtream_id));
+        expect(xtreamStore.setSelectedCategory.mock.calls).toEqual([[1]]);
         localStorage.removeItem('aurora-live-versions');
         xtreamStore.liveLines.mockImplementation(() => eachRowItsLine());
     });

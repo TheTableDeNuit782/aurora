@@ -1,5 +1,5 @@
 diff --git a/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
-index 5fe3520c..7fdce7aa 100644
+index 7ccae726..7fdce7aa 100644
 --- a/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
 +++ b/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
 @@ -21,8 +21,6 @@ import {
@@ -42,7 +42,6 @@ index 5fe3520c..7fdce7aa 100644
 -            // Its menu opens under it and plays nothing by itself.
 -            const versionOptions = page.getByTestId('live-version-option');
 -            await tileVersion.click();
--            // Only the 4K has a replay: its line says so, no other does.
 -            await expect(versionOptions).toHaveText([
 -                '4K Catchup available — 3 days',
 -                'HD',
@@ -53,6 +52,7 @@ index 5fe3520c..7fdce7aa 100644
 -            );
 -            await page.screenshot({
 -                path: testInfo.outputPath('direct-version-menu.png'),
+-                animations: 'disabled',
 -            });
 -            await page.keyboard.press('Escape');
 -            await expect(versionOptions).toHaveCount(0);
@@ -148,7 +148,7 @@ index 27588927..4104abd4 100644
              await expect
                  .poll(() => askedOf(10003), { timeout: 30_000 })
 diff --git a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
-index 92286f78..299e821a 100644
+index a75a2b74..299e821a 100644
 --- a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
 @@ -33,8 +33,6 @@ import {
@@ -160,13 +160,15 @@ index 92286f78..299e821a 100644
  const DEBOUT = { width: 390, height: 844 };
  const GROS = 130;
  const CHARGE = { timeout: 20_000 };
-@@ -531,23 +529,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
-                 'Direct',
-                 () => ouvrir(page, `${base}/live`, 'mat-card.grid-card--tile'),
+@@ -569,25 +567,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                     ).toBeVisible();
+                 },
              ],
 -            [
 -                'Direct, une chaîne à deux versions',
 -                async () => {
+-                    // En dernier : ce second compte ajouterait ses onglets à
+-                    // l'Historique et aux Favoris.
 -                    await addXtreamPortal(page, VERSIONS);
 -                    const lui = page.url().replace(/\/vod.*$/, '');
 -                    await ouvrir(page, `${lui}/live`, '.channel-version');
@@ -178,12 +180,12 @@ index 92286f78..299e821a 100644
 -                    await page.locator('.channel-version').first().tap();
 -                    await expect(
 -                        page.getByTestId('live-version-option')
--                    ).toHaveText(['FHD', 'HD']);
+-                    ).toHaveText([/^\s*FHD\b/, /^\s*HD\b/]);
 -                },
 -            ],
-             ['Recherche, avant', () => ouvrir(page, `${base}/search`, 'input')],
-             [
-                 'Recherche, ses résultats',
+         ]);
+     });
+ 
 diff --git a/apps/web-e2e/src/touch-target.fixture.ts b/apps/web-e2e/src/touch-target.fixture.ts
 index c763e12f..0650b5b0 100644
 --- a/apps/web-e2e/src/touch-target.fixture.ts
@@ -273,7 +275,7 @@ index 125419de..c586ccab 100644
  
  export type BackupListsBridge = Pick<
 diff --git a/apps/web/src/app/settings/settings-change-tracking.ts b/apps/web/src/app/settings/settings-change-tracking.ts
-index c082cbbf..850e5cda 100644
+index bffe7846..2ad6d986 100644
 --- a/apps/web/src/app/settings/settings-change-tracking.ts
 +++ b/apps/web/src/app/settings/settings-change-tracking.ts
 @@ -11,7 +11,6 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
@@ -285,10 +287,10 @@ index c082cbbf..850e5cda 100644
      showFrenchContentOnly: 'general',
      xtreamUpdatePeriod: 'general',
 diff --git a/apps/web/src/app/settings/settings-form.utils.spec.ts b/apps/web/src/app/settings/settings-form.utils.spec.ts
-index 16be672a..ffc111db 100644
+index cc6e23b0..35a5015a 100644
 --- a/apps/web/src/app/settings/settings-form.utils.spec.ts
 +++ b/apps/web/src/app/settings/settings-form.utils.spec.ts
-@@ -101,17 +101,6 @@ describe('settings form utils — strip country prefix', () => {
+@@ -111,17 +111,6 @@ describe('settings form utils — strip country prefix', () => {
          ).toBe(false);
      });
  
@@ -307,7 +309,7 @@ index 16be672a..ffc111db 100644
      it('defaults the Stalker portals off and carries an opt-in', () => {
          const form = createSettingsForm(new FormBuilder(), true);
 diff --git a/apps/web/src/app/settings/settings-form.utils.ts b/apps/web/src/app/settings/settings-form.utils.ts
-index 856fdfa3..14729a49 100644
+index ce8eb341..a5b9b575 100644
 --- a/apps/web/src/app/settings/settings-form.utils.ts
 +++ b/apps/web/src/app/settings/settings-form.utils.ts
 @@ -96,7 +96,6 @@ export function createSettingsForm(
@@ -317,17 +319,17 @@ index 856fdfa3..14729a49 100644
 -        oneLinePerChannel: true,
          showStalkerPortals: false,
          portalConnectivityGuard: true,
-         showFrenchContentOnly: true,
-@@ -211,7 +210,6 @@ export function createSettingsFromFormValue(
+         waitDuringGames: true,
+@@ -212,7 +211,6 @@ export function createSettingsFromFormValue(
          startupWindowMode: normalizeStartupWindowMode(value.startupWindowMode),
          stripCountryPrefix: value.stripCountryPrefix ?? false,
          showLiveSectionTitles: value.showLiveSectionTitles === true,
 -        oneLinePerChannel: value.oneLinePerChannel !== false,
          showStalkerPortals: value.showStalkerPortals === true,
          portalConnectivityGuard: value.portalConnectivityGuard !== false,
-         showFrenchContentOnly: value.showFrenchContentOnly !== false,
+         waitDuringGames: value.waitDuringGames !== false,
 diff --git a/apps/web/src/app/settings/settings-general-section.component.html b/apps/web/src/app/settings/settings-general-section.component.html
-index a1e867b6..0b1b98b6 100644
+index d9ee5309..13976928 100644
 --- a/apps/web/src/app/settings/settings-general-section.component.html
 +++ b/apps/web/src/app/settings/settings-general-section.component.html
 @@ -291,28 +291,6 @@
@@ -360,10 +362,10 @@ index a1e867b6..0b1b98b6 100644
      </section>
  
 diff --git a/apps/web/src/app/settings/settings-general-section.component.spec.ts b/apps/web/src/app/settings/settings-general-section.component.spec.ts
-index c5e659ae..4026d4df 100644
+index 7375202e..ede28fcf 100644
 --- a/apps/web/src/app/settings/settings-general-section.component.spec.ts
 +++ b/apps/web/src/app/settings/settings-general-section.component.spec.ts
-@@ -37,7 +37,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
+@@ -38,7 +38,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
              stripCountryPrefix: new FormControl(false),
              showFrenchContentOnly: new FormControl(true),
              showLiveSectionTitles: new FormControl(false),
@@ -371,7 +373,7 @@ index c5e659ae..4026d4df 100644
              showStalkerPortals: new FormControl(false),
              ...extra,
          });
-@@ -124,29 +123,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
+@@ -125,29 +124,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
          expect(form.value.showLiveSectionTitles).toBe(true);
      });
  
@@ -402,7 +404,7 @@ index c5e659ae..4026d4df 100644
      // paramètre », 13:35: « Je valide pour Stalker »): its own card, off.
      it('shows the Stalker portals switch off in its own card, under its search anchor, and turns it on in the form', async () => {
 diff --git a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-index e36db0b5..5f581647 100644
+index b4bcf35f..a32638aa 100644
 --- a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
 +++ b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
 @@ -106,7 +106,6 @@ export const DEFAULT_SETTINGS = {
@@ -414,10 +416,10 @@ index e36db0b5..5f581647 100644
      epgEnabled: true,
      epgUrl: [] as string[],
 diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index 04f55081..b882b4e7 100644
+index 7a5b59f8..6a3daeea 100644
 --- a/apps/web/src/assets/i18n/en.json
 +++ b/apps/web/src/assets/i18n/en.json
-@@ -652,8 +652,6 @@
+@@ -655,8 +655,6 @@
          "SUBTITLES_AFTER_BACK_DESCRIPTION": "Go back 30 seconds or less, and they show up to where you were.",
          "STRIP_COUNTRY_PREFIX": "Strip country prefixes from channel names",
          "STRIP_COUNTRY_PREFIX_DESCRIPTION": "Removes country/group prefixes like \"US | \" or \"UK - \" from live channel names throughout the app.",
@@ -426,7 +428,7 @@ index 04f55081..b882b4e7 100644
          "SHOW_LIVE_SECTION_TITLES": "Show Live TV section titles",
          "SHOW_LIVE_SECTION_TITLES_DESCRIPTION": "The separators like \"##### SPORT #####\" your provider lists among channels, in Live TV, the guide and the search. Hidden by default: they play nothing.",
          "SHOW_STALKER_PORTALS": "Stalker portals",
-@@ -811,7 +809,6 @@
+@@ -814,7 +812,6 @@
              "MUTED": "Muted",
              "VOLUME": "Volume",
              "VOLUME_LABEL": "Volume {{percent}}%",
@@ -434,7 +436,7 @@ index 04f55081..b882b4e7 100644
              "AUDIO_TRACKS": "Audio tracks",
              "SUBTITLES": "Subtitles",
              "SUBTITLES_OFF": "Off",
-@@ -1034,8 +1031,6 @@
+@@ -1037,8 +1034,6 @@
          "TURN_PHONE_BACK_TEXT": "Aurora stands upright. A film, though, plays lying down."
      },
      "CHANNELS": {
@@ -444,10 +446,10 @@ index 04f55081..b882b4e7 100644
          "ALL_CHANNELS": "All channels",
          "BACK_TO_ALL_CHANNELS": "Back to all channels",
 diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index 6ac396ee..57eb561a 100644
+index ca82805b..4b7a4091 100644
 --- a/apps/web/src/assets/i18n/fr.json
 +++ b/apps/web/src/assets/i18n/fr.json
-@@ -652,8 +652,6 @@
+@@ -655,8 +655,6 @@
          "SUBTITLES_AFTER_BACK_DESCRIPTION": "Si tu recules de 30 secondes ou moins, ils s'affichent jusqu'à l'endroit où tu en étais.",
          "STRIP_COUNTRY_PREFIX": "Retirer les préfixes de pays des noms de chaînes",
          "STRIP_COUNTRY_PREFIX_DESCRIPTION": "Supprime les préfixes de pays ou de groupe comme \"US | \" ou \"UK - \" des noms des chaînes en direct dans toute l'application.",
@@ -456,7 +458,7 @@ index 6ac396ee..57eb561a 100644
          "SHOW_LIVE_SECTION_TITLES": "Montrer les faux titres de Direct",
          "SHOW_LIVE_SECTION_TITLES_DESCRIPTION": "Les séparateurs comme « ##### SPORT ##### » que ton fournisseur range parmi les chaînes, dans Direct, le guide et la recherche. Cachés d'office : ils ne lancent rien.",
          "SHOW_STALKER_PORTALS": "Portails Stalker",
-@@ -811,7 +809,6 @@
+@@ -814,7 +812,6 @@
              "MUTED": "Son coupé",
              "VOLUME": "Volume",
              "VOLUME_LABEL": "Volume {{percent}} %",
@@ -464,7 +466,7 @@ index 6ac396ee..57eb561a 100644
              "AUDIO_TRACKS": "Pistes audio",
              "SUBTITLES": "Sous-titres",
              "SUBTITLES_OFF": "Désactivés",
-@@ -1034,8 +1031,6 @@
+@@ -1037,8 +1034,6 @@
          "TURN_PHONE_BACK_TEXT": "Aurora se tient debout. Un film, lui, se regarde couché."
      },
      "CHANNELS": {
@@ -693,6 +695,36 @@ index 8f3f58a2..cdc2e42f 100644
                  programme
              );
          },
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.scss b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.scss
+index 2bf69a22..36f48f1e 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.scss
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.scss
+@@ -115,12 +115,6 @@
+             font-weight: 600;
+         }
+ 
+-        // The row's edge, 21px above the version's middle, cuts its 48px:
+-        // the rest is taken below, over the programme, which is no button.
+-        .channel-version::after {
+-            bottom: -17px;
+-        }
+-
+         .channel-tile-now {
+             gap: 6px;
+             min-height: 0;
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.spec.ts
+index 5851d57c..3b527caf 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-channels-phone.spec.ts
+@@ -251,8 +251,6 @@ describe('Direct’s channels on a phone held upright (T-TEL-CHAINES)', () => {
+         expect(rule('.channel-tile-catchup + .grid-card-fav')).toBe(
+             'margin-left: 22px;'
+         );
+-        // The versions' button too (idea 44): the row cuts its box above.
+-        expect(rule('.channel-version::after')).toBe('bottom: -17px;');
+     });
+ 
+     it('puts the « ⚠ » after the name, at the text’s size', () => {
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-tiles.scss b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-tiles.scss
 index 5d3a4ab9..ef9105e2 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list-tiles.scss
@@ -2741,7 +2773,7 @@ index c5998d9e..46319eea 100644
          }
      }
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-index 79911f9d..e369992b 100644
+index 120c5a08..e369992b 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
 @@ -1,10 +1,7 @@
@@ -2833,7 +2865,7 @@ index 79911f9d..e369992b 100644
      });
  
      it('starts France’s version on its guide for a Belgian channel that just failed, under the channel’s tile (C330 b)', () => {
-@@ -176,101 +118,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+@@ -176,108 +118,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
          expect(bar(fixture)).toEqual([]);
      });
  
@@ -2928,6 +2960,13 @@ index 79911f9d..e369992b 100644
 -        component.playVersion(copy.xtream_id);
 -        component.chooseLiveVersion({ line: fhd, row: fhd });
 -        expect(xtreamStore.constructStreamUrl).not.toHaveBeenCalled();
+-
+-        // Picked on a line a search found, the HD not among its results: the
+-        // category of that line stays, never the HD's own.
+-        browsed.set([fhd, tf1]);
+-        component.chooseLiveVersion({ line: fhd, row: hd });
+-        expect(component.activePlayback()?.streamUrl).toBe(urlOf(hd.xtream_id));
+-        expect(xtreamStore.setSelectedCategory.mock.calls).toEqual([[1]]);
 -        localStorage.removeItem('aurora-live-versions');
 -        xtreamStore.liveLines.mockImplementation(() => eachRowItsLine());
 -    });
@@ -2935,7 +2974,7 @@ index 79911f9d..e369992b 100644
      it('hands a refused Belgian channel to France’s on its guide, under its tile (C330 b)', async () => {
          const { fixture, component } = open([belgian, france2Hd]);
          component.playLive(belgian, true);
-@@ -370,11 +217,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+@@ -377,11 +217,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
      it('offers the other versions under the player while the stream playing is one that failed', () => {
          knownToFail(france2.xtream_id, france2Hevc.xtream_id);
          knownToPlay(belgian.xtream_id);
@@ -2947,7 +2986,7 @@ index 79911f9d..e369992b 100644
          const { fixture, component } = open([
              african,
              france2,
-@@ -407,13 +249,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+@@ -414,13 +249,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
              urlOf(belgian.xtream_id)
          );
          expect(bar(fixture)).toEqual([]);
@@ -4742,10 +4781,10 @@ index 2b31741c..853cab47 100644
              // Another account's channels bear the same numbers.
              if (!this.stopped && this.view.playlistId() === playlistId) {
 diff --git a/libs/services/src/lib/settings-opt-out.util.spec.ts b/libs/services/src/lib/settings-opt-out.util.spec.ts
-index f0fad725..ddcbc7ed 100644
+index 0d44ae6b..791c7f2c 100644
 --- a/libs/services/src/lib/settings-opt-out.util.spec.ts
 +++ b/libs/services/src/lib/settings-opt-out.util.spec.ts
-@@ -19,7 +19,6 @@ describe('default-on settings coercion', () => {
+@@ -20,7 +20,6 @@ describe('default-on settings coercion', () => {
              showFrenchContentOnly: true,
              subtitlesWhenMuted: true,
              subtitlesAfterBack: true,
@@ -4754,10 +4793,10 @@ index f0fad725..ddcbc7ed 100644
      });
  
 diff --git a/libs/services/src/lib/settings-opt-out.util.ts b/libs/services/src/lib/settings-opt-out.util.ts
-index d2bbca2e..1f46eb57 100644
+index 0eb0fcfe..db80db59 100644
 --- a/libs/services/src/lib/settings-opt-out.util.ts
 +++ b/libs/services/src/lib/settings-opt-out.util.ts
-@@ -16,7 +16,6 @@ export const DEFAULT_ON_SETTINGS = [
+@@ -17,7 +17,6 @@ export const DEFAULT_ON_SETTINGS = [
      'showFrenchContentOnly',
      'subtitlesWhenMuted',
      'subtitlesAfterBack',
@@ -4766,10 +4805,10 @@ index d2bbca2e..1f46eb57 100644
  
  export type DefaultOnSetting = (typeof DEFAULT_ON_SETTINGS)[number];
 diff --git a/libs/services/src/lib/settings-store.defaults.ts b/libs/services/src/lib/settings-store.defaults.ts
-index 0fedb9b7..93636ae6 100644
+index f20d34d5..04ff1c3e 100644
 --- a/libs/services/src/lib/settings-store.defaults.ts
 +++ b/libs/services/src/lib/settings-store.defaults.ts
-@@ -62,8 +62,6 @@ export const DEFAULT_SETTINGS = {
+@@ -63,8 +63,6 @@ export const DEFAULT_SETTINGS = {
      // « Nouveautés » (C369 1 d): the hour, today's rhythm while in use.
      xtreamUpdatePeriod: '1h',
      showLiveSectionTitles: false,
@@ -4881,10 +4920,10 @@ index 15c34d6e..f0456532 100644
      sheetChoices?: string;
  }
 diff --git a/libs/shared/interfaces/src/lib/settings.interface.ts b/libs/shared/interfaces/src/lib/settings.interface.ts
-index 9131ea98..713c6d20 100644
+index ada5ab1a..e44101fd 100644
 --- a/libs/shared/interfaces/src/lib/settings.interface.ts
 +++ b/libs/shared/interfaces/src/lib/settings.interface.ts
-@@ -364,12 +364,6 @@ export interface Settings {
+@@ -366,12 +366,6 @@ export interface Settings {
       * database.
       */
      showLiveSectionTitles?: boolean;
@@ -4925,7 +4964,7 @@ index a47c9185..20acec59 100644
          (showProgramInfoButton() && showEpg()) ||
          showFavoriteButton() ||
 diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.scss b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.scss
-index 480211a7..4f432816 100644
+index 59c11937..4f432816 100644
 --- a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.scss
 +++ b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.scss
 @@ -1,5 +1,4 @@
@@ -4982,7 +5021,7 @@ index 480211a7..4f432816 100644
 -    @media (hover: none) and (pointer: coarse) {
 -        min-width: 38px;
 -
--        @include touch-zone.sides(-13px -5px);
+-        @include touch-zone.sides(-14px -6px);
 -    }
 -}
 -
@@ -5443,7 +5482,7 @@ index 3d65d9b1..4fce0210 100644
                  subtitles: true,
                  quality: false,
 diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
-index cbd1ab79..5481671f 100644
+index 34f86c24..a61369bd 100644
 --- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
 +++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
 @@ -76,27 +76,6 @@ export const GENERAL_SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
@@ -5475,10 +5514,10 @@ index cbd1ab79..5481671f 100644
          // C546 D: Stalker hidden where an account is added, until here.
          id: 'show-stalker-portals',
 diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
-index b9c08dea..069422a4 100644
+index 985be522..ac0a20c1 100644
 --- a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
 +++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
-@@ -645,16 +645,6 @@ describe('SettingsSearchService', () => {
+@@ -650,16 +650,6 @@ describe('SettingsSearchService', () => {
          }
      });
  

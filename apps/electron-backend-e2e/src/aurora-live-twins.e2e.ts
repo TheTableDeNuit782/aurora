@@ -93,7 +93,6 @@ test.describe('Aurora: a channel sent twice under one name (idea 3)', () => {
             // Its menu opens under it and plays nothing by itself.
             const versionOptions = page.getByTestId('live-version-option');
             await tileVersion.click();
-            // Only the 4K has a replay: its line says so, no other does.
             await expect(versionOptions).toHaveText([
                 '4K Catchup available — 3 days',
                 'HD',
@@ -104,6 +103,7 @@ test.describe('Aurora: a channel sent twice under one name (idea 3)', () => {
             );
             await page.screenshot({
                 path: testInfo.outputPath('direct-version-menu.png'),
+                animations: 'disabled',
             });
             await page.keyboard.press('Escape');
             await expect(versionOptions).toHaveCount(0);

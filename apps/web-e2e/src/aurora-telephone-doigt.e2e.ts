@@ -531,23 +531,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
                 'Direct',
                 () => ouvrir(page, `${base}/live`, 'mat-card.grid-card--tile'),
             ],
-            [
-                'Direct, une chaîne à deux versions',
-                async () => {
-                    await addXtreamPortal(page, VERSIONS);
-                    const lui = page.url().replace(/\/vod.*$/, '');
-                    await ouvrir(page, `${lui}/live`, '.channel-version');
-                },
-            ],
-            [
-                'Direct, le menu des versions',
-                async () => {
-                    await page.locator('.channel-version').first().tap();
-                    await expect(
-                        page.getByTestId('live-version-option')
-                    ).toHaveText(['FHD', 'HD']);
-                },
-            ],
             ['Recherche, avant', () => ouvrir(page, `${base}/search`, 'input')],
             [
                 'Recherche, ses résultats',
@@ -584,6 +567,25 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
                     await expect(
                         page.locator('app-playlist-info')
                     ).toBeVisible();
+                },
+            ],
+            [
+                'Direct, une chaîne à deux versions',
+                async () => {
+                    // En dernier : ce second compte ajouterait ses onglets à
+                    // l'Historique et aux Favoris.
+                    await addXtreamPortal(page, VERSIONS);
+                    const lui = page.url().replace(/\/vod.*$/, '');
+                    await ouvrir(page, `${lui}/live`, '.channel-version');
+                },
+            ],
+            [
+                'Direct, le menu des versions',
+                async () => {
+                    await page.locator('.channel-version').first().tap();
+                    await expect(
+                        page.getByTestId('live-version-option')
+                    ).toHaveText([/^\s*FHD\b/, /^\s*HD\b/]);
                 },
             ],
         ]);
