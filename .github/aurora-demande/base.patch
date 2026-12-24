@@ -1,206 +1,427 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-index 34deb927..3b196e3e 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-@@ -124,11 +124,9 @@ describe('withPlaybackPositions', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
+index e4ce4e94..3eaedab8 100644
+--- a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
+@@ -99,7 +99,6 @@ describe('CategoryManagementDialogComponent', () => {
+         db.setAppState.mockResolvedValue(true);
+         settings.showFrenchContentOnly.set(false);
+         data.contentType = 'live';
+-        data.known = null;
+         await createDialog(true);
+     });
+ 
+@@ -202,74 +201,6 @@ describe('CategoryManagementDialogComponent', () => {
+             expect(contentLanguageRevision()).toBe(before);
+         });
+ 
+-        // 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the page under the
+-        // dialog had read the list to count it; the dialog opened on a
+-        // spinner and read it again.
+-        describe('on the list its page has read', () => {
+-            let answer: (read: XCategoryFromDb[]) => void;
+-            const checked = () =>
+-                component.categories().map((c) => [c.id, c.selected]);
+-            const rows = () =>
+-                fixture.nativeElement.querySelectorAll('.category-item').length;
+-
+-            async function openKnown(sqlite: boolean): Promise<void> {
+-                TestBed.resetTestingModule();
+-                dataSource.getAllCategories.mockReturnValue(
+-                    new Promise((resolve) => (answer = resolve))
+-                );
+-                data.known = { categories: mixed, shown: new Set([21, 23]) };
+-                await createDialog(sqlite);
+-            }
+-
+-            it('opens on it, then the base has the last word, but for the boxes changed meanwhile', async () => {
+-                await openKnown(true);
+-                expect(rows()).toBe(4);
+-                expect(
+-                    fixture.nativeElement.querySelector('mat-spinner')
+-                ).toBeNull();
+-                expect(checked()).toEqual([
+-                    [21, true],
+-                    [22, false],
+-                    [23, true],
+-                    [24, false],
+-                ]);
+-
+-                component.toggleCategory(component.categories()[1]); // DE: shown
+-                const saved = component.save();
+-                await new Promise((resolve) => setTimeout(resolve));
+-                expect(db.setAppState).not.toHaveBeenCalled();
+-                expect(db.updateCategoryVisibility).not.toHaveBeenCalled();
+-
+-                // Hidden from another PC, and one more at the provider.
+-                answer([
+-                    { ...mixed[0], hidden: true },
+-                    ...mixed.slice(1),
+-                    { ...mixed[0], id: 25, xtream_id: 205, name: 'FR | Kids' },
+-                ]);
+-                await saved;
+-                expect(checked()).toEqual([
+-                    [21, false],
+-                    [22, true],
+-                    [23, true],
+-                    [24, false],
+-                    [25, true],
+-                ]);
+-                expect(db.updateCategoryVisibility.mock.calls).toEqual([
+-                    [[21, 24], true, true],
+-                    [[22, 23, 25], false, true],
+-                ]);
+-            });
+-
+-            it("reads first where the PC's base is not at hand", async () => {
+-                await openKnown(false);
+-                expect(rows()).toBe(0);
+-                answer(mixed);
+-                await new Promise((resolve) => setTimeout(resolve));
+-                fixture.detectChanges();
+-                expect(rows()).toBe(4);
+-            });
+-        });
+-
+         // The worker applies a category shown by hand at once; the rows the
+         // stores keep, and the home page's country index, were read under
+         // the old list: every screen reads them again, as when the option
+diff --git a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
+index 14a7f6ff..53f9392e 100644
+--- a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
++++ b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
+@@ -25,9 +25,13 @@ import {
+     DatabaseService,
+     RuntimeCapabilitiesService,
+     SettingsStore,
++    XCategoryFromDb,
+ } from '@iptvnator/services';
+ import { createLogger } from '@iptvnator/portal/shared/util';
+-import { foldSearchText } from '@iptvnator/shared/interfaces';
++import {
++    foldSearchText,
++    isForeignLanguageCategory,
++} from '@iptvnator/shared/interfaces';
+ import {
+     parseXtreamCategoryLanguageExceptions,
+     serializeXtreamCategoryLanguageExceptions,
+@@ -47,12 +51,6 @@ import {
+     visibilityChange,
+     type CategoryWithSelection,
+ } from './category-pc-list';
+-import {
+-    categoryRows,
+-    confirmedRows,
+-    waitForCategories,
+-    type KnownCategories,
+-} from './category-rows';
+ import {
+     firstOfGroups,
+     groupByTag,
+@@ -63,11 +61,6 @@ export interface CategoryManagementDialogData {
+     playlistId: string;
+     contentType: 'live' | 'vod' | 'series';
+     itemCounts: Map<number, number>;
+-    /**
+-     * In Electron, what the page under the dialog already knows of the list:
+-     * drawn at once, then the base has the last word. None: read first.
+-     */
+-    known?: KnownCategories | null;
+ }
+ 
+ @Component({
+@@ -190,37 +183,11 @@ export class CategoryManagementDialogComponent implements OnInit {
+     /** A failed save, said above the footer until the next try. */
+     readonly saveFailureKey = signal<string | null>(null);
+ 
+-    /** The base's answer: a save waits for it. */
+-    private loaded: Promise<void> = Promise.resolve();
+-
+     async ngOnInit(): Promise<void> {
+-        this.drawKnown();
+-        this.loaded = this.loadCategories();
+-        await this.loaded;
+-    }
+-
+-    /**
+-     * 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the first image has its
+-     * rows. The dialog opened on a spinner, and read again the list its page
+-     * had read to count it.
+-     */
+-    private drawKnown(): void {
+-        const known = this.data.known;
+-        if (
+-            !known?.categories.length ||
+-            !this.runtime.supportsXtreamSqliteDataSource
+-        )
+-            return;
+-        this.categories.set(
+-            categoryRows(known.categories, this.filtersLanguage(), (category) =>
+-                known.shown.has(category.id)
+-            )
+-        );
+-        this.isLoading.set(false);
++        await this.loadCategories();
+     }
+ 
+     private async loadCategories(): Promise<void> {
+-        const drawn = this.categories();
+         try {
+             const type = this.getDbType();
+             // In Electron, not one wait more than before: its base is the PC.
+@@ -239,14 +206,7 @@ export class CategoryManagementDialogComponent implements OnInit {
                  );
-             } else {
-                 expect(store.positionsPlaylistId()).toBe('a');
--                // Dated, or it would rank as the oldest of its series.
--                expect(store.playbackPositions().get('episode_11')).toEqual({
--                    ...row,
--                    updatedAt: expect.any(String),
--                });
-+                expect(store.playbackPositions().get('episode_11')).toEqual(
-+                    row
-+                );
+                 return;
              }
+-            const allCategories = await waitForCategories(
+-                () =>
+-                    this.dataSource.getAllCategories(
+-                        this.data.playlistId,
+-                        type
+-                    ),
+-                this.data.itemCounts.size
+-            );
++            const allCategories = await this.waitForCategories(type);
+             const frenchOnly = this.filtersLanguage();
+             const shownByHand = frenchOnly
+                 ? new Set(
+@@ -255,10 +215,21 @@ export class CategoryManagementDialogComponent implements OnInit {
+                           .map((row) => row.xtreamId)
+                   )
+                 : new Set<number>();
+-            const read = categoryRows(allCategories, frenchOnly, (category) =>
+-                shownByHand.has(category.xtream_id)
++            this.categories.set(
++                allCategories.map((c) => {
++                    const foreign =
++                        frenchOnly && isForeignLanguageCategory(c.name);
++                    return {
++                        ...c,
++                        foreign,
++                        // Checked means on screen: a foreign category is
++                        // only while it is shown by hand.
++                        selected:
++                            !c.hidden &&
++                            (!foreign || shownByHand.has(c.xtream_id)),
++                    };
++                })
+             );
+-            this.categories.update((now) => confirmedRows(drawn, now, read));
+         } catch (error) {
+             this.logger.error('Error loading categories', error);
+         } finally {
+@@ -279,6 +250,30 @@ export class CategoryManagementDialogComponent implements OnInit {
          }
-     );
-@@ -200,7 +198,7 @@ describe('withPlaybackPositions', () => {
-         await store.savePosition('a', saved);
-         resolveBatch([{ ...saved, positionSeconds: 30 }]);
-         await batch;
--        expect(store.playbackPositions().get('vod_11')).toMatchObject(saved);
-+        expect(store.playbackPositions().get('vod_11')).toEqual(saved);
+     }
+ 
++    private async waitForCategories(
++        type: 'live' | 'movies' | 'series'
++    ): Promise<XCategoryFromDb[]> {
++        const retryDeadlineMs = Date.now() + 10000;
++        const expectedCategoryCount = this.data.itemCounts.size;
++
++        while (true) {
++            const categories = await this.dataSource.getAllCategories(
++                this.data.playlistId,
++                type
++            );
++
++            if (
++                categories.length > 0 ||
++                expectedCategoryCount === 0 ||
++                Date.now() >= retryDeadlineMs
++            ) {
++                return categories;
++            }
++
++            await new Promise((resolve) => setTimeout(resolve, 250));
++        }
++    }
++
+     /** Another search: the note of « All » spoke of the list before it. */
+     search(term: string): void {
+         if (term !== this.searchTerm()) this.foreignNote.clear();
+@@ -347,7 +342,6 @@ export class CategoryManagementDialogComponent implements OnInit {
+         this.isSaving.set(true);
+         this.saveFailureKey.set(null);
+         try {
+-            await this.loaded;
+             const categories = this.categories();
+             try {
+                 await this.saveVisibility(categories);
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+index 264561cd..608c3f0c 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+@@ -37,7 +37,6 @@ import {
+     isSunkLiveCategoryName,
+     mostlySunkLiveCategoryIds,
+     sinkStreamingPlatforms,
+-    type XtreamCategoryFromDb,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { injectTranslationTick } from '@iptvnator/services';
+ import {
+@@ -254,15 +253,9 @@ export class WorkspaceContextPanelComponent {
+                   : 'series';
+         return { key: `${playlistId}\n${type}`, playlistId, type };
+     });
+-    /**
+-     * What it gave: the button counts them, and the manage dialog opens on
+-     * them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
+-     * still shows the list they were read with, `shown`.
+-     */
+-    private readonly xtreamEveryCategory = signal<{
++    private readonly xtreamCategoryTotal = signal<{
+         readonly key: string;
+-        readonly categories: readonly XtreamCategoryFromDb[];
+-        readonly shown: readonly XtreamCategoryLike[] | null;
++        readonly total: number;
+     } | null>(null);
+     /**
+      * The old « Catégories (N) » (C69 A, Hugo 18 Nov 2026 at 14:00;
+@@ -272,14 +265,14 @@ export class WorkspaceContextPanelComponent {
+      */
+     readonly xtreamShownCategoryCount = computed(() => {
+         const request = this.xtreamCategoryTotalRequest();
+-        const every = this.xtreamEveryCategory();
+-        if (!request || every?.key !== request.key) {
++        const total = this.xtreamCategoryTotal();
++        if (!request || total?.key !== request.key) {
+             return null;
+         }
+         const shown = this.xtreamCategories().filter(
+             (category) => !this.isAllCategory(category)
+         ).length;
+-        return every.categories.length > shown ? shown : null;
++        return total.total > shown ? shown : null;
+     });
+     readonly xtreamStatusText = computed(() => {
+         this.languageTick();
+@@ -561,7 +554,7 @@ export class WorkspaceContextPanelComponent {
+         // one; the button lights a turn later.
+         effect((onCleanup) => {
+             const request = this.xtreamCategoryTotalRequest();
+-            const shown = this.xtreamCategories();
++            this.xtreamCategories();
+             const dataSource = this.xtreamDataSource;
+             if (
+                 !request ||
+@@ -576,12 +569,11 @@ export class WorkspaceContextPanelComponent {
+                 dataSource
+                     .getAllCategories(request.playlistId, request.type)
+                     .then(
+-                        (categories) => {
++                        (every) => {
+                             if (current) {
+-                                this.xtreamEveryCategory.set({
++                                this.xtreamCategoryTotal.set({
+                                     key: request.key,
+-                                    categories,
+-                                    shown,
++                                    total: every.length,
+                                 });
+                             }
+                         },
+@@ -649,27 +641,6 @@ export class WorkspaceContextPanelComponent {
+             (module) => module.CategoryManagementDialogComponent
+         );
+ 
+-    /** What the manage dialog draws at once; null, and it reads first. */
+-    private knownXtreamCategories() {
+-        const every = this.xtreamEveryCategory();
+-        const shown = this.xtreamCategories();
+-        if (
+-            !every ||
+-            every.shown !== shown ||
+-            every.key !== this.xtreamCategoryTotalRequest()?.key
+-        ) {
+-            return null;
+-        }
+-        return {
+-            categories: every.categories,
+-            shown: new Set(
+-                shown.map((category) =>
+-                    Number(category.category_id ?? category.id)
+-                )
+-            ),
+-        };
+-    }
+-
+     async openManageCategories(): Promise<void> {
+         if (!this.canManageXtreamCategories()) {
+             return;
+@@ -700,7 +671,6 @@ export class WorkspaceContextPanelComponent {
+                 playlistId: context.playlistId,
+                 contentType,
+                 itemCounts: this.xtreamStore.getCategoryItemCounts(),
+-                known: this.knownXtreamCategories(),
+             },
+             // The old `.modalBox` (films.md § 5.5).
+             width: '480px',
+@@ -713,10 +683,6 @@ export class WorkspaceContextPanelComponent {
+             .pipe(takeUntilDestroyed(this.destroyRef))
+             .subscribe((result) => {
+                 if (result) {
+-                    // Saved: the list kept is the one before.
+-                    this.xtreamEveryCategory.update(
+-                        (every) => every && { ...every, shown: null }
+-                    );
+                     this.xtreamStore.reloadCategories();
+                 }
+             });
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+index 1a17fd09..6e0381b5 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+@@ -174,52 +174,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
+         expect(fixture.componentInstance.xtreamShownCategoryCount()).toBe(4);
      });
  
-     it('ignores late writes and errors from the previous owner', async () => {
-@@ -306,24 +304,6 @@ describe('withPlaybackPositions', () => {
-         expect(store.positionsPlaylistId()).toBe('playlist-a');
-     });
- 
--    it('shows an episode as the player leaves it, on its own playlist, dated as the newest (5-FICHE-SERIE-JOUE-ICI-REPRENDRE-TARD-F3)', async () => {
--        const read = position(11, 'a');
--        getAllPlaybackPositions.mockResolvedValue([read]);
--        const store = createStore();
--        await store.loadAllPositions('a');
+-    // 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the dialog read this same
+-    // list again before it drew a row.
+-    it('hands the manage dialog the list it read, while the column shows what it was read with', async () => {
+-        const every = [1, 2, 3, 4, 5].map((id) => ({ id }));
+-        everyCategory.mockResolvedValue(every);
+-        const panel = fixture.componentInstance;
+-        panel.loadXtreamCategoryDialog = async () => class DialogStub {};
+-        const open = TestBed.inject(MatDialog).open as jest.Mock;
+-        const known = async (closedWith = false) => {
+-            open.mockReturnValueOnce({ afterClosed: () => of(closedWith) });
+-            await panel.openManageCategories();
+-            return open.mock.lastCall?.[1].data.known;
+-        };
+-        fixture.componentRef.setInput('showcase', true);
+-        fixture.detectChanges();
+-        // Not read yet: the dialog reads it itself.
+-        expect(await known()).toBeNull();
+-        await settle();
 -
--        store.showEpisodePosition(position(12, 'b'));
--        store.showEpisodePosition({ ...position(12, 'a'), contentType: 'vod' });
--        expect(store.playbackPositions().size).toBe(1);
--
--        store.showEpisodePosition(position(12, 'a'));
--        expect(store.seriesRowsKnown('a', 7)).toEqual([
--            read,
--            { ...position(12, 'a'), updatedAt: expect.any(String) },
+-        const { categories, shown: onScreen } = await known(true);
+-        expect(categories).toBe(every);
+-        expect(every.filter(({ id }) => onScreen.has(id))).toEqual([
+-            { id: 1 },
+-            { id: 2 },
+-            { id: 3 },
 -        ]);
--        expect(savePlaybackPosition).not.toHaveBeenCalled();
+-
+-        // Saved: the list kept is the one before, until the next read. The
+-        // count stays meanwhile.
+-        expect(await known()).toBeNull();
+-        expect(panel.xtreamShownCategoryCount()).toBe(3);
+-        shown.update((list) => list.slice(0, -1));
+-        expect(await known()).toBeNull();
+-        await settle();
+-        expect((await known()).shown.has(3)).toBe(false);
+-
+-        // Another section, or the column changed under it: read again first.
+-        fixture.componentRef.setInput('section', 'series');
+-        fixture.detectChanges();
+-        expect(await known()).toBeNull();
+-        await settle();
+-        expect(await known()).not.toBeNull();
+-        shown.update((list) => [...list]);
+-        expect(await known()).toBeNull();
 -    });
 -
-     it("shows a film's row at the click on its card, on its own playlist, until the next read (5-VU-AU-CLIC-F4)", async () => {
-         const film = { ...position(11, 'a'), contentType: 'vod' as const };
-         getAllPlaybackPositions.mockResolvedValue([position(12, 'a')]);
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-index 2444b4b1..c74f8df6 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-@@ -10,7 +10,6 @@ import { PlaybackPositionRuntimeBridgeService } from '@iptvnator/services';
- import {
-     getPortalPlaybackProgressPercent,
-     PORTAL_WATCHED_PROGRESS_PERCENT,
--    stampPlaybackPositionNow,
- } from '@iptvnator/portal/shared/util/tokens';
- import { createLogger } from '@iptvnator/portal/shared/util/logger';
- import {
-@@ -201,28 +200,14 @@ export function withPlaybackPositions() {
-                     // No episode changes: the series keep their rows.
-                     patchState(store, { playbackPositions: positions });
-                 },
--                /**
--                 * An episode's row as the player leaves it, on its own
--                 * playlist: the next sheet of its series opens on it, not on
--                 * the episode before (5-FICHE-SERIE-JOUE-ICI-REPRENDRE-TARD-F3).
--                 * Dated, or it would rank as the oldest. Nothing is written
--                 * here: the next read has the last word.
--                 */
--                showEpisodePosition(row: PlaybackPositionData): void {
--                    if (
--                        row.contentType === 'episode' &&
--                        store.positionsPlaylistId() === row.playlistId
--                    )
--                        publishPosition(stampPlaybackPositionNow(row));
--                },
-                 hasSeriesProgress(id: number): boolean {
-                     return (store.seriesPositions().get(id)?.length ?? 0) > 0;
-                 },
-                 /**
-                  * A series' rows held in memory, for its sheet's first image
-                  * (5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4); undefined
--                 * while this playlist's are not read. The sheet's own read
--                 * has the last word.
-+                 * while this playlist's are not read. The player writes to
-+                 * storage alone: the sheet's own read has the last word.
-                  */
-                 seriesRowsKnown(
-                     playlistId: string,
-@@ -265,11 +250,9 @@ export function withPlaybackPositions() {
-                     const owner = captureOwner(playlistId);
-                     await dataSource.savePlaybackPosition(playlistId, data);
-                     if (owns(playlistId, owner)) {
--                        // Dated as the storage does: the newest, not the oldest.
--                        const row = stampPlaybackPositionNow(data);
-                         // Only confirmed storage writes may overlay a batch read.
--                        pendingWrites?.set(positionKey(row), row);
--                        publishPosition(row);
-+                        pendingWrites?.set(positionKey(data), data);
-+                        publishPosition(data);
-                     }
-                 },
-             };
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-index 5d925c89..93860b23 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-@@ -53,8 +53,6 @@ function seriesView(seriesId: number): XtreamSerieDetailsView {
- /** The series on screen; the component feeds it from the store. */
- const selectedItem = signal<XtreamSerieDetailsView | null>(null);
- const savePlaybackPosition = jest.fn();
--/** What the page tells the catalog of the episode played. */
--const showEpisodePosition = jest.fn();
- /** « Compte plein »: `true` — this app reads from the account, no question. */
- const beforeStart = jest.fn();
- /** MPV or VLC playing, as the page sees it. */
-@@ -98,7 +96,6 @@ function createPage(
-             {
-                 provide: XtreamStore,
-                 useValue: {
--                    showEpisodePosition,
-                     currentPlaylist: signal(playlist),
-                     constructEpisodeStreamUrl: (item: XtreamSerieEpisode) =>
-                         `http://xtream.example/series/${item.id}.mp4`,
-@@ -587,14 +584,6 @@ describe('SerialDetailsPlaybackService autoplay setting', () => {
-                 durationSeconds: 1500,
-             })
-         );
--        // The catalog is told too: the next sheet of the series opens on it.
--        expect(showEpisodePosition).toHaveBeenLastCalledWith(
--            expect.objectContaining({
--                contentXtreamId: 1001,
--                playlistId: 'xtream-1',
--                positionSeconds: 1499,
--            })
--        );
- 
-         // 3R-RECOMMENCER-PAS-A-ZERO-F1 (Hugo, 22 Dec 2026 at 09:31: « Et me
-         // dit recommencer à X heures alors que il doit recommencer à 0 »):
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-index 9f2820a8..b7748eca 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-@@ -11,7 +11,6 @@ import {
- } from '@angular/core';
- import { ActivatedRoute, Router } from '@angular/router';
- import {
--    type InlinePlaybackTime,
-     PORTAL_EXTERNAL_PLAYBACK,
-     PORTAL_PLAYBACK_POSITIONS,
-     clearPlayOnArrival,
-@@ -152,12 +151,9 @@ export class SerialDetailsPlaybackService {
-      */
-     private readonly positionWriter = createInlinePlaybackPositionWriter({
-         playback: this.inlinePlayback,
--        save: this.savePosition,
--        onSaved: (position) => {
--            this.playbackPositionState.update(position);
--            // The next sheet of this series opens on it.
--            this.xtreamStore.showEpisodePosition(position);
--        },
-+        save: (playlistId, position) =>
-+            void this.savePosition(playlistId, position),
-+        onSaved: (position) => this.playbackPositionState.update(position),
-     });
-     readonly inlinePlaybackSessionEpisodeState =
-         signal<SeriesPlaybackEpisodeState<XtreamSerieEpisode> | null>(null);
-@@ -459,7 +455,10 @@ export class SerialDetailsPlaybackService {
-         this.positionWriter.reset();
-     }
- 
--    handleInlineTimeUpdate(event: InlinePlaybackTime): void {
-+    handleInlineTimeUpdate(event: {
-+        currentTime: number;
-+        duration: number;
-+    }): void {
-         this.positionWriter.handleTimeUpdate(event);
-     }
- 
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-index f1d9789c..3b1bd4c2 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-@@ -118,7 +118,6 @@ export function createSerialDetailsStubs() {
-         savePlaybackPositionsBatch: jest.fn(),
-         clearPlaybackPositionsBatch: jest.fn(),
-         loadAllPositions: jest.fn(),
--        showEpisodePosition: jest.fn(),
-         getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
-         /** The catalog's rows of a series: none read unless a test says so. */
-         seriesRowsKnown: jest.fn(),
-@@ -220,7 +219,6 @@ export async function configureSerialDetailsTestBed(
-                     toggleFavorite: jest.fn(),
-                     constructEpisodeStreamUrl: stubs.constructEpisodeStreamUrl,
-                     addRecentItem: stubs.addRecentItem,
--                    showEpisodePosition: stubs.showEpisodePosition,
-                     backfillContentMetadata: jest.fn(),
-                     loadAllPositions: stubs.loadAllPositions,
-                     seriesRowsKnown: stubs.seriesRowsKnown,
+     it('reads the series of the account on Series, the channels on Direct', async () => {
+         fixture.componentRef.setInput('showcase', true);
+         fixture.componentRef.setInput('section', 'series');
