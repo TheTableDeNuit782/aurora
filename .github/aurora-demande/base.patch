@@ -1,79 +1,167 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
-index 0e78a18d..51bc336d 100644
---- a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
-@@ -9,7 +9,7 @@ import {
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
--import { brightestPoint, frameLines, hoveredCard } from './card-hover.helpers';
-+import { brightestPoint, hoveredCard } from './card-hover.helpers';
- import {
-     holdIpcChannel,
-     launchElectronWithChannelHolds,
-@@ -530,13 +530,6 @@ test.describe("Films as the old Aurora's", () => {
-             });
-             expect(pointed.veil).toEqual(pointed.poster);
-             expect(pointed.round).toEqual([0, 0]);
--            // Lifted, the first row's poster keeps its top line: the header
--            // stuck over the grid is not painted down to it.
--            const frame = await frameLines(
--                first.locator('.card-thumbnail-container')
--            );
--            expect(frame.side).toBeGreaterThan(100);
--            expect(frame.top).toBeGreaterThan(frame.side * 0.9);
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
+index bda50771..b4ab3d13 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
+@@ -44,25 +44,6 @@ const settle = async (turns = 30) => {
+         await new Promise((done) => setTimeout(done, 0));
+ };
  
-             // Elsewhere the round takes the theme's action colour, its arrow
-             // the ink IPTVnator sets on it: at least 3:1 (white on dark's
-diff --git a/apps/electron-backend-e2e/src/card-hover.helpers.ts b/apps/electron-backend-e2e/src/card-hover.helpers.ts
-index fbfecc09..30cd3782 100644
---- a/apps/electron-backend-e2e/src/card-hover.helpers.ts
-+++ b/apps/electron-backend-e2e/src/card-hover.helpers.ts
-@@ -7,29 +7,6 @@ export async function brightestPoint(box: Locator): Promise<number> {
-     return Math.max(...channels.slice(0, 3).map(({ max }) => max));
- }
- 
--/**
-- * A poster's frame as it is drawn, 0 to 255: the middle of its top line, and
-- * its left one above the veil. The same line, unless something covers the top.
-- */
--export async function frameLines(poster: Locator) {
--    const box = await poster.boundingBox();
--    if (!box) throw new Error('no poster on the screen');
--    const [x, y] = [Math.round(box.x), Math.round(box.y)];
--    const ink = async (clip: { x: number; y: number }, along: 'x' | 'y') => {
--        const line =
--            along === 'x' ? { width: 20, height: 1 } : { width: 1, height: 20 };
--        const shot = await poster.page().screenshot({
--            clip: { ...clip, ...line },
--        });
--        const { channels } = await sharp(shot).stats();
--        return Math.max(...channels.slice(0, 3).map(({ mean }) => mean));
--    };
--    return {
--        top: await ink({ x: Math.round(x + box.width / 2 - 10), y }, 'x'),
--        side: await ink({ x, y: Math.round(y + box.height * 0.2) }, 'y'),
--    };
+-/** The pictures asked ahead, by a mouse or by a finger alone. */
+-function pictures(touch = false) {
+-    const asked: string[] = [];
+-    class FakeImage {
+-        set src(url: string) {
+-            asked.push(url);
+-        }
+-        decode = () => Promise.reject(new Error('refused'));
+-    }
+-    const kept = { Image: globalThis.Image, matchMedia: globalThis.matchMedia };
+-    Object.assign(globalThis, {
+-        Image: FakeImage,
+-        matchMedia: () => ({ matches: touch }),
+-    });
+-    putBack = () => Object.assign(globalThis, kept);
+-    return asked;
 -}
+-let putBack = () => undefined as unknown;
 -
- /**
-  * A card under the mouse, in whole pixels: the shape of its veil beside its
-  * poster's, and how far its round is from the card's middle.
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss b/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
-index a44949c0..ed64db4e 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
-@@ -116,12 +116,7 @@
-     padding: 0 0 16px;
-     min-height: 0;
-     border-bottom: 0;
--    // Its last 5px unpainted: the first row's poster lifts 4px into them
--    // under the mouse, and lost its violet line and its two top corners.
--    background: linear-gradient(
--            var(--app-hero-page, var(--app-content-bg, #0e0e12)) 0 100%
--        )
--        top / 100% calc(100% - 5px) no-repeat;
-+    background: var(--app-hero-page, var(--app-content-bg, #0e0e12));
+ const film = (id: string) => ({
+     info: {
+         tmdb_id: 603,
+@@ -230,8 +211,6 @@ const filmSelection = (
+     }).selection as Record<string, unknown>;
  
-     .category-meta {
-         position: relative;
+ afterEach(() => {
+-    putBack();
+-    putBack = () => undefined;
+     TestBed.resetTestingModule();
+     jest.useRealTimers();
+ });
+@@ -798,18 +777,15 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
+         expect(airing.getAiring).toHaveBeenCalledTimes(2);
+     });
+ 
+-    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture once", async () => {
+-        const asked = pictures();
++    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
+         const { prefetch, tmdb } = setUp();
+         const merge = deferred<unknown>();
+         tmdb.enrichMovie.mockImplementationOnce(() => merge.promise as never);
+         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
+         await settle();
+         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
+-        expect(asked).toEqual([]);
+         merge.resolve({
+             id: 603,
+-            backdrop_path: '/film.jpg',
+             overview: 'TMDB overview',
+             belongs_to_collection: { id: 2344, name: 'Synthetic - Saga' },
+         });
+@@ -819,19 +795,15 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
+         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
+         await settle();
+         expect(tmdb.askSagaAhead.mock.calls).toEqual([[saga], [saga]]);
+-        // Held, not asked again.
+-        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/film.jpg']);
+         expect(tmdb.enrichMovie).toHaveBeenCalledTimes(1);
+         expect(tmdb.askPersonAhead).not.toHaveBeenCalled();
+     });
+ 
+-    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture, never by touch", async () => {
+-        let asked = pictures();
++    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
+         const { prefetch, tmdb } = setUp();
+         tmdb.enrichTv.mockResolvedValue({
+             id: 1399,
+             overview: 'TMDB tv',
+-            backdrop_path: '/series.jpg',
+             created_by: [
+                 { id: 1, name: 'A' },
+                 { id: 2, name: 'B' },
+@@ -842,21 +814,6 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
+         await settle();
+         expect(tmdb.askPersonAhead.mock.calls).toEqual([[1], [2]]);
+         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
+-        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/series.jpg']);
+-
+-        putBack();
+-        TestBed.resetTestingModule();
+-        asked = pictures(true);
+-        const phone = setUp();
+-        phone.tmdb.enrichTv.mockResolvedValue({
+-            id: 1399,
+-            overview: 'TMDB tv',
+-            backdrop_path: '/series.jpg',
+-        } as never);
+-        phone.prefetch.prefetch({ kind: 'series', id: 7 }, false);
+-        await settle();
+-        expect(phone.airing.getAiring).toHaveBeenCalledWith(1399);
+-        expect(asked).toEqual([]);
+     });
+ 
+     it('asks the next episode beside the season, not after it', async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
+index 3fccf3b3..a3d93599 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
+@@ -7,13 +7,13 @@ import {
+ import { createLogger } from '@iptvnator/portal/shared/util/logger';
+ import {
+     getXtreamVodInfo,
++    type TmdbEnrichedCastMember,
+     type XtreamSerieDetails,
+     type XtreamVodDetails,
+ } from '@iptvnator/shared/interfaces';
+ import { pickCreators } from '@iptvnator/shared/tmdb';
+ import { XTREAM_DATA_SOURCE } from '../data-sources/xtream-data-source.interface';
+ import { XtreamApiService } from '../services/xtream-api.service';
+-import { backdropAhead, type SeriesHead } from './xtream-backdrop-ahead';
+ import { stripXtreamSerieInfoPlaceholders } from './xtream-detail-metadata';
+ import { XtreamCategoryRowsAhead } from './xtream-category-rows-ahead';
+ import { xtreamDetailsAnswerKey } from './xtream-details-request-guard';
+@@ -100,7 +100,6 @@ export class XtreamSheetPrefetch {
+     private readonly phoneCalm = inject(PHONE_CALM);
+     private readonly logger = createLogger('XtreamSheetPrefetch');
+     private readonly queue = createSheetPrefetchQueue();
+-    private readonly askBackdrop = backdropAhead();
+     private readonly withStore = createSheetAheadStores(
+         (playlistId, seriesId) =>
+             this.store.seriesRowsAhead(playlistId, seriesId)
+@@ -352,15 +351,14 @@ export class XtreamSheetPrefetch {
+     }
+ 
+     /**
+-     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, and its wide
+-     * picture, asked before its sheet opens instead of once it is drawn. The
+-     * opening never waits for them.
++     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, asked before its
++     * sheet opens instead of once it is drawn. The opening never waits for it.
+      */
+     private askSaga(source: SheetAheadSource, drawn: unknown): void {
+         if (!source.isCurrent()) return;
+-        const info = getXtreamVodInfo(drawn as XtreamVodDetails);
+-        this.tmdb.askSagaAhead(info?.tmdb_collection);
+-        this.askBackdrop(info?.backdrop_path);
++        this.tmdb.askSagaAhead(
++            getXtreamVodInfo(drawn as XtreamVodDetails)?.tmdb_collection
++        );
+     }
+ 
+     private async series(
+@@ -422,10 +420,14 @@ export class XtreamSheetPrefetch {
+             JSON.parse(known) as XtreamSerieDetails
+         );
+         const info = sheet.drawSeries(item).item['info'] as
+-            SeriesHead | null | undefined;
++            | {
++                  tmdb_id?: unknown;
++                  tmdb_directors?: TmdbEnrichedCastMember[];
++              }
++            | null
++            | undefined;
+         const tmdbId = info?.tmdb_id;
+         if (typeof tmdbId !== 'number') return;
+-        this.askBackdrop(info?.backdrop_path);
+         void this.airing
+             .getAiring(tmdbId)
+             .catch((error) =>
