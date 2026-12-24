@@ -81,8 +81,6 @@ async function until(read, right, message) {
 }
 
 const before = navigation();
-let turnOf = 0;
-let lostOnes = 0;
 let device;
 try {
     // Once per phone, Android explains the full screen in a window of its own,
@@ -179,17 +177,12 @@ try {
      * (what is left is a tap), or hand them out late.
      */
     const finger = (...path) => {
-        const [x1, y1, x2, y2] = path.map((at) => Math.round(at));
-        if (x1 === x2) {
-            adb('shell', `input motionevent DOWN ${x1} ${y1}; input motionevent UP ${x2} ${y2}`);
-            lostOnes++;
-        } else
-            adb(
-                'shell',
-                'input',
-                'swipe',
-                ...path.map((at) => String(Math.round(at)))
-            );
+        adb(
+            'shell',
+            'input',
+            'swipe',
+            ...path.map((at) => String(Math.round(at)))
+        );
         const events = (
             adb('shell', 'dumpsys', 'input').split('RecentQueue:')[1] ?? ''
         )
@@ -421,7 +414,6 @@ try {
     adb('shell', 'am', 'task', 'lock', 'stop');
     await tell('player', false);
     console.log('PASS an app the user pinned stays pinned after the lock');
-    console.log(`SEEN ${lostOnes} fingers lost on purpose`);
 } finally {
     await device?.close();
     adb('shell', 'am task lock stop || true');
