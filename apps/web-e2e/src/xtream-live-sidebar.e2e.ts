@@ -116,10 +116,11 @@ test('@xtream each live category opens its tiles at their top, and folded catego
         await expect(
             page.locator('.content-container > .sidebar-restore')
         ).toBeFocused();
-        await expect(page.locator('app-live-stream-layout .sidebar')).toHaveCSS(
-            'width',
-            '0px'
-        );
+        // Folded, the sidebar keeps its 1px transparent border.
+        const sidebar = page.locator('app-live-stream-layout .sidebar');
+        await expect
+            .poll(async () => (await sidebar.boundingBox())?.width ?? -1)
+            .toBeLessThanOrEqual(1);
         await page.screenshot({
             path: testInfo.outputPath('direct-panneaux-replies.png'),
         });
