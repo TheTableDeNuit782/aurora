@@ -1,137 +1,241 @@
-diff --git a/apps/electron-backend/src/app/events/epg-query.service.sqlite.spec.ts b/apps/electron-backend/src/app/events/epg-query.service.sqlite.spec.ts
-index 9762bfad..dfc30bfd 100644
---- a/apps/electron-backend/src/app/events/epg-query.service.sqlite.spec.ts
-+++ b/apps/electron-backend/src/app/events/epg-query.service.sqlite.spec.ts
-@@ -10,7 +10,6 @@ import { tmpdir } from 'node:os';
- import { dirname, join } from 'node:path';
- import * as shared from '@iptvnator/shared/database';
- import { getEpgMappingsBatch } from '../database/operations/epg-mapping.operations';
--import { getStoredEpgSourceUrls } from '../database/operations/epg-source-urls.operations';
- import { EpgGuideQueryService } from './epg-guide-query.service';
- import { EpgQueryService } from './epg-query.service';
+diff --git a/apps/electron-backend/src/app/events/database/download-file-availability.ts b/apps/electron-backend/src/app/events/database/download-file-availability.ts
+index b04b3488..b67f449b 100644
+--- a/apps/electron-backend/src/app/events/database/download-file-availability.ts
++++ b/apps/electron-backend/src/app/events/database/download-file-availability.ts
+@@ -5,7 +5,6 @@ import {
+ } from '@iptvnator/shared/interfaces';
+ import { lstatSync, type Stats } from 'node:fs';
+ import { lstat } from 'node:fs/promises';
+-import { broadcastDownloadUpdate } from './download-broadcast';
+ import { decodeDownloadMetadataSnapshot } from './download-metadata-snapshot';
  
-@@ -416,44 +415,4 @@ describe('EpgQueryService against a real SQLite database', () => {
-             new Map(MAPPED_CHANNELS.map((i) => [`stream-${i}`, `guide.${i}`]))
-         );
-     });
+ interface DownloadFileRow {
+@@ -30,8 +29,6 @@ type DownloadFileAvailabilityProbe = (
+ 
+ const DEFAULT_MAX_CONCURRENT_FILE_PROBES = 4;
+ const DEFAULT_FILE_PROBE_TIMEOUT_MS = 1_000;
+-/** What a list waits for the disk, before it goes with what is known. */
+-const LIST_PROBE_TIMEOUT_MS = 200;
+ 
+ export type BoundedDownloadFileAvailability =
+     ElectronDownloadFileAvailability | 'unknown';
+@@ -161,55 +158,6 @@ export function isAvailableDownloadFile(
+     }
+ }
+ 
+-/** Whether each file was there, the last time the disk said. */
+-const lastSaid = new Map<string, boolean>();
+-/** The files a list went without the disk's word on, still to come. */
+-let lateAnswers = 0;
+-/** One of them was shown otherwise than the disk says. */
+-let shownWrong = false;
 -
--    // 5-SOURCES-DU-GUIDE-TOUTES-LES-EMISSIONS-F4: 40,000 programmes, 5 guides.
--    it('goes from one guide to the next to name them, never through their programmes', async () => {
--        const seed = new Database(shared.getDatabasePath());
--        // Before and after the first one; one of a name alone, one of a
--        // programme alone; and a programme that never had an address.
--        seed.exec(`
--            INSERT INTO epg_channels (id, display_name, source_url) VALUES
--                ('a.channel', 'A', 'https://a.example.com/epg.xml'),
--                ('z.channel', 'Z', 'https://z.example.com/epg.xml');
--            INSERT INTO epg_channel_sources (channel_id, source_url, display_name) VALUES
--                ('a.channel', 'https://name.example.com/epg.xml', 'A');
--            INSERT INTO epg_programs (channel_id, start, stop, title, source_url) VALUES
--                ('a.channel', '1', '2', 'One', 'https://programme.example.com/epg.xml'),
--                ('a.channel', '2', '3', 'Two', NULL),
--                ('a.channel', '3', '4', 'Three', 'https://z.example.com/epg.xml');
--        `);
--        const prepare = jest.spyOn(Database.prototype, 'prepare');
--        const urls = await getStoredEpgSourceUrls(db);
--        const queries = prepare.mock.calls.map(([query]) => query);
--        prepare.mockRestore();
--
--        expect([...urls].sort()).toEqual([
--            'https://a.example.com/epg.xml',
--            SOURCE_URL,
--            'https://name.example.com/epg.xml',
--            'https://programme.example.com/epg.xml',
--            'https://z.example.com/epg.xml',
--        ]);
--        const steps = queries.flatMap(
--            (query) =>
--                seed.prepare(`EXPLAIN QUERY PLAN ${query}`).all() as {
--                    detail: string;
--                }[]
--        );
--        seed.close();
--        const read = steps.filter(({ detail }) => / epg_/.test(detail));
--        expect(read).toHaveLength(6);
--        for (const { detail } of read) expect(detail).toMatch(/^SEARCH /);
+-/**
+- * Whether the file is there, as far as can be told without holding the list.
+- * A hard disk asleep takes seconds to wake, a hundred files on one a second to
+- * be found: the list goes with what the disk said last — there, when it never
+- * said, for its row is that of a film written whole — and the window asks
+- * again only if the disk says otherwise, once for them all. Taken for missing
+- * meanwhile, films on the disk left Home until the next change of any download
+- * (5-TELECHARGEMENTS-DISQUE-LENT-F4).
+- */
+-async function isThere(
+-    filePath: string,
+-    probe: DownloadFileAvailabilityProbe
+-): Promise<boolean> {
+-    const asked = probe(filePath).then(
+-        (answer) => answer === true,
+-        () => false
+-    );
+-    let timeout: ReturnType<typeof setTimeout> | undefined;
+-    const late = new Promise<'late'>((resolve) => {
+-        timeout = setTimeout(() => resolve('late'), LIST_PROBE_TIMEOUT_MS);
 -    });
- });
-diff --git a/apps/electron-backend/src/app/events/epg-source-settings.service.spec.ts b/apps/electron-backend/src/app/events/epg-source-settings.service.spec.ts
-index af26dcc9..23349ef0 100644
---- a/apps/electron-backend/src/app/events/epg-source-settings.service.spec.ts
-+++ b/apps/electron-backend/src/app/events/epg-source-settings.service.spec.ts
-@@ -1,5 +1,3 @@
--import { getTableName, type SQL } from 'drizzle-orm';
--import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
- import {
-     appState,
-     epgChannels,
-@@ -38,19 +36,9 @@ describe('committed EPG source reconciliation', () => {
-                 });
-             },
-         });
--        const dialect = new SQLiteSyncDialect();
-         (getDatabase as jest.Mock).mockResolvedValue({
-             select,
--            // The addresses a table holds: the rows of the one it names.
--            all: async (query: SQL) => {
--                const text = dialect.sqlToQuery(query).sql;
--                const table = [
--                    epgChannels,
--                    epgPrograms,
--                    epgChannelSources,
--                ].find((one) => text.includes(`"${getTableName(one)}"`));
--                return rows.get(table) ?? [];
--            },
-+            selectDistinct: select,
-         });
+-    const said = await Promise.race([asked, late]);
+-    clearTimeout(timeout);
+-    if (said !== 'late') {
+-        lastSaid.set(filePath, said);
+-        return said;
+-    }
+-
+-    const shown = lastSaid.get(filePath) ?? true;
+-    lateAnswers += 1;
+-    void asked.then((there) => {
+-        lateAnswers -= 1;
+-        lastSaid.set(filePath, there);
+-        shownWrong ||= there !== shown;
+-        if (shownWrong && lateAnswers === 0) {
+-            shownWrong = false;
+-            broadcastDownloadUpdate();
+-        }
+-    });
+-    return shown;
+-}
+-
+ export async function getDownloadFileAvailabilityAsync(
+     download: DownloadFileRow,
+     probe: DownloadFileAvailabilityProbe = probeDownloadFileAvailability
+@@ -222,7 +170,12 @@ export async function getDownloadFileAvailabilityAsync(
+         return 'missing';
+     }
+ 
+-    return (await isThere(download.filePath, probe)) ? 'available' : 'missing';
++    const available = await probeDownloadFileAvailabilityWithTimeout(
++        download.filePath,
++        DEFAULT_FILE_PROBE_TIMEOUT_MS,
++        probe
++    );
++    return available === true ? 'available' : 'missing';
+ }
+ 
+ export async function getDownloadFileAvailabilityWithTimeoutAsync(
+diff --git a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
+index 3bfd6de4..19d13b37 100644
+--- a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
++++ b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
+@@ -13,13 +13,6 @@ function regularFile() {
+     };
+ }
+ 
+-/** How many times the window is told to read the list again, from now on. */
+-async function listAskedAgain(): Promise<jest.Mock> {
+-    const told = jest.fn();
+-    (await import('./download-broadcast')).onDownloadUpdate(told);
+-    return told;
+-}
+-
+ function nextEventLoopTurn(): Promise<void> {
+     return new Promise((resolve) => setImmediate(resolve));
+ }
+@@ -120,8 +113,7 @@ describe('downloads events: file availability', () => {
+         await expect(response).resolves.toHaveLength(2);
      });
  
-diff --git a/apps/electron-backend/src/app/events/epg-source-settings.service.ts b/apps/electron-backend/src/app/events/epg-source-settings.service.ts
-index e4b3f8cd..9e52ddb9 100644
---- a/apps/electron-backend/src/app/events/epg-source-settings.service.ts
-+++ b/apps/electron-backend/src/app/events/epg-source-settings.service.ts
-@@ -1,7 +1,12 @@
- import { eq } from 'drizzle-orm';
- import { getDatabase } from '../database/connection';
--import { getStoredEpgSourceUrls } from '../database/operations/epg-source-urls.operations';
--import { appState, playlists } from '../database/schema';
-+import {
-+    appState,
-+    epgChannels,
-+    epgChannelSources,
-+    epgPrograms,
-+    playlists,
-+} from '../database/schema';
- import { epgWorkerService } from './epg-worker.service';
- import {
-     epgSourceGeneration,
-@@ -48,12 +53,26 @@ export function reconcileEpgSources(globalUrls: string[]): Promise<void> {
-                 for (const url of urls as string[])
-                     if (url.trim()) active.add(url.trim());
-             }
--            const stored = await getStoredEpgSourceUrls(db);
-+            const channels = await db
-+                .selectDistinct({ url: epgChannels.sourceUrl })
-+                .from(epgChannels);
-+            const programs = await db
-+                .selectDistinct({ url: epgPrograms.sourceUrl })
-+                .from(epgPrograms);
-+            const metadata = await db
-+                .selectDistinct({ url: epgChannelSources.sourceUrl })
-+                .from(epgChannelSources);
-             const requested = requestedEpgSources();
-             const removed = [
-                 ...new Set(
--                    [...stored, ...requested.keys()].filter(
--                        (url) => !!url.trim() && !active.has(url.trim())
-+                    [
-+                        ...channels.map((row) => row.url),
-+                        ...programs.map((row) => row.url),
-+                        ...metadata.map((row) => row.url),
-+                        ...requested.keys(),
-+                    ].filter(
-+                        (url): url is string =>
-+                            !!url?.trim() && !active.has(url.trim())
-                     )
-                 ),
-             ];
+-    // 5-TELECHARGEMENTS-DISQUE-LENT-F4: a hard disk asleep takes seconds.
+-    it('goes on without a disk that is slow to answer, never probed twice at once', async () => {
++    it('bounds each refresh without duplicating an unresponsive filesystem probe', async () => {
+         jest.useFakeTimers();
+         try {
+             const row = {
+@@ -146,35 +138,31 @@ describe('downloads events: file availability', () => {
+                 )
+                 .mockResolvedValueOnce(regularFile());
+ 
+-            const told = await listAskedAgain();
+-
+             const timedOutRefresh = getHandler('DOWNLOADS_GET_LIST')(null);
+-            await jest.advanceTimersByTimeAsync(200);
++            await jest.advanceTimersByTimeAsync(1_000);
+ 
+             await expect(timedOutRefresh).resolves.toEqual([
+                 {
+                     ...row,
+                     metadataSnapshot: undefined,
+-                    fileAvailability: 'available',
++                    fileAvailability: 'missing',
+                 },
+             ]);
+ 
+             const secondTimedOutRefresh =
+                 getHandler('DOWNLOADS_GET_LIST')(null);
+-            await jest.advanceTimersByTimeAsync(200);
++            await jest.advanceTimersByTimeAsync(1_000);
+             await expect(secondTimedOutRefresh).resolves.toEqual([
+                 {
+                     ...row,
+                     metadataSnapshot: undefined,
+-                    fileAvailability: 'available',
++                    fileAvailability: 'missing',
+                 },
+             ]);
+             expect(mockLstat).toHaveBeenCalledTimes(1);
+ 
+             finishFirstProbe(regularFile());
+             await jest.advanceTimersByTimeAsync(0);
+-            // Shown as the disk says: nothing to read again.
+-            expect(told).not.toHaveBeenCalled();
+ 
+             await expect(
+                 getHandler('DOWNLOADS_GET_LIST')(null)
+@@ -191,65 +179,6 @@ describe('downloads events: file availability', () => {
+         }
+     }, 500);
+ 
+-    it('has the list read again once, when a slow disk says otherwise than it showed', async () => {
+-        jest.useFakeTimers();
+-        try {
+-            const rows = [1, 2, 3].map((id) => ({
+-                filePath: `/downloads/asleep/movie-${id}.mp4`,
+-                id,
+-                status: 'completed',
+-            }));
+-            mockGetDatabase.mockResolvedValue({
+-                select: jest.fn(() => ({
+-                    from: jest.fn(() => ({
+-                        orderBy: jest.fn().mockResolvedValue(rows),
+-                    })),
+-                })),
+-            });
+-            const gone = Object.assign(new Error('gone'), { code: 'ENOENT' });
+-            // The last one alone is still on it.
+-            const wakes = (after: number) =>
+-                mockLstat.mockImplementation(
+-                    (filePath: string) =>
+-                        new Promise((resolve, reject) => {
+-                            setTimeout(
+-                                () =>
+-                                    filePath === rows[2].filePath
+-                                        ? resolve(regularFile())
+-                                        : reject(gone),
+-                                after * Number(/(\d)\.mp4/.exec(filePath)?.[1])
+-                            );
+-                        })
+-                );
+-            const shown = async () => {
+-                const list = getHandler('DOWNLOADS_GET_LIST')(null) as Promise<
+-                    { fileAvailability: string }[]
+-                >;
+-                await jest.advanceTimersByTimeAsync(200);
+-                return (await list).map((row) => row.fileAvailability);
+-            };
+-            const told = await listAskedAgain();
+-
+-            wakes(1_000);
+-            expect(await shown()).toEqual([
+-                'available',
+-                'available',
+-                'available',
+-            ]);
+-            await jest.advanceTimersByTimeAsync(2_000);
+-            expect(told).not.toHaveBeenCalled();
+-            await jest.advanceTimersByTimeAsync(1_000);
+-            expect(told).toHaveBeenCalledTimes(1);
+-
+-            // Asleep again: what it said last is shown, and stays right.
+-            expect(await shown()).toEqual(['missing', 'missing', 'available']);
+-            await jest.advanceTimersByTimeAsync(3_000);
+-            expect(told).toHaveBeenCalledTimes(1);
+-        } finally {
+-            jest.useRealTimers();
+-        }
+-    }, 500);
+-
+     it('starts the list deadline before a completed-file probe waits for a slot', async () => {
+         jest.useFakeTimers();
+         try {
+@@ -272,13 +201,13 @@ describe('downloads events: file availability', () => {
+             );
+ 
+             const refresh = getHandler('DOWNLOADS_GET_LIST')(null);
+-            await jest.advanceTimersByTimeAsync(200);
++            await jest.advanceTimersByTimeAsync(1_000);
+ 
+             await expect(refresh).resolves.toEqual(
+                 rows.map((row) => ({
+                     ...row,
+                     metadataSnapshot: undefined,
+-                    fileAvailability: 'available',
++                    fileAvailability: 'missing',
+                 }))
+             );
+             expect(mockLstat).toHaveBeenCalledTimes(4);
