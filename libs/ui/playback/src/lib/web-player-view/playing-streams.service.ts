@@ -21,6 +21,7 @@ import {
     type AuroraElsewhereStop,
 } from '@iptvnator/shared/interfaces';
 import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
+import { DownloadsJustEndedService } from './downloads-just-ended.service';
 import { PlaceLosses } from './place-losses';
 import { refusedAtFirstRequest } from './refused-at-first-request';
 import {
@@ -179,6 +180,8 @@ export class PlayingStreamsService {
                 : window.electron?.hostedServerPcStops;
         if (typeof tellServer === 'function') {
             const downloads = inject(DownloadsService);
+            // From the start: one may end before « Compte plein » is asked.
+            inject(DownloadsJustEndedService);
             const pulling = computed(() =>
                 downloads
                     .downloads()
