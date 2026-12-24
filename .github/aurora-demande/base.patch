@@ -1,145 +1,79 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-films-download.e2e.ts b/apps/electron-backend-e2e/src/aurora-films-download.e2e.ts
-index 76a704b1..52b71b8f 100644
---- a/apps/electron-backend-e2e/src/aurora-films-download.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-films-download.e2e.ts
-@@ -221,7 +221,7 @@ test.describe("Films' showcase download round", () => {
-                 'player-controls-timeline-picture'
-             );
-             await pointAt(bar, 0.09);
--            await expect(label).toContainText('0:03');
-+            await expect(label).toContainText('0:02');
-             await expect(picture).toBeVisible();
-             // The very first one too, the pointer still: never a black square.
-             await expect.poll(() => coloursOf(picture)).toBeGreaterThan(1);
-@@ -239,7 +239,7 @@ test.describe("Films' showcase download round", () => {
-             await expect(keep).toHaveAttribute('aria-label', 'Downloaded');
-             // The rest is there: so is its picture.
-             await pointAt(bar, 0.09);
--            await expect(label).toContainText('0:03');
-+            await expect(label).toContainText('0:02');
-             await pointAt(bar, 0.915);
-             await expect(label).toContainText('0:27');
-             await expect(picture).toBeVisible();
-diff --git a/apps/web-e2e/src/inline-player-image-fit.e2e.ts b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
-index 8c462231..aae1afa8 100644
---- a/apps/web-e2e/src/inline-player-image-fit.e2e.ts
-+++ b/apps/web-e2e/src/inline-player-image-fit.e2e.ts
-@@ -457,7 +457,7 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
-         const bar = page.locator('.player-controls__timeline-bar');
-         const label = page.getByTestId('player-controls-timeline-label');
-         await pointAt(bar, 0.09);
--        await expect(label).toHaveText('0:03');
-+        await expect(label).toHaveText('0:02');
-         await pictureForCase(page, 'IDEE-36-image-au-dessus-de-la-barre');
-         const picture = page.getByTestId('player-controls-timeline-picture');
-         await expect(picture).toBeVisible();
-@@ -476,31 +476,5 @@ test.describe('Aurora: the sheet player takes the shape of its image (H26-5-4)',
-         await pointAt(bar, 0.915);
-         await expect(label).toHaveText('0:27');
-         await expect(picture).toHaveCount(0);
--
--        // A click leaves for the second the label says, near both ends too:
--        // 2.55 s and 27.45 s, which the slider's thumb made 2 and 28.
--        const position = page.locator('.player-controls__time--current');
--        for (const [share, second] of [
--            [0.085, '0:03'],
--            [0.915, '0:27'],
--        ] as const) {
--            await pointAt(bar, share);
--            await expect(label).toHaveText(second);
--            const before = (await position.textContent()) ?? '';
--            await page.mouse.down();
--            await page.mouse.up();
--            await expect(position).not.toHaveText(before);
--            await page.screenshot({
--                path: testInfo.outputPath(`clicked-${second.slice(2)}.png`),
--            });
--            await expect(position).toHaveText(second);
--            await expect
--                .poll(() =>
--                    video.evaluate((element: HTMLVideoElement) =>
--                        Math.floor(element.currentTime)
--                    )
--                )
--                .toBe(Number(second.slice(2)));
--        }
-     });
- });
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-timeline-label.spec.ts b/libs/ui/playback/src/lib/player-controls/controls-timeline-label.spec.ts
-index 2c84ca99..28546d56 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-timeline-label.spec.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-timeline-label.spec.ts
-@@ -128,7 +128,7 @@ describe('ControlsTimelineLabel', () => {
-     }
+diff --git a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+index 0e78a18d..51bc336d 100644
+--- a/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-films-showcase.e2e.ts
+@@ -9,7 +9,7 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import { brightestPoint, frameLines, hoveredCard } from './card-hover.helpers';
++import { brightestPoint, hoveredCard } from './card-hover.helpers';
+ import {
+     holdIpcChannel,
+     launchElectronWithChannelHolds,
+@@ -530,13 +530,6 @@ test.describe("Films as the old Aurora's", () => {
+             });
+             expect(pointed.veil).toEqual(pointed.poster);
+             expect(pointed.round).toEqual([0, 0]);
+-            // Lifted, the first row's poster keeps its top line: the header
+-            // stuck over the grid is not painted down to it.
+-            const frame = await frameLines(
+-                first.locator('.card-thumbnail-container')
+-            );
+-            expect(frame.side).toBeGreaterThan(100);
+-            expect(frame.top).toBeGreaterThan(frame.side * 0.9);
  
-     it('reports the hovered time, percent, marker and text', () => {
--        const { label, bar, duration } = createLabel();
-+        const { label, bar } = createLabel();
- 
-         label.move(pointer(100), bar);
- 
-@@ -136,17 +136,6 @@ describe('ControlsTimelineLabel', () => {
-         expect(label.percent()).toBe(25);
-         expect(label.markerPercent()).toBe(25);
-         expect(label.text()).toEqual({ title: null, time: '2:30' });
--
--        // The second the slider rounds to; the marker stays on the pointer.
--        label.move(pointer(101), bar);
--        expect(label.seconds()).toBe(151.5);
--        expect(label.markerPercent()).toBe(25.25);
--        expect(label.text()?.time).toBe('2:32');
--
--        // The slider's last whole second, never past the end.
--        duration.set(599.7);
--        label.move(pointer(400), bar);
--        expect(label.text()?.time).toBe('9:59');
-     });
- 
-     it('clears on leave', () => {
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-timeline-label.ts b/libs/ui/playback/src/lib/player-controls/controls-timeline-label.ts
-index 52123be2..cb18a2e7 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-timeline-label.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-timeline-label.ts
-@@ -152,16 +152,7 @@ export class ControlsTimelineLabel {
-         if (seconds === null || this.percent() === null) {
-             return null;
-         }
--        // Under the pointer, the whole second a click there leaves for: the
--        // slider rounds to the nearest one, and stops at the last.
--        const said =
--            this.pointerSeconds() === null
--                ? seconds
--                : Math.min(
--                      Math.round(seconds),
--                      Math.floor(this.deps.duration())
--                  );
--        return { title: this.segmentTitle(), time: formatTime(said) };
-+        return { title: this.segmentTitle(), time: formatTime(seconds) };
-     });
- 
-     /** Bound to `pointermove` on the bar element itself (`currentTarget`). */
-diff --git a/libs/ui/playback/src/lib/player-controls/player-timeline.component.scss b/libs/ui/playback/src/lib/player-controls/player-timeline.component.scss
-index 162fed2f..ee4df344 100644
---- a/libs/ui/playback/src/lib/player-controls/player-timeline.component.scss
-+++ b/libs/ui/playback/src/lib/player-controls/player-timeline.component.scss
-@@ -277,20 +277,6 @@
-     cursor: pointer;
+             // Elsewhere the round takes the theme's action colour, its arrow
+             // the ink IPTVnator sets on it: at least 3:1 (white on dark's
+diff --git a/apps/electron-backend-e2e/src/card-hover.helpers.ts b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+index fbfecc09..30cd3782 100644
+--- a/apps/electron-backend-e2e/src/card-hover.helpers.ts
++++ b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+@@ -7,29 +7,6 @@ export async function brightestPoint(box: Locator): Promise<number> {
+     return Math.max(...channels.slice(0, 3).map(({ max }) => max));
  }
  
--// Nor does its unseen thumb keep any room: 16px wide by default, it took half
--// of that off each end of the bar, and away from the middle a click left for
--// another time than the label's (35 s at the end of an hour).
--.player-controls__slider--timeline::-webkit-slider-thumb {
--    appearance: none;
--    -webkit-appearance: none;
--    width: 0;
+-/**
+- * A poster's frame as it is drawn, 0 to 255: the middle of its top line, and
+- * its left one above the veil. The same line, unless something covers the top.
+- */
+-export async function frameLines(poster: Locator) {
+-    const box = await poster.boundingBox();
+-    if (!box) throw new Error('no poster on the screen');
+-    const [x, y] = [Math.round(box.x), Math.round(box.y)];
+-    const ink = async (clip: { x: number; y: number }, along: 'x' | 'y') => {
+-        const line =
+-            along === 'x' ? { width: 20, height: 1 } : { width: 1, height: 20 };
+-        const shot = await poster.page().screenshot({
+-            clip: { ...clip, ...line },
+-        });
+-        const { channels } = await sharp(shot).stats();
+-        return Math.max(...channels.slice(0, 3).map(({ mean }) => mean));
+-    };
+-    return {
+-        top: await ink({ x: Math.round(x + box.width / 2 - 10), y }, 'x'),
+-        side: await ink({ x, y: Math.round(y + box.height * 0.2) }, 'y'),
+-    };
 -}
 -
--.player-controls__slider--timeline::-moz-range-thumb {
--    width: 0;
--    border: 0;
--}
--
- .player-controls__slider--timeline:disabled {
-     cursor: default;
- }
+ /**
+  * A card under the mouse, in whole pixels: the shape of its veil beside its
+  * poster's, and how far its round is from the card's middle.
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss b/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
+index a44949c0..ed64db4e 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-showcase.scss
+@@ -116,12 +116,7 @@
+     padding: 0 0 16px;
+     min-height: 0;
+     border-bottom: 0;
+-    // Its last 5px unpainted: the first row's poster lifts 4px into them
+-    // under the mouse, and lost its violet line and its two top corners.
+-    background: linear-gradient(
+-            var(--app-hero-page, var(--app-content-bg, #0e0e12)) 0 100%
+-        )
+-        top / 100% calc(100% - 5px) no-repeat;
++    background: var(--app-hero-page, var(--app-content-bg, #0e0e12));
+ 
+     .category-meta {
+         position: relative;
