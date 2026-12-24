@@ -219,6 +219,41 @@ describe('tellPcFilm (idea 174 — « Sur ton PC », the PC’s page)', () => {
         });
     });
 
+    it('the next episode, not played yet: from its own start, never where the one before was', async () => {
+        open();
+        play(FILM);
+        teller.tell('a', at(700));
+        play({ ...EPISODE, startTime: 12 });
+        expect(await page.__auroraTakePcFilm?.()).toMatchObject({
+            position: {
+                contentXtreamId: 43,
+                contentType: 'episode',
+                positionSeconds: 12,
+            },
+            at: 0,
+        });
+    });
+
+    it('a downloaded film goes on at its sheet of the catalogue; without one, it is not offered', async () => {
+        history.replaceState(
+            { navigationId: 3 },
+            '',
+            `${FOLDER}/workspace/downloads/17`
+        );
+        open();
+        play({ ...FILM, sheetUrl: null });
+        expect(say).not.toHaveBeenCalled();
+        expect(page.__auroraTakePcFilm).toBeUndefined();
+
+        play({ ...FILM, sheetUrl: '/workspace/xtreams/a/vod/1/42' });
+        expect(say).toHaveBeenCalledTimes(1);
+        expect(await page.__auroraTakePcFilm?.()).toMatchObject({
+            position: { contentXtreamId: 42, positionSeconds: 640 },
+            url: '/workspace/xtreams/a/vod/1/42',
+            state: null,
+        });
+    });
+
     it('gone or its page reloaded: nothing plays; another player that took its place keeps it', () => {
         open();
         play(FILM);

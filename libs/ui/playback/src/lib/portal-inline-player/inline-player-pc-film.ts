@@ -22,6 +22,9 @@ import { PlayingStreamsService } from '../web-player-view/playing-streams.servic
 import type { InlinePlayerHeading } from './inline-player-heading';
 import { MiniPlayerService } from './mini-player.service';
 
+/** Where the film is opened again. */
+type FilmSheet = Pick<PhoneAppFilm, 'url' | 'state'>;
+
 /**
  * Idea 174: the PC's server hears which film or episode the player reads, for
  * the Home of the other device, which may take it: the PC's for its phone, a
@@ -42,7 +45,7 @@ export function tellPcFilm(
     const address = inject(Location);
     const page = window as unknown as Record<string, unknown>;
     let told = 'null';
-    let sheet: Pick<PhoneAppFilm, 'url' | 'state'> | null = null;
+    let sheet: FilmSheet | null = null;
 
     const say = (film: AuroraPlayingFilm | null) => {
         const seen = JSON.stringify(film);
@@ -50,6 +53,18 @@ export function tellPcFilm(
         told = seen;
         if (pc) void pc.hostedServerPcFilm?.(film).catch(() => undefined);
         else streams.filmNow.set(film);
+    };
+
+    /** Where the other device opens it, or null: nowhere but here. */
+    const sheetOf = (now: ResolvedPortalPlayback): FilmSheet | null => {
+        if (now.sheetUrl !== undefined)
+            return now.sheetUrl ? { url: now.sheetUrl, state: null } : null;
+        // An episode that follows in the small player starts over any page:
+        // its sheet is the one the player was last big on.
+        if (sheet && player.state() === 'mini') return sheet;
+        // The app's own address: the PC's page is a file, `window.location`
+        // starts with its disk.
+        return { url: address.path(true), state: window.history.state };
     };
 
     /** The player closed as its own ✕ does, wherever it is: big or small. */
@@ -67,7 +82,13 @@ export function tellPcFilm(
         const info = now?.contentInfo;
         const itsSheet = sheet;
         if (!info || now.isLive || !itsSheet) return null;
-        const film = letGoFilm(close);
+        const last = letGoFilm(close);
+        // An episode that follows and has not played yet: the last word is
+        // still the one before it, whose second is not its own.
+        const film =
+            last?.position.contentXtreamId === info.contentXtreamId
+                ? last
+                : null;
         void injector
             .get(LazySnackBar)
             .open(
@@ -115,22 +136,14 @@ export function tellPcFilm(
                   }
                 : null;
         untracked(() => {
-            if (film) {
-                // An episode that follows in the small player starts over any
-                // page: its sheet is the one the player was last big on.
-                if (!sheet || player.state() !== 'mini') {
-                    sheet = {
-                        // The app's own address: the PC's page is a file,
-                        // `window.location` starts with its disk.
-                        url: address.path(true),
-                        state: window.history.state,
-                    };
-                }
+            if (now && film) sheet = sheetOf(now);
+            const offered = sheet && film;
+            if (offered) {
                 page[AURORA_TAKE_PC_FILM_GLOBAL] = take;
             } else if (page[AURORA_TAKE_PC_FILM_GLOBAL] === take) {
                 delete page[AURORA_TAKE_PC_FILM_GLOBAL];
             }
-            say(film);
+            say(offered);
         });
     });
 

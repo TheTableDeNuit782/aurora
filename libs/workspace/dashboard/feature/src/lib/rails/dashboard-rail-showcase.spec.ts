@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { encapsulateStyle } from '@angular/compiler';
 import { DASHBOARD_RAIL_DEFAULT_ORDER } from '@iptvnator/shared/interfaces';
+import { TOUCH_PHONE_MEDIA } from '@iptvnator/workspace/shell/util';
 
 const ROOT = resolve(__dirname, '../../../../../../..');
 const ROWS = ['lib-dashboard-rail', 'lib-dashboard-rail-skeleton'];
@@ -204,6 +205,15 @@ describe('dashboard rail cards, as the old Aurora drew its home rows', () => {
     // took the places the showcase's rows have, and the first two or three
     // arrived together. Read as the app gets it: compiled by Sass, then
     // scoped by Angular (which must keep the `of` list whole).
+    it("puts the PC's film above the showcase only where that one is the phone's (idea 174)", () => {
+        const card = read('dashboard-pc-film.component.scss');
+        expect(card.match(/order: /g)).toHaveLength(1);
+        expect(card).toMatch(
+            /@media #\{geometry\.\$phone-media\} \{\s*\.dashboard-pc-film \{\s*order: -1;/
+        );
+        expect(geometry).toContain(`$phone-media: '${TOUCH_PHONE_MEDIA}';`);
+    });
+
     it("counts a row's place among the rows alone, whatever stands above them", () => {
         const rules = rowRules(pageSheet());
         // What can stand above the rows, each there or not: the showcase,

@@ -203,14 +203,18 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', () 
         test.setTimeout(150_000);
         await seedPortal(request);
         await putPcRecent(request);
-        const page = await newAuroraServerPage(browser);
+        // Au doigt : la vitrine et les rangées ont leur forme du téléphone.
+        const page = await newAuroraServerPage(browser, {
+            viewport: TELEPHONE,
+            hasTouch: true,
+            isMobile: true,
+        });
         const capture = (name: string) =>
             page.screenshot({
                 animations: 'disabled',
                 path: testInfo.outputPath(name),
             });
         try {
-            await page.setViewportSize(TELEPHONE);
             // The pictures of this Home are read by Hugo: in French.
             await page.addInitScript(() =>
                 localStorage.setItem('iptvnator:preferred-language', 'fr')
@@ -273,6 +277,10 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', () 
                 await expect(card).toBeVisible({ timeout: 25_000 });
                 await expect(card).toContainText('Sur ton PC');
                 await expect(card).toContainText('Synthetic PC Film');
+                // Le mot de la fiche d'avant, parti : l'image est pour Hugo.
+                await expect(
+                    page.locator('.mat-mdc-snack-bar-container')
+                ).toHaveCount(0, { timeout: 15_000 });
                 const at = await boxOf(card);
                 const under = await boxOf(hero);
                 const button = await boxOf(card.getByRole('button'));
