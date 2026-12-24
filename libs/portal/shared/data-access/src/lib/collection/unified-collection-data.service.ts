@@ -17,6 +17,7 @@ import { ClickedStarNotes } from '@iptvnator/portal/xtream/data-access';
 import { CollectionLastVisitService } from './collection-last-visit.service';
 import { LeavingRows } from './collection-leaving-rows';
 import { createCollectionReloadIndicator } from './collection-reload-indicator';
+import { injectCollectionRows } from './collection-rows';
 import { UnifiedFavoritesDataService } from './unified-favorites-data.service';
 import { UnifiedRecentDataService } from './unified-recent-data.service';
 
@@ -59,6 +60,7 @@ function isSameList(
 export class UnifiedCollectionDataService {
     private readonly favoritesData = inject(UnifiedFavoritesDataService);
     private readonly recentData = inject(UnifiedRecentDataService);
+    private readonly readRows = injectCollectionRows();
     private readonly lastVisit = inject(CollectionLastVisitService);
     private readonly reloadIndicator = createCollectionReloadIndicator(
         inject(DestroyRef)
@@ -152,6 +154,27 @@ export class UnifiedCollectionDataService {
     }
 
     /**
+     * Read the rows of a page about to open, and keep them as its last visit
+     * would: it opens on them (5-FAVORIS-HISTORIQUE-DES-LE-SURVOL-F3).
+     * Nothing to do when they are kept already, or on their way.
+     */
+    async readAhead(params: CollectionPageRequest): Promise<void> {
+        const stamp = this.stampOf(params);
+        if (
+            stamp === null ||
+            this.lastVisit.read(params, stamp) ||
+            this.lastVisit.rowsAhead(params, stamp)
+        )
+            return;
+        const rows = this.readRows(params);
+        const ended = this.lastVisit.startAhead(params, { stamp, rows });
+        // Neither rejects: what could not be read is not kept.
+        await this.load(params);
+        await this.heartsRead();
+        ended();
+    }
+
+    /**
      * Replace the collection with the rows the request resolves to. Returns
      * the loaded rows, or `null` when the load was superseded by a newer one
      * or failed — in both cases the caller must not post-process it.
@@ -175,18 +198,13 @@ export class UnifiedCollectionDataService {
         }
 
         try {
-            const read =
-                params.mode === 'favorites'
-                    ? await this.favoritesData.getFavorites(
-                          params.scope,
-                          params.playlistId,
-                          params.portalType
-                      )
-                    : await this.recentData.getRecentItems(
-                          params.scope,
-                          params.playlistId,
-                          params.portalType
-                      );
+            // The page opens while its rows are read ahead: a second reading
+            // would only queue behind the first.
+            const ahead =
+                stamp !== null && this.isFirstLoad()
+                    ? this.lastVisit.rowsAhead(params, stamp)
+                    : null;
+            const read = await (ahead ?? this.readRows(params));
             if (requestId !== this.requestId) {
                 return null;
             }
