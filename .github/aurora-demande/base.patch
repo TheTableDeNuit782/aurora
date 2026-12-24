@@ -1,90 +1,348 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-index b8dded5e..4d3c2263 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
-@@ -239,37 +239,14 @@ describe('withPlaybackPositions', () => {
-         expect(store.seriesPositions().size).toBe(0);
+diff --git a/libs/portal/xtream/data-access/src/index.ts b/libs/portal/xtream/data-access/src/index.ts
+index d8b6daf6..ae8ddad0 100644
+--- a/libs/portal/xtream/data-access/src/index.ts
++++ b/libs/portal/xtream/data-access/src/index.ts
+@@ -5,7 +5,6 @@ export * from './lib/services';
+ export * from './lib/services/xtream-server-mirrors.service';
+ export * from './lib/stores';
+ export * from './lib/clicked-star-notes';
+-export * from './lib/seen-favorites';
+ export * from './lib/with-favorites.feature';
+ export * from './lib/with-recent-items';
+ export * from './lib/content-metadata-backfill';
+diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
+index bf2e27b5..28bbd722 100644
+--- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
+@@ -12,13 +12,11 @@ import {
+     preserveXtreamProviderIdentity,
+     type XtreamDetailMetadataSource,
+ } from './xtream-content-metadata.util';
+-import { noteCollectionWrite } from '@iptvnator/portal/shared/util/tokens';
+ import { LazySnackBar } from '@iptvnator/services/lazy-snack-bar';
+ import { TranslateService } from '@ngx-translate/core';
+ import { TestBed } from '@angular/core/testing';
+ import { patchState, signalStore } from '@ngrx/signals';
+ import { XTREAM_DATA_SOURCE } from './data-sources/xtream-data-source.interface';
+-import { XtreamSeenFavorites } from './seen-favorites';
+ import { withFavorites } from './with-favorites.feature';
+ 
+ jest.mock('@iptvnator/portal/shared/util', () => ({
+@@ -312,17 +310,6 @@ describe('withFavorites', () => {
+         };
+         let stored: boolean;
+         let finishWrite: () => void;
+-        /** The grid's stars under the sheet (5-ETOILES-RETOUR-VIDES-F3). */
+-        const gridStars = () => [
+-            ...(TestBed.inject(XtreamSeenFavorites).of('p1', 'movie')?.ids ??
+-                []),
+-        ];
+-        const gridShowed = (...ids: string[]) =>
+-            TestBed.inject(XtreamSeenFavorites).keep({
+-                playlistId: 'p1',
+-                type: 'movie',
+-                ids: new Set(ids),
+-            });
+ 
+         beforeEach(() => {
+             stored = true;
+@@ -331,7 +318,6 @@ describe('withFavorites', () => {
+                 new Promise<void>((resolve) => {
+                     finishWrite = () => {
+                         stored = next;
+-                        noteCollectionWrite('favorites');
+                         resolve();
+                     };
+                 });
+@@ -368,7 +354,6 @@ describe('withFavorites', () => {
+ 
+         it('shows the star at the click, before the base has read or written anything', async () => {
+             stored = false;
+-            gridShowed('7');
+             await store.checkFavoriteStatus(42, 'p1', 'movie', identity);
+             let answer: (row: { id: number }) => void = () => undefined;
+             dataSource.getContentByXtreamId.mockReturnValueOnce(
+@@ -382,7 +367,6 @@ describe('withFavorites', () => {
+                 identity
+             );
+             expect(store.isFavorite()).toBe(true);
+-            expect(gridStars()).toEqual(['7', '42']);
+             await settle();
+             // A check that reads before the write does not take it back.
+             await store.checkFavoriteStatus(42, 'p1', 'movie', identity);
+@@ -394,15 +378,12 @@ describe('withFavorites', () => {
+             await settle();
+             expect(stored).toBe(true);
+             expect(store.isFavorite()).toBe(true);
+-            // Its own write does not make them out of date.
+-            expect(gridStars()).toEqual(['7', '42']);
+         });
+ 
+         it.each(['getContentByXtreamId', 'isFavorite', 'addFavorite'] as const)(
+             'takes the star back when %s fails, and says so once',
+             async (step) => {
+                 stored = false;
+-                gridShowed('7');
+                 await store.checkFavoriteStatus(42, 'p1', 'movie', identity);
+                 dataSource[step].mockRejectedValueOnce(new Error('busy'));
+                 const toggling = store
+@@ -411,7 +392,6 @@ describe('withFavorites', () => {
+                 expect(store.isFavorite()).toBe(true);
+                 await toggling;
+                 expect(store.isFavorite()).toBe(false);
+-                expect(gridStars()).toEqual(['7']);
+                 expect(snackBar.open.mock.calls).toEqual([
+                     [
+                         'PORTALS.FAVORITE_SAVE_FAILED',
+@@ -450,10 +430,8 @@ describe('withFavorites', () => {
+ 
+         it('waits for the base when the status on screen was never read', async () => {
+             stored = true;
+-            gridShowed('7', '42');
+             const toggling = store.toggleFavorite(42, 'p1', 'movie');
+             expect(store.isFavorite()).toBe(false);
+-            expect(gridStars()).toEqual(['7', '42']);
+             await settle();
+             // A check that reads before the write does not light it up.
+             await store.checkFavoriteStatus(42, 'p1', 'movie');
+@@ -463,7 +441,6 @@ describe('withFavorites', () => {
+             await settle();
+             expect(stored).toBe(false);
+             expect(store.isFavorite()).toBe(false);
+-            expect(gridStars()).toEqual(['7']);
+         });
+ 
+         it('shows the click again on a title reopened before its write is over', async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
+index d0dfd120..8e156065 100644
+--- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
+@@ -16,7 +16,6 @@ import {
+ import { createLogger } from '@iptvnator/portal/shared/util/logger';
+ import { ClickedStarNotes } from './clicked-star-notes';
+ import { XTREAM_DATA_SOURCE } from './data-sources/xtream-data-source.interface';
+-import { XtreamSeenFavorites } from './seen-favorites';
+ 
+ const favoriteTargetKey = (
+     playlistId: string,
+@@ -59,8 +58,7 @@ export const withFavorites = function () {
+                 // would put Material's snack-bar and button on the initial path.
+                 snackBar = inject(LazySnackBar),
+                 translate = inject(TranslateService),
+-                notes = inject(ClickedStarNotes),
+-                seen = inject(XtreamSeenFavorites)
++                notes = inject(ClickedStarNotes)
+             ) => {
+                 const sqlite = () => runtime.supportsXtreamSqliteDataSource;
+                 let request = 0;
+@@ -242,13 +240,6 @@ export const withFavorites = function () {
+                                       backdropUrl,
+                                       identity,
+                                   });
+-                        // The grid under a sheet has it at its first image.
+-                        const turned = seen.turn(
+-                            playlistId,
+-                            contentType,
+-                            String(normalizedXtreamId),
+-                            shown
+-                        );
+                         /** What the base holds after this click; null: unread. */
+                         let saved: boolean | null = null;
+ 
+@@ -332,7 +323,6 @@ export const withFavorites = function () {
+                             throw error;
+                         } finally {
+                             over?.();
+-                            turned(saved);
+                             if (saved !== null) click.saved = saved;
+                             // The last click on a title shows what the base
+                             // holds; an earlier one would undo its star.
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
+index f1246edf..2777f3a7 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
+@@ -1,6 +1,5 @@
+ import { computed, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import { noteCollectionWrite } from '@iptvnator/portal/shared/util';
+ import {
+     FavoritesService,
+     XtreamStore,
+@@ -106,64 +105,6 @@ describe('injectXtreamGridFavorites', () => {
+         expect(getFavorites).toHaveBeenCalledTimes(2);
      });
  
--    it('loads positions into the store maps, and leaves these alone when the next read says the same (5-RETOUR-POSITIONS-PAREILLES-F3)', async () => {
--        const read = async (...rows: PlaybackPositionData[]) => {
--            getAllPlaybackPositions.mockResolvedValueOnce(rows);
--            await store.loadAllPositions('playlist-a');
--            expect(store.positionsLoadState()).toBe('ready');
--            return [
--                store.playbackPositions(),
--                store.seriesPositions(),
--            ] as const;
--        };
--        const row = position(11, 'playlist-a');
-+    it('loads positions into the store maps', async () => {
-+        getAllPlaybackPositions.mockResolvedValue([position(11, 'playlist-a')]);
-         const store = createStore();
- 
--        const [films, series] = await read({ ...row });
--        expect(films.get('episode_11')).toEqual(row);
--        expect(store.hasSeriesProgress(7)).toBe(true);
+-    // 5-ETOILES-RETOUR-VIDES-F3: the page is built again at each visit, and
+-    // no card had its star until the base had answered.
+-    it('has the stars of the last visit at once, and the same ones wake no card', async () => {
+-        create();
+-        await settle();
+-        contentState.set('loading');
+-        const grid = create();
+-        const shown = grid.ids();
+-        expect([...(shown ?? [])]).toEqual(['11', '12']);
+-        expect(getFavorites).toHaveBeenCalledTimes(1);
 -
--        // A sheet left without playing: nothing on the page has to move.
--        const again = await read({ ...row });
--        expect(again[0]).toBe(films);
--        expect(again[1]).toBe(series);
-+        await store.loadAllPositions('playlist-a');
- 
--        // Played further, then one more title, then all of it forgotten.
--        const further = { ...row, positionSeconds: 60 };
--        await read({ ...further });
--        expect(store.playbackPositions().get('episode_11')).toEqual(further);
--        await read({ ...further }, position(12, 'playlist-a'));
--        expect(store.seriesPositions().get(7)).toHaveLength(2);
--        await read();
--        expect(store.playbackPositions().size).toBe(0);
--        expect(store.hasSeriesProgress(7)).toBe(false);
-+        expect(store.playbackPositions().get('episode_11')).toBeDefined();
-+        expect(store.hasSeriesProgress(7)).toBe(true);
+-        // Read again behind them (the first grid is still there too).
+-        contentState.set('ready');
+-        await settle();
+-        expect(getFavorites.mock.calls.length).toBeGreaterThan(1);
+-        expect(grid.ids()).toBe(shown);
+-
+-        // Another type has its own; back on this one, before any reading.
+-        type.set('series');
+-        await settle();
+-        expect([...(grid.ids() ?? [])]).toEqual(['11']);
+-        getFavorites.mockClear();
+-        type.set('movie');
+-        TestBed.flushEffects();
+-        expect([...(grid.ids() ?? [])]).toEqual(['11', '12']);
+-        expect(getFavorites).not.toHaveBeenCalled();
+-    });
+-
+-    it.each([
+-        ['written since', () => noteCollectionWrite('favorites')],
+-        [
+-            'told by another page',
+-            () =>
+-                window.dispatchEvent(new Event('iptvnator-favorites-changed')),
+-        ],
+-        [
+-            'written while they were read',
+-            async () => {
+-                getFavorites.mockImplementation(() => {
+-                    noteCollectionWrite('favorites');
+-                    return of(favorites);
+-                });
+-                create();
+-                await settle();
+-                getFavorites.mockImplementation(() => of(favorites));
+-            },
+-        ],
+-    ])('waits for the base after a favourite %s', async (_case, change) => {
+-        create();
+-        await settle();
+-        await change();
+-
+-        const grid = create();
+-        expect(grid.ids()).toBeNull();
+-        await settle();
+-        expect([...(grid.ids() ?? [])]).toEqual(['11', '12']);
+-    });
+-
+     it('follows a heart toggled in a channel list of the same account', async () => {
+         const grid = create();
+         await settle();
+@@ -212,8 +153,6 @@ describe('injectXtreamGridFavorites', () => {
+         expect(changed).toHaveBeenCalledTimes(1);
+         // Its own news is not read back from the database.
+         expect(getFavorites).toHaveBeenCalledTimes(1);
+-        // And the next visit has it at once.
+-        expect([...(create().ids() ?? [])]).toEqual(['11', '12', '13']);
+         window.removeEventListener('iptvnator-favorites-changed', changed);
      });
  
-     it("gives a series' rows from memory, else by one read of its playlist, else none (5-FICHES-SAISON-OUVERTE-AVANT-F4)", async () => {
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-index f2aa9a3a..a0e97ac2 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
-@@ -41,24 +41,6 @@ const initialState: PlaybackPositionsState = {
- const positionKey = (data: PlaybackPositionData) =>
-     `${data.contentType}_${data.contentXtreamId}`;
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
+index ca71e6e8..e3a86032 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
+@@ -13,8 +13,6 @@ import {
+ } from '@iptvnator/portal/shared/util';
+ import {
+     FavoritesService,
+-    type XtreamFavoriteIds,
+-    XtreamSeenFavorites,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { firstValueFrom } from 'rxjs';
+@@ -31,8 +29,11 @@ export function xtreamGridFavoriteType(
+     return null;
+ }
  
--function sameRow(a: PlaybackPositionData, b: PlaybackPositionData): boolean {
--    const fields = Object.keys({
--        ...a,
--        ...b,
--    }) as (keyof PlaybackPositionData)[];
--    return fields.every((field) => a[field] === b[field]);
--}
--
--/** Whether a read brought the very rows already held, in the same order. */
--function sameRows(
--    held: ReadonlyMap<string, PlaybackPositionData>,
--    read: ReadonlyMap<string, PlaybackPositionData>
--): boolean {
--    if (held.size !== read.size) return false;
--    const rows = [...held.values()];
--    return [...read.values()].every((row, i) => sameRow(rows[i], row));
--}
--
- export function withPlaybackPositions() {
-     return signalStoreFeature(
-         withState(initialState),
-@@ -159,12 +141,7 @@ export function withPlaybackPositions() {
-                         );
-                         for (const [key, row] of writes)
-                             positions.set(key, row);
--                        // Films and Series read them again each time a sheet
--                        // is left: the same rows wake neither the cards nor
--                        // « Non vus », which goes through every film of the
--                        // account (5-RETOUR-POSITIONS-PAREILLES-F3).
--                        if (!sameRows(store.playbackPositions(), positions))
--                            publish(positions);
-+                        publish(positions);
-                         patchState(store, { positionsLoadState: 'ready' });
-                     } catch (error) {
-                         if (
+-const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+-    a.size === b.size && [...a].every((id) => b.has(id));
++interface FavoriteIdsRead {
++    readonly playlistId: string;
++    readonly type: XtreamGridFavoriteType;
++    readonly ids: ReadonlySet<string>;
++}
+ 
+ /**
+  * The old Aurora's star on each card (C68 A, Hugo, 18 Nov 2026 at 14:00:
+@@ -46,8 +47,7 @@ const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  * (`iptvnator-favorites-changed`, as the dashboard's own toggle does).
+  *
+  * Read once the section's content is loaded, a turn after the first page
+- * (R1, R6). Until then the stars are those of the last visit
+- * (`XtreamSeenFavorites`), and none is drawn on the first one.
++ * (R1, R6): until then no star is drawn — a favourite's lights up then.
+  */
+ export function injectXtreamGridFavorites(
+     type: () => XtreamGridFavoriteType | null
+@@ -56,10 +56,7 @@ export function injectXtreamGridFavorites(
+     const store = inject(XtreamStore);
+     const marks = inject(XtreamFavoriteMarksService);
+     const destroyRef = inject(DestroyRef);
+-    const seen = inject(XtreamSeenFavorites);
+-    const read = signal<XtreamFavoriteIds | null>(
+-        untracked(() => seen.of(store.currentPlaylist()?.id, type()))
+-    );
++    const read = signal<FavoriteIdsRead | null>(null);
+     const revision = signal(0);
+     const clicked = new ClickedStars();
+     const starPrefix = (playlistId: string, kind: XtreamGridFavoriteType) =>
+@@ -115,17 +112,11 @@ export function injectXtreamGridFavorites(
+         const playlistId = accountId();
+         const kind = type();
+         revision();
+-        if (!playlistId || !kind) return;
+-        const shown = untracked(read);
+-        if (shown?.playlistId !== playlistId || shown.type !== kind) {
+-            // Films to Series: the store says which once the page is there.
+-            const kept = seen.of(playlistId, kind);
+-            if (kept) read.set(kept);
++        if (!playlistId || !kind || !store.selectedTypeContentReady()) {
++            return;
+         }
+-        if (!store.selectedTypeContentReady()) return;
+         let current = true;
+-        const later = setTimeout(() => {
+-            const stamp = seen.stamp();
++        const later = setTimeout(() =>
+             firstValueFrom(service.getFavorites(playlistId, false)).then(
+                 (items) => {
+                     if (!current) return;
+@@ -133,21 +124,12 @@ export function injectXtreamGridFavorites(
+                     for (const item of items)
+                         if (item.type === kind && item.xtream_id != null)
+                             ids.add(String(item.xtream_id));
+-                    const had = untracked(read);
+-                    // The same ones wake no card.
+-                    const now =
+-                        had?.playlistId === playlistId &&
+-                        had.type === kind &&
+-                        sameIds(had.ids, ids)
+-                            ? had
+-                            : { playlistId, type: kind, ids };
+-                    read.set(now);
+-                    seen.keep(now, stamp);
++                    read.set({ playlistId, type: kind, ids });
+                 },
+                 // Unread, the grid keeps what it had (or no star at all).
+                 () => undefined
+-            );
+-        });
++            )
++        );
+         onCleanup(() => {
+             current = false;
+             clearTimeout(later);
+@@ -213,8 +195,6 @@ export function injectXtreamGridFavorites(
+                         } finally {
+                             telling = false;
+                         }
+-                        const now = untracked(read);
+-                        if (now) seen.keep(now);
+                     },
+                     () => undefined
+                 )
