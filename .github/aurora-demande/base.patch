@@ -1,364 +1,237 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts b/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
-index 93ba5f14..19b7b537 100644
---- a/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
-@@ -4,6 +4,7 @@ import {
-     closeElectronApp,
-     expect,
-     goToDashboard,
-+    launchElectronApp,
-     openSettings,
-     openSettingsSection,
-     openWorkspaceSection,
-@@ -13,16 +14,8 @@ import {
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
--import {
--    delayIpcChannel,
--    launchElectronWithChannelHolds,
--} from './ipc-channel-hold';
--import { watchPaintedText } from './painted-text.helpers';
- import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
+diff --git a/libs/portal/downloads/feature/src/lib/download-free-space.ts b/libs/portal/downloads/feature/src/lib/download-free-space.ts
+index ea9bfc58..88d94741 100644
+--- a/libs/portal/downloads/feature/src/lib/download-free-space.ts
++++ b/libs/portal/downloads/feature/src/lib/download-free-space.ts
+@@ -1,31 +1,20 @@
+-import { inject, Injectable, type Signal } from '@angular/core';
++import { inject, type Signal } from '@angular/core';
+ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+ import { DownloadsService } from '@iptvnator/services';
+-import { asyncScheduler, map, merge, switchMap, tap, throttleTime } from 'rxjs';
++import { asyncScheduler, merge, switchMap, throttleTime } from 'rxjs';
  
--/** What the page asks the database. */
--const TITLES_QUESTION = 'DB_GET_CONTENT_BY_XTREAM_IDS';
+ /** A running download refreshes the list twice a second. */
+ export const FREE_SPACE_EVERY_MS = 5_000;
+ /** Under it, room for one or two films is left: the figure warns. */
+ export const LOW_SPACE_BYTES = 10 * 1024 ** 3;
+ 
+-/** What the disk of a folder had free when it was last read. */
+-@Injectable({ providedIn: 'root' })
+-class LastFreeSpace {
+-    read: { folder: string; bytes: number | null } | null = null;
+-}
 -
- /** Settings → General → « Français seul », saved. */
- async function setFrenchContentOnly(page: Page, on: boolean): Promise<void> {
-     await openSettings(page);
-@@ -69,9 +62,7 @@ test.describe('Aurora « Nouveautés »: the last update’s new titles', () =>
-     }) => {
-         test.setTimeout(240_000);
-         await resetMockServers(request, ['xtream']);
--        const app = await launchElectronWithChannelHolds(dataDir, [
--            TITLES_QUESTION,
--        ]);
-+        const app = await launchElectronApp(dataDir);
-         const page = app.mainWindow;
-         try {
-             await addXtreamPortal(page, {
-@@ -165,24 +156,9 @@ test.describe('Aurora « Nouveautés »: the last update’s new titles', () =>
-                     `/xtreams/${films.playlistId}/vod/[^/]+/(${movieIds.join('|')})$`
-                 )
-             );
--            // Its titles are in the first picture: it came empty, and waited
--            // for the database (5-NOUVEAUTES-REVENUE-DES-LA-1RE-IMAGE-F4). Two
--            // seconds away here: a test's small one answers before the first
--            // picture is painted.
--            await delayIpcChannel(app, TITLES_QUESTION, 2_000);
--            const counted = await watchPaintedText(page, {
--                items: '[data-test-id="new-titles-page"]',
--                named: 'New titles',
--                text: '[data-test-id="new-titles-chip-all"] b',
--            });
-             await page.goBack();
-             await expect(page).toHaveURL(/\/workspace\/new-titles$/);
-             await expect(grids).toHaveCount(2);
--            await page.screenshot({
--                path: test.info().outputPath('nouveautes-revenue.png'),
--            });
--            await expect.poll(counted).toEqual(['3']);
--            await delayIpcChannel(app, TITLES_QUESTION, 0);
- 
-             // One « Retour », the header's (both showed in the exe at 21:48),
-             // back to where we came from.
-diff --git a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
-index d047681d..8b62325d 100644
---- a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
-@@ -7,7 +7,7 @@ import {
- } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
- import { NavigationStart, Router } from '@angular/router';
--import { MockStore, provideMockStore } from '@ngrx/store/testing';
-+import { provideMockStore } from '@ngrx/store/testing';
- import { provideTranslateService, TranslatePipe } from '@ngx-translate/core';
- import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
- import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
-@@ -78,11 +78,9 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-     let getContentByXtreamIds: jest.Mock;
-     /** The language rule per account (C372); null: every title. */
-     let rule: jest.Mock;
--    let follows: string;
- 
-     beforeEach(() => {
-         rule = jest.fn().mockResolvedValue(null);
--        follows = 'off';
-         routerEvents = new Subject();
-         trigger = 'imperative';
-     });
-@@ -145,10 +143,7 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-                     useValue: { back, register },
-                 },
-                 // « Français seul » off unless a test says otherwise (C372).
--                {
--                    provide: XtreamNewTitlesLanguage,
--                    useValue: { rule, follows: () => follows },
--                },
-+                { provide: XtreamNewTitlesLanguage, useValue: { rule } },
-             ],
-         });
-         TestBed.overrideComponent(XtreamNewTitlesPageComponent, {
-@@ -577,14 +572,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-             trigger = back ? 'popstate' : 'imperative';
-             return helped(await visit());
-         }
--        /** The same titles, of another update. */
--        function updatedAt(at: number): void {
--            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
--            localStorage.setItem(
--                XTREAM_NEW_TITLES_LIST_KEY,
--                JSON.stringify({ ...JSON.parse(list), at })
--            );
+ /**
+  * Idea 132: what is free on the disk of the download folder, read again when
+  * the folder or the list changes (the page also re-reads its list when the
+  * window comes back). `null` when nobody can tell: the page then says nothing.
+- *
+- * The page opened again says at once what it read last of the same folder, and
+- * reads the disk all the same: the figure came after the page at each visit
+- * (5-TELECHARGEMENTS-PLACE-LIBRE-DES-LA-1RE-IMAGE-F4).
+  */
+ export function injectFreeBytes(): Signal<number | null> {
+     const { downloadFolder, downloads } = inject(DownloadsService);
+-    const last = inject(LastFreeSpace);
+     return toSignal(
+         merge(
+             toObservable(downloadFolder),
+@@ -35,18 +24,8 @@ export function injectFreeBytes(): Signal<number | null> {
+                     trailing: true,
+                 })
+             )
+-        ).pipe(
+-            switchMap(async () => ({
+-                folder: downloadFolder(),
+-                bytes: await readFreeBytes(),
+-            })),
+-            tap((read) => (last.read = read)),
+-            map(({ bytes }) => bytes)
+-        ),
+-        {
+-            initialValue:
+-                last.read?.folder === downloadFolder() ? last.read.bytes : null,
 -        }
-         const scrollTop = (page: Page): number =>
-             page.fixture.nativeElement.scrollTop;
-         const chosen = (page: Page) =>
-@@ -663,7 +650,11 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-             expect([scrollTop(again), chosen(again)]).toEqual([0, ['all']]);
++        ).pipe(switchMap(readFreeBytes)),
++        { initialValue: null }
+     );
+ }
  
-             again.press('movies');
--            updatedAt(5);
-+            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
-+            localStorage.setItem(
-+                XTREAM_NEW_TITLES_LIST_KEY,
-+                JSON.stringify({ ...JSON.parse(list), at: 5 })
-+            );
-             const newer = await leave(again, down);
-             expect([scrollTop(newer), chosen(newer)]).toEqual([0, ['all']]);
- 
-@@ -673,69 +664,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-             expect([scrollTop(tv), chosen(tv)]).toEqual([0, ['all']]);
-         });
- 
--        // The lock of 5-NOUVEAUTES-REVENUE-DES-LA-1RE-IMAGE-F4: a Back came
--        // to an empty page, which waited for the database.
--        it('a Back draws the titles it had, before the database, which has the last word', async () => {
--            const down = 160 + 2 * 300;
--            const page = await whole(60, 40);
--            page.press('series');
--            await finished(page);
--            const read = getContentByXtreamIds.getMockImplementation();
--            /** The database answers only once asked to. */
--            const held = () => {
--                let answer: () => void = () => undefined;
--                const gate = new Promise<void>((done) => (answer = done));
--                getContentByXtreamIds.mockImplementation(
--                    async (...asked: unknown[]) => {
--                        await gate;
--                        return read?.(...asked);
--                    }
--                );
--                return async (page: Page) => {
--                    answer();
--                    await new Promise((done) => setTimeout(done, 0));
--                    page.fixture.detectChanges();
--                };
--            };
--
--            let answers = held();
--            const back = await leave(page, down);
--            expect(chosen(back)).toEqual(['series']);
--            expect(back.built()).toEqual([['series', 8 + 4 * 4]]);
--            expect(scrollTop(back)).toBe(down);
--            // The same titles: nothing is drawn again.
--            const drawn = back.grids()[0].items();
--            await answers(back);
--            expect(back.grids()[0].items()).toBe(drawn);
--
--            // The series gone since: their chip goes, the films are shown.
--            answers = held();
--            rule.mockResolvedValue((type: string) => type === 'movie');
--            const gone = await leave(back, 0);
--            expect(chosen(gone)).toEqual(['series']);
--            await answers(gone);
--            expect(chosen(gone)).toEqual([]);
--            expect(gone.built().map(([type]) => type)).toEqual(['vod']);
--
--            // « Français seul » or a category changed, another update, then its
--            // account deleted: nothing it had is shown.
--            let last = gone;
--            const store = TestBed.inject(MockStore);
--            for (const change of [
--                () => (follows = 'on'),
--                () => updatedAt(5),
--                () => store.overrideSelector(selectAllPlaylistsMeta, []),
--            ]) {
--                change();
--                store.refreshState();
--                answers = held();
--                last = await leave(last, 0);
--                expect(last.grids()).toEqual([]);
--                await answers(last);
--                expect(last.built().map(([type]) => type)).toEqual(['vod']);
--            }
--        });
--
-         it('a second Back pressed while the titles load leaves the place as it was', async () => {
-             const down = 160 + 5 * 300;
-             const page = await whole(60, 40);
-@@ -743,8 +671,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
-             routerEvents.next(new NavigationStart(2, '/sheet'));
-             page.fixture.destroy();
-             trigger = 'popstate';
--            // Nothing of it is kept: « Français seul » changed.
--            follows = 'on';
-             const loading = TestBed.createComponent(
-                 XtreamNewTitlesPageComponent
-             );
-diff --git a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
-index 6e63f916..f97c4721 100644
---- a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
-@@ -38,7 +38,6 @@ import {
- } from '@iptvnator/shared/interfaces';
- import { XTREAM_CATALOG_SORT_STATE } from '../xtream-catalog-facade.service';
- import { newTitlesFirstCards } from './new-titles-first-cards';
--import { NewTitlesKept } from './new-titles-kept';
- import { createNewTitlesReturn, type NewTitlesKind } from './new-titles-place';
- import {
-     loadXtreamNewTitles,
-@@ -167,46 +166,20 @@ export class XtreamNewTitlesPageComponent {
-             run: () => this.backNavigation.back(() => '/workspace/dashboard'),
-         });
-         const language = inject(XtreamNewTitlesLanguage);
--        const kept = inject(NewTitlesKept);
--        // The list still names an account deleted since.
--        const there = new Set(this.playlists().map(({ _id }) => _id));
--        const accounts = this.list?.accounts.filter(({ playlistId }) =>
--            there.has(playlistId)
--        ).length;
--        const list = `${this.list?.at}|${language.follows()}|${accounts}`;
--        const last = kept.last(list);
--        if (last) this.show(last);
-         void loadXtreamNewTitles(this.db, this.list, (playlistId, titles) =>
-             language.rule(playlistId, titles)
-         ).then(
--            (answer) => {
--                const shown = kept.keep(list, answer);
--                if (!last) this.show(shown);
--                else {
--                    this.shown.set(shown);
--                    // One kind left: no chip to leave the other one's.
--                    if (!this.both()) this.kind.set('all');
--                }
-+            (shown) => {
-+                this.shown.set(shown);
-+                const { place } = this.left;
-+                if (place && this.both()) this.kind.set(place.kind);
-+                this.left.giveBack();
-             },
--            () => {
--                if (!last)
--                    this.shown.set({
--                        movies: [],
--                        series: [],
--                        categoryNames: null,
--                    });
--            }
-+            () =>
-+                this.shown.set({ movies: [], series: [], categoryNames: null })
+diff --git a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
+index 0961b84c..2dc65227 100644
+--- a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
+@@ -445,7 +445,7 @@ describe('DownloadsComponent', () => {
          );
-     }
- 
--    /** The page's first titles; back from a sheet, at the place it was left. */
--    private show(titles: XtreamNewTitlesShown): void {
--        this.shown.set(titles);
--        const { place } = this.left;
--        if (place && this.both()) this.kind.set(place.kind);
--        this.left.giveBack();
--    }
--
-     protected open(item: GridListItem): void {
-         const card = item as XtreamNewTitleCard;
-         const navigation = buildXtreamNavigationTarget({
-diff --git a/libs/services/src/lib/database-electron.service.ts b/libs/services/src/lib/database-electron.service.ts
-index f8d3501b..ef460bf2 100644
---- a/libs/services/src/lib/database-electron.service.ts
-+++ b/libs/services/src/lib/database-electron.service.ts
-@@ -486,9 +486,6 @@ export class DatabaseService {
-         return await window.electron.dbGetAllCategories(playlistId, type);
-     }
- 
--    /** Raised once categories were hidden or shown: what was read before is old. */
--    visibilityWrites = 0;
--
-     /**
-      * Update category visibility (show/hide categories)
-      */
-@@ -510,8 +507,6 @@ export class DatabaseService {
-         } catch (error) {
-             console.error('Error updating category visibility:', error);
-             return false;
--        } finally {
--            this.visibilityWrites += 1;
-         }
-     }
- 
-diff --git a/libs/services/src/lib/database-electron.visibility.spec.ts b/libs/services/src/lib/database-electron.visibility.spec.ts
-index e0e7ef0d..f66a0a64 100644
---- a/libs/services/src/lib/database-electron.visibility.spec.ts
-+++ b/libs/services/src/lib/database-electron.visibility.spec.ts
-@@ -44,6 +44,5 @@ it.each([
-         expect(write.mock.calls).toEqual([
-             explicit ? [[22], false, true] : [[22], false, undefined],
-         ]);
--        expect(service.visibilityWrites).toBe(1);
-     }
- );
-diff --git a/libs/services/src/lib/xtream-new-titles-language.spec.ts b/libs/services/src/lib/xtream-new-titles-language.spec.ts
-index d54c2dd2..1740bd8f 100644
---- a/libs/services/src/lib/xtream-new-titles-language.spec.ts
-+++ b/libs/services/src/lib/xtream-new-titles-language.spec.ts
-@@ -301,16 +301,6 @@ describe('XtreamNewTitlesLanguage (C372)', () => {
-         expect(db.getXtreamCategories).not.toHaveBeenCalled();
      });
  
--    it('says another thing once « Français seul » or a category changed', () => {
--        const service = language();
--        const said = [service.follows()];
--        frenchOnly.set(false);
--        said.push(service.follows());
--        Object.assign(db, { visibilityWrites: 1 });
--        said.push(service.follows());
--        expect(new Set(said).size).toBe(3);
--    });
--
-     it('an update without the titles ids counts as before, nothing read', async () => {
-         const service = language();
-         const old = outcome([]);
-diff --git a/libs/services/src/lib/xtream-new-titles-language.ts b/libs/services/src/lib/xtream-new-titles-language.ts
-index 57c848fc..fe42815a 100644
---- a/libs/services/src/lib/xtream-new-titles-language.ts
-+++ b/libs/services/src/lib/xtream-new-titles-language.ts
-@@ -220,11 +220,6 @@ export class XtreamNewTitlesLanguage {
-     private readonly db = inject(DatabaseService);
-     private readonly settings = inject(SettingsStore);
+-    it('says beside the folder what its disk has free, at once when opened again, and warns under 10 GB (idea 132)', async () => {
++    it('says beside the folder what its disk has free, and warns under 10 GB (idea 132)', async () => {
+         const free = () => {
+             const shown = byTestId('downloads-free-space');
+             const low = shown?.classList.contains('is-low') ? ' LOW' : '';
+@@ -455,43 +455,21 @@ describe('DownloadsComponent', () => {
+         const seen = [free()];
+         const bridge = window as unknown as { electron?: unknown };
+         const before = bridge.electron;
+-        const GB = 1024 ** 3;
+-        const disks: Record<string, number | null> = {
+-            '/films': 349.6 * GB,
+-            '/usb': 10 * GB - 1,
+-            '/unplugged': null,
+-        };
++        const answers = [349.6 * 1024 ** 3, 10 * 1024 ** 3 - 1, null];
+         bridge.electron = {
+-            downloadsDiskSpace: async () => ({
+-                freeBytes: disks[downloadsService.downloadFolder()],
+-            }),
++            downloadsDiskSpace: async () => ({ freeBytes: answers.shift() }),
+         };
+-        // The page opened again: what its first picture says, before the disk
+-        // (5-TELECHARGEMENTS-PLACE-LIBRE-DES-LA-1RE-IMAGE-F4: nothing).
+-        const again: unknown[] = [];
+-        const reopen = (folder: string) => {
+-            fixture.destroy();
+-            downloadsService.downloadFolder.set(folder);
+-            fixture = TestBed.createComponent(DownloadsComponent);
+-            fixture.detectChanges();
+-            again.push(free());
+-        };
+-        for (const folder of Object.keys(disks)) {
++        for (const folder of ['/films', '/usb', '/unplugged']) {
+             downloadsService.downloadFolder.set(folder);
+             fixture.detectChanges();
+             await new Promise((resolve) => setTimeout(resolve));
+             fixture.detectChanges();
+             seen.push(free());
+-            // Never the figure of the folder last read.
+-            reopen('/elsewhere');
+-            reopen(folder);
+         }
+         bridge.electron = before;
+         const text = (words: RegExp) => expect.stringMatching(words);
+         const films = text(/^349\.6\s\S+ free$/);
+-        const low = text(/ free LOW$/);
+-        expect(seen).toEqual([null, films, low, null]);
+-        expect(again).toEqual([null, films, null, low, null, null]);
++        expect(seen).toEqual([null, films, text(/ free LOW$/), null]);
+     });
  
--    /** What the rule follows now: another answer, and it may leave out other titles. */
--    follows(): string {
--        return `${this.frenchOnly()}|${this.db.visibilityWrites}`;
--    }
--
-     /** Null when every new title shows: « Français seul » off, nothing hidden. */
-     async rule(
-         playlistId: string,
-@@ -233,7 +228,7 @@ export class XtreamNewTitlesLanguage {
-         return xtreamNewTitlesLanguageRule(
-             this.db,
-             playlistId,
--            this.frenchOnly(),
-+            this.settings.showFrenchContentOnly?.() !== false,
-             among
+     it('keeps the folder tail visible while exposing the complete path, and changes it within the click', () => {
+@@ -879,6 +857,12 @@ describe('DownloadsComponent', () => {
+         expect(page.rescanState()).toBe('idle');
+     });
+ 
++    it('keeps inline filters synchronized with the shell context', () => {
++        component.setFilter('in-progress');
++
++        expect(collectionContext.selectedCategoryId()).toBe('in-progress');
++    });
++
+     it('restores the selected filter from the manager query parameters', () => {
+         queryParams.next(
+             convertToParamMap({ q: 'northwind', filter: 'series' })
+@@ -889,9 +873,8 @@ describe('DownloadsComponent', () => {
+         expect(component.model().active).toEqual([]);
+     });
+ 
+-    it('tells the shell a filter chosen in the page, and stores it in the current history entry for focused-detail Back', () => {
++    it('stores filter changes in the current history entry for focused-detail Back', () => {
+         component.setFilter('movie');
+-        expect(collectionContext.selectedCategoryId()).toBe('movie');
+         TestBed.flushEffects();
+ 
+         expect(router.navigate).toHaveBeenCalledWith([], {
+@@ -920,15 +903,23 @@ describe('DownloadsComponent', () => {
+         expect(component.model().active).toEqual([]);
+     });
+ 
+-    const PARTIAL = [
+-        'Remove partial download?',
+-        'Retained partial download data will be deleted',
+-    ] as const;
+     it.each([
+         ['completed', 'Remove from the list?', 'only its row leaves the list'],
+-        ['paused', ...PARTIAL],
+-        ['failed', ...PARTIAL],
+-        ['canceled', ...PARTIAL],
++        [
++            'paused',
++            'Remove partial download?',
++            'Retained partial download data will be deleted',
++        ],
++        [
++            'failed',
++            'Remove partial download?',
++            'Retained partial download data will be deleted',
++        ],
++        [
++            'canceled',
++            'Remove partial download?',
++            'Retained partial download data will be deleted',
++        ],
+     ] as const)(
+         'uses truthful %s removal confirmation copy',
+         async (status, title, message) => {
+@@ -1020,7 +1011,7 @@ describe('DownloadsComponent', () => {
+         }
+     );
+ 
+-    it('describes both finalized and retained-partial outcomes when clearing, of one source on its route', async () => {
++    it('describes both finalized and retained-partial outcomes when clearing', async () => {
+         component.clearFinished();
+ 
+         expect(dialogConfigs[0]).toEqual(
+@@ -1033,30 +1024,45 @@ describe('DownloadsComponent', () => {
+ 
+         await dialogConfigs[0].onConfirm();
+         expect(downloadsService.clearCompleted).toHaveBeenCalledWith(undefined);
++    });
+ 
++    it('passes playlist scope when clearing a scoped route', async () => {
+         routeParams.next(convertToParamMap({ id: 'playlist-a' }));
+         fixture.detectChanges();
++
+         component.clearFinished();
+-        await dialogConfigs[1].onConfirm();
+-        expect(downloadsService.clearCompleted).toHaveBeenLastCalledWith(
++        await dialogConfigs[0].onConfirm();
++
++        expect(downloadsService.clearCompleted).toHaveBeenCalledWith(
+             'playlist-a'
          );
-     }
-@@ -271,8 +266,4 @@ export class XtreamNewTitlesLanguage {
-         ]);
-         return { movies, series };
-     }
+     });
+ 
+-    it('holds an item pending until the authoritative operation settles, never dispatched twice', async () => {
++    it('holds an item pending until the authoritative operation settles', async () => {
+         const operation = deferred<{ success: boolean }>();
+-        downloadsService.pauseDownload.mockReturnValue(operation.promise);
++        downloadsService.pauseDownload.mockReturnValueOnce(operation.promise);
+         const item = download(8, { status: 'downloading' });
+ 
+-        const first = component.runAction({ type: 'pause', item });
++        const action = component.runAction({ type: 'pause', item });
++
+         expect(component.pendingIds().has(8)).toBe(true);
++        operation.resolve({ success: true });
++        await expect(action).resolves.toBe('success');
++        expect(component.pendingIds().has(8)).toBe(false);
++    });
++
++    it('does not dispatch the same pending item twice', async () => {
++        const operation = deferred<{ success: boolean }>();
++        downloadsService.pauseDownload.mockReturnValue(operation.promise);
++        const item = download(9, { status: 'downloading' });
++
++        const first = component.runAction({ type: 'pause', item });
+         const second = component.runAction({ type: 'pause', item });
++
+         expect(downloadsService.pauseDownload).toHaveBeenCalledTimes(1);
+         await expect(second).resolves.toBe('ignored');
 -
--    private frenchOnly(): boolean {
--        return this.settings.showFrenchContentOnly?.() !== false;
--    }
- }
+         operation.resolve({ success: true });
+         await expect(first).resolves.toBe('success');
+-        expect(component.pendingIds().has(8)).toBe(false);
+     });
+ 
+     it('reports operation failures through the existing snackbar path', async () => {
