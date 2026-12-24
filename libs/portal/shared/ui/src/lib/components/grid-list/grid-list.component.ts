@@ -32,7 +32,7 @@ import {
     isXtreamCatchupAvailable,
 } from '@iptvnator/portal/shared/util';
 import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
-import { CHANNEL_LOGO } from '@iptvnator/pipes';
+import { LogoLoadedDirective } from '@iptvnator/pipes';
 import {
     keepPictures,
     PosterFlight,
@@ -162,7 +162,7 @@ function normalizeArtworkUrl(value: string | undefined): string | undefined {
         NgTemplateOutlet,
         TranslatePipe,
         PlaylistErrorViewComponent,
-        CHANNEL_LOGO,
+        LogoLoadedDirective,
         PosterDrawnDirective,
         MatButtonModule,
         MatCardModule,

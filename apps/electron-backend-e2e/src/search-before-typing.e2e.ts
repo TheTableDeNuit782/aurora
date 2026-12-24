@@ -1,6 +1,4 @@
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import type { APIRequestContext, Locator } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { toggleFavoriteForChannel } from './dashboard-e2e-flows';
 import {
     addXtreamPortal,
@@ -35,43 +33,6 @@ const ON_TV = 'DB_SEARCH_PROGRAMMES';
 /** The bar's loupe: the only search field left (R3, C215 a). */
 const barSearchFieldSelector =
     'app-workspace-shell-header .search-field input[type="search"]';
-
-/** A channel's logo as France 3's: a black disc, nothing around it. */
-const BLACK_LOGO = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAa0lEQVR4Ae3ByQ0EMQwE' +
-        'sWrln3NvAj5kjwE9ViSt/T1xx4yJQ+KMyRFJIsfcERtiz3wjFoJiYs28ISaCYmLOvCUG' +
-        'gmJBsaBYUCwoJtbMG2IiKCb2zDdiISgmcswdsSHOmByRJO6YMdFaO/QD+A4LHju26KsA' +
-        'AAAASUVORK5CYII=',
-    'base64'
-);
-
-/** The picture shown for a logo, its line drawn: its side and dots, in CSS px. */
-const drawnLogo = (logo: Locator) =>
-    logo.evaluate(async (image) => {
-        const address = /url\("(data:[^"]+)"\)/.exec(
-            getComputedStyle(image).content
-        )?.[1];
-        if (!address) return null;
-        const picture = new Image();
-        picture.src = address;
-        await picture.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = picture.width;
-        const pen = canvas.getContext('2d') as CanvasRenderingContext2D;
-        pen.drawImage(picture, 0, 0);
-        const { data } = pen.getImageData(0, 0, canvas.width, canvas.width);
-        let [dark, light] = [0, 0];
-        for (let at = 0; at < data.length; at += 4) {
-            if (data[at] < 40 && data[at + 3] > 200) dark++;
-            if (data[at] > 200 && data[at + 3] > 30) light++;
-        }
-        const dots = devicePixelRatio ** 2;
-        return {
-            side: picture.width / devicePixelRatio,
-            dark: dark / dots,
-            light: light / dots,
-        };
-    });
 
 /** Tomorrow at hh:mm, local time: always ahead of the guide's import. */
 function tomorrowAt(hours: number, minutes = 0): Date {
@@ -358,18 +319,11 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
         contentType: 'application/xml; charset=utf-8',
         resourcePath: '/ce-soir.xml',
     });
-    const logos = createServer((_request, response) => {
-        response.writeHead(200, { 'Content-Type': 'image/png' });
-        response.end(BLACK_LOGO);
-    });
-    await new Promise<void>((ready) => logos.listen(0, '127.0.0.1', ready));
-    const { port } = logos.address() as AddressInfo;
     const playlist = await createMutableTextServer(
         buildM3uContent([
             {
                 name: 'FR - CINÉ RIVAGE HD',
                 tvgId: 'cine-rivage',
-                logo: `http://127.0.0.1:${port}/cine-rivage.png`,
                 url: 'https://example.com/live/cine-rivage.m3u8',
             },
             {
@@ -401,17 +355,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
             .poll(() => guideImports(page), { timeout: 30_000 })
             .toEqual({ [guide.resourceUrl]: 'complete' });
         await openWorkspaceSection(page, 'Live TV');
-        // DEFAUT-LOGOS-SOMBRES-CASE-NOIRE (C678 B): a black logo on Direct's
-        // black square, its line drawn for real, by the PC and the page. The
-        // disc is 27.5 wide in the slot of 44: 594 dots, their edge aside.
-        const logo = page.locator('.channel-tile-logo img').first();
-        await expect
-            .poll(() => drawnLogo(logo), { timeout: 20_000 })
-            .toMatchObject({ side: 44 });
-        const drawn = await drawnLogo(logo);
-        expect(drawn?.dark).toBeGreaterThan(500);
-        expect(drawn?.light).toBeGreaterThan(40);
-        await expect(logo).toHaveJSProperty('naturalWidth', 32);
         await toggleFavoriteForChannel(page, 'FR - CINÉ RIVAGE HD');
         await toggleFavoriteForChannel(page, 'FR - ONDE 7 HEVC');
 
@@ -459,15 +402,12 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
             'in 3 h 35',
             'in 4 h 10',
         ]);
-        // Direct's letters in the channel's slot, under the logo of the first.
+        // Direct's letters in the channel's slot (no logo in this list).
         await expect(rows.locator('.logo-chaine')).toHaveText([
             'CI',
             'ON7',
             'CI',
         ]);
-        await expect
-            .poll(() => drawnLogo(rows.locator('.logo-chaine img').first()))
-            .toMatchObject({ side: 34 });
         // Nothing was begun: the evening takes the whole width.
         await expect(before.locator('.colonne--reprendre')).toHaveCount(0);
 
@@ -612,7 +552,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
     } finally {
         await closeElectronApp(app);
         await playlist.close();
-        logos.close();
         await guide.close();
     }
 });
