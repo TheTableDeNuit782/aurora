@@ -1,5 +1,7 @@
 import {
+    beginCatalogChangeApart,
     catalogRevision,
+    endCatalogChangeApart,
     noteCatalogChange,
     trackCatalogRevision,
 } from './catalog-revision';
@@ -85,6 +87,29 @@ describe('the saved catalogs’ revision', () => {
             })
         ).rejects.toThrow('cancelled');
         expect(await settled()).not.toBe(before);
+    });
+
+    // 5-ACTUALISER-CATALOGUE-A-PART-F3.
+    it('has none while another worker writes a catalog, then a new one', async () => {
+        const before = await settled();
+        beginCatalogChangeApart('films');
+        beginCatalogChangeApart('series');
+        expect(catalogRevision()).toBeNull();
+        // The requests around an update say nothing by themselves.
+        await trackCatalogRevision(
+            'DB_END_CATALOG_SYNC_APART',
+            async () => undefined
+        );
+        endCatalogChangeApart('films');
+        expect(catalogRevision()).toBeNull();
+        endCatalogChangeApart('series');
+        const after = await settled();
+        expect(after).not.toBe(before);
+
+        // Begun before this worker was started again: the lists read
+        // meanwhile had a number, its end takes it from them.
+        endCatalogChangeApart('begun in the worker before');
+        expect(await settled()).not.toBe(after);
     });
 
     it('changes with the French filter or a swapped base', async () => {
