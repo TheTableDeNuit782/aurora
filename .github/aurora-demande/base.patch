@@ -1,327 +1,128 @@
-diff --git a/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts b/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
-index 5f24dfef..f4fa6f9f 100644
---- a/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
-+++ b/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
-@@ -12,20 +12,9 @@ const AFTER_TABLE_PADDING = 209;
- /** Its first group of pictures: its size and time, then 11 of them. */
- const FIRST_GROUP_AT = 467;
- const FIRST_PICTURES_AT = 476;
--/** The ten after the first one: each says « nothing changed ». */
--const NEXT_PICTURES_AT = 518;
- const SECOND_GROUP_AT = 757;
--/** What the first 4 of these take: the last group, 2.5 s, has no more. */
--const LAST_NEXT_BYTES = 96;
--/**
-- * Its first picture is all black: nothing tells it from a picture that never
-- * came. This one, as wide and as high, is half blue and half orange (VP8), and
-- * the ten after it leave it as it is.
-- */
--const COLOURED_PICTURE = Buffer.from(
--    'EAUAnQEqQAAkAABHCIWFiIWEiAICAnXVC/gP4A8pUxHgP4A/qBuIAI3nqcBytODA2AD+++/j1zeh5fDm3+n/+qw/2nxNzZDHP3h3KJBOTvEw',
--    'base64'
--);
-+/** What the first 5 of them take: the last group, 2.5 s, has no more. */
-+const LAST_GROUP_BYTES = 138;
- const GROUPS = 6;
- const GROUP_MS = 5_500;
- /**
-@@ -52,19 +41,14 @@ export function lateIndexFilm(): {
-     const clip = readFileSync(
-         join(__dirname, '../../../web-e2e/src/fixtures/playback/episode.webm')
-     );
--    const first = Buffer.concat([
--        // The track, the time and the flags of the picture it replaces.
--        Buffer.from([0xa3, 0x80 | (4 + COLOURED_PICTURE.length)]),
--        clip.subarray(FIRST_PICTURES_AT + 2, FIRST_PICTURES_AT + 6),
--        COLOURED_PICTURE,
--    ]);
--    const next = clip.subarray(NEXT_PICTURES_AT, SECOND_GROUP_AT);
-+    const pictures = clip.subarray(FIRST_PICTURES_AT, SECOND_GROUP_AT);
-     const groups = Array.from({ length: GROUPS }, (_, group) =>
-         element(
-             '1f43b675',
-             element('e7', number(group * GROUP_MS)),
--            first,
--            group < GROUPS - 1 ? next : next.subarray(0, LAST_NEXT_BYTES)
-+            group < GROUPS - 1
-+                ? pictures
-+                : pictures.subarray(0, LAST_GROUP_BYTES)
-         )
-     );
-     const inOrder = [
-diff --git a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-index 9216bbe7..46059fa8 100644
---- a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-+++ b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-@@ -26,11 +26,6 @@ import {
- } from './portal-mock-fixtures';
+diff --git a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
+index c345cdce..56750144 100644
+--- a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
+@@ -863,16 +863,6 @@ test('@electron @aurora @tmdb with TMDB, a movie sheet shows the other films of
+                 path: test.info().outputPath('saga-row.png'),
+             });
  
- const epgPortalName = 'Xtream EPG Fixture';
--/**
-- * A row's two hours. Once its channel has played, what it really sends (idea
-- * 50, « HD ») stands before them, drawn as they are.
-- */
--const programmeHours = '.epg-time:not(.epg-seen)';
- const epgCredentials = {
-     username: 'epg',
-     password: 'epg',
-@@ -460,7 +455,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
-             await expect
-                 .poll(async () => {
-                     return (
--                        await channelRow.locator(programmeHours).allInnerTexts()
-+                        await channelRow.locator('.epg-time').allInnerTexts()
-                     ).map((value) => value.trim());
-                 })
-                 .toEqual([
-@@ -540,7 +535,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
-             const favoriteAction = channelRow.locator('.favorite-button');
-             const placeholder = noProgramRow.locator('.epg-placeholder');
-             const logo = channelRow.locator('.channel-logo-shell');
--            const timeLabels = channelRow.locator(programmeHours);
-+            const timeLabels = channelRow.locator('.epg-time');
- 
-             await setPortalChannelItemWidth(app.mainWindow, 300);
- 
-@@ -669,7 +664,7 @@ test('@epg @xtream @electron shifts the sidebar preview and the timeline "now" b
-             .toBe(expectedProgram.title);
-         await expect
-             .poll(async () =>
--                (await channelRow.locator(programmeHours).allInnerTexts()).map(
-+                (await channelRow.locator('.epg-time').allInnerTexts()).map(
-                     (value) => value.trim()
-                 )
-             )
-@@ -860,7 +855,7 @@ async function expectTimelineStartAndProgressAligned(
-     row: ReturnType<typeof channelItemByTitle>
- ) {
-     const [startTimeBox, progressBox] = await Promise.all([
--        row.locator(programmeHours).first().boundingBox(),
-+        row.locator('.epg-time').first().boundingBox(),
-         row.locator('.epg-progress-track').first().boundingBox(),
-     ]);
-     if (!startTimeBox || !progressBox) {
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-index 14213770..ad033f3d 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-@@ -39,17 +39,17 @@
-                 }
-             }
-             @if (durationLabel(); as duration) {
--                <app-meta-chip>{{
--                    duration.key | translate: duration.params
--                }}</app-meta-chip>
-+                <app-meta-chip>{{ duration }}</app-meta-chip>
-             }
-             @for (genre of genres(); track genre) {
-                 <app-meta-chip>{{ genre }}</app-meta-chip>
-             }
--            @if (ratingLabel(); as rating) {
--                <app-meta-chip variant="rating">
--                    <span aria-hidden="true">★</span> {{ rating }}
--                </app-meta-chip>
-+            @if (metadata()?.rating; as rating) {
-+                @if (positiveFinite(rating)) {
-+                    <app-meta-chip variant="rating">
-+                        <span aria-hidden="true">★</span> {{ rating }}
-+                    </app-meta-chip>
-+                }
-             }
-             @if (statusKey(); as key) {
-                 <app-meta-chip variant="status">{{
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-index 1db1c510..4a725cda 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-@@ -63,12 +63,7 @@ const TRANSLATIONS = {
-             UNIT: { B: 'B', KB: 'KB', MB: 'MB', GB: 'GB', TB: 'TB' },
-         },
-     },
--    PORTALS: {
--        DETAIL: {
--            DURATION_CHIP_HOURS_MINUTES: '{{hours}} h {{minutes}}',
--            EPISODE_NUMBER: 'Episode {{episode}}',
--        },
--    },
-+    PORTALS: { DETAIL: { EPISODE_NUMBER: 'Episode {{episode}}' } },
-     XTREAM: {
-         ACTORS: 'Cast',
-         DIRECTOR: 'Creators',
-@@ -318,7 +313,7 @@ describe('DownloadOfflineDetailComponent', () => {
-                 year: 2026,
-                 durationMinutes: 112,
-                 genres: ['Drama', 'Mystery'],
--                rating: 8.438,
-+                rating: 8.4,
-                 status: 'Released',
-                 cast: [{ name: 'Ada Actor', role: 'Mara' }],
-                 creators: [{ name: 'Cora Creator' }],
-@@ -331,9 +326,7 @@ describe('DownloadOfflineDetailComponent', () => {
-         expect(text()).toContain('A local-first mystery.');
-         expect(text()).toContain('Available offline');
-         expect(text()).toContain('2026');
--        // Written as its own sheet writes them.
--        expect(text()).toContain('1 h 52');
--        expect(text()).not.toContain('8.438');
-+        expect(text()).toContain('112 min');
-         expect(text()).toContain('Drama');
-         expect(text()).toContain('8.4');
-         // A word of TMDB's Aurora has no name for, as on the film's sheet.
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-index 7b1c1c16..457934e2 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-@@ -57,7 +57,6 @@ import {
-     offlineMovieMenu,
-     offlinePeopleAsCast,
-     offlinePositiveFinite,
--    offlineRatingLabel,
-     offlineSeasonTestId,
-     offlineStillNumber,
-     type OfflineDetailItem,
-@@ -277,9 +276,6 @@ export class DownloadOfflineDetailComponent {
-     readonly durationLabel = computed(() =>
-         offlineDurationLabel(this.metadata()?.durationMinutes)
-     );
--    readonly ratingLabel = computed(() =>
--        offlineRatingLabel(this.metadata()?.rating)
--    );
-     readonly playsInApp = playsInApp;
-     readonly seasonTestId = offlineSeasonTestId;
-     readonly episodeCoordinate = offlineEpisodeCoordinate;
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
-index a28e9635..7d530d40 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
-@@ -1,15 +1,8 @@
- import {
-     boundedOfflinePeople,
-     offlinePeopleAsCast,
--    offlineRatingLabel,
- } from './download-offline-detail.presentation';
- 
--it('writes a rating to one decimal, and none that is no score', () => {
--    expect(offlineRatingLabel(5.538)).toBe('5.5');
--    for (const none of [undefined, 0, -1, Number.POSITIVE_INFINITY])
--        expect(offlineRatingLabel(none)).toBeNull();
--});
+-            // 5-FICHE-DEPUIS-UNE-FICHE-AU-MILIEU-F4: one shell for both films,
+-            // so the next one opened where the last one had been scrolled.
+-            const shell = page.locator('app-portal-detail-shell');
+-            const scrolled = () => shell.evaluate((el) => el.scrollTop);
+-            const scrollDown = async () => {
+-                await shell.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+-                expect(await scrolled()).toBeGreaterThan(0);
+-            };
+-            await scrollDown();
 -
- describe('offline detail people presentation', () => {
-     it('hands people to the shared cast row with the role as the character', () => {
-         expect(
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
-index 46850897..d1c3a875 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
-@@ -1,7 +1,3 @@
--import {
--    durationChipLabel,
--    ratingChipLabel,
--} from '@iptvnator/portal/shared/util';
- import type { DownloadItem } from '@iptvnator/services';
- import {
-     playsInApp,
-@@ -146,16 +142,12 @@ export function offlineFileByteCount(
-     );
+             // A card opens its film, whose own saga row comes from the cache.
+             await saga
+                 .locator('.similar-card')
+@@ -886,21 +876,13 @@ test('@electron @aurora @tmdb with TMDB, a movie sheet shows the other films of
+                 .poll(() => cardTitles(saga), { timeout: 20_000 })
+                 .toEqual(['House of Tides', 'Black Harbor', 'Copper Rain']);
+             expect(collectionRequests()).toBe(1);
+-            expect(await scrolled()).toBe(0);
+ 
+             // A film in no saga: no row, and nothing left of the last one.
+-            // Back to a film already seen: its page is as tall at once, the
+-            // very case that opened in its middle.
+-            await scrollDown();
+             await page.goBack();
+             await expect(page.locator('.details__title')).toContainText(
+                 'Black Harbor',
+                 { timeout: 20_000 }
+             );
+-            await expect
+-                .poll(() => cardTitles(saga), { timeout: 20_000 })
+-                .toEqual(['House of Tides', 'White Room Six', 'Copper Rain']);
+-            expect(await scrolled()).toBe(0);
+             await similar
+                 .locator('.similar-card')
+                 .filter({ hasText: 'Signal Nine' })
+diff --git a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
+index a2e87476..fed6e85e 100644
+--- a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
++++ b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
+@@ -739,18 +739,13 @@ describe('PortalDetailShellComponent, from waiting to loaded', () => {
+     standalone: true,
+     imports: [PortalDetailShellComponent],
+     template: `
+-        <app-portal-detail-shell
+-            [title]="'Show Title'"
+-            [contentKey]="contentKey()"
+-            [pending]="pending()"
+-        >
++        <app-portal-detail-shell [title]="'Show Title'" [pending]="pending()">
+             <div detail-episodes>episodes</div>
+         </app-portal-detail-shell>
+     `,
+ })
+ class PendingHostComponent {
+     readonly pending = signal(true);
+-    readonly contentKey = signal<string | null>('series:1');
  }
  
--/** The duration as the title's own sheet writes it: « 1 h 59 ». */
--export function offlineDurationLabel(minutes: number | undefined) {
--    return durationChipLabel((minutes ?? 0) * 60);
--}
+ // C141 a: the shell stays when the detail lands, but the head under the reader
+@@ -825,36 +820,4 @@ describe('PortalDetailShellComponent, from a pending head to its detail', () =>
+         await fixture.whenStable();
+         expect(shell().scrollTop).toBe(250);
+     });
 -
--/** Its rating, to one decimal as well: « 5.5 », never « 5.538 ». */
--export function offlineRatingLabel(rating: number | undefined): string | null {
--    return rating !== undefined && offlinePositiveFinite(rating)
--        ? ratingChipLabel(rating)
--        : null;
-+export function offlineDurationLabel(
-+    duration: number | undefined
-+): string | undefined {
-+    return duration !== undefined && Number.isFinite(duration) && duration > 0
-+        ? `${duration} min`
-+        : undefined;
- }
- 
- export function offlinePositiveFinite(value: number): boolean {
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
-index 7fa7bf2d..17407ddb 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
-@@ -1,7 +1,4 @@
--import {
--    XtreamVodDetails,
--    XtreamVodStream,
--} from '@iptvnator/shared/interfaces';
-+import { XtreamVodDetails, XtreamVodStream } from '@iptvnator/shared/interfaces';
- import {
-     buildXtreamVodFallbackViewModel,
-     hasUsableXtreamVodMetadata,
-@@ -215,13 +212,13 @@ describe('vod-details-fallback.util', () => {
-                 vodId: 31,
-             })?.rating;
- 
--        it('skips stand-ins and unrated zeros to the next usable rating, one decimal', () => {
-+        it('skips stand-ins and unrated zeros to the next usable rating', () => {
-             expect(
-                 ratingOf(
-                     { rating_imdb: 'N/A', rating: 0 },
--                    { rating_imdb: '-', rating: '5.538' }
-+                    { rating_imdb: '-', rating: '7.25' }
-                 )
--            ).toBe('5.5');
-+            ).toBe('7.25');
-         });
- 
-         it('states no rating when every candidate is a stand-in', () => {
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
-index f33452ac..1fbd7f1b 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
-@@ -1,9 +1,9 @@
--import { ratingChipLabel } from '@iptvnator/portal/shared/util';
- import {
-     XtreamVodDetails,
-     XtreamVodInfo,
-     XtreamVodStream,
-     getXtreamVodInfo,
-+    readProviderRating,
- } from '@iptvnator/shared/interfaces';
- 
- type XtreamCategoryContext = {
-@@ -125,11 +125,10 @@ export function buildXtreamVodFallbackViewModel(
-         sanitizeText(info?.cover_big) ??
-         undefined;
-     const rating =
--        ratingChipLabel(detailItem?.rating_imdb) ??
--        ratingChipLabel(detailItem?.rating) ??
--        ratingChipLabel(catalogItem?.rating_imdb) ??
--        ratingChipLabel(catalogItem?.rating) ??
--        undefined;
-+        formatRating(detailItem?.rating_imdb) ??
-+        formatRating(detailItem?.rating) ??
-+        formatRating(catalogItem?.rating_imdb) ??
-+        formatRating(catalogItem?.rating);
-     const added = formatUnixDate(
-         movieData?.added ??
-             detailItem?.added_at ??
-@@ -212,6 +211,18 @@ function numericValue(value: unknown): number | undefined {
-     return undefined;
- }
- 
-+/**
-+ * Provider stand-ins and an unrated zero read as no rating, so the next
-+ * candidate is reached — see `readProviderRating`.
-+ */
-+function formatRating(value: unknown): string | undefined {
-+    const text = readProviderRating(value);
-+    if (text === undefined) {
-+        return undefined;
-+    }
-+    return typeof value === 'number' ? value.toFixed(1) : text;
-+}
-+
- function extractYear(value: string | undefined): string | undefined {
-     if (!value) {
-         return undefined;
+-    // 5-FICHE-DEPUIS-UNE-FICHE-AU-MILIEU-F4: a saga's film, its answer already
+-    // there, opened in the middle of its page.
+-    it('opens another title at the top, whether its detail is there or on its way', async () => {
+-        const host = fixture.componentInstance;
+-        const kept = shell();
+-        const open = async (key: string | null, pending: boolean) => {
+-            host.contentKey.set(key);
+-            host.pending.set(pending);
+-            fixture.detectChanges();
+-            await fixture.whenStable();
+-        };
+-
+-        // From a title still waiting: its place is not given to the next one.
+-        scrollTo(kept, 400);
+-        await open('series:2', false);
+-        expect(kept.scrollTop).toBe(0);
+-
+-        scrollTo(kept, 900);
+-        await open('series:3', true);
+-        expect(kept.scrollTop).toBe(0);
+-        await open('series:3', false);
+-        expect(kept.scrollTop).toBe(0);
+-
+-        // A host between two titles has no key: the next one is another title.
+-        scrollTo(kept, 700);
+-        await open(null, false);
+-        expect(kept.scrollTop).toBe(700);
+-        await open('series:4', false);
+-        expect(kept.scrollTop).toBe(0);
+-        expect(shell()).toBe(kept);
+-    });
+ });
+diff --git a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
+index 8ba08d09..9595cea9 100644
+--- a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
++++ b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
+@@ -380,19 +380,7 @@ export class PortalDetailShellComponent {
+         // browser moves the scroll (400 → 117): once drawn, the reader is put
+         // back where they stood, as a waiting shell's successor is (#32).
+         let wasPending = false;
+-        let shownKey: string | null = null;
+         effect(() => {
+-            // A sheet opened from another one (its saga, its creator, a
+-            // similar title) keeps the shell, so its scroll: the page as tall
+-            // as before, the answer already there, it opened in its middle.
+-            // Another title starts at the top, and forgets where the last one
+-            // stood; the same title, its detail landing, moves nothing.
+-            const key = this.contentKey();
+-            if (key !== null && shownKey !== null && key !== shownKey) {
+-                stood = null;
+-                this.scrollToTop();
+-            }
+-            shownKey = key ?? shownKey;
+             const pending = this.pending();
+             const top = stood?.top ?? 0;
+             if (wasPending && !pending && top > 0) {
