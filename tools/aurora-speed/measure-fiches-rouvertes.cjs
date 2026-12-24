@@ -7,9 +7,10 @@
 // Le retard ne tient rien : il compte aussi le temps où la fiche n'a pas encore ses boutons (30 à 60 ms) et sa liste d'épisodes, bâtie exprès après
 // elle, sous le bas de l'écran (270 à 460 ms). Il est le même avant et après ces corrections (24 déc. 2026, 10:10).
 // Les corrections tenues : d613d79a78 (le film joué ici), ccae3bd99e (la série commencée, sa saison à la 1re image).
-// À la fin de chaque passage, une fiche JAMAIS ouverte chez un fournisseur qui se tait (5-FICHE-SURVOL-UNE-SECONDE-DE-TROP-F1) : la 1re demande de
+// En tête de chaque passage, une fiche JAMAIS ouverte chez un fournisseur qui se tait (5-FICHE-SURVOL-UNE-SECONDE-DE-TROP-F1) : la 1re demande de
 // chaque fiche attend 1,6 s, la suivante non. « contenu » : du clic à la fiche entière, sa pastille grise partie. Ce que le plafond tient : l'app
-// redemande au lieu d'attendre (ask-again-while-silent.ts).
+// redemande au lieu d'attendre (ask-again-while-silent.ts). En tête, parce que l'app ne connaît pas encore ce serveur : elle attend toujours le
+// même temps (400 ms) avant de redemander. MESURE_MUETTES_SEULES=1 : elles et le témoin, sans rien jouer (une demi-minute par passage).
 // Un geste de plus (la 4, 24 déc. 2026, 5-FICHES-SAISON-OUVERTE-AVANT-F4), « serie-suivante » : la saison 1 marquée vue, la fiche se rouvre de la grille sur
 // la 2, que personne n'a encore demandée à TMDB. « imageTard » et « resumeTard » : quand sa première ligne a son image et son résumé. Le survol les demande
 // (5aa9e2f2b4) ; avant, il redemandait la 1, et les lignes restaient grises le temps que TMDB réponde : une seconde ici (fiches-rouvertes-tmdb.cjs).
@@ -424,6 +425,13 @@ async function etapes(page, sortie, noter, garder, suite) {
 
     // Un passage arrêté en route a pu le laisser muet : le même sert les trois.
     await fournisseur('muet=0');
+    const seules = process.env.MESURE_MUETTES_SEULES === '1';
+    if (suite !== 'saison')
+        for (const tour of [1, 2]) {
+            if (seules) await temoin(tour);
+            for (const m of MUETTES) await muette(m, tour);
+        }
+    if (seules) return garder();
     for (const tour of [1, 2]) {
         await temoin(tour);
         if (suite === 'saison') continue;
@@ -463,9 +471,6 @@ async function etapes(page, sortie, noter, garder, suite) {
             await rouvrir(`${sorte}-grille`, tour, CARTE, n, titre);
         }
     }
-    if (suite !== 'saison')
-        for (const tour of [1, 2])
-            for (const m of MUETTES) await muette(m, tour);
     for (const tour of [1, 2]) await saisonSuivante(tour);
     garder();
 }

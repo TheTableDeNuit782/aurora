@@ -241,9 +241,12 @@ test('branché dans la page : chaque réponse attend autant, les saisons se comp
     const debut = performance.now();
     const saison = demander(API, 'https://api.themoviedb.org/3/tv/9/season/1');
     assert.deepEqual([tmdb.demandees, tmdb.rendues], [[1], []]);
-    await tmdb.rendue(1);
+    const attendue = tmdb.rendue(1);
+    // Chronométrée sur la réponse même : `rendue` ne regarde que toutes les 50 ms, et une réponse immédiate y passait pour une réponse retardée.
+    const { json } = await saison;
     assert.ok(performance.now() - debut >= 55, 'répondu trop tôt');
-    assert.equal((await saison).json.season_number, 1);
+    assert.equal(json.season_number, 1);
+    await attendue;
     const autre = await demander(API, 'https://api.themoviedb.org/3/person/9');
     assert.equal(autre.status, 404);
     assert.equal((await demander(IMAGES, 'x')).body, PIXEL);
