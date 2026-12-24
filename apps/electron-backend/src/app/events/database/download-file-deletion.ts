@@ -3,7 +3,7 @@ import type {
     ElectronDownloadFileDeletionResult,
     ElectronDownloadFileKeptReason,
 } from '@iptvnator/shared/interfaces';
-import { and, inArray, ne, sql } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { lstat, unlink } from 'node:fs/promises';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
@@ -13,6 +13,7 @@ import {
 } from './download-catchup-journal';
 import { askDisk, filesOfDownload } from './download-disk-asleep';
 import { isDownloadMediaFile } from './download-media-file';
+import { isPathClaimed } from './download-path-claimed';
 import { isFileOnTheWay } from './download-relocate-journal';
 import { removeDownloadRequest } from './download-removal-requests';
 import {
@@ -305,31 +306,4 @@ export async function readDeletableRows(
         });
     }
     return rows;
-}
-
-/** Another download, or a recording, says this file is its own. */
-export async function isPathClaimed(
-    path: string,
-    exceptId: number
-): Promise<boolean> {
-    const db = await getDatabase();
-    // Both sides through SQLite's lower(): it folds ASCII only, so a JS
-    // toLowerCase() on one side would miss « É » == « É ».
-    const [otherDownload] = await db
-        .select({ id: schema.downloads.id })
-        .from(schema.downloads)
-        .where(
-            and(
-                sql`lower(${schema.downloads.filePath}) = lower(${path})`,
-                ne(schema.downloads.id, exceptId)
-            )
-        )
-        .limit(1);
-    if (otherDownload) return true;
-    const [recording] = await db
-        .select({ id: schema.recordings.id })
-        .from(schema.recordings)
-        .where(sql`lower(${schema.recordings.filePath}) = lower(${path})`)
-        .limit(1);
-    return Boolean(recording);
 }

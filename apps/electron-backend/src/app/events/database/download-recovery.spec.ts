@@ -25,6 +25,13 @@ jest.mock('node:fs/promises', () => ({
     },
 }));
 
+/** The finished downloads whose name another one took: path, then number. */
+const claimed = new Map<string, number>();
+jest.mock('./download-path-claimed', () => ({
+    isPathClaimed: async (path: string, exceptId: number) =>
+        claimed.get(path) === exceptId,
+}));
+
 /** The rows a request asks for: by their state, and their number if it says. */
 function rowsAskedFor<T extends { id: number; status: string }>(
     rows: T[],
@@ -42,6 +49,7 @@ function rowsAskedFor<T extends { id: number; status: string }>(
 beforeEach(() => {
     asked.length = 0;
     onDisk = [];
+    claimed.clear();
 });
 
 describe('resetStaleDownloads', () => {
@@ -339,13 +347,15 @@ describe('resetStaleDownloads', () => {
     it('removes leftover partial files for completed downloads without changing their status', async () => {
         jest.resetModules();
 
-        const downloads = [1, 2, 3].map((id) => ({
+        const downloads = [1, 2, 3, 4].map((id) => ({
             filePath: `/downloads/movie-${id}.mp4`,
             id,
             status: 'completed',
         }));
         // The second left none: its disk is never asked in one go for it.
-        onDisk = ['/downloads/movie-1.mp4.part', '/downloads/movie-3.mp4.part'];
+        onDisk = [1, 3, 4].map((id) => `/downloads/movie-${id}.mp4.part`);
+        // The fourth's film was erased, and another download took its name.
+        claimed.set('/downloads/movie-4.mp4', 4);
         const set = jest.fn(() => ({
             where: jest.fn().mockResolvedValue(undefined),
         }));

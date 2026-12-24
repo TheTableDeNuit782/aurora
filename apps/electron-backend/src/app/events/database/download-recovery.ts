@@ -19,6 +19,7 @@ import {
     getPartialDownloadSize,
     removePartialDownloadFile,
 } from './download-file-path';
+import { isPathClaimed } from './download-path-claimed';
 
 interface StaleDownload {
     contentType?: string;
@@ -185,7 +186,20 @@ export async function removeLeftPartials(): Promise<void> {
                     )
                 )
             );
-        await Promise.all(rows.map((row) => removeCompletedPartial(db, row)));
+        await Promise.all(
+            rows.map(async (row) => {
+                // Its film erased, its name was free: that `.part` may be
+                // another's, on its way (5-DISQUE-ENDORMI-RESTE-D-UN-AUTRE-F4).
+                // A TV archive's journal already says whose it is.
+                if (
+                    row.contentType !== 'catchup' &&
+                    row.filePath &&
+                    (await isPathClaimed(row.filePath, row.id))
+                )
+                    return;
+                await removeCompletedPartial(db, row);
+            })
+        );
     } catch (error) {
         console.error('[Downloads] Error removing leftover partials:', error);
     }
