@@ -1,0 +1,1677 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-live-list-speed.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-list-speed.e2e.ts
+index b04ec112..9ea329b9 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-list-speed.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-list-speed.e2e.ts
+@@ -30,7 +30,7 @@ import {
+ // (here, 27 Nov 2026 at 07:01: 103-118 ms, 2 to 5 frames, on the fake server;
+ // the debounce starts before the rows show). Now it shows what the cache
+ // holds in its first render: 0 ms, the same frame
+-// (`portal-channels-list.component.ts`, `showProgramsOnThisPc`;
++// (`portal-channels-list.component.ts`, `showCachedProgramsBeforeFirstRender`;
+ // its jest lock: « a list born while a channel plays shows the programmes
+ // already cached in its first render »).
+ //
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
+index a8a45e3a..48ba550e 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
+@@ -240,13 +240,6 @@ export class GridListComponent {
+     readonly seenQuality = input<
+         ((id: string | number | null | undefined) => string | null) | null
+     >(null);
+-    /**
+-     * Told of the items a scroll is passing over, as they come. A function,
+-     * never an output: a page that listens is checked again at each row.
+-     */
+-    readonly tilesPassing = input<
+-        ((visible: readonly GridListItem[]) => void) | null
+-    >(null);
+     // Before its output: on destroy it still reports an empty slice.
+     protected readonly visibleItems = watchGridVisibleItems(
+         this.items,
+@@ -254,8 +247,7 @@ export class GridListComponent {
+         (visible) => this.visibleItemsChange.emit(visible),
+         // A view or a size changes which channels are on screen, the
+         // grid's box unchanged: the rows show other ones than the tiles.
+-        () => [this.listRows(), this.settingsStore.coverSize?.()],
+-        (visible) => untracked(() => this.tilesPassing()?.(visible))
++        () => [this.listRows(), this.settingsStore.coverSize?.()]
+     );
+     /** The items on screen once the grid is still (C88 A); `[]` when it goes. */
+     readonly visibleItemsChange = output<readonly GridListItem[]>();
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.visible-items.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.visible-items.spec.ts
+index 65375f4b..717c4724 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.visible-items.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.visible-items.spec.ts
+@@ -78,8 +78,6 @@ describe('GridListComponent — the tiles on screen and their programme (C88 A)'
+     let fixture: ComponentFixture<GridListComponent>;
+     let host: HTMLElement;
+     let reported: (readonly GridListItem[])[];
+-    /** What a scroll passed over, told as it came. */
+-    let passed: (readonly GridListItem[])[];
+ 
+     const render = async () => {
+         for (let pass = 0; pass < 3; pass++) {
+@@ -112,7 +110,6 @@ describe('GridListComponent — the tiles on screen and their programme (C88 A)'
+         host = fixture.nativeElement;
+         installLayout(host);
+         reported = [];
+-        passed = [];
+         fixture.componentInstance.visibleItemsChange.subscribe((visible) =>
+             reported.push(visible)
+         );
+@@ -121,10 +118,6 @@ describe('GridListComponent — the tiles on screen and their programme (C88 A)'
+         fixture.componentRef.setInput('variant', 'logo');
+         fixture.componentRef.setInput('auroraTiles', true);
+         fixture.componentRef.setInput('tilePrograms', programs);
+-        fixture.componentRef.setInput(
+-            'tilesPassing',
+-            (visible: readonly GridListItem[]) => passed.push(visible)
+-        );
+         fixture.componentRef.setInput('isLoading', loading);
+         await render();
+     }
+@@ -138,7 +131,6 @@ describe('GridListComponent — the tiles on screen and their programme (C88 A)'
+         host.dispatchEvent(new Event('scroll'));
+         await settle();
+         expect(reported).toEqual([]);
+-        expect(passed).toEqual([]);
+     });
+ 
+     it('reports the rows on screen and one more each side in the render that lays them out, a scroll once the grid is still', async () => {
+@@ -277,91 +269,6 @@ describe('GridListComponent — the tiles on screen and their programme (C88 A)'
+         expect(ids(reported.at(-1))).toEqual([103, 104, 105, 106, 107]);
+     });
+ 
+-    // The locks of the cause (5-DIRECT-TUILES-PROGRAMME-300-MS-F6): what this
+-    // PC knew of a tile waited for the scroll to stand still for 300 ms, and
+-    // each programme shown put that wait back.
+-    describe('the tiles a scroll is passing over', () => {
+-        const scrollTo = (top: number) => {
+-            host.scrollTop = top;
+-            host.dispatchEvent(new Event('scroll'));
+-        };
+-
+-        it('are told as they come, each row once, the cards measured once', async () => {
+-            await create(channels(60), new Map());
+-            await settle();
+-            expect(passed).toEqual([]);
+-            const styles = jest.mocked(window.getComputedStyle);
+-            styles.mockClear();
+-
+-            scrollTo(500);
+-            expect(passed.map((slice) => ids(slice)[0])).toEqual([109]);
+-            expect(ids(passed[0])).toHaveLength(15);
+-            scrollTo(495);
+-            expect(passed).toHaveLength(1);
+-            scrollTo(900);
+-            expect(passed.map((slice) => ids(slice)[0])).toEqual([109, 121]);
+-            expect(styles).not.toHaveBeenCalled();
+-            // The provider's turn comes once the grid is still, as before.
+-            expect(reported).toHaveLength(1);
+-            await settle();
+-            expect(reported.map((slice) => ids(slice)[0])).toEqual([100, 121]);
+-            expect(passed).toHaveLength(2);
+-
+-            // Other cards under the same scroll, right after a new list:
+-            // measured again.
+-            await settle();
+-            fixture.componentRef.setInput('items', channels(60).reverse());
+-            await render();
+-            expect(ids(reported.at(-1))[0]).toBe(138);
+-            fixture.componentRef.setInput('listRows', true);
+-            await render();
+-            expect(ids(passed.at(-1))[0]).toBe(152);
+-        });
+-
+-        it('are told of a next page, and of new lists faster than the wait', async () => {
+-            await create(channels(6), new Map());
+-            await settle();
+-            fixture.componentRef.setInput('items', [
+-                ...fixture.componentInstance.items(),
+-                ...channels(30).slice(6),
+-            ]);
+-            await render();
+-            expect(ids(passed.at(-1))).toHaveLength(12);
+-            await settle();
+-            await settle();
+-
+-            const before = passed.length;
+-            fixture.componentRef.setInput('items', channels(30).reverse());
+-            await render();
+-            fixture.componentRef.setInput('items', channels(30).slice(3));
+-            await render();
+-            // The first went to `visibleItemsChange`, in its render.
+-            expect(passed.slice(before).map((slice) => ids(slice)[0])).toEqual([
+-                103,
+-            ]);
+-        });
+-
+-        it('do not wait longer for a programme that arrives', async () => {
+-            await create(channels(30), new Map());
+-            await settle();
+-            jest.useFakeTimers();
+-            try {
+-                scrollTo(500);
+-                jest.advanceTimersByTime(GRID_VISIBLE_SETTLE_MS - 50);
+-                fixture.componentRef.setInput(
+-                    'tilePrograms',
+-                    new Map<string, GridTileProgram>()
+-                );
+-                TestBed.tick();
+-                expect(reported).toHaveLength(1);
+-                jest.advanceTimersByTime(50);
+-                expect(ids(reported.at(-1))[0]).toBe(109);
+-            } finally {
+-                jest.useRealTimers();
+-            }
+-        });
+-    });
+-
+     it('draws the programme and its bar on the tile, and says it with the name', async () => {
+         const programs = new Map<string, GridTileProgram>([
+             [
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
+index 14b33730..0ae02304 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
+@@ -1,22 +1,17 @@
+ import {
+     afterEveryRender,
+     afterRenderEffect,
+-    computed,
+     DestroyRef,
+     ElementRef,
+     inject,
+     Signal,
+     untracked,
+ } from '@angular/core';
+-import {
+-    computeGridWindow,
+-    type GridGeometry,
+-    measureGridGeometry,
+-} from './grid-window';
++import { computeGridWindow, measureGridGeometry } from './grid-window';
+ 
+ /**
+  * Quiet time before the tiles on screen are read again after a scroll, a
+- * resize or a next page, as the channel list's 300 ms: no provider is asked
++ * resize or a next page, as the channel list's 300 ms: no programme is asked
+  * for the tiles a scroll only passes over.
+  */
+ export const GRID_VISIBLE_SETTLE_MS = 300;
+@@ -43,12 +38,6 @@ export const GRID_VISIBLE_MARGIN_ROWS = 1;
+  *   at most, never once per change);
+  * - and with an empty slice when the grid goes away, so the caller never
+  *   keeps asking for tiles no longer there.
+- *
+- * `passing` waits for nothing: it is told of each slice a scroll, a resize or
+- * a next page brings on screen, for what costs no request
+- * (5-DIRECT-TUILES-PROGRAMME-300-MS-F6: a programme this PC knew waited for
+- * the rest like the others).
+- *
+  * Call it in an injection context, before the grid's output that `report`
+  * emits on: destroy callbacks run in the order they were registered, and an
+  * output ignores an emit once its own has run.
+@@ -95,22 +84,13 @@ export function watchGridVisibleItems<T extends object>(
+     /** The items on screen. */
+     report: (visible: readonly T[]) => void,
+     /** Signals that lay the cards out anew (a view, a size), read for change. */
+-    layout?: () => unknown,
+-    /** The items on screen, told as a scroll brings them. */
+-    passing?: (visible: readonly T[]) => void
++    layout?: () => unknown
+ ): GridVisibleItemsWatch {
+     const host: HTMLElement = inject(ElementRef).nativeElement;
+     const destroyRef = inject(DestroyRef);
+-    // `active` also reads the tiles' programmes: one arriving lays nothing
+-    // out anew, so it neither reads the grid nor puts the wait back.
+-    const isOn = computed(active);
+     let timer: ReturnType<typeof setTimeout> | undefined;
+     /** The slice last told. */
+     let last: readonly T[] | null = null;
+-    /** The slice `passing` last heard of, from it or from `report`. */
+-    let passed: readonly T[] | null = null;
+-    /** Kept while nothing is laid out anew: measuring asks every card. */
+-    let geometry: GridGeometry | null = null;
+     let reportedAt = Number.NEGATIVE_INFINITY;
+     /** What the last render laid out, to tell a new list from a next page. */
+     let seen: { list: readonly T[]; shape: unknown; on: boolean } | null = null;
+@@ -121,45 +101,29 @@ export function watchGridVisibleItems<T extends object>(
+      */
+     let freshPending = false;
+ 
+-    const measure = (): GridGeometry | null => {
++    const read = (): GridReading => {
++        if (destroyRef.destroyed || !untracked(active)) return 'off';
+         const grid = host.querySelector<HTMLElement>(
+             ':scope > .grid-list__grid'
+         );
+-        return grid ? measureGridGeometry(host, grid) : null;
+-    };
+-    const sliceOf = (rows: GridGeometry): readonly T[] => {
++        const geometry = grid ? measureGridGeometry(host, grid) : null;
++        // Loading (skeletons, no card yet), hidden or empty: nothing to say.
++        if (!geometry) return 'unmeasured';
+         const list = untracked(items);
+         const { start, end } = computeGridWindow(
+             list.length,
+-            rows,
++            geometry,
+             host.scrollTop,
+             GRID_VISIBLE_MARGIN_ROWS
+         );
+-        return list.slice(start, end);
+-    };
+-    const read = (): GridReading => {
+-        if (destroyRef.destroyed || !untracked(isOn)) return 'off';
+-        geometry = measure();
+-        // Loading (skeletons, no card yet), hidden or empty: nothing to say.
+-        if (!geometry) return 'unmeasured';
+-        const slice = sliceOf(geometry);
++        const slice = list.slice(start, end);
+         // The same tiles on screen: the caller already asked for them.
+         if (last && sameSlice(last, slice)) return 'same';
+-        last = passed = slice;
++        last = slice;
+         reportedAt = performance.now();
+         report(slice);
+         return 'reported';
+     };
+-    /** The tiles now on screen, without waiting for the grid to settle. */
+-    const pass = (): void => {
+-        if (!passing || destroyRef.destroyed || !untracked(isOn)) return;
+-        geometry ??= measure();
+-        if (!geometry) return;
+-        const slice = sliceOf(geometry);
+-        if (passed && sameSlice(passed, slice)) return;
+-        passed = slice;
+-        passing(slice);
+-    };
+     const settled = (): void => {
+         timer = undefined;
+         freshPending = false;
+@@ -169,46 +133,40 @@ export function watchGridVisibleItems<T extends object>(
+         clearTimeout(timer);
+         timer = setTimeout(settled, GRID_VISIBLE_SETTLE_MS);
+     };
+-    const moved = (): void => {
+-        pass();
+-        schedule();
+-    };
+     /** A new list, layout or switch: read in this render, the wait kept as a backstop. */
+     const readFresh = (): void => {
+-        geometry = null;
+         if (performance.now() - reportedAt < GRID_VISIBLE_SETTLE_MS) {
+-            moved();
++            schedule();
+             return;
+         }
+         freshPending = read() === 'unmeasured';
+         if (freshPending) schedule();
+     };
+ 
+-    host.addEventListener('scroll', moved, { passive: true });
++    host.addEventListener('scroll', schedule, { passive: true });
+     const resizeObserver =
+         typeof ResizeObserver === 'undefined'
+             ? null
+-            : new ResizeObserver(() => {
+-                  geometry = null;
+-                  moved();
+-              });
++            : new ResizeObserver(schedule);
+     resizeObserver?.observe(host);
+     destroyRef.onDestroy(() => {
+         clearTimeout(timer);
+-        host.removeEventListener('scroll', moved);
++        host.removeEventListener('scroll', schedule);
+         resizeObserver?.disconnect();
+-        if (last && untracked(isOn)) report([]);
++        if (last && untracked(active)) report([]);
+     });
+ 
+     // A new list (a category, a sort, a search), a new layout (rows for
+     // tiles, another size: other cards on screen, the box unchanged, so no
+     // resize tells) or the switch turned on is read in this render; a next
+-    // page, like a scroll, waits for the grid to settle.
++    // page, like a scroll, waits for the grid to settle. `active` also reads
++    // the tiles' programmes: one arriving lays nothing out anew, so it only
++    // waits, as before.
+     afterRenderEffect({
+         read: () => {
+             const list = items();
+             const shape = layout?.();
+-            const on = isOn();
++            const on = active();
+             const before = seen;
+             seen = { list, shape, on };
+             if (!on) {
+@@ -221,7 +179,7 @@ export function watchGridVisibleItems<T extends object>(
+                 !sameShape(before.shape, shape) ||
+                 (list !== before.list && !extendsList(before.list, list));
+             if (fresh) readFresh();
+-            else moved();
++            else schedule();
+         },
+     });
+     // The cards of a new list may come a render later than it (its
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
+index db841217..5b915dbe 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
+@@ -425,7 +425,7 @@ describe('EpgQueueService', () => {
+             await runQueueFor(4000);
+             expect([...asked()].sort()).toEqual([1, 2, 3, 4, 5]);
+ 
+-            // Answered: never asked again.
++            // Answered, or gone from the screen: never asked again.
+             await service.enqueue(entries(6), new Set([5, 6]), credentials);
+             await runQueueFor(2000);
+             expect(asked().slice(5)).toEqual([6]);
+@@ -440,69 +440,6 @@ describe('EpgQueueService', () => {
+             expect(asked()).toEqual([1]);
+             expect(shown).toEqual([[1, 'ch1 on PC']]);
+         });
+-
+-        // The lock of the cause (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6).
+-        it('hands a list its rows from one read, the provider asked once it stands still, for the rows that come back too', async () => {
+-            const titles = async (...ids: number[]) =>
+-                [...(await service.showFromThisPc(entries(...ids)))].map(
+-                    ([streamId, items]) => [streamId, items[0].title]
+-                );
+-            expect(await titles(1, 2, 3)).toEqual([
+-                [1, 'ch1 on PC'],
+-                [2, 'ch2 on PC'],
+-                [3, 'ch3 on PC'],
+-            ]);
+-            expect(fallback.getCurrentProgramsBatch).toHaveBeenCalledTimes(1);
+-            await runQueueFor(1000);
+-            // Handed back, not said to every list one row at a time.
+-            expect(shown).toEqual([]);
+-            expect(asked()).toEqual([]);
+-
+-            // It stands still, the first row gone from the screen.
+-            await service.enqueue([], new Set([2, 3]), credentials);
+-            await runQueueFor(3000);
+-            expect(asked()).toEqual([2, 3]);
+-            expect([1, 2, 3].map((id) => service.awaitsProvider(id))).toEqual([
+-                true,
+-                false,
+-                false,
+-            ]);
+-            expect(await titles(2)).toEqual([[2, '2 provider']]);
+-
+-            // Back on screen, its provider with nothing to say.
+-            xtreamApi.getShortEpg.mockResolvedValue([]);
+-            await service.enqueue([], new Set([1, 2]), credentials);
+-            await runQueueFor(1000);
+-            expect(asked()).toEqual([2, 3, 1]);
+-            expect(service.getCached(1)?.[0].title).toBe('ch1 on PC');
+-        });
+-
+-        it('keeps what it hands back as the answer when the user prefers it', async () => {
+-            settings.preferUploadedEpgOverXtream.mockReturnValue(true);
+-            await service.showFromThisPc(entries(1));
+-            expect(service.getCached(1)?.[0].title).toBe('ch1 on PC');
+-            expect(service.awaitsProvider(1)).toBe(false);
+-        });
+-
+-        it.each([
+-            [
+-                'the display offset',
+-                () => settings.resolvedEpgOffsetMinutes.mockReturnValue(60),
+-            ],
+-            ['the guide of the channel', () => service.invalidate(1)],
+-        ])('hands back nothing read before %s changed', async (_, change) => {
+-            const read = service.showFromThisPc(entries(1));
+-            change();
+-            expect((await read).size).toBe(0);
+-            expect(service.awaitsProvider(1)).toBe(false);
+-        });
+-
+-        it('forgets a guide source changed since for the rows off the screen too', async () => {
+-            await service.showFromThisPc(entries(1));
+-            TestBed.inject(EpgSourceSettingsService).changed$.next();
+-            expect(service.awaitsProvider(1)).toBe(false);
+-            expect(priv().xmltvPreviewByStreamId.has(1)).toBe(false);
+-        });
+     });
+ 
+     it('only the latest enqueue commits queue state when prefetches overlap', async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+index d88f7845..9cd67e25 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+@@ -1,6 +1,7 @@
+ import { inject, Injectable, OnDestroy } from '@angular/core';
+ import { Subject } from 'rxjs';
+ import {
++    buildXtreamEpgMappingKey,
+     EpgItem,
+     windowEpgItemsAtProviderClock,
+ } from '@iptvnator/shared/interfaces';
+@@ -9,23 +10,27 @@ import {
+     EpgSourceSettingsService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import {
+-    type EpgQueueEntry,
+-    programmeOf,
+-    programmesOnThisPc,
+-    resolveManualMappings,
+-} from './epg-queue-this-pc';
+ import { XtreamApiService, XtreamCredentials } from './xtream-api.service';
+ import { XtreamXmltvFallbackService } from './xtream-xmltv-fallback.service';
+ import { createLogger } from '@iptvnator/portal/shared/util/logger';
+ 
+-export type { EpgQueueEntry } from './epg-queue-this-pc';
+-
+ interface CacheEntry {
+     data: EpgItem[];
+     timestamp: number;
+ }
+ 
++/**
++ * Per-stream metadata supplied at enqueue time. The `epgChannelId` is the
++ * key used to look the channel up in the locally-parsed XMLTV when the
++ * Xtream provider returns no programs for that stream.
++ */
++export interface EpgQueueEntry {
++    streamId: number;
++    epgChannelId?: string | null;
++    /** Owning playlist — required to resolve manual EPG mappings. */
++    playlistId?: string | null;
++}
++
+ /**
+  * Throttled EPG request queue with concurrency control, inter-request
+  * delay, and in-memory caching.  Prevents Xtream providers from
+@@ -64,8 +69,6 @@ export class EpgQueueService implements OnDestroy {
+                 this.invalidate(id);
+                 this.epgResult$.next({ streamId: id, items: [] });
+             }
+-            // Off the screen: nobody to tell, but their guide has changed too.
+-            for (const id of [...this.awaitingProvider]) this.invalidate(id);
+         }
+     );
+     /**
+@@ -162,7 +165,10 @@ export class EpgQueueService implements OnDestroy {
+         this.xmltvPreviewByStreamId.delete(streamId);
+         this.awaitingProvider.delete(streamId);
+         this.inFlight.delete(streamId);
+-        this.invalidationEpoch.set(streamId, this.epochOf(streamId) + 1);
++        this.invalidationEpoch.set(
++            streamId,
++            (this.invalidationEpoch.get(streamId) ?? 0) + 1
++        );
+     }
+ 
+     private isFailureCoolingDown(streamId: number): boolean {
+@@ -188,57 +194,6 @@ export class EpgQueueService implements OnDestroy {
+         );
+     }
+ 
+-    /** Shown from this PC's guide, its provider still to be asked. */
+-    awaitsProvider(streamId: number): boolean {
+-        return (
+-            this.awaitingProvider.has(streamId) && this.shouldFetch(streamId)
+-        );
+-    }
+-
+-    /**
+-     * What this PC knows of rows just arrived on screen: the answer still
+-     * kept, or its own guide, read once for them all. The provider is not
+-     * asked here: `enqueue` does it once the list stands still
+-     * (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6). Handed back rather than emitted:
+-     * a list draws its rows once, not once a row.
+-     */
+-    async showFromThisPc(
+-        rows: ReadonlyArray<EpgQueueEntry>
+-    ): Promise<ReadonlyMap<number, EpgItem[]>> {
+-        const shown = new Map<number, EpgItem[]>();
+-        if (!this.epgPreferences.enabled()) return shown;
+-        this.retireStateOfPreviousOffset();
+-        const offsetMinutes = this.epgOffsetMinutes();
+-        const epochs = rows.map(({ streamId }) => this.epochOf(streamId));
+-        const entries = rows.map((row) => ({ ...row }));
+-        await resolveManualMappings(entries);
+-        const programmes = await programmesOnThisPc(
+-            this.fallbackService,
+-            entries
+-        );
+-
+-        // Read at the clock of another display offset: not what is on now.
+-        if (offsetMinutes !== this.epgOffsetMinutes()) return shown;
+-        for (const [index, entry] of entries.entries()) {
+-            const { streamId } = entry;
+-            // Its guide changed while this one was read.
+-            if (this.epochOf(streamId) !== epochs[index]) continue;
+-            const known = this.getCached(streamId);
+-            if (known) {
+-                shown.set(streamId, known);
+-                continue;
+-            }
+-            // Nothing read is nothing learnt: `enqueue` will tell.
+-            const item = programmeOf(entry, programmes);
+-            if (!item) continue;
+-            this.rememberThisPc(entry, programmes);
+-            shown.set(streamId, [item]);
+-            if (this.prefersThisPc()) this.keepAnswer(streamId, [item]);
+-            else this.awaitingProvider.add(streamId);
+-        }
+-        return shown;
+-    }
+-
+     /**
+      * Enqueue stream IDs for EPG fetching.
+      *
+@@ -266,7 +221,16 @@ export class EpgQueueService implements OnDestroy {
+         // Guarded so environments without the bridge (PWA) skip the await
+         // entirely and the enqueue keeps its original microtask timing.
+         if (typeof window.electron?.getEpgMappingsBatch === 'function') {
+-            await resolveManualMappings(normalized);
++            await this.resolveManualMappings(normalized);
++        }
++
++        const streamsByEpgId = new Map<string, number[]>();
++        for (const entry of normalized) {
++            const id = entry.epgChannelId?.trim();
++            if (!id) continue;
++            const list = streamsByEpgId.get(id) ?? [];
++            list.push(entry.streamId);
++            streamsByEpgId.set(id, list);
+         }
+ 
+         // Make the latest viewport visible to any currently running queue
+@@ -275,9 +239,8 @@ export class EpgQueueService implements OnDestroy {
+         this.visibleSet = new Set(visibleIds);
+         this.queue = [];
+ 
+-        const programmes = await programmesOnThisPc(
+-            this.fallbackService,
+-            normalized
++        const batchResult = await this.fetchXmltvCurrentPure(
++            Array.from(streamsByEpgId.keys())
+         );
+ 
+         if (generation !== this.enqueueGeneration) return;
+@@ -285,9 +248,24 @@ export class EpgQueueService implements OnDestroy {
+         // Atomic commit block — no awaits below.
+         this.pruneEphemeralMaps(this.visibleSet);
+ 
+-        for (const entry of normalized) this.rememberThisPc(entry, programmes);
++        for (const entry of normalized) {
++            const id = entry.epgChannelId?.trim();
++            if (id) {
++                this.epgChannelByStreamId.set(entry.streamId, id);
++            } else {
++                this.epgChannelByStreamId.delete(entry.streamId);
++            }
++            this.xmltvPreviewByStreamId.delete(entry.streamId);
++        }
++        for (const [epgChannelId, item] of Object.entries(batchResult)) {
++            const streams = streamsByEpgId.get(epgChannelId) ?? [];
++            for (const streamId of streams) {
++                this.xmltvPreviewByStreamId.set(streamId, item);
++            }
++        }
+ 
+-        const preferUploaded = this.prefersThisPc();
++        const preferUploaded =
++            this.settingsStore.preferUploadedEpgOverXtream?.() ?? false;
+ 
+         const ids = new Set<number>();
+         const onThisPc: { streamId: number; items: EpgItem[] }[] = [];
+@@ -304,10 +282,11 @@ export class EpgQueueService implements OnDestroy {
+             ids.add(streamId);
+         }
+         // A row already showing this PC's guide looks answered to its list,
+-        // which asks for the others only: on screen, it is queued; gone from
+-        // it, it waits here to be asked if it comes back.
++        // which asks for the others only: still on screen, it stays queued.
+         for (const streamId of this.awaitingProvider) {
+-            if (this.visibleSet.has(streamId) && this.shouldFetch(streamId)) {
++            if (!this.visibleSet.has(streamId)) {
++                this.awaitingProvider.delete(streamId);
++            } else if (this.shouldFetch(streamId)) {
+                 ids.add(streamId);
+             }
+         }
+@@ -327,27 +306,73 @@ export class EpgQueueService implements OnDestroy {
+         }
+     }
+ 
+-    /** Which guide a stream reads, and what it says now. */
+-    private rememberThisPc(
+-        entry: EpgQueueEntry,
+-        programmes: ReadonlyMap<string, EpgItem>
+-    ): void {
+-        const { streamId } = entry;
+-        const id = entry.epgChannelId?.trim();
+-        if (id) this.epgChannelByStreamId.set(streamId, id);
+-        else this.epgChannelByStreamId.delete(streamId);
+-        const item = programmeOf(entry, programmes);
+-        if (item) this.xmltvPreviewByStreamId.set(streamId, item);
+-        else this.xmltvPreviewByStreamId.delete(streamId);
++    /**
++     * Pure XMLTV batch fetch. Runs the IPC and returns the result without
++     * mutating any shared state — keeping the await out of the commit
++     * path so an older overlapping enqueue cannot pollute the maps after
++     * a newer one has already committed.
++     */
++    private async fetchXmltvCurrentPure(
++        epgChannelIds: ReadonlyArray<string>
++    ): Promise<Record<string, EpgItem>> {
++        if (epgChannelIds.length === 0) return {};
++        return this.fallbackService.getCurrentProgramsBatch(epgChannelIds);
+     }
+ 
+-    /** « Préférer le guide importé »: it is the answer, no provider asked. */
+-    private prefersThisPc(): boolean {
+-        return this.settingsStore.preferUploadedEpgOverXtream?.() ?? false;
+-    }
++    /**
++     * Resolve manual EPG mappings for the queued entries.
++     *
++     * The user may have opened the mapping dialog (right-click → "Map EPG")
++     * from any channel list; the stored key is the playlist-scoped Xtream
++     * key, which does not match the provider's epg_channel_id, so the batch
++     * IPC handler's resolveChannelIds() would miss it.  We resolve here,
++     * upfront, so the XMLTV batch call later uses the *mapped* epgChannelId
++     * — the actual EPG channel that carries the XMLTV data. A mapping also
++     * supplies an epgChannelId to entries whose provider did not send one.
++     */
++    private async resolveManualMappings(
++        entries: EpgQueueEntry[]
++    ): Promise<void> {
++        const getEpgMappingsBatch =
++            typeof window.electron?.getEpgMappingsBatch === 'function'
++                ? window.electron.getEpgMappingsBatch
++                : null;
++        if (!getEpgMappingsBatch) {
++            return;
++        }
+ 
+-    private epochOf(streamId: number): number {
+-        return this.invalidationEpoch.get(streamId) ?? 0;
++        const keyByStreamId = new Map<number, string>();
++        for (const entry of entries) {
++            if (!entry.playlistId) continue;
++            keyByStreamId.set(
++                entry.streamId,
++                buildXtreamEpgMappingKey(entry.playlistId, entry.streamId)
++            );
++        }
++        if (keyByStreamId.size === 0) {
++            return;
++        }
++
++        try {
++            // One IPC round-trip for the whole viewport — a per-entry
++            // lookup would put O(N) IPC calls on every scroll event.
++            const mappings = await getEpgMappingsBatch([
++                ...keyByStreamId.values(),
++            ]);
++            for (const entry of entries) {
++                const key = keyByStreamId.get(entry.streamId);
++                const mapped = key ? mappings[key]?.trim() : undefined;
++                if (mapped) {
++                    this.logger.info(
++                        `Mapped stream ${entry.streamId}: ${entry.epgChannelId ?? '(none)'} → ${mapped}`
++                    );
++                    entry.epgChannelId = mapped;
++                }
++            }
++        } catch {
++            // Mapping lookup failure is non-fatal; keep the original
++            // epgChannelId values and proceed.
++        }
+     }
+ 
+     /**
+@@ -370,12 +395,7 @@ export class EpgQueueService implements OnDestroy {
+         for (const id of [...this.epgChannelByStreamId.keys()]) {
+             // getCached() honors TTL and lazily evicts expired entries;
+             // a raw cache.has() would keep stale previews alive forever.
+-            // Those waiting for their provider stand in for an empty answer.
+-            if (
+-                !visibleIds.has(id) &&
+-                !this.awaitingProvider.has(id) &&
+-                this.getCached(id) === null
+-            ) {
++            if (!visibleIds.has(id) && this.getCached(id) === null) {
+                 this.epgChannelByStreamId.delete(id);
+                 this.xmltvPreviewByStreamId.delete(id);
+             }
+@@ -412,8 +432,9 @@ export class EpgQueueService implements OnDestroy {
+         credentials: XtreamCredentials,
+         streamId: number
+     ): Promise<void> {
+-        const startEpoch = this.epochOf(streamId);
+-        const isStale = (): boolean => this.epochOf(streamId) !== startEpoch;
++        const startEpoch = this.invalidationEpoch.get(streamId) ?? 0;
++        const isStale = (): boolean =>
++            (this.invalidationEpoch.get(streamId) ?? 0) !== startEpoch;
+         // Captured before the request so the result can be told apart from
+         // the offset current when it lands.
+         this.retireStateOfPreviousOffset();
+@@ -534,7 +555,9 @@ export class EpgQueueService implements OnDestroy {
+ 
+     private recordSuccess(streamId: number, items: EpgItem[]): void {
+         const previous = this.cache.get(streamId)?.data;
+-        this.keepAnswer(streamId, items);
++        this.cache.set(streamId, { data: items, timestamp: Date.now() });
++        this.failureTimestamps.delete(streamId);
++        this.awaitingProvider.delete(streamId);
+ 
+         if (previous && previous.length === 0 && items.length === 0) {
+             return;
+@@ -542,12 +565,6 @@ export class EpgQueueService implements OnDestroy {
+         this.epgResult$.next({ streamId, items });
+     }
+ 
+-    private keepAnswer(streamId: number, items: EpgItem[]): void {
+-        this.cache.set(streamId, { data: items, timestamp: Date.now() });
+-        this.failureTimestamps.delete(streamId);
+-        this.awaitingProvider.delete(streamId);
+-    }
+-
+     private delay(ms: number): Promise<void> {
+         return new Promise((resolve) => setTimeout(resolve, ms));
+     }
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
+index acc2b770..5dd8b199 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
+@@ -64,10 +64,6 @@ export class StubGridListComponent {
+     readonly startingIds = input<ReadonlySet<string> | null>(null);
+     /** The programme on air under each tile on screen (C88 A). */
+     readonly tilePrograms = input<ReadonlyMap<string, unknown> | null>(null);
+-    /** Told of the tiles a scroll is passing over. */
+-    readonly tilesPassing = input<
+-        ((tiles: readonly Record<string, unknown>[]) => void) | null
+-    >(null);
+     /** What a channel really sent when it was watched here (idea 50). */
+     readonly seenQuality = input<((id: number) => string | null) | null>(null);
+     /** Direct's category names, for the 4K badge (Hugo, 27 Nov 2026). */
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
+index e00c271e..cd8cc9f7 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
+@@ -379,7 +379,6 @@
+                         (favoriteToggled)="liveRootFavorites.toggle($event)"
+                         [startingIds]="liveStartingIds()"
+                         [tilePrograms]="liveTileEpg.programs()"
+-                        [tilesPassing]="liveTileEpg.onPassing"
+                         [seenQuality]="seenQualityText"
+                         (visibleItemsChange)="liveTileEpg.onVisible($event)"
+                         (itemClicked)="onLiveRootItemClick($event)"
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts
+index 5b5c443b..41f8bc31 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts
+@@ -107,7 +107,6 @@ class StubGridListComponent {
+         string,
+         { program: { title: string } }
+     > | null>(null);
+-    readonly tilesPassing = input<unknown>(null);
+     /** Direct's category names, for the 4K badge (Hugo, 27 Nov 2026). */
+     readonly categoryNames = input<ReadonlyMap<string, string> | null>(null);
+     /** What a channel really sent when it was watched here (idea 50). */
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.tile-epg.spec.ts
+index 9997ac0a..840926e4 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.tile-epg.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.tile-epg.spec.ts
+@@ -38,12 +38,6 @@ describe("LiveStreamLayoutComponent — the programme under Direct's tiles", ()
+             fixture.componentInstance.seenQualityText
+         );
+ 
+-        // A scroll's tiles go straight to it: an output would have this page
+-        // checked at each row.
+-        expect(grid.tilesPassing()).toBe(
+-            fixture.componentInstance.liveTileEpg.onPassing
+-        );
+-
+         grid.visibleItemsChange.emit([channel]);
+         const start = Math.floor(Date.now() / 1000) - 600;
+         TestBed.inject(EpgQueueService).epgResult$.next({
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
+index e7d8ca20..f58f3cf4 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
+@@ -16,11 +16,7 @@ import {
+     EpgRefreshContribution,
+     EpgRefreshCoordinator,
+ } from '../portal-channels-list/epg-refresh-coordinator.service';
+-import {
+-    injectLiveTileEpg,
+-    LiveTileEpg,
+-    TILE_PASSING_GAP_MS,
+-} from './live-tile-epg';
++import { injectLiveTileEpg, LiveTileEpg } from './live-tile-epg';
+ 
+ /**
+  * C88 A (Hugo, 19 Nov 2026 at 19:12, « C88 A »): Direct's tiles take the
+@@ -63,8 +59,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+     let results: Subject<{ streamId: number; items: EpgItem[] }>;
+     let queue: {
+         getCached: jest.Mock;
+-        showFromThisPc: jest.Mock;
+-        awaitsProvider: jest.Mock;
+         enqueue: jest.Mock;
+         invalidate: jest.Mock;
+         forgetVisible: jest.Mock;
+@@ -133,8 +127,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         results = new Subject();
+         queue = {
+             getCached: jest.fn((id: number) => cache.get(id) ?? null),
+-            showFromThisPc: jest.fn().mockResolvedValue(new Map()),
+-            awaitsProvider: jest.fn().mockReturnValue(false),
+             enqueue: jest.fn().mockResolvedValue(undefined),
+             invalidate: jest.fn((id: number) => cache.delete(id)),
+             forgetVisible: jest.fn(),
+@@ -266,12 +258,10 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         enabled.set(false);
+         cache.set(101, [JOURNAL]);
+         const { epg } = create();
+-        epg.onPassing([tile(101), tile(102)]);
+         epg.onVisible([tile(101), tile(102)]);
+         results.next({ streamId: 102, items: [FILM] });
+ 
+         expect(epg.programs()).toBeNull();
+-        expect(queue.showFromThisPc).not.toHaveBeenCalled();
+         expect(queue.getCached).not.toHaveBeenCalled();
+         expect(queue.enqueue).not.toHaveBeenCalled();
+         expect(collect?.()).toBeNull();
+@@ -285,126 +275,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         expect(epg.programs()).toBeNull();
+     });
+ 
+-    // The lock of the cause (5-DIRECT-TUILES-PROGRAMME-300-MS-F6): a
+-    // programme this PC knew waited 300 ms, like the request to the provider.
+-    describe('the tiles a scroll is passing over', () => {
+-        /** Each read of this PC's guide: its tiles, and its answer. */
+-        let reads: {
+-            ids: number[];
+-            answer: (ids: number[]) => Promise<void>;
+-        }[];
+-
+-        beforeEach(() => {
+-            // The date stays the one this file moves by hand.
+-            jest.useFakeTimers({ doNotFake: ['Date'] });
+-            reads = [];
+-            queue.showFromThisPc.mockImplementation(
+-                (rows: { streamId: number }[]) =>
+-                    new Promise((resolve) =>
+-                        reads.push({
+-                            ids: rows.map((row) => row.streamId),
+-                            answer: async (ids) => {
+-                                resolve(
+-                                    new Map(
+-                                        ids.map((id) => [
+-                                            id,
+-                                            [item(`${id} on PC`, 0, 40)],
+-                                        ])
+-                                    )
+-                                );
+-                                for (let turn = 0; turn < 5; turn += 1) {
+-                                    await Promise.resolve();
+-                                }
+-                            },
+-                        })
+-                    )
+-            );
+-        });
+-
+-        afterEach(() => jest.useRealTimers());
+-
+-        const asked = () =>
+-            queue.enqueue.mock.calls.map(([rows, onScreen]) => [
+-                rows.map((row: { streamId: number }) => row.streamId),
+-                [...onScreen],
+-            ]);
+-
+-        it('show at once what this PC knows, one read at a time, the provider asked at rest only', async () => {
+-            cache.set(101, [JOURNAL]);
+-            const { epg } = create();
+-            epg.onPassing([tile(101), tile(102), tile(103)]);
+-            expect(titles(epg)).toEqual({ '101': 'Le Journal' });
+-            expect(reads.map(({ ids }) => ids)).toEqual([[102, 103]]);
+-
+-            // The scroll goes on while that read runs: the tiles that only
+-            // went past are not read, and the grid is drawn again 100 ms
+-            // later at the soonest.
+-            epg.onPassing([tile(104)]);
+-            epg.onPassing([tile(105), tile(106)]);
+-            await reads[0].answer([102, 103]);
+-            expect(titles(epg)).toEqual({
+-                '101': 'Le Journal',
+-                '102': '102 on PC',
+-                '103': '103 on PC',
+-            });
+-            jest.advanceTimersByTime(TILE_PASSING_GAP_MS - 1);
+-            expect(reads).toHaveLength(1);
+-            jest.advanceTimersByTime(1);
+-            expect(reads.map(({ ids }) => ids).slice(1)).toEqual([[105, 106]]);
+-            await reads[1].answer([105]);
+-            expect(titles(epg)['105']).toBe('105 on PC');
+-            jest.advanceTimersByTime(1000);
+-            expect(reads).toHaveLength(2);
+-            expect(asked()).toEqual([]);
+-
+-            epg.onVisible([tile(105), tile(106)]);
+-            expect(asked()).toEqual([[[106], [105, 106]]]);
+-
+-            // Read in vain, it may be read again once the grid has rested.
+-            epg.onPassing([tile(106)]);
+-            expect(reads[2].ids).toEqual([106]);
+-        });
+-
+-        it('are asked of their provider at rest, even when this PC serves them all, until it has answered', async () => {
+-            const { epg } = create();
+-            epg.onPassing([tile(101)]);
+-            await reads[0].answer([101]);
+-            queue.awaitsProvider.mockImplementation((id) => id === 101);
+-            epg.onVisible([tile(101)]);
+-            expect(asked()).toEqual([[[], [101]]]);
+-            queue.awaitsProvider.mockReturnValue(false);
+-            epg.onVisible([tile(101)]);
+-            expect(asked()).toHaveLength(1);
+-        });
+-
+-        it('replace a programme that is over, and never show the one of another account', async () => {
+-            cache.set(101, [JOURNAL, FILM]);
+-            const { epg } = create();
+-            epg.onPassing([tile(101)]);
+-            expect(titles(epg)).toEqual({ '101': 'Le Journal' });
+-            now = BASE + 45 * 60_000;
+-            jest.advanceTimersByTime(TILE_PASSING_GAP_MS);
+-            epg.onPassing([tile(101), tile(102)]);
+-            expect(titles(epg)).toEqual({ '101': 'Le Film' });
+-
+-            playlist.set({ ...playlist(), id: 'compte-2' });
+-            await reads[0].answer([102]);
+-            expect(titles(epg)).toEqual({ '101': 'Le Film' });
+-        });
+-
+-        it('are forgotten when Direct closes', async () => {
+-            cache.set(101, [JOURNAL]);
+-            const { fixture, epg } = create();
+-            epg.onPassing([tile(101), tile(102)]);
+-            epg.onPassing([tile(103)]);
+-            fixture.destroy();
+-            await reads[0].answer([102]);
+-            jest.advanceTimersByTime(1000);
+-            expect(reads).toHaveLength(1);
+-            expect(titles(epg)).toEqual({ '101': 'Le Journal' });
+-        });
+-    });
+-
+     it('leaves the minute tick with the grid', () => {
+         const { fixture } = create();
+         expect(leave).not.toHaveBeenCalled();
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
+index 0dbc0b61..34fb80ed 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
+@@ -14,9 +14,6 @@ export function provideEmptyLiveTileEpgQueue(): Provider {
+         provide: EpgQueueService,
+         useValue: {
+             getCached: (): EpgItem[] | null => null,
+-            showFromThisPc: (): Promise<ReadonlyMap<number, EpgItem[]>> =>
+-                Promise.resolve(new Map()),
+-            awaitsProvider: (): boolean => false,
+             enqueue: (): Promise<void> => Promise.resolve(),
+             invalidate: (): void => undefined,
+             forgetVisible: (): void => undefined,
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+index 34820a30..cbe8480b 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+@@ -38,13 +38,6 @@ import {
+     EpgRefreshCoordinator,
+     xtreamCredentialsOf,
+ } from '../portal-channels-list/epg-refresh-coordinator.service';
+-import { ThisPcGuide } from '../portal-channels-list/this-pc-guide';
+-
+-/**
+- * The least time between two renders of a scroll: each programme shown has
+- * every tile of the grid checked again, and a PC keeps them all.
+- */
+-export const TILE_PASSING_GAP_MS = 100;
+ 
+ interface TileChannel {
+     readonly xtream_id: number;
+@@ -56,12 +49,6 @@ export interface LiveTileEpg {
+     readonly programs: () => ReadonlyMap<string, GridTileProgram> | null;
+     /** The grid's tiles on screen (its `visibleItemsChange`). */
+     onVisible(items: readonly Record<string, unknown>[]): void;
+-    /**
+-     * The tiles a scroll is passing over (the grid's `tilesPassing`): what
+-     * this PC knows of them shows at once, and the provider is not asked
+-     * (5-DIRECT-TUILES-PROGRAMME-300-MS-F6).
+-     */
+-    readonly onPassing: (items: readonly Record<string, unknown>[]) => void;
+ }
+ 
+ /** The tiles the queue can ask for: a provider stream id, a positive integer. */
+@@ -110,10 +97,7 @@ export function injectLiveTileEpg(): LiveTileEpg {
+         () => preferences.enabled() && runtime.supportsProviderEpg
+     );
+     const shown = signal<ReadonlyMap<string, GridTileProgram>>(new Map());
+-    /** The tiles the provider was last asked for. */
+     let visible: TileChannel[] = [];
+-    /** Those on screen now, a scroll under way or not. */
+-    let onScreen: TileChannel[] = [];
+ 
+     const clockMs = (): number =>
+         epgProviderClockMs(
+@@ -138,63 +122,26 @@ export function injectLiveTileEpg(): LiveTileEpg {
+         program,
+         progress: epgProgramProgressPercent(program, clockMs()),
+     });
+-    const entryOf = (streamId: number, item: EpgItem): GridTileProgram => {
++    const apply = (streamId: number, item: EpgItem): void => {
+         const program = toSharedEpgProgram(item);
++        set(new Map([[String(streamId), entryFor(program)]]));
+         // A programme not run out proves the guide flows: the next gap on
+         // this tile may be refilled straight away (as the list's rows).
+         if (!hasEpgProgramEnded(program, clockMs())) {
+             refill.release(playlist()?.id, streamId);
+         }
+-        return entryFor(program);
+     };
+-    const apply = (streamId: number, item: EpgItem): void =>
+-        set(new Map([[String(streamId), entryOf(streamId, item)]]));
+     const has = (streamId: number) => untracked(shown).has(String(streamId));
+-    /** Nothing on its tile yet, or a programme that is over. */
+-    const lacks = (streamId: number): boolean => {
+-        const held = untracked(shown).get(String(streamId));
+-        return !held || hasEpgProgramEnded(held.program, clockMs());
+-    };
+-    // The earliest-item fallback only for a tile that shows nothing yet (the
+-    // list's `pickProgramFor`, #767).
+-    const pickFor = (streamId: number, items: EpgItem[]): EpgItem | null =>
+-        has(streamId)
+-            ? pickAiringOrUpcomingEpgItem(items, clockMs())
+-            : pickEpgPreviewItem(items, clockMs());
+-    /** All of them in one render, and none over a programme still on. */
+-    const show = (programs: ReadonlyMap<number, EpgItem[]>): boolean => {
+-        const changes = new Map<string, GridTileProgram>();
+-        for (const [streamId, items] of programs) {
+-            const item = lacks(streamId) ? pickFor(streamId, items) : null;
+-            if (item) changes.set(String(streamId), entryOf(streamId, item));
+-        }
+-        set(changes);
+-        return changes.size > 0;
+-    };
+-    const thisPcGuide = new ThisPcGuide<TileChannel>({
+-        queue,
+-        playlistId: () => (isOn() ? (playlist()?.id ?? null) : null),
+-        onScreen: () => onScreen,
+-        lacks,
+-        show,
+-        failed: (error) => logger.warn('Guide of this PC not read', error),
+-        gapMs: TILE_PASSING_GAP_MS,
+-    });
+-    destroyRef.onDestroy(() => thisPcGuide.stop());
+ 
+-    const request = (channels: TileChannel[], tiles: TileChannel[]) => {
++    const request = (channels: TileChannel[], onScreen: TileChannel[]) => {
+         const account = playlist();
+-        // A tile this PC's guide already serves still wants its provider's.
+-        const wanted =
+-            channels.length > 0 ||
+-            tiles.some(({ xtream_id }) => queue.awaitsProvider(xtream_id));
+-        if (!account || !wanted) return;
++        if (!account || channels.length === 0) return;
+         queue
+             .enqueue(
+                 channels.map((channel) =>
+                     epgQueueEntryFor(channel, account.id)
+                 ),
+-                new Set(tiles.map((channel) => channel.xtream_id)),
++                new Set(onScreen.map((channel) => channel.xtream_id)),
+                 xtreamCredentialsOf(account)
+             )
+             .catch((error) => {
+@@ -206,14 +153,18 @@ export function injectLiveTileEpg(): LiveTileEpg {
+ 
+     const load = (channels: TileChannel[]): void => {
+         if (!isOn() || !playlist()) return;
+-        const known = new Map<number, EpgItem[]>();
+         const uncached: TileChannel[] = [];
+         for (const channel of channels) {
+             const cached = queue.getCached(channel.xtream_id);
+-            if (cached !== null) known.set(channel.xtream_id, cached);
+-            else if (lacks(channel.xtream_id)) uncached.push(channel);
++            if (cached === null) {
++                if (!has(channel.xtream_id)) uncached.push(channel);
++                continue;
++            }
++            const preview = pickEpgPreviewItem(cached, clockMs());
++            if (preview && !has(channel.xtream_id)) {
++                apply(channel.xtream_id, preview);
++            }
+         }
+-        show(known);
+         request(uncached, channels);
+     };
+ 
+@@ -225,7 +176,11 @@ export function injectLiveTileEpg(): LiveTileEpg {
+         items: EpgItem[];
+     }): void => {
+         if (!isOn()) return;
+-        const program = pickFor(streamId, items);
++        // The earliest-item fallback only for a tile that shows nothing yet
++        // (the list's `pickProgramFor`, #767).
++        const program = has(streamId)
++            ? pickAiringOrUpcomingEpgItem(items, clockMs())
++            : pickEpgPreviewItem(items, clockMs());
+         if (program) apply(streamId, program);
+     };
+ 
+@@ -321,13 +276,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
+     return {
+         programs: () => (enabled() ? shown() : null),
+         onVisible(items) {
+-            visible = onScreen = tileChannels(items);
+-            thisPcGuide.rested();
++            visible = tileChannels(items);
+             load(visible);
+         },
+-        onPassing(items) {
+-            onScreen = tileChannels(items);
+-            thisPcGuide.follow();
+-        },
+     };
+ }
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+index cb7d0caa..fbb28ba1 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+@@ -1,6 +1,5 @@
+ import { signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+-import { By } from '@angular/platform-browser';
+ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+ import { ActivatedRoute } from '@angular/router';
+ import { TranslateModule } from '@ngx-translate/core';
+@@ -11,11 +10,7 @@ import {
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
+-import type { EpgItem } from '@iptvnator/shared/interfaces';
+-import {
+-    ChannelListItemComponent,
+-    EpgMappingDialogComponent,
+-} from '@iptvnator/ui/components';
++import { EpgMappingDialogComponent } from '@iptvnator/ui/components';
+ import { PortalChannelsListComponent } from './portal-channels-list.component';
+ 
+ // What each gesture on the list costs, apart from
+@@ -29,8 +24,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+     const epgQueueService = {
+         epgResult$: NEVER,
+         getCached: jest.fn().mockReturnValue(null),
+-        showFromThisPc: jest.fn().mockResolvedValue(new Map()),
+-        awaitsProvider: jest.fn().mockReturnValue(false),
+         enqueue: jest.fn().mockResolvedValue(undefined),
+         invalidate: jest.fn(),
+     };
+@@ -162,207 +155,4 @@ describe('PortalChannelsListComponent — its gestures', () => {
+         expect(epgQueueService.invalidate).toHaveBeenCalledTimes(1);
+         open.mockRestore();
+     });
+-
+-    // The lock of the cause (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6): what this
+-    // PC knew of a row waited 300 ms, like the request to the provider.
+-    describe('the programmes of the rows that come on screen', () => {
+-        /** Each read of this PC's guide: its rows, and its answer. */
+-        let reads: {
+-            ids: number[];
+-            answer: (ids: number[]) => Promise<void>;
+-        }[];
+-
+-        beforeEach(() => {
+-            jest.useFakeTimers();
+-            jest.setSystemTime(new Date('2026-04-05T05:45:00.000Z'));
+-            reads = [];
+-            epgQueueService.enqueue.mockClear();
+-            epgQueueService.getCached.mockReturnValue(null);
+-            epgQueueService.awaitsProvider.mockReturnValue(false);
+-            epgQueueService.showFromThisPc.mockImplementation(
+-                (rows: { streamId: number }[]) =>
+-                    new Promise((resolve) =>
+-                        reads.push({
+-                            ids: rows.map((row) => row.streamId),
+-                            answer: async (ids) => {
+-                                resolve(
+-                                    new Map(
+-                                        ids.map((id) => [
+-                                            id,
+-                                            [onAir(`${id} on PC`)],
+-                                        ])
+-                                    )
+-                                );
+-                                await settle();
+-                            },
+-                        })
+-                    )
+-            );
+-            currentPlaylist.set({ id: 'playlist-1' });
+-        });
+-
+-        afterEach(() => {
+-            jest.useRealTimers();
+-            epgQueueService.getCached.mockReturnValue(null);
+-            epgQueueService.awaitsProvider.mockReturnValue(false);
+-            epgQueueService.showFromThisPc.mockResolvedValue(new Map());
+-        });
+-
+-        const settle = async () => {
+-            for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+-        };
+-        const onAir = (title: string, minutes = 30) => {
+-            const now = Math.floor(Date.now() / 1000);
+-            return {
+-                title,
+-                start_timestamp: String(now - 60),
+-                stop_timestamp: String(now + minutes * 60),
+-            } as EpgItem;
+-        };
+-        const channels = (first: number, count: number) =>
+-            Array.from({ length: count }, (_, index) => ({
+-                title: `Channel ${first + index}`,
+-                xtream_id: first + index,
+-            }));
+-        const component = () => fixture.componentInstance;
+-        /** Draws the list, in a viewport of ten rows and their margin. */
+-        const draw = async () => {
+-            fixture.detectChanges();
+-            const viewport = component().viewport();
+-            if (viewport) {
+-                Object.defineProperty(
+-                    viewport.elementRef.nativeElement,
+-                    'clientHeight',
+-                    { configurable: true, value: 520 }
+-                );
+-            }
+-            await settle();
+-            // The CDK places its rows once more on its first frame. It is 16
+-            // to 31 ms away, not 16: the fake clock counts its frames from
+-            // the real time, later than the date set above.
+-            jest.advanceTimersToNextFrame();
+-            fixture.detectChanges();
+-        };
+-        /** The rows `first` to `last` (their channels' numbers) on screen. */
+-        const scroll = (first: number, last: number) =>
+-            component()
+-                .viewport()
+-                ?.setRenderedRange({ start: first - 1, end: last });
+-        const titles = async () => {
+-            await settle();
+-            fixture.detectChanges();
+-            return fixture.debugElement
+-                .queryAll(By.directive(ChannelListItemComponent))
+-                .map(
+-                    (row) =>
+-                        (
+-                            row.componentInstance as ChannelListItemComponent
+-                        ).epgProgram()?.title ?? null
+-                );
+-        };
+-        const asked = () =>
+-            epgQueueService.enqueue.mock.calls.map(([rows, visible]) => [
+-                rows.map((row: { streamId: number }) => row.streamId),
+-                [...visible],
+-            ]);
+-
+-        it('are shown at once from this PC, one read at a time, the provider asked after 300 ms of rest', async () => {
+-            epgQueueService.getCached.mockImplementation((id: number) =>
+-                id === 1 ? [onAir('1 kept')] : null
+-            );
+-            selectedChannels.set(channels(1, 60));
+-            await draw();
+-            expect((await titles())[0]).toBe('1 kept');
+-            expect(reads).toHaveLength(1);
+-            expect(reads[0].ids).not.toContain(1);
+-            expect(reads[0].ids).toContain(2);
+-
+-            // The list moves on while that read runs.
+-            scroll(21, 24);
+-            scroll(31, 34);
+-            expect(reads).toHaveLength(1);
+-            const draws = jest.spyOn(component()['cdr'], 'detectChanges');
+-            await reads[0].answer(reads[0].ids);
+-            // The rows that only went past are not read.
+-            expect(reads.map(({ ids }) => ids).slice(1)).toEqual([
+-                [31, 32, 33, 34],
+-            ]);
+-            await reads[1].answer([31, 32, 33]);
+-            expect(draws).not.toHaveBeenCalled();
+-            expect(await titles()).toEqual([
+-                '31 on PC',
+-                '32 on PC',
+-                '33 on PC',
+-                null,
+-            ]);
+-            expect(reads).toHaveLength(2);
+-            jest.advanceTimersByTime(299);
+-            expect(asked()).toEqual([]);
+-            jest.advanceTimersByTime(1);
+-            expect(asked()).toEqual([[[34], [31, 32, 33, 34]]]);
+-
+-            // Every row served by this PC: the provider is asked all the same,
+-            // until it has answered.
+-            epgQueueService.awaitsProvider.mockImplementation(
+-                (id: number) => id === 42
+-            );
+-            scroll(41, 42);
+-            await reads[2].answer([41, 42]);
+-            jest.advanceTimersByTime(300);
+-            expect(asked().slice(1)).toEqual([[[], [41, 42]]]);
+-            epgQueueService.awaitsProvider.mockReturnValue(false);
+-            scroll(31, 33);
+-            jest.advanceTimersByTime(300);
+-            expect(asked()).toHaveLength(2);
+-        });
+-
+-        it('are heard under an unchanged range, and after a search with no result', async () => {
+-            selectedChannels.set(channels(1, 5));
+-            await draw();
+-            await reads[0].answer([1, 2, 3, 4, 5]);
+-            // Another category, as many rows: the viewport says nothing.
+-            selectedChannels.set(channels(101, 5));
+-            await draw();
+-            expect(reads[1].ids).toEqual([101, 102, 103, 104, 105]);
+-            await reads[1].answer([101]);
+-            jest.advanceTimersByTime(300);
+-            expect(asked()).toEqual([
+-                [
+-                    [102, 103, 104, 105],
+-                    [101, 102, 103, 104, 105],
+-                ],
+-            ]);
+-
+-            selectedChannels.set(channels(201, 60));
+-            fixture.componentRef.setInput('searchTermInput', 'zzz');
+-            await draw();
+-            expect(component().viewport()).toBeUndefined();
+-            fixture.componentRef.setInput('searchTermInput', '');
+-            await draw();
+-            for (const read of reads.slice(2)) await read.answer([]);
+-            const before = reads.length;
+-            // The 51st and the 52nd of the sixty.
+-            scroll(51, 52);
+-            expect(reads.slice(before).map(({ ids }) => ids)).toEqual([
+-                [251, 252],
+-            ]);
+-        });
+-
+-        it('replace one that is over, and never come from another account', async () => {
+-            epgQueueService.getCached.mockReturnValue([onAir('Short', 1)]);
+-            selectedChannels.set(channels(1, 60));
+-            await draw();
+-            expect((await titles())[0]).toBe('Short');
+-            jest.setSystemTime(new Date('2026-04-05T05:50:00.000Z'));
+-            epgQueueService.getCached.mockReturnValue([onAir('Next')]);
+-            scroll(1, 2);
+-            expect(await titles()).toEqual(['Next', 'Next']);
+-
+-            epgQueueService.getCached.mockReturnValue(null);
+-            scroll(31, 32);
+-            currentPlaylist.set({ id: 'playlist-2' });
+-            await reads[0].answer([31, 32]);
+-            expect(await titles()).toEqual([null, null]);
+-        });
+-    });
+ });
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+index 7f676e82..c5074ef1 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+@@ -90,8 +90,6 @@ describe('PortalChannelsListComponent', () => {
+     const epgQueueService = {
+         epgResult$: epgResults$,
+         getCached: jest.fn().mockReturnValue(null),
+-        showFromThisPc: jest.fn().mockResolvedValue(new Map()),
+-        awaitsProvider: () => false,
+         enqueue: jest.fn().mockResolvedValue(undefined),
+         invalidate: jest.fn(),
+     };
+@@ -472,8 +470,8 @@ describe('PortalChannelsListComponent', () => {
+         expect(rows).toHaveLength(2);
+         const titles = rows.map((row) => row.epgProgram()?.title ?? null);
+         expect(titles).toEqual(['Current Show', null]);
+-        // …read from the cache only: nothing was asked of the provider, and
+-        // the row nobody knows is not given anything.
++        // …read from the cache only: nothing was requested to show it, and
++        // the row with nothing cached is not given anything.
+         expect(epgQueueService.enqueue).not.toHaveBeenCalled();
+         expect(component.epgPrograms.has(51)).toBe(false);
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+index 7e815ec3..467389e4 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+@@ -8,6 +8,7 @@ import {
+ } from '@angular/cdk/scrolling';
+ import {
+     afterRenderEffect,
++    AfterViewInit,
+     ChangeDetectionStrategy,
+     ChangeDetectorRef,
+     Component,
+@@ -27,7 +28,7 @@ import { MatDialog } from '@angular/material/dialog';
+ import { MatIcon } from '@angular/material/icon';
+ import { ActivatedRoute } from '@angular/router';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import { EMPTY, fromEvent, merge, of, Subject, Subscription } from 'rxjs';
++import { EMPTY, fromEvent, merge, of, Subscription } from 'rxjs';
+ import { catchError, debounceTime, filter, switchMap } from 'rxjs/operators';
+ import {
+     buildXtreamEpgMappingKey,
+@@ -77,7 +78,6 @@ import {
+     EpgRefreshCoordinator,
+     xtreamCredentialsOf,
+ } from './epg-refresh-coordinator.service';
+-import { ThisPcGuide } from './this-pc-guide';
+ import { XtreamFavoriteMarksService } from './xtream-favorite-marks.service';
+ import {
+     prepareLiveChannelSearch,
+@@ -115,7 +115,7 @@ export interface XtreamChannelListItem {
+         TranslatePipe,
+     ],
+ })
+-export class PortalChannelsListComponent implements OnDestroy {
++export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
+     readonly playClicked = output<XtreamChannelListItem>();
+     readonly playbackRequested = output<XtreamChannelListItem>();
+     readonly sortMode = input<PortalChannelSortMode>('server');
+@@ -222,19 +222,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+      */
+     private readonly epgRefill = inject(EpgRefillLimiter);
+ 
+-    /** What this PC knows of the rows on screen, before the provider. */
+-    private readonly thisPcGuide = new ThisPcGuide<XtreamChannelListItem>({
+-        queue: this.epgQueueService,
+-        playlistId: () =>
+-            this.supportsProviderEpg
+-                ? (this.xtreamStore.currentPlaylist()?.id ?? null)
+-                : null,
+-        onScreen: () => this.visibleChannelsNow(),
+-        lacks: (streamId) => this.lacksProgram(streamId),
+-        show: (programs) => this.showPrograms(programs),
+-        failed: (error) => this.logger.warn('Guide of this PC not read', error),
+-    });
+-
+     readonly viewport = viewChild(CdkVirtualScrollViewport);
+ 
+     private subscriptions = new Subscription();
+@@ -381,8 +368,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+ 
+             this.applyProgram(selectedItem.xtream_id, program);
+         });
+-
+-        this.followRowsOnScreen();
+     }
+ 
+     trackBy(_index: number, item: XtreamChannelListItem | XtreamItem) {
+@@ -449,6 +434,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+         }
+ 
+         if (this.runtime.supportsProviderEpg) {
++            this.showCachedProgramsBeforeFirstRender();
+             this.subscriptions.add(
+                 this.epgQueueService.epgResult$.subscribe(
+                     ({ streamId, items }) => {
+@@ -476,63 +462,25 @@ export class PortalChannelsListComponent implements OnDestroy {
+         }
+     }
+ 
+-    /**
+-     * The programmes follow the rows as they come on screen: what this PC
+-     * knows of them shows at once, and the provider, which bans a client that
+-     * asks too much, is asked once the list has stood still for 300 ms. Both
+-     * used to wait for that (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6).
+-     */
+-    private followRowsOnScreen(): void {
+-        const moved$ = new Subject<void>();
+-        const isLive = () => this.xtreamStore.selectedContentType() === 'live';
+-        this.subscriptions.add(() => this.thisPcGuide.stop());
+-        this.subscriptions.add(
+-            moved$.subscribe(() =>
+-                // The move may come from an effect, which must not track it.
+-                untracked(() => {
+-                    if (isLive()) this.thisPcGuide.follow();
+-                })
+-            )
+-        );
+-        this.subscriptions.add(
+-            moved$.pipe(debounceTime(300)).subscribe(() => {
+-                this.thisPcGuide.rested();
+-                if (isLive()) {
+-                    this.loadEpgForVisibleChannels(this.visibleChannelsNow());
+-                }
+-            })
+-        );
+-        effect((onCleanup) => {
+-            // The viewport only speaks when its index range changes: other
+-            // channels under the same range, or a viewport born again after a
+-            // search with no result, are heard here.
+-            this.filteredChannels();
+-            const ranges = this.viewport()?.renderedRangeStream.subscribe(() =>
+-                moved$.next()
++    ngAfterViewInit() {
++        const vp = this.viewport();
++        if (
++            this.runtime.supportsProviderEpg &&
++            vp &&
++            this.xtreamStore.selectedContentType() === 'live'
++        ) {
++            this.subscriptions.add(
++                vp.renderedRangeStream
++                    .pipe(debounceTime(300))
++                    .subscribe((range) => {
++                        const visibleChannels = this.filteredChannels().slice(
++                            range.start,
++                            range.end
++                        );
++                        this.loadEpgForVisibleChannels(visibleChannels);
++                    })
+             );
+-            moved$.next();
+-            onCleanup(() => ranges?.unsubscribe());
+-        });
+-    }
+-
+-    /** All of them in one render, and none over a programme still on. */
+-    private showPrograms(programs: ReadonlyMap<number, EpgItem[]>): boolean {
+-        let changed = false;
+-        for (const [streamId, items] of programs) {
+-            if (!this.lacksProgram(streamId)) continue;
+-            const program = this.pickProgramFor(streamId, items);
+-            if (!program) continue;
+-            this.setProgram(streamId, program);
+-            changed = true;
+         }
+-        if (changed) this.cdr.markForCheck();
+-        return changed;
+-    }
+-
+-    /** Nothing under its row yet, or a programme that is over. */
+-    private lacksProgram(streamId: number): boolean {
+-        const shown = this.epgPrograms.get(streamId);
+-        return !shown || hasEpgProgramEnded(shown, this.epgClockMs());
+     }
+ 
+     /**
+@@ -611,7 +559,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+                 continue;
+             }
+ 
+-            if (this.lacksProgram(channel.xtream_id)) {
++            if (!this.epgPrograms.has(channel.xtream_id)) {
+                 uncachedChannels.push(channel);
+             }
+         }
+@@ -619,6 +567,41 @@ export class PortalChannelsListComponent implements OnDestroy {
+         this.requestEpgFor(uncachedChannels, channels);
+     }
+ 
++    /**
++     * A list born next to a channel that has just started (the Live sidebar
++     * only exists while a stream plays, `live-stream-layout.component.ts`)
++     * renders its rows with the programme the EPG queue already holds. Until
++     * now they stayed bare until the range debounce of `ngAfterViewInit`
++     * (300 ms) reached `loadEpgForVisibleChannels`, which then redrew each of
++     * them — so how much of that redraw landed before the video played hung
++     * on the machine's speed (5-10, J3).
++     *
++     * Cache reads only: `getCached` is a synchronous map lookup, so nothing
++     * is requested here; the rows with no cached guide still wait for that
++     * debounce, as before. Called from `ngOnInit`, before the first render,
++     * so the rows are created with their programme instead of redrawn.
++     */
++    private showCachedProgramsBeforeFirstRender(): void {
++        if (
++            !this.supportsProviderEpg ||
++            !this.xtreamStore.currentPlaylist() ||
++            this.xtreamStore.selectedContentType() !== 'live'
++        ) {
++            return;
++        }
++
++        const now = this.epgClockMs();
++        for (const channel of this.filteredChannels()) {
++            if (this.epgPrograms.has(channel.xtream_id)) continue;
++            const cached = this.epgQueueService.getCached(channel.xtream_id);
++            if (cached === null) continue;
++            const previewProgram = pickEpgPreviewItem(cached, now);
++            if (previewProgram) {
++                this.setProgram(channel.xtream_id, previewProgram);
++            }
++        }
++    }
++
+     /**
+      * Advances the programme shown under the rows on screen as wall-clock
+      * time passes (#767) — nothing else re-evaluates it, so a row stayed
+@@ -722,14 +705,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+         visibleChannels: XtreamChannelListItem[]
+     ): void {
+         const playlist = this.xtreamStore.currentPlaylist();
+-        if (!playlist) return;
+-        // A row this PC's guide already serves still wants its provider's.
+-        const wanted =
+-            channels.length > 0 ||
+-            visibleChannels.some(({ xtream_id }) =>
+-                this.epgQueueService.awaitsProvider(xtream_id)
+-            );
+-        if (!wanted) return;
++        if (!playlist || channels.length === 0) return;
+ 
+         this.epgQueueService
+             .enqueue(
