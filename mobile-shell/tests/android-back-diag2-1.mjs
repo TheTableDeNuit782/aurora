@@ -1,7 +1,10 @@
-/** DIAGNOSTIC, never committed (la 4, 24 déc. 2026, 19:35): android-back.mjs:299, « Unlocked, the same finger
- * must go home », fell twice. The same steps again and again, saying what Android got of the finger and when
- * the app left the screen. Always ends well: only its SEEN lines matter.
- *   node android-back-diag-<n>.mjs emulator-5554      <n> 3: the phone kept busy meanwhile
+/** 2nd DIAGNOSTIC, never committed (la 4, 24 déc. 2026, 20:10): android-back.mjs:299, « Unlocked, the same finger
+ * must go home », fell twice. Three kinds of rounds in turn, the finger of the test alone:
+ *   lock+turn   the test's own steps
+ *   turn        the same turn of the screen, WITHOUT the lock: the witness (staying there too: Android)
+ *   lock        the lock closed and opened, WITHOUT any turn (staying there only: the app)
+ * Each time the app stays, Android's own gesture journal is said. Always ends well: only SEEN lines matter.
+ *   node android-back-diag2-<n>.mjs emulator-5554      <n> 1 to 3: the phone kept busy meanwhile
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -12,10 +15,11 @@ import { _android } from '@playwright/test';
 
 const serial = process.argv[2];
 const me = basename(import.meta.url, '.mjs');
-const busy = me.endsWith('-3');
+const number = Number(/-(\d)$/.exec(me)?.[1] ?? 1);
+const busy = number <= 3;
 const ADB = join(process.env.ANDROID_HOME, 'platform-tools/adb');
 const begun = Date.now();
-const left = () => 205000 - (Date.now() - begun);
+const left = () => 195000 - (Date.now() - begun);
 const adb = (...args) =>
     execFileSync(ADB, ['-s', serial, ...args], {
         encoding: 'utf8',
@@ -58,7 +62,7 @@ async function until(read, right, message) {
     assert.fail(`${message} Last read: ${JSON.stringify(value)}.`);
 }
 
-/** The last ten events Android handed out: « D8M U 41 » = down, 8 moves, up, the longest silence in ms. */
+/** The last ten events Android handed out: « …9MU 12ms » = 9 moves, up, the longest silence between two. */
 function finger() {
     const lines = adb('shell', 'dumpsys', 'input').split('\n');
     const from = lines.findIndex((line) => line.includes('RecentQueue:'));
@@ -75,33 +79,47 @@ function finger() {
     const gaps = last.slice(1).map(({ time }, at) => time - last[at].time);
     return `${start < 0 ? '…' : 'D'}${moves}M${last.at(-1)?.action === 'UP' ? 'U' : ''} ${Math.round(Math.max(0, ...gaps))}ms`;
 }
-const bars = () =>
-    adb('shell', 'dumpsys', 'window')
-        .split('\n')
-        .filter((line) => /InsetsSource.*navigationBars|mCurrentFocus/.test(line))
-        .map((line) =>
-            line
-                .replace(/.*type=navigationBars.*?(visible=\w+).*/, 'nav $1')
-                .replace(/.*mCurrentFocus=Window\{\w+ \w+ ([^}]*)\}.*/, 'keys $1')
-                .trim()
-        )
-        .filter((line, at, all) => all.indexOf(line) === at)
-        .slice(0, 4)
-        .join(', ');
-const launcher = () => {
+
+/** How the screen stands, what the app asks of it, the keyboard, who has the keys. */
+const state = () => {
+    const windows = adb('shell', 'dumpsys', 'window');
+    const pick = (text, pattern) => pattern.exec(text)?.[1] ?? '?';
+    const keyboard = adb('shell', 'dumpsys', 'input_method');
+    return [
+        `rotation ${pick(windows, /mCurrentRotation=(\w+)/)}`,
+        `user ${pick(windows, /mUserRotation=(\w+)/)}`,
+        `asked ${pick(windows, /mLastOrientation=(-?\w+)/)}`,
+        `keyboard ${pick(keyboard, /mInputShown=(\w+)/)}`,
+        `keys ${pick(windows, /mCurrentFocus=Window\{\w+ \w+ ([^}]*)\}/).split('/').at(-1)}`,
+    ].join(', ');
+};
+
+/** Android's own journal of the gestures: the last two, said in pieces an annotation can hold. */
+const journal = (name) => {
+    let lines;
     try {
-        return adb('shell', 'dumpsys activity service TouchInteractionService')
+        lines = adb('shell', 'dumpsys activity service TouchInteractionService')
             .split('\n')
             .map((line) => line.trim())
-            .filter((line) =>
-                /ACTION_|Target|settled|velocity|onGesture|cancel|consumer|LAST_TASK|HOME/i.test(line)
-            )
-            .slice(-9)
-            .map((line) => line.slice(0, 130))
-            .join(' | ');
+            .filter(Boolean);
     } catch (error) {
-        return String(error.message).slice(0, 100);
+        console.log(`SEEN ${name}: no journal, ${String(error.message).slice(0, 120)}`);
+        return;
     }
+    const from = lines.findIndex((line) => /ActiveGestureLog history/i.test(line));
+    if (from < 0) {
+        const heads = lines.filter((line) => /gesture/i.test(line)).slice(0, 12);
+        console.log(`SEEN ${name}: no history ; ${heads.join(' | ').slice(0, 700)}`);
+        return;
+    }
+    const history = lines.slice(from + 1);
+    const starts = history.flatMap((line, at) => (/logId/i.test(line) ? [at] : []));
+    const last = history
+        .slice(starts.at(-2) ?? 0, (starts.at(-1) ?? 0) + 45)
+        .map((line) => line.replace(/^\d\d:\d\d:(\d\d\.\d{3})[+-]?\d*\s*/, '$1 ').slice(0, 170));
+    const said = last.join(' | ');
+    for (let at = 0; at < Math.min(said.length, 2700); at += 380)
+        console.log(`SEEN ${name} [${at / 380 + 1}] ${said.slice(at, at + 380)}`);
 };
 
 const before = navigation();
@@ -135,23 +153,6 @@ try {
     const middle = String(Math.round(high / 2));
     const low = String(high - 5);
     const slip = () => adb('shell', 'input', 'swipe', half, low, half, middle);
-    /** What a finger is when nothing is left of it between its two ends. */
-    const ends = () =>
-        adb(
-            'shell',
-            `input motionevent DOWN ${half} ${low}; input motionevent UP ${half} ${middle}`
-        );
-    /** Every step said by itself: it can lose none. */
-    const steps = () => {
-        const at = (part) => Math.round(high - 5 - (high / 2 - 5) * part);
-        const moves = [0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 1]
-            .map((part) => `input motionevent MOVE ${half} ${at(part)}`)
-            .join('; ');
-        return adb(
-            'shell',
-            `input motionevent DOWN ${half} ${low}; ${moves}; input motionevent UP ${half} ${middle}`
-        );
-    };
     const tell = (order, on) =>
         page.evaluate(
             ([to, value]) => window.AuroraPhone.tell(to, value),
@@ -159,6 +160,7 @@ try {
         );
     const size = () =>
         page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    const lying = ({ width, height }) => width > height;
     const SCREEN = '/sdcard/aurora-lock.xml';
     const asked = () =>
         adb(
@@ -185,40 +187,65 @@ try {
     await tell('player', true);
     await delay(1000);
     const still = await size();
+    const upright = ({ height }) => height === still.height;
 
-    /** From the finger's end to the app gone, in ms; null after 9 s. */
+    /** From the finger's end to the app gone, in ms; null after 5 s (it was always under 1.1 s). */
     const gone = async () => {
         const from = Date.now();
-        while (Date.now() - from < 9000) {
+        while (Date.now() - from < 5000) {
             if (!inFront()) return Date.now() - from;
             await delay(100);
         }
         return null;
     };
     const told = [];
-    const round = async (way, name) => {
-        await tell('lock', true);
-        await sayNo();
-        turn(1);
-        await delay(2000);
-        slip();
-        await delay(2000);
-        const held = inFront();
-        await tell('lock', false);
-        await until(size, ({ width, height }) => width > height, 'Lying.');
-        turn(0);
-        await until(size, ({ height }) => height === still.height, 'Upright.');
+    const KINDS = {
+        'lock+turn': async () => {
+            await tell('lock', true);
+            await sayNo();
+            turn(1);
+            await delay(2000);
+            slip();
+            await delay(2000);
+            await tell('lock', false);
+            await until(size, lying, 'Lying.');
+            turn(0);
+            await until(size, upright, 'Upright.');
+        },
+        turn: async () => {
+            turn(1);
+            await until(size, lying, 'Lying.');
+            turn(0);
+            await until(size, upright, 'Upright.');
+        },
+        lock: async () => {
+            await tell('lock', true);
+            await sayNo();
+            await delay(2000);
+            slip();
+            await delay(2000);
+            await tell('lock', false);
+        },
+    };
+    const round = async (kind, saidWell) => {
+        // A finger that lost its moves is a tap for the page: a field would keep the keyboard open.
+        await page.evaluate(() => document.activeElement?.blur?.());
+        await delay(300);
+        try {
+            await KINDS[kind]();
+        } catch (error) {
+            throw new Error(`${kind}: ${error.message} ${state()}`);
+        }
         await delay(1000);
         const from = Date.now();
-        way();
+        slip();
         const took = Date.now() - from;
         const got = finger();
         const after = await gone();
-        told.push(
-            `${name} ${took}ms ${got} ${after === null ? 'STAYED' : `gone ${after}`}${held ? '' : ' (LEFT LOCKED)'}`
-        );
+        told.push(`${kind} ${took}ms ${got} ${after === null ? 'STAYED' : `gone ${after}`}`);
         if (after === null) {
-            console.log(`SEEN stayed (${name}): ${bars()} ;; ${launcher()}`.slice(0, 1100));
+            console.log(`SEEN stayed (${told.length}, ${kind}, ${took}ms ${got}): ${state()}`);
+            journal(`stayed ${told.length}`);
             if (process.env.SHOTS)
                 writeFileSync(
                     join(process.env.SHOTS, `95 ${me} ${told.length}.png`),
@@ -226,28 +253,58 @@ try {
                         maxBuffer: 64 * 1024 * 1024,
                     })
                 );
-            const again = Date.now();
             slip();
             const second = await gone();
-            told.push(`  the same again: ${second === null ? 'STAYED' : `gone ${second}`} (${Date.now() - again})`);
-        }
+            told.push(`  again: ${second === null ? 'STAYED' : `gone ${second}`}`);
+        } else if (saidWell) journal(`well ${told.length}`);
         open();
         await until(inFront, Boolean, 'Back.');
         await delay(1000);
     };
+    const names = Object.keys(KINDS);
     try {
-        await round(ends, 'ENDS');
-        await round(steps, 'STEPS');
-        while (left() > 0) await round(slip, 'swipe');
+        for (let at = number - 1; left() > 0; at++) await round(names[at % 3], at === number - 1);
     } catch (error) {
-        console.log(`SEEN stopped: ${String(error.message).slice(0, 300)}`);
+        console.log(`SEEN stopped: ${String(error.message).slice(0, 380)}`);
     }
     for (let at = 0; at < told.length; at += 6)
         console.log(`SEEN ${told.slice(at, at + 6).join(' ; ')}`);
+    if (!busy) {
+        // The doubt left by the 1st one: the keyboard open, does the screen still turn?
+        try {
+            const field = await page.evaluate(() => {
+                const box = document.querySelector('input')?.getBoundingClientRect();
+                return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            });
+            const { height, dots } = await page.evaluate(() => ({
+                height: innerHeight,
+                dots: devicePixelRatio,
+            }));
+            adb(
+                'shell',
+                'input',
+                'tap',
+                String(Math.round(field.x * dots)),
+                String(Math.round(high - (height - field.y) * dots))
+            );
+            await delay(2500);
+            const opened = state();
+            turn(1);
+            await delay(4000);
+            const turned = `${state()} ${JSON.stringify(await size())}`;
+            turn(0);
+            await delay(3000);
+            console.log(`SEEN keyboard first: ${opened}`);
+            console.log(`SEEN then turned: ${turned}`);
+        } catch (error) {
+            console.log(`SEEN keyboard: ${String(error.message).slice(0, 300)}`);
+        }
+    }
 } finally {
     load?.kill();
     try {
-        adb('shell', 'pkill -f "while :" || true');
+        // « [w] »: the pattern must not match the shell that carries it.
+        adb('shell', 'pkill -f "[w]hile :" || true');
     } catch {
         // it was not there
     }
