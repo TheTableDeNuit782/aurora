@@ -56,7 +56,7 @@ export class MockGridListComponent {
             this.keptTopTitles += 1;
             change();
         },
-        anchor: (_first = false) => this.reportedTopTitle,
+        anchor: () => this.reportedTopTitle,
         restore: (anchor: object): boolean => {
             this.restoredTopTitles.push(anchor);
             return this.titleDrawn;

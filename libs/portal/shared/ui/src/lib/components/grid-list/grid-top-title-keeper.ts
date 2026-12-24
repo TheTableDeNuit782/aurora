@@ -21,11 +21,9 @@ export interface GridTopTitleKeeper {
     keep(change: () => void): void;
     /**
      * 4-12-RETOUR-REGLAGES-F4: the title at the top and the layout it is
-     * there in, for the page to keep past its own end; null at the top —
-     * or, `orFirst`, the first title there: what comes above it is about to
-     * push it down (C676 A).
+     * there in, for the page to keep past its own end; null at the top.
      */
-    anchor(orFirst?: boolean): GridTopTitleAnchor | null;
+    anchor(): GridTopTitleAnchor | null;
     /**
      * That title back at the top — on the line when the layout changed since
      * (a cover size chosen in Settings, a wider window), at its very place
@@ -102,13 +100,9 @@ export function createGridTopTitleKeeper(
                 { injector }
             );
         },
-        anchor(orFirst = false) {
+        anchor() {
             const grid = host.querySelector<HTMLElement>('.grid-list__grid');
-            if (!grid) return null;
-            const first = orFirst
-                ? grid.querySelector<HTMLElement>(':scope > mat-card')
-                : null;
-            return gridTopTitleAnchor(host, grid, topCard(grid) ?? first);
+            return grid ? gridTopTitleAnchor(host, grid, topCard(grid)) : null;
         },
         restore(anchor) {
             rows().showKey(anchor.key);

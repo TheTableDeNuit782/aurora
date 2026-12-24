@@ -1,0 +1,50 @@
+diff --git a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
+index 8f97f87829..4e3318b937 100644
+--- a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
++++ b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
+@@ -316,6 +316,31 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
+         await page.screenshot({
+             path: testInfo.outputPath('status-checking-aurora.png'),
+         });
++        await grid.evaluate((el, key) => {
++            const log: string[] = [];
++            (window as unknown as { releve: string[] }).releve = log;
++            const start = performance.now();
++            let last = '';
++            const read = () => {
++                const box = (s: string) => el.querySelector(s)?.getBoundingClientRect();
++                const head = el.querySelector('.catalog-showcase-header');
++                const card = el.querySelector(`mat-card[data-catalog-focus-key="${CSS.escape(key ?? '')}"]`);
++                const stop = head ? parseFloat(getComputedStyle(head).top) + head.getBoundingClientRect().height : 0;
++                const top = el.getBoundingClientRect().top;
++                const now = [
++                    'd' + Math.round(el.scrollTop),
++                    'e' + Math.round((box('.catalog-showcase-header')?.height ?? 0) * 10) / 10,
++                    'v' + Math.round(box('lib-catalog-hero')?.height ?? 0),
++                    'p' + (el as HTMLElement).style.getPropertyValue('--catalog-header-block'),
++                    'l' + Math.round(card?.getBoundingClientRect().width ?? 0),
++                    'a' + (card ? Math.round((card.getBoundingClientRect().top - top - stop) * 10) / 10 : '-'),
++                ].join(' ');
++                if (now !== last) log.push(Math.round(performance.now() - start) + ' ' + now);
++                last = now;
++                requestAnimationFrame(read);
++            };
++            read();
++        }, titleBefore.key);
+         status = 'active';
+         finishCheck();
+         pendingCheck = null;
+@@ -331,6 +356,13 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
+         await page.screenshot({
+             path: testInfo.outputPath('recovery-list-after.png'),
+         });
++        await page.waitForTimeout(1500);
++        throw new Error(
++            'RELEVE ' +
++                (await page.evaluate(() =>
++                    (window as unknown as { releve: string[] }).releve.slice(0, 40).join(' ; ')
++                ))
++        );
+         await expect
+             .poll(
+                 async () => (await titleAtTop(grid, titleBefore.key)).fromLine,

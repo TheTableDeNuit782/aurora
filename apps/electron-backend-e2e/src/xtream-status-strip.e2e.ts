@@ -46,15 +46,19 @@ async function expectSettledStrip(page: Page, strip: Locator) {
 
 /**
  * The title at the top of the grid (or the one of that key) and its distance
- * to the line the cards scroll under: the sticky header's bottom, the grid's
- * own top while the header stands above it.
+ * to the line the cards scroll under: where the sticky header stops, the
+ * grid's own top while the header stands above it.
  */
 async function titleAtTop(grid: Locator, key: string | null = null) {
     return grid.evaluate((el, wanted) => {
         const header = el.querySelector('.catalog-showcase-header');
-        const line = header
-            ? header.getBoundingClientRect().bottom
-            : el.getBoundingClientRect().top;
+        // Where it stops, not where it is: higher up the page, it goes down
+        // with the cards.
+        const stop = header
+            ? Number.parseFloat(getComputedStyle(header).top) +
+              header.getBoundingClientRect().height
+            : 0;
+        const line = el.getBoundingClientRect().top + stop;
         const keyOf = (card: Element) =>
             card.getAttribute('data-catalog-focus-key');
         const card = Array.from(
@@ -70,37 +74,6 @@ async function titleAtTop(grid: Locator, key: string | null = null) {
             fromLine: card.getBoundingClientRect().top - line,
         };
     }, key);
-}
-
-/**
- * C676 A (Hugo, 24 Dec 2026): the strip gone, the showcase comes back above
- * the cards, and the title at the top stays there — at its place, or on the
- * line when the cards take another width. Its offset kept instead, as before,
- * the cards went down by the showcase's whole height.
- */
-async function expectTitleKept(
-    page: Page,
-    grid: Locator,
-    before: { key: string; fromLine: number },
-    shot: string
-) {
-    await expect(grid.locator('lib-catalog-hero')).toHaveCount(1);
-    // What the browser lays out by itself afterwards counts too.
-    await page.evaluate(
-        () =>
-            new Promise((done) =>
-                requestAnimationFrame(() => requestAnimationFrame(done))
-            )
-    );
-    await page.screenshot({ path: test.info().outputPath(`${shot}.png`) });
-    const { fromLine } = await titleAtTop(grid, before.key);
-    const moved = Math.min(
-        Math.abs(fromLine),
-        Math.abs(fromLine - before.fromLine)
-    );
-    expect
-        .soft(moved, `${shot}: ${fromLine}px from the line`)
-        .toBeLessThanOrEqual(2);
 }
 
 test('keeps cached portal statuses and scroll ownership consistent across all portal screens', async ({
@@ -351,7 +324,19 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
             'data-catalog-focus-key',
             firstCardKey ?? ''
         );
-        await expectTitleKept(page, grid, titleBefore, 'recovery-list-after');
+        // C676 A (Hugo, 24 Dec 2026): the showcase is back above the cards, and
+        // the title at the top stays there, on the line as the cards take
+        // another width. Its offset kept instead, as before, it went down.
+        await expect(grid.locator('lib-catalog-hero')).toHaveCount(1);
+        await page.screenshot({
+            path: testInfo.outputPath('recovery-list-after.png'),
+        });
+        await expect
+            .poll(
+                async () => (await titleAtTop(grid, titleBefore.key)).fromLine,
+                { message: 'the title kept, in px from the line' }
+            )
+            .toBeCloseTo(0, 0);
         expect(
             catalogRequests,
             `catalog requests during the checks: ${catalogActions
@@ -370,32 +355,6 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
                     .evaluate((el) => el.scrollHeight - el.clientHeight)
             )
             .toBeLessThanOrEqual(1);
-
-        // The provider cut and back once more, the list at its very top: the
-        // first card stays there too, the showcase waiting above it.
-        status = 'unavailable';
-        app = await restartElectronApp(app, dataDir);
-        page = app.mainWindow;
-        await enterAccountFirstSection(page, 'Cached status portal');
-        await waitForXtreamCatalog(page);
-        await openWorkspaceSection(page, 'Movies');
-        const stripAgain = page.getByTestId('xtream-offline-warning');
-        await expect(stripAgain).toHaveAttribute('data-status', 'unavailable');
-        const topGrid = page.locator('app-category-content-view app-grid-list');
-        await expect(
-            topGrid.locator('mat-card[role="button"]').first()
-        ).toBeVisible();
-        expect(await topGrid.evaluate((el) => el.scrollTop)).toBe(0);
-        const firstTitle = await titleAtTop(topGrid);
-        await page.screenshot({
-            path: testInfo.outputPath('recovery-top-before.png'),
-        });
-        status = 'active';
-        await stripAgain
-            .getByRole('button', { name: 'Check again', exact: true })
-            .click();
-        await expect(stripAgain).toHaveCount(0);
-        await expectTitleKept(page, topGrid, firstTitle, 'recovery-top-after');
     } finally {
         await closeElectronApp(app);
         server.closeAllConnections();

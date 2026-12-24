@@ -30,7 +30,7 @@ const rect = (top: number, height: number) =>
 describe('GridListComponent keeps the title at the top (C123 2)', () => {
     let fixture: ComponentFixture<GridListComponent>;
     let host: HTMLElement;
-    const layout = { columns: 4, offset: GRID_OFFSET };
+    const layout = { columns: 4 };
     const size = signal(4);
 
     const cards = () =>
@@ -69,14 +69,12 @@ describe('GridListComponent keeps the title at the top (C123 2)', () => {
                 grid.querySelectorAll(':scope > mat-card')
             ).indexOf(this);
             const row = Math.floor(index / layout.columns);
-            const top = layout.offset + row * PITCH - host.scrollTop;
-            return rect(top, PITCH - 16);
+            return rect(GRID_OFFSET + row * PITCH - host.scrollTop, PITCH - 16);
         });
     }
 
     beforeEach(async () => {
         layout.columns = 4;
-        layout.offset = GRID_OFFSET;
         size.set(4);
         await TestBed.configureTestingModule({
             imports: [GridListComponent],
@@ -242,24 +240,5 @@ describe('GridListComponent keeps the title at the top (C123 2)', () => {
         await render();
         expect(layout.columns).toBe(7);
         expect(host.scrollTop).toBe(0);
-    });
-
-    it('holds the first title at the top of the page when asked, as the showcase comes back above it (C676 A)', () => {
-        // Under the account's strip: no showcase, the cards 16px down.
-        layout.offset = LINE + 16;
-        const { topTitle } = fixture.componentInstance;
-        expect(topTitle.anchor()).toBeNull();
-        const first = topTitle.anchor(true);
-        expect(first).toMatchObject({ key: '1000', fromLine: 16 });
-
-        layout.offset += 400;
-        expect(topTitle.restore(first as GridTopTitleAnchor)).toBe(true);
-        expect(cards()[0].getBoundingClientRect().top).toBe(LINE + 16);
-        expect(host.scrollTop).toBe(400);
-
-        // Down the page, the title at the top, asked or not.
-        host.scrollTop = 400 + 16 + 5 * PITCH + 40;
-        expect(topTitle.anchor(true)).toEqual(topTitle.anchor());
-        expect(topTitle.anchor(true)?.key).toBe('1020');
     });
 });

@@ -22,6 +22,10 @@ export function registerShowcaseStripCases({
     it("keeps IPTVnator's page while the account's warning strip shows", async () => {
         const layout = TestBed.inject(CatalogShowcaseLayoutService);
         const strip = {};
+        const frames: FrameRequestCallback[] = [];
+        const frame = jest
+            .spyOn(window, 'requestAnimationFrame')
+            .mockImplementation((run) => frames.push(run));
         layout.showNotice(strip, true);
         try {
             await render();
@@ -32,42 +36,43 @@ export function registerShowcaseStripCases({
             expect(layout.active()).toBe(false);
 
             // The provider is back: the showcase comes above the
-            // cards, which went down by its whole height (C676 A).
-            // The title at the top is read before, put back after.
+            // cards, which went down (C676 A). The title at the top is
+            // read before, put back in the render that draws the page,
+            // then once the browser has laid it out.
             const { topTitle } = getFixture().debugElement.query(
                 By.css('app-grid-list')
             ).componentInstance as MockGridListComponent;
             const lead = () =>
                 query('[data-test-id="catalog-showcase-lead"]') !== null;
-            const title = { key: '1', layout: '6x190', fromLine: 0 };
+            let title: object | null = { key: '1' };
             const steps: unknown[] = [];
-            jest.spyOn(topTitle, 'anchor').mockImplementation((first) => {
-                steps.push({ read: first, lead: lead() });
+            jest.spyOn(topTitle, 'anchor').mockImplementation(() => {
+                steps.push({ read: title, lead: lead() });
                 return title;
             });
             jest.spyOn(topTitle, 'restore').mockImplementation((back) => {
                 steps.push({ back, lead: lead() });
                 return true;
             });
+            frames.length = 0;
             layout.showNotice(strip, false);
             await render();
             expect(lead()).toBe(true);
             expect(layout.active()).toBe(true);
-            // At the very top, the first card is held as well.
-            expect(steps).toEqual([
-                { read: true, lead: false },
-                { back: title, lead: true },
-            ]);
+            const back = { back: title, lead: true };
+            expect(steps).toEqual([{ read: title, lead: false }, back]);
+            while (frames.length) frames.shift()?.(0);
+            expect(steps.slice(2)).toEqual([back]);
 
-            // Cut again: the top of the page stays the top.
+            // Cut again, the page at its top: it stays there.
+            title = null;
             steps.length = 0;
             layout.showNotice(strip, true);
             await render();
-            expect(steps).toEqual([
-                { read: false, lead: true },
-                { back: title, lead: false },
-            ]);
+            expect(lead()).toBe(false);
+            expect(steps).toEqual([{ read: null, lead: true }]);
         } finally {
+            frame.mockRestore();
             layout.showNotice(strip, false);
         }
     });
