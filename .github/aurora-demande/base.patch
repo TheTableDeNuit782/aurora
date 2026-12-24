@@ -1,156 +1,254 @@
-diff --git a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-index 8f97f878..d67f38d0 100644
---- a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-+++ b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-@@ -44,38 +44,6 @@ async function expectSettledStrip(page: Page, strip: Locator) {
-     expect(stripColors.actual).toBe(stripColors.expected);
+diff --git a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+index 299e821a..d7d2c48c 100644
+--- a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+@@ -25,8 +25,7 @@ import {
+  * `text-size-adjust`, le même calcul dans Chromium (`font_builder.cc`,
+  * `style_builder_converter.cc`) : le texte et ses lignes, jamais les cadres.
+  * Ne compte que ce que cette taille abîme : un mot coupé, deux textes l'un sur
+- * l'autre, un bouton hors de l'écran, un bouton qui finit par « … », un rond de
+- * la fiche plus bas que ses voisins.
++ * l'autre, un bouton hors de l'écran, un bouton qui finit par « … ».
+  *
+  * Lancer : `pnpm nx run web-e2e:e2e -- --project=chromium aurora-telephone-doigt`.
+  */
+@@ -238,29 +237,6 @@ async function abime(page: Page): Promise<string[]> {
+                     `le bouton ${e.getAttribute('data-test-id') ?? nom(e)} : ${coupe}`
+                 );
+         }
+-        // Un nom sur deux lignes ne descend pas les ronds de sa rangée.
+-        for (const rangee of document.querySelectorAll(
+-            '.action-buttons, .season-actions'
+-        )) {
+-            const ronds = [
+-                ...rangee.querySelectorAll(
+-                    '.play-btn--secondary mat-icon, .more-trigger:not(.more-trigger--labelled) mat-icon'
+-                ),
+-            ]
+-                .filter(visible)
+-                .map((e) => ({ e, haut: e.getBoundingClientRect().top }));
+-            for (const { e, haut } of ronds) {
+-                const plusBas = Math.max(
+-                    ...ronds
+-                        .map((autre) => haut - autre.haut)
+-                        .filter((n) => n < 46)
+-                );
+-                if (plusBas > 1)
+-                    dit.add(
+-                        `le rond de « ${e.closest('button')?.textContent?.trim()} » : ${Math.round(plusBas)} points plus bas que ses voisins`
+-                    );
+-            }
+-        }
+         // Le mot d'aide d'un champ vide : sa copie, large comme ses mots.
+         for (const e of document.querySelectorAll('input')) {
+             if (e.value || !e.placeholder || !visible(e)) continue;
+@@ -399,29 +375,6 @@ async function preparer(
+     return base;
  }
  
 -/**
-- * The title at the top of the grid (or the one of that key) and its distance
-- * to the line the cards scroll under: where the sticky header stops, the
-- * grid's own top while the header stands above it.
+- * Le faux fournisseur n'a aucune bande-annonce : ses fiches en reçoivent une,
+- * et leur rangée le bouton au nom le plus long. Après interceptXtreamRequests.
 - */
--async function titleAtTop(grid: Locator, key: string | null = null) {
--    return grid.evaluate((el, wanted) => {
--        const header = el.querySelector('.catalog-showcase-header');
--        // Where it stops, not where it is: higher up the page, it goes down
--        // with the cards.
--        const stop = header
--            ? Number.parseFloat(getComputedStyle(header).top) +
--              header.getBoundingClientRect().height
--            : 0;
--        const line = el.getBoundingClientRect().top + stop;
--        const keyOf = (card: Element) =>
--            card.getAttribute('data-catalog-focus-key');
--        const card = Array.from(
--            el.querySelectorAll('mat-card[role="button"]')
--        ).find((each) =>
--            wanted
--                ? keyOf(each) === wanted
--                : each.getBoundingClientRect().bottom > line + 1
--        );
--        if (!card) throw new Error(`No card at the top (${wanted})`);
--        return {
--            key: keyOf(card) ?? '',
--            fromLine: card.getBoundingClientRect().top - line,
+-async function avecBandeAnnonce(page: Page): Promise<void> {
+-    await page.route('**/localhost:3000/xtream**', async (route) => {
+-        const demande = new URL(route.request().url());
+-        const action = demande.searchParams.get('action') ?? '';
+-        if (!/^get_(vod|series)_info$/.test(action)) return route.fallback();
+-        const vers = new URL(`${MOCK_SERVER}/xtream`);
+-        demande.searchParams.forEach((valeur, cle) => {
+-            if (cle !== 'targetId') vers.searchParams.set(cle, valeur);
+-        });
+-        const response = await route.fetch({ url: vers.toString() });
+-        const corps = await response.json();
+-        corps.payload.info = {
+-            ...corps.payload.info,
+-            youtube_trailer: 'dQw4w9WgXcQ',
 -        };
--    }, key);
+-        return route.fulfill({ response, json: corps });
+-    });
 -}
 -
- test('keeps cached portal statuses and scroll ownership consistent across all portal screens', async ({
-     dataDir,
-     request,
-@@ -290,18 +258,15 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
-         const firstCardKey = await cards
-             .first()
-             .getAttribute('data-catalog-focus-key');
--        // Recovery must keep the title at the top from a real nonzero offset;
--        // a grid reset to the top must not accidentally pass.
-+        // Recovery must preserve a real nonzero offset; a grid reset to the
-+        // top must not accidentally pass because the snapshot was already 0.
-         await grid.evaluate((el) => {
-             el.scrollTop = 400;
+ /** L'écran ouvert, et ce qu'il attend là. */
+ async function ouvrir(page: Page, ou: string, quoi: string): Promise<void> {
+     await page.goto(ou);
+@@ -454,7 +407,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+     test('l’Accueil, le catalogue et une fiche', async ({ page, request }) => {
+         test.setTimeout(180_000);
+         const base = await preparer(page, request);
+-        await avecBandeAnnonce(page);
+         const catalogue = (nom: string, liste: string): Ecran[] => [
+             [
+                 nom,
+@@ -472,11 +424,6 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
+                     await expect(
+                         page.locator('.details__title').first()
+                     ).toBeVisible(CHARGE);
+-                    await expect(
+-                        page.locator(
+-                            '[data-testid="vod-trailer"], [data-testid="series-trailer"]'
+-                        )
+-                    ).toBeVisible(CHARGE);
+                 },
+             ],
+         ];
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts b/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
+index c0221008..6ef3608c 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
+@@ -29,18 +29,15 @@ describe('ContentHeroComponent', () => {
+         translate.use('en');
+     });
+ 
+-    it('renders description content when ResizeObserver is unavailable, unfolds it within the click, and follows another summary in its own render', () => {
++    it('renders description content when ResizeObserver is unavailable, and unfolds it within the click', () => {
+         Object.defineProperty(globalThis, 'ResizeObserver', {
+             configurable: true,
+             writable: true,
+             value: undefined,
          });
-         await expect
-             .poll(() => grid.evaluate((el) => el.scrollTop))
-             .toBeGreaterThan(100);
--        const titleBefore = await titleAtTop(grid);
--        await page.screenshot({
--            path: testInfo.outputPath('recovery-list-before.png'),
--        });
-+        const scrollBeforeRecovery = await grid.evaluate((el) => el.scrollTop);
-         pendingCheck = new Promise<void>((resolve) => {
-             finishCheck = resolve;
-         });
-@@ -324,19 +289,9 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
-             'data-catalog-focus-key',
-             firstCardKey ?? ''
+         // Taller than its place: the summary is cut, and has its toggle.
+-        // Only the text already drawn has a height.
+-        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
+-            function (this: Element) {
+-                return this.textContent?.includes('Plain') ? 90 : 0;
+-            }
++        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(
++            90
          );
--        // C676 A (Hugo, 24 Dec 2026): the showcase is back above the cards, and
--        // the title at the top stays there, on the line as the cards take
--        // another width. Its offset kept instead, as before, it went down.
--        await expect(grid.locator('lib-catalog-hero')).toHaveCount(1);
--        await page.screenshot({
--            path: testInfo.outputPath('recovery-list-after.png'),
--        });
--        await expect
--            .poll(
--                async () => (await titleAtTop(grid, titleBefore.key)).fromLine,
--                { message: 'the title kept, in px from the line' }
--            )
--            .toBeCloseTo(0, 0);
-+        expect(await grid.evaluate((el) => el.scrollTop)).toBe(
-+            scrollBeforeRecovery
-+        );
-         expect(
-             catalogRequests,
-             `catalog requests during the checks: ${catalogActions
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
-index 9ae1dbe9..8cf08fd6 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
-@@ -59,7 +59,6 @@ import { createCatalogPhoneSheets } from './catalog-phone-sheets';
- import { type CategoryContentItem } from './category-content-item';
- import { createCatalogListPlace } from './catalog-list-place';
- import { createCatalogListBack } from './catalog-list-back';
--import { keepCatalogPlaceUnderNotice } from './catalog-notice-place';
  
- @Component({
-     selector: 'app-category-content-view',
-@@ -267,7 +266,6 @@ export class CategoryContentViewComponent implements OnInit, OnDestroy {
-     } | null = null;
+         fixture.componentRef.setInput('title', 'Fallback_Title');
+@@ -70,15 +67,6 @@ describe('ContentHeroComponent', () => {
+         expect(summary()).toEqual([true, 'true']);
+         toggle();
+         expect(summary()).toEqual([false, 'false']);
+-
+-        // 5-TEL-FICHE-LIRE-LA-SUITE-1RE-IMAGE-F1: TMDB's summary after the
+-        // provider's. One render each, and no observer to put it right.
+-        fixture.componentRef.setInput('description', 'Short');
+-        fixture.detectChanges();
+-        expect(summary()).toEqual([false, undefined]);
+-        fixture.componentRef.setInput('description', 'Plain, and longer');
+-        fixture.detectChanges();
+-        expect(summary()).toEqual([false, 'false']);
+     });
  
-     constructor() {
--        keepCatalogPlaceUnderNotice(() => this.gridList());
-         effect(() => {
-             const category = this.routeCategory();
-             if (!category || this.catalog.routeReady?.() === false) {
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
-index 6182c1e9..9ee89580 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
-@@ -20,7 +20,6 @@ import { registerCountryScopeCases } from './category-country-scope.cases';
- import { registerHiddenTitlesCases } from './category-hidden-titles.cases';
- import { registerOldPageFinishCases } from './category-old-page-finish.cases';
- import { registerShowcaseLoadingCases } from './category-showcase-loading.cases';
--import { registerShowcaseStripCases } from './category-showcase-strip.cases';
- import { registerShowcaseToolbarCases } from './category-showcase-toolbar.cases';
- import { registerShowcaseTopCases } from './category-showcase-top.cases';
- 
-@@ -299,7 +298,34 @@ export function registerShowcaseCases({
-                 ).not.toBeNull();
+     it('resets a poster failure when the poster URL changes', () => {
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.ts b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
+index 896d7b91..478d92b1 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.ts
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
+@@ -1,7 +1,6 @@
+ import {
+     Component,
+     DestroyRef,
+-    afterRenderEffect,
+     computed,
+     effect,
+     inject,
+@@ -368,25 +367,19 @@ export class ContentHeroComponent {
              });
+         });
+         this.destroyRef.onDestroy(() => this.headGlide?.stop());
+-        // After the render, as `ExpandableTextComponent`: a plain `effect`
+-        // runs before the new summary is drawn and measured the one before,
+-        // so « Plus » came, or went, one image late and pushed what follows
+-        // (5-TEL-FICHE-LIRE-LA-SUITE-1RE-IMAGE-F1).
+-        afterRenderEffect({
+-            read: () => {
+-                // Re-measure whenever description content or the element changes.
+-                this.description();
+-                const el = this.descriptionEl()?.nativeElement;
+-                if (!el) return;
++        effect(() => {
++            // Re-measure whenever description content or the element changes.
++            this.description();
++            const el = this.descriptionEl()?.nativeElement;
++            if (!el) return;
  
--            registerShowcaseStripCases(page);
-+            // The account's "saved catalog" strip heads the page: under the
-+            // bar it would hide, so the page stays IPTVnator's meanwhile.
-+            it("keeps IPTVnator's page while the account's warning strip shows", async () => {
-+                const layout = TestBed.inject(CatalogShowcaseLayoutService);
-+                const strip = {};
-+                layout.showNotice(strip, true);
-+                try {
-+                    await render();
-+                    expect(
-+                        query('[data-test-id="catalog-showcase-lead"]')
-+                    ).toBeNull();
-+                    expect(
-+                        query(
-+                            '.category-content-layout > .category-content-header'
-+                        )
-+                    ).not.toBeNull();
-+                    expect(layout.active()).toBe(false);
-+
-+                    layout.showNotice(strip, false);
-+                    await render();
-+                    expect(
-+                        query('[data-test-id="catalog-showcase-lead"]')
-+                    ).not.toBeNull();
-+                    expect(layout.active()).toBe(true);
-+                } finally {
-+                    layout.showNotice(strip, false);
-+                }
+-                // untracked: measureOverflow reads isDescriptionExpanded();
+-                // tracking it would re-run this effect (and rebuild the
+-                // ResizeObserver) on every expand/collapse click.
+-                untracked(() => {
+-                    this.measureOverflow(el);
+-                    this.observeOverflow(el);
+-                });
+-            },
++            // untracked: measureOverflow reads isDescriptionExpanded();
++            // tracking it would re-run this effect (and rebuild the
++            // ResizeObserver) on every expand/collapse click.
++            untracked(() => {
++                this.measureOverflow(el);
++                this.observeOverflow(el);
 +            });
+         });
  
-             registerOldPageFinishCases({
-                 render,
+         this.destroyRef.onDestroy(() => this.resizeObserver?.disconnect());
+diff --git a/libs/ui/components/src/lib/detail-ui/detail-action-button.component.scss b/libs/ui/components/src/lib/detail-ui/detail-action-button.component.scss
+index 4bf5d64c..c0bfd6d6 100644
+--- a/libs/ui/components/src/lib/detail-ui/detail-action-button.component.scss
++++ b/libs/ui/components/src/lib/detail-ui/detail-action-button.component.scss
+@@ -283,8 +283,6 @@
+         width: 100%;
+         flex-direction: column;
+         align-items: center;
+-        // A name on two lines makes its row taller: every round stays on top.
+-        justify-content: flex-start;
+         gap: 6px;
+         padding: 0;
+         border: 0;
+@@ -317,9 +315,6 @@
+         text-align: center;
+     }
+ 
+-    // A name too wide for its place, in large letters, goes on a second line
+-    // (« Bande- / annonce »); « … » only ends a single word wider than it
+-    // (5-TEL-GROS-CARACTERES-MOTS-COUPES-F1).
+     .play-btn--secondary .play-btn__label {
+         overflow: hidden;
+         color: #a3a3b3;
+@@ -327,6 +322,6 @@
+         font-weight: 600;
+         line-height: 16px;
+         text-overflow: ellipsis;
+-        white-space: normal;
++        white-space: nowrap;
+     }
+ }
+diff --git a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.scss b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.scss
+index ef0d94f3..ad50a9e8 100644
+--- a/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.scss
++++ b/libs/ui/components/src/lib/detail-ui/vod-more-menu.component.scss
+@@ -265,7 +265,6 @@
+         &.more-trigger--open {
+             width: 100%;
+             flex-direction: column;
+-            justify-content: flex-start;
+             gap: 6px;
+             padding: 0;
+             border: 0;
+@@ -288,11 +287,6 @@
+         }
+     }
+ 
+-    // The word on its button stays in the middle of its row.
+-    .more-trigger--labelled {
+-        align-self: center;
+-    }
+-
+     .more-trigger__name {
+         display: block;
+         max-width: 100%;
+diff --git a/libs/ui/components/src/lib/season-container/season-container.component.scss b/libs/ui/components/src/lib/season-container/season-container.component.scss
+index 184dcd06..a0b2c59a 100644
+--- a/libs/ui/components/src/lib/season-container/season-container.component.scss
++++ b/libs/ui/components/src/lib/season-container/season-container.component.scss
+@@ -240,8 +240,6 @@
+     .season-actions {
+         order: -1;
+         display: grid;
+-        // Not centred: a name on two lines leaves every round on top.
+-        align-items: stretch;
+         grid-template-columns: repeat(4, minmax(0, 1fr));
+         gap: 16px 4px;
+         margin: 0 0 32px;
