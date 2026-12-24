@@ -1,428 +1,1117 @@
-diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-index 57f95045..9698854c 100644
---- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-+++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-@@ -4,7 +4,6 @@ import type {
-     APIRequestContext,
-     Browser,
-     BrowserContextOptions,
--    Locator,
-     Page,
- } from '@playwright/test';
- import { expect, test } from './fixtures';
-@@ -703,25 +702,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
-                     return route.fulfill({ json: lePc.enRoute });
-                 const demande = route.request().postDataJSON();
-                 lePc.demandes.push(demande);
--                lePc.enRoute =
--                    demande.action === 'start'
--                        ? [
--                              {
--                                  id: 18,
--                                  playlistId: PORTAIL.id,
--                                  contentType: demande.order.contentType,
--                                  xtreamId: demande.order.xtreamId,
--                                  status: 'downloading',
--                                  percent: 43,
--                              },
--                          ]
--                        : lePc.enRoute.map((un) => ({
--                              ...un,
--                              status:
--                                  demande.action === 'pause'
--                                      ? 'paused'
--                                      : 'downloading',
--                          }));
-+                lePc.enRoute = [
-+                    {
-+                        id: 18,
-+                        playlistId: PORTAIL.id,
-+                        contentType: demande.order.contentType,
-+                        xtreamId: demande.order.xtreamId,
-+                        status: 'downloading',
-+                        percent: 43,
-+                    },
-+                ];
-                 return route.fulfill({ json: { success: true } });
-             }
-         );
-@@ -731,15 +721,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
-                 animations: 'disabled',
-                 path: testInfo.outputPath(nom),
-             });
--        /** Its name under its round, never cut (« Télécharger su… »). */
--        const nomEntier = (bouton: Locator) =>
--            expect
--                .poll(() =>
--                    bouton
--                        .locator('.play-btn__label')
--                        .evaluate((nom) => nom.scrollWidth - nom.clientWidth)
--                )
--                .toBe(0);
-         await page.route(`${AURORA_STORAGE_BACKEND_URL}${duPc}/17`, (route) =>
-             route.fulfill({ json: { path: film } })
-         );
-@@ -748,19 +729,19 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
-         );
-         try {
-             await joindreLePc(page);
--            await test.step('le film : « Vers le PC », où il en est, puis « Sur ton PC »', async () => {
-+            await test.step('le film : « Télécharger sur le PC », où il en est, puis « Sur ton PC »', async () => {
-                 await page.goto(fiche);
-                 const bouton = page.locator(
-                     '[data-testid="vod-download-start"]'
-                 );
--                await expect(bouton).toHaveText(/^\s*Vers le PC\s*$/, {
-+                await expect(bouton).toContainText('Télécharger sur le PC', {
-                     timeout: 30_000,
-                 });
--                await nomEntier(bouton);
-                 await image('telecharger-sur-le-pc.png');
-                 await bouton.tap();
--                const puce = page.locator('[data-test-id="detail-to-pc"]');
--                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
-+                await expect(
-+                    page.locator('[data-test-id="detail-to-pc"]')
-+                ).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
-                 expect(lePc.demandes).toEqual([
-                     {
-                         action: 'start',
-@@ -772,30 +753,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
-                         }),
-                     },
-                 ]);
--                const enRoute = page.locator(
--                    '[data-testid="vod-download-progress"]'
--                );
--                await expect(enRoute).toHaveText(/^\s*Pause\s*$/);
--                await nomEntier(enRoute);
-                 await image('vers-ton-pc-fiche.png');
--                await enRoute.tap();
--                await expect(puce).toHaveText('En pause sur ton PC');
--                // Jamais « Reprendre » : le grand bouton le dit déjà d'un film commencé.
--                await expect(enRoute).toHaveText(/^\s*Vers le PC\s*$/);
--                await image('vers-ton-pc-pause.png');
--                await enRoute.tap();
--                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
--                expect(lePc.demandes.slice(1)).toEqual([
--                    { action: 'pause', id: 18 },
--                    { action: 'resume', id: 18 },
--                ]);
-                 lePc.films = [leFilm];
-                 lePc.enRoute = [];
-                 await expect(surLePc).toHaveText('Sur ton PC', {
-                     timeout: 10_000,
-                 });
-                 await expect(bouton).toHaveCount(0);
--                await expect(enRoute).toHaveCount(0);
-+                await expect(
-+                    page.locator('[data-testid="vod-download-progress"]')
-+                ).toHaveCount(0);
-             });
+diff --git a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
+index d6495283..088bc653 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
+@@ -8,10 +8,7 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    configureLiveFormat,
+-    expectLiveFormatPlaying,
+-} from './xtream-live-format.fixture';
++import { configureLiveFormat } from './xtream-live-format.fixture';
  
-             await test.step('un épisode : par son « ⋯ », et où il en est sur sa ligne', async () => {
-diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index 0db4cc49..b882b4e7 100644
---- a/apps/web/src/assets/i18n/en.json
-+++ b/apps/web/src/assets/i18n/en.json
-@@ -1851,7 +1851,6 @@
-         "OFFLINE": "Offline",
-         "ON_PC": "On your PC",
-         "TO_PC": "Download to the PC",
--        "TO_PC_SHORT": "To the PC",
-         "PC_ADDED": "Added to your PC’s queue",
-         "PC_QUEUED": "In your PC’s queue",
-         "PC_STARTED": "On its way to your PC",
-diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index 4faf4bde..57eb561a 100644
---- a/apps/web/src/assets/i18n/fr.json
-+++ b/apps/web/src/assets/i18n/fr.json
-@@ -1851,7 +1851,6 @@
-         "OFFLINE": "Hors ligne",
-         "ON_PC": "Sur ton PC",
-         "TO_PC": "Télécharger sur le PC",
--        "TO_PC_SHORT": "Vers le PC",
-         "PC_ADDED": "Ajouté à la file de ton PC",
-         "PC_QUEUED": "Dans la file de ton PC",
-         "PC_STARTED": "En route vers ton PC",
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-downloads.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-downloads.service.ts
-index 52ae4a5a..38ef2e8a 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-downloads.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-downloads.service.ts
-@@ -171,7 +171,7 @@ export class VodDetailsDownloadsService {
-                   context.vodId,
-                   context.playlistId,
-                   'vod'
--              )
-+              ) || this.toPc.row()?.status === 'paused'
-             : false;
-     });
+ // ---------------------------------------------------------------------------
+ // S2-3a (Hugo, 28 Nov 2026 at 20:32: « quand je suis dans le direct, je
+@@ -99,63 +96,8 @@ async function expectDirectGrid(page: Page): Promise<void> {
+     await expect(pill(page)).toHaveCount(0);
+ }
  
-@@ -208,7 +208,7 @@ export class VodDetailsDownloadsService {
-         const item = this.activeDownload();
-         return item && item.totalBytes
-             ? this.downloadsService.getProgressPercent(item)
--            : null;
-+            : this.toPc.percent();
-     });
- 
-     /** 2πr of the r=15.5 progress-ring circle in its 36×36 viewBox. */
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
-index 14213c3e..0134a1c7 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
-@@ -97,49 +97,35 @@
-                     (sheetPrefetch)="multiSource.askPinnedAhead()"
-                     (pressed)="playFromProviderSource(playableItem)"
-                 />
--            } @else if (toPc.isUnderWay()) {
--                <!-- On the phone (idea 143), its PC's download: a round with
--                         its name, as the row's others; the chip beside the
--                         year says how far it is. Paused, it says « Vers le
--                         PC » again: « Reprendre » is already the big button's
--                         word for a film half watched. -->
--                @let pausedOnPc = toPc.row()?.status === 'paused';
--                <app-detail-action-button
--                    variant="secondary"
--                    [icon]="pausedOnPc ? 'download' : 'pause'"
--                    [label]="
--                        (pausedOnPc
--                            ? 'DOWNLOADS.TO_PC_SHORT'
--                            : 'DOWNLOADS.PAUSE'
--                        ) | translate
--                    "
--                    [disabled]="toPc.isAsking()"
--                    testId="vod-download-progress"
--                    (pressed)="toPc.press()"
--                />
--            } @else if (isDownloading()) {
-+            } @else if (isDownloading() || toPc.isUnderWay()) {
-                 <!-- Covers downloading, queued and paused: the ring holds
-                          the real percent, spins when the size is unknown, and
-                          pauses behind a resume glyph; a film still waiting
-                          its turn says the old « Dans la file » (4.3,
--                         MovieDetailPage.tsx:534-537). -->
-+                         MovieDetailPage.tsx:534-537). On the phone (idea
-+                         143) it is its PC's: a press pauses it, the chip
-+                         beside the year says how far it is. -->
-                 @let downloadLabel =
-                     isPausedDownload()
-                         ? ('DOWNLOADS.RESUME' | translate)
--                        : isQueuedDownload()
--                          ? ('DOWNLOADS.MOVIE_IN_QUEUE' | translate)
--                          : downloadPercent() !== null
--                            ? ('DOWNLOADS.DOWNLOADING_PERCENT'
--                              | translate: { percent: downloadPercent() })
--                            : ('DOWNLOADS.STATUS.DOWNLOADING' | translate);
-+                        : toPc.row()
-+                          ? ('DOWNLOADS.PAUSE' | translate)
-+                          : isQueuedDownload()
-+                            ? ('DOWNLOADS.MOVIE_IN_QUEUE' | translate)
-+                            : downloadPercent() !== null
-+                              ? ('DOWNLOADS.DOWNLOADING_PERCENT'
-+                                | translate: { percent: downloadPercent() })
-+                              : ('DOWNLOADS.STATUS.DOWNLOADING' | translate);
-                 <app-detail-icon-button
-                     class="icon-action-btn--progress"
-                     [label]="downloadLabel"
-                     testId="vod-download-progress"
-                     (pressed)="
--                        isPausedDownload()
--                            ? resumePausedDownload()
--                            : promptCancelDownload()
-+                        toPc.row()
-+                            ? toPc.press()
-+                            : isPausedDownload()
-+                              ? resumePausedDownload()
-+                              : promptCancelDownload()
-                     "
-                 >
-                     <span glyph class="download-glyph">
-@@ -174,6 +160,11 @@
-                                 class="download-glyph__center"
-                                 svgIcon="play_arrow"
-                             />
-+                        } @else if (toPc.row()) {
-+                            <mat-icon
-+                                class="download-glyph__center"
-+                                svgIcon="pause"
-+                            />
-                         }
-                     </span>
-                 </app-detail-icon-button>
-@@ -192,11 +183,6 @@
-                               : toPc.startKey()
-                         ) | translate: { size: downloadSize() }
-                     "
--                    [tooltip]="
--                        toPc.available()
--                            ? ('DOWNLOADS.TO_PC' | translate)
--                            : null
--                    "
-                     [disabled]="previewing || isAddingDownload()"
-                     testId="vod-download-start"
-                     (pressed)="downloadVod(playableItem)"
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
-index 97ff40cf..bd6268af 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
-@@ -634,9 +634,8 @@ describe('VodDetailsRouteComponent', () => {
-         };
- 
-         fixture.detectChanges();
--        // Its name whole under its round: the long one is its tooltip.
--        expect(button('vod-download-start')?.textContent?.trim()).toBe(
--            'DOWNLOADS.TO_PC_SHORT'
-+        expect(button('vod-download-start')?.textContent).toContain(
-+            'DOWNLOADS.TO_PC'
-         );
-         await press('vod-download-start');
-         await press('vod-download-start');
-@@ -656,17 +655,10 @@ describe('VodDetailsRouteComponent', () => {
-         comes('downloading', 43);
-         expect(chip()).toBe('DOWNLOADS.PC_DOWNLOADING');
-         expect(button('vod-download-start')).toBeNull();
--        // A round with its name, as the row's others; no ring of its own.
--        const named = () =>
--            button('vod-download-progress')?.textContent?.trim();
--        expect(host.querySelector('.download-ring')).toBeNull();
--        expect(named()).toBe('DOWNLOADS.PAUSE');
-         await press('vod-download-progress');
-         expect(pause.mock.calls).toEqual([[18]]);
-         comes('paused', 43);
-         expect(chip()).toBe('DOWNLOADS.PC_PAUSED');
--        // Never « Reprendre »: the big button beside it may say it already.
--        expect(named()).toBe('DOWNLOADS.TO_PC_SHORT');
-         await press('vod-download-progress');
-         // Failed: the button is back, and goes on from where it stopped.
-         comes('failed', 43);
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-pc-download.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-pc-download.ts
-index 2f5e7733..873ded46 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-pc-download.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-pc-download.ts
-@@ -9,8 +9,8 @@ import {
- } from './vod-details-download-queue';
- 
- /**
-- * Idea 143: on the phone, the film's button is its PC's — « Vers le PC »,
-- * then « Pause » and « Reprendre ». Nothing of it on the PC itself.
-+ * Idea 143: on the phone, the film's button is its PC's — « Télécharger sur
-+ * le PC », then « Pause » and « Reprendre ». Nothing of it on the PC itself.
+-/**
+- * DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 Dec 2026): a channel plays at the
+- * bottom of a long list, Direct is left while the mini plays it, then comes
+- * back: its list stands where it was left. It came back empty by Accueil, at
+- * its first channels by Films.
+- */
+-async function listKeptThroughDetours(page: Page): Promise<void> {
+-    await addXtreamPortal(page, {
+-        name: 'Long list account',
+-        username: 'longue',
+-        password: 'longue',
+-    });
+-    await waitForXtreamWorkspaceReady(page);
+-    await page.getByTestId('bar-tab-live').click();
+-    await playFirstChannel(page);
+-
+-    const list = page.locator('#live-channels');
+-    const last = list.getByTestId('channel-item').last();
+-    const top = () => list.evaluate((pane) => Math.round(pane.scrollTop));
+-    await list.evaluate((pane) => pane.scrollTo({ top: pane.scrollHeight }));
+-    await expect(last).toBeInViewport();
+-    const channel = await last.locator('.channel-name').innerText();
+-    await last.click();
+-    await expectLiveFormatPlaying(page, 'html5');
+-    await expect(last).toBeInViewport();
+-    const left = await top();
+-    expect(left).toBeGreaterThan(1_000);
+-
+-    const mini = page.locator('[data-testid="mini-desktop"]');
+-    const enlarge = () => page.locator('[data-testid="mini-expand"]').click();
+-    for (const [by, away, back] of [
+-        ['accueil-agrandir', 'bar-tab-home', enlarge],
+-        [
+-            'accueil-onglet',
+-            'bar-tab-home',
+-            () => page.getByTestId('bar-tab-live').click(),
+-        ],
+-        ['films-agrandir', 'bar-tab-movies', enlarge],
+-    ] as const) {
+-        await page.getByTestId(away).click();
+-        await expect(mini).toBeVisible();
+-        await expect(list).toHaveCount(0);
+-        await back();
+-        await expect(mini).toHaveCount(0);
+-        await expect(list).toBeVisible();
+-        await settle(page);
+-        await page.screenshot({
+-            path: test.info().outputPath(`liste-chaines-${by}.png`),
+-        });
+-        expect(await top(), by).toBe(left);
+-        await expect(last, by).toBeInViewport();
+-        await expect(last.locator('.channel-name'), by).toHaveText(channel);
+-    }
+-}
+-
+ test.describe('Aurora: « précédent » takes one step at a time (S2-3a)', () => {
+-    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid; a long list of channels left and opened again: where it was left", async ({
++    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid", async ({
+         dataDir,
+         request,
+     }) => {
+@@ -274,8 +216,6 @@ test.describe('Aurora: « précédent » takes one step at a time (S2-3a)', () =
+             await expect(error).toBeVisible({ timeout: 60_000 });
+             await page.keyboard.press(backChord);
+             await expectDirectGrid(page);
+-
+-            await listKeptThroughDetours(page);
+         } finally {
+             await closeElectronApp(app);
+         }
+diff --git a/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
+index 4ed8f077..f3276648 100644
+--- a/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
+@@ -23,8 +23,6 @@ import {
   */
- export class VodPcDownload {
-     private readonly downloads = inject(PcDownloadsService);
-@@ -41,9 +41,11 @@ export class VodPcDownload {
-         return row !== undefined && row.status !== 'failed';
+ 
+ const COMPTE = { username: 'marketing', password: 'marketing' };
+-/** Une catégorie de 60 chaînes : plus que les 50 qu'une liste dessine d'abord. */
+-const LONGUE = { username: 'longue', password: 'longue' };
+ const LANGUE = 'iptvnator:preferred-language';
+ const DEBOUT = { width: 390, height: 844 };
+ const COUCHE = { width: 844, height: 390 };
+@@ -48,8 +46,8 @@ async function boite(locator: Locator) {
+ }
+ 
+ /** Le compte, l'app en français, les chaînes du Direct. */
+-async function leDirect(page: Page, compte = COMPTE): Promise<void> {
+-    await addXtreamPortal(page, compte);
++async function leDirect(page: Page): Promise<void> {
++    await addXtreamPortal(page, COMPTE);
+     await page.evaluate((cle) => localStorage.setItem(cle, 'fr'), LANGUE);
+     await page.goto(page.url().replace(/\/vod.*$/, '/live'));
+     await expect(page.locator('html')).toHaveAttribute('lang', /^fr/);
+@@ -384,60 +382,6 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
+             });
+         });
+ 
+-        // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 déc. 2026) : les chaînes
+-        // revenaient en haut ; et Films ne rendait que les 50 premières.
+-        test('une longue catégorie de chaînes, la dernière joue en petit ; un tour à l’Accueil, puis dans Films, « en grand » : les chaînes sont là où on les a laissées', async ({
+-            page,
+-        }, testInfo) => {
+-            test.setTimeout(90_000);
+-            await chainesQuiJouent(page);
+-            await leDirect(page, LONGUE);
+-            await page.getByTestId('context-drawer-toggle').tap();
+-            const categorie = page
+-                .locator('.context-panel .category-item')
+-                .last();
+-            await expect(categorie).toBeVisible({ timeout: 10_000 });
+-            await categorie.tap();
+-            await expect(page).toHaveURL(/\/live\/\d+/);
+-
+-            const chaines = page.locator('app-grid-list#live-channel-tiles');
+-            const place = () =>
+-                chaines.evaluate((grille) => Math.round(grille.scrollTop));
+-            await expect(async () => {
+-                await chaines.evaluate((grille) =>
+-                    grille.scrollTo({ top: grille.scrollHeight })
+-                );
+-                expect(await tuiles(page).count()).toBe(60);
+-            }).toPass({ timeout: 15_000 });
+-            await jouer(page, 59);
+-            await reduire(page);
+-            await expect(mini(page)).toBeVisible();
+-            await expect(tuiles(page).last()).toBeInViewport();
+-            const laissees = await place();
+-
+-            for (const [par, onglet, adresse] of [
+-                ['accueil', 'bottom-tab-home', /\/workspace\/dashboard/],
+-                ['films', 'bottom-tab-movies', /\/vod/],
+-            ] as const) {
+-                await page.getByTestId(onglet).tap();
+-                await expect(page).toHaveURL(adresse);
+-                await expect(chaines).toHaveCount(0);
+-                await (await boutonDuMini(page, 'mini-expand')).click();
+-                await toutLEcran(page, DEBOUT);
+-                await expect(
+-                    page.locator('video[data-marque="chaine-59"]')
+-                ).toHaveCount(1);
+-                await reduire(page);
+-                await expect(mini(page)).toBeVisible();
+-                await expect(tuiles(page).first()).toBeAttached();
+-                await page.screenshot({
+-                    path: testInfo.outputPath(`chaines-retour-${par}.png`),
+-                });
+-                expect(await place(), par).toBe(laissees);
+-                await expect(tuiles(page), par).toHaveCount(60);
+-            }
+-        });
+-
+         test('une chaîne tombée : le mini le dit en une ligne, sans pause, jusqu’au plus petit ; en grand, la carte entière', async ({
+             page,
+         }, testInfo) => {
+diff --git a/apps/xtream-mock-server/src/app/aurora-scenarios.ts b/apps/xtream-mock-server/src/app/aurora-scenarios.ts
+index b6db5a6c..cae07466 100644
+--- a/apps/xtream-mock-server/src/app/aurora-scenarios.ts
++++ b/apps/xtream-mock-server/src/app/aurora-scenarios.ts
+@@ -250,19 +250,6 @@ export const AURORA_SCENARIOS: Record<string, ScenarioConfig> = {
+         expiryDate: '2099-12-31',
+         downloadStreamFixture: 'looping-live',
+     },
+-    'longue:longue': {
+-        name: 'long-channel-list',
+-        description:
+-            'One channel category of 60, each looping a real MPEG-TS clip — a channel far down the list, Direct left then opened again (DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR)',
+-        seed: 6060,
+-        categoryCount: { live: 1, vod: 1, series: 1 },
+-        itemsPerCategory: 60,
+-        seasonsPerSeries: 1,
+-        episodesPerSeason: 1,
+-        accountStatus: 'Active',
+-        expiryDate: '2099-12-31',
+-        downloadStreamFixture: 'looping-live',
+-    },
+     'jumelles:jumelles': {
+         name: 'twin-channels',
+         description:
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
+index 291395c6..99f5a42b 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
+@@ -32,7 +32,6 @@ import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
+ import { LogoLoadedDirective } from '@iptvnator/pipes';
+ import {
+     keepPictures,
+-    keepScrollThroughDetour,
+     PosterFlight,
+     PosterTwins,
+     ProgressCapsuleComponent,
+@@ -473,11 +472,12 @@ export class GridListComponent {
+         // A channel's name without its frames (idea 7, C104 A); a film's
+         // title as it is.
+         const live = this.isLiveGrid();
+-        // Empty: the template shows the translated "Untitled" label.
+-        return applyChannelNameStrip(
++        const stripped = applyChannelNameStrip(
+             live ? channelNameWithoutFrames(raw) : raw,
+             live && this.settingsStore.stripCountryPrefix?.()
+         );
++        // Empty: the template shows the translated "Untitled" label.
++        return stripped;
+     };
+ 
+     // The old `Skeleton`'s 18 cards (communs.md C9, `common.tsx:652`; S2-13).
+@@ -488,8 +488,6 @@ export class GridListComponent {
+     constructor() {
+         // Back on this screen, its posters draw in the first frame.
+         keepPictures(() => this.type() || 'cards');
+-        // The phone's channels, come back to beside the mini.
+-        keepScrollThroughDetour(this.host);
+     }
+ 
+     restoreScrollPosition(top: number): void {
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+index d2bdaf20..e8cc1876 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+@@ -604,21 +604,6 @@ describe('GridListComponent, the rows near the screen', () => {
+         expect(cards().length).toBeLessThan(60);
      });
  
-+    readonly percent = computed(() => this.row()?.percent ?? null);
-+
-     readonly startKey = computed(() => {
-         if (!this.available()) return 'DOWNLOADS.DOWNLOAD';
--        return this.row() ? 'DOWNLOADS.RETRY' : 'DOWNLOADS.TO_PC_SHORT';
-+        return this.row() ? 'DOWNLOADS.RETRY' : 'DOWNLOADS.TO_PC';
-     });
+-    // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 Dec 2026): the phone's
+-    // channels, every one drawn, their page aside beside the mini.
+-    it('is where it was left when its page is put back in the document', async () => {
+-        await open(movies(120, 31_000), false);
+-        await scrollTo(OFFSET + 2000);
+-        const place = host.parentElement;
+-        host.remove();
+-        host.scrollTop = 0;
+-        FakeResizeObserver.resized();
+-        await render();
+-        place?.append(host);
+-        FakeResizeObserver.resized();
+-        expect(host.scrollTop).toBe(OFFSET + 2000);
+-    });
+-
+     it('draws every card on a hidden page, then the near rows once shown', async () => {
+         layout.hidden = true;
+         await open(movies(120, 19_000));
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-page-return.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-page-return.ts
+index e83c3d5f..dd1225e2 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-page-return.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-page-return.ts
+@@ -1,43 +1,10 @@
+-import {
+-    Signal,
+-    computed,
+-    effect,
+-    inject,
+-    linkedSignal,
+-    untracked,
+-} from '@angular/core';
++import { Signal, effect, inject, untracked } from '@angular/core';
+ import { toSignal } from '@angular/core/rxjs-interop';
+ import { NavigationEnd, Router } from '@angular/router';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import { filter } from 'rxjs';
+ import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
  
-     available(): boolean {
-diff --git a/libs/services/src/lib/pc-downloads.service.ts b/libs/services/src/lib/pc-downloads.service.ts
-index 00011503..679d63fb 100644
---- a/libs/services/src/lib/pc-downloads.service.ts
-+++ b/libs/services/src/lib/pc-downloads.service.ts
-@@ -167,10 +167,10 @@ export class PcDownloadsService {
+-/**
+- * What Direct's page reads of the store's selection, one for Direct, Films
+- * and Series. Theirs open while a channel plays, the mini-player keeps this
+- * page aside, alive: it holds on to its channels, whose place it comes back
+- * to, and never sorts, filters nor draws the thousands of films listed there
+- * (DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR, 24 Dec 2026).
+- *
+- * Must run in an injection context.
+- */
+-export function injectHeldAside<T>(read: () => T): Signal<T> {
+-    interface Read {
+-        readonly live: boolean;
+-        readonly value: T;
+-    }
+-    const store = inject(XtreamStore);
+-    const held = linkedSignal<Read, Read>({
+-        source: () => ({
+-            live: store.selectedContentType() === 'live',
+-            value: read(),
+-        }),
+-        computation: (now, before) =>
+-            now.live || !before?.value.live ? now : before.value,
+-    });
+-    return computed(() => held().value);
+-}
+-
+ /**
+  * DEFAUT-CHAINE-PAS-SURLIGNEE-APRES-AGRANDIR (24 Dec 2026): a channel plays,
+  * Films opens, « Agrandir » brings Direct back — the very page the
+@@ -50,9 +17,7 @@ export function injectHeldAside<T>(read: () => T): Signal<T> {
+  *
+  * Back on screen, the page puts the channel playing in the selection, and
+  * the category its list showed when the way back brings none (its address
+- * names one, or another channel was asked meanwhile: that one stays). The
+- * phone's tiles go as far down as they did: Films had the store start over
+- * at its first fifty, and the place he left them at was past their end.
++ * names one, or another channel was asked meanwhile: that one stays).
+  * Aside, it touches nothing: the selection is then another page's.
+  *
+  * Must run in an injection context.
+@@ -61,8 +26,6 @@ export function keepSelectionThroughAside(page: {
+     readonly host: Element;
+     /** The channel Direct's own player holds, live or on a replay. */
+     readonly playing: Signal<XtreamLiveChannelItem | null>;
+-    /** The channels under the player, held aside (`injectHeldAside`). */
+-    readonly tiles: Signal<readonly unknown[]>;
+ }): void {
+     const store = inject(XtreamStore);
+     // Leaving and coming back both end a navigation: the page looks again
+@@ -73,17 +36,7 @@ export function keepSelectionThroughAside(page: {
+         )
+     );
+     let listed: number | null = null;
+-    let drawn = 0;
+     let left = false;
+-    const drawAgain = (): void => {
+-        let before = -1;
+-        let now = page.tiles().length;
+-        while (now < drawn && now > before) {
+-            before = now;
+-            store.loadMoreContent();
+-            now = page.tiles().length;
+-        }
+-    };
+ 
+     effect(() => {
+         arrived();
+@@ -91,7 +44,6 @@ export function keepSelectionThroughAside(page: {
+         const category = store.selectedCategoryId();
+         const playing = page.playing();
+         if (!live || !page.host.isConnected) {
+-            if (!left) drawn = untracked(page.tiles).length;
+             left = true;
              return;
          }
-         // Finished: it is among the PC's films before it leaves this list, so
--        // that « Télécharger sur le PC » does not come back in between. Last
--        // seen paused too: the PC may have finished it between two reads.
-+        // that « Télécharger sur le PC » does not come back in between.
-         const left = this.list().some(
--            (download) => !now.some(({ id }) => id === download.id)
-+            (download) =>
-+                isMoving(download) && !now.some(({ id }) => id === download.id)
+@@ -101,11 +53,9 @@ export function keepSelectionThroughAside(page: {
+             return;
+         }
+         left = false;
+-        const sameList = category === null || category === listed;
+         listed = category ?? listed;
+         untracked(() => {
+             if (category !== listed) store.setSelectedCategory(listed);
+-            if (sameList) drawAgain();
+             store.setSelectedItem({ ...playing });
+         });
+     });
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+index 38dbbcce..39ec9ccf 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+@@ -604,7 +604,7 @@ describe('LiveStreamLayoutComponent', () => {
+     // DEFAUT-CHAINE-PAS-SURLIGNEE-APRES-AGRANDIR (24 Dec 2026): the page the
+     // mini-player keeps aside, out of the document, while Films empties the
+     // selection both share; « Agrandir » brings the very same page back.
+-    it('comes back from Films on the channel playing, in the category and at the tiles it was left at', () => {
++    it('comes back from Films on the channel playing, in the category it was left in', () => {
+         const channel = { ...sampleChannel, category_id: '1' };
+         const next = { ...channel, xtream_id: 102, name: 'Channel 102' };
+         xtreamStore.setSelectedItem.mockImplementation((item: unknown) =>
+@@ -613,19 +613,6 @@ describe('LiveStreamLayoutComponent', () => {
+         xtreamStore.setSelectedCategory.mockImplementation(
+             (id: number | null) => selectedCategoryId.set(id)
          );
-         if (left) await this.pcFilms.refresh();
-         this.list.set(now);
-diff --git a/libs/services/src/lib/pc-films.service.spec.ts b/libs/services/src/lib/pc-films.service.spec.ts
-index 7338912e..e89e1b2d 100644
---- a/libs/services/src/lib/pc-films.service.spec.ts
-+++ b/libs/services/src/lib/pc-films.service.spec.ts
-@@ -246,32 +246,24 @@ describe('PcDownloadsService (idea 143)', () => {
-         expect(asked()).toBe(9);
+-        // The phone's tiles, further down than the store starts a list at
+-        // (DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR).
+-        const tiles = [101, 102, 103].map((id) => ({
+-            ...channel,
+-            xtream_id: id,
+-        }));
+-        xtreamStore.loadMoreContent.mockImplementation(() =>
+-            paginatedContent.update((now) => tiles.slice(0, now.length + 1))
+-        );
+-        const toTop = jest.spyOn(
+-            component as unknown as { scrollLiveTilesToTop(): void },
+-            'scrollLiveTilesToTop'
+-        );
+         const page: HTMLElement = fixture.nativeElement;
+         const place = page.parentElement;
+         const arrive = (url: string) => {
+@@ -639,13 +626,7 @@ describe('LiveStreamLayoutComponent', () => {
+             fixture.detectChanges();
+             selectedContentType.set('vod');
+             selectedCategoryId.set(44);
+-            paginatedContent.set([{ xtream_id: 900, name: 'A film' }]);
+-            hasMoreContent.set(true);
+-            selectedTypeContentLoading.set(true);
+             arrive('/workspace/xtreams/playlist-1/vod');
+-            expect(component.liveRootItems()).toEqual(tiles);
+-            expect(component.liveRootHasMore()).toBe(false);
+-            expect(component.isSelectedTypeContentLoading()).toBe(false);
+         };
+         const enlarge = () => {
+             place?.append(page);
+@@ -653,12 +634,9 @@ describe('LiveStreamLayoutComponent', () => {
+             // The route's session, after the router: Direct, no category.
+             selectedContentType.set('live');
+             selectedCategoryId.set(null);
+-            paginatedContent.set(tiles.slice(0, 1));
+-            selectedTypeContentLoading.set(false);
+             fixture.detectChanges();
+         };
+         try {
+-            paginatedContent.set(tiles);
+             liveStreams.set([channel, next]);
+             selectedCategoryId.set(1);
+             selectedItem.set(channel);
+@@ -679,24 +657,19 @@ describe('LiveStreamLayoutComponent', () => {
+             expect(selectedCategoryId()).toBe(1);
+             expect(component.controlledArchiveDays()).toBe(3);
+             expect(component.canZap()).toBe(true);
+-            expect(component.liveRootItems()).toEqual(tiles);
+ 
+             // « Tous les éléments », chosen in Direct, stays his choice, on
+             // the spot and through the next detour.
+             selectedCategoryId.set(null);
+             fixture.detectChanges();
+             expect(selectedCategoryId()).toBeNull();
+-            toTop.mockClear();
+             leaveForFilms();
+             enlarge();
+             expect(selectedCategoryId()).toBeNull();
+             expect(selectedItem()).toEqual(channel);
+-            expect(component.liveRootItems()).toEqual(tiles);
+-            expect(toTop).not.toHaveBeenCalled();
+ 
+             // Stopped: nothing to put back.
+             component['stopInlinePlayback']();
+-            paginatedContent.set(tiles);
+             fixture.detectChanges();
+             leaveForFilms();
+             enlarge();
+@@ -704,7 +677,6 @@ describe('LiveStreamLayoutComponent', () => {
+         } finally {
+             xtreamStore.setSelectedItem.mockReset();
+             xtreamStore.setSelectedCategory.mockReset();
+-            xtreamStore.loadMoreContent.mockReset();
+         }
      });
  
--    it.each([
--        ['coming down', COMING, 1],
--        // Started again and finished by the PC between two reads.
--        ['paused', { ...COMING, status: 'paused' as const }, 5],
--    ])(
--        'has the finished film, last seen %s, among the PC’s before it leaves what comes down',
--        async (_said, last, reads) => {
--            const { downloads, films, pc } = setUpDownloads();
--            pc.downloads = [last];
--            const leave = downloads.watch();
--            await later(0);
--            const list = new Subject<unknown>();
--            pc.films = list;
--            pc.downloads = [];
--
--            await later(reads);
--            expect(downloads.find('vod', 12, 'remote-1')).toEqual(last);
--            list.next([{ ...FILM, xtreamId: 12 }]);
--            list.complete();
--            await later(0);
--
--            expect(films.find('vod', 12, 'remote-1')).toBeDefined();
--            expect(downloads.find('vod', 12, 'remote-1')).toBeUndefined();
--            leave();
--        }
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 15dcce13..546b0197 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -137,7 +137,7 @@ import {
+ } from '@iptvnator/playback/util';
+ import { AccountFullCheckService } from '../account-full/account-full-check.service';
+ import { askPlaceAhead } from '../account-full/ask-place-ahead';
+-import { injectHeldAside, keepSelectionThroughAside } from './live-page-return';
++import { keepSelectionThroughAside } from './live-page-return';
+ import { XtreamStreamFailoverService } from './xtream-stream-failover.service';
+ import { LiveStartSlowNotice } from './live-start-slow-notice';
+ import { injectLiveSessionFailures } from './live-session-failures';
+@@ -290,9 +290,8 @@ export class LiveStreamLayoutComponent
+     readonly categoryItemCounts = this.xtreamStore.getCategoryItemCounts;
+     readonly epgItems = this.xtreamStore.epgItems;
+     readonly currentEpgItem = this.xtreamStore.currentEpgItem;
+-    readonly isSelectedTypeContentLoading = injectHeldAside(() =>
+-        this.xtreamStore.selectedTypeContentLoading()
 -    );
-+    it('has the finished film among the PC’s before it leaves what comes down', async () => {
-+        const { downloads, films, pc } = setUpDownloads();
-+        const leave = downloads.watch();
-+        await later(0);
-+        const list = new Subject<unknown>();
-+        pc.films = list;
-+        pc.downloads = [];
-+
-+        await later(1);
-+        expect(downloads.find('vod', 12, 'remote-1')).toEqual(COMING);
-+        list.next([{ ...FILM, xtreamId: 12 }]);
-+        list.complete();
-+        await later(0);
-+
-+        expect(films.find('vod', 12, 'remote-1')).toBeDefined();
-+        expect(downloads.find('vod', 12, 'remote-1')).toBeUndefined();
-+        leave();
-+    });
++    readonly isSelectedTypeContentLoading =
++        this.xtreamStore.selectedTypeContentLoading;
+     readonly isLoadingEpg = this.xtreamStore.isLoadingEpg;
+     readonly selectedCategoryId = this.xtreamStore.selectedCategoryId;
+     readonly channelNavigation = inject(XtreamLiveChannelNavigationService);
+@@ -451,7 +450,7 @@ export class LiveStreamLayoutComponent
+     readonly liveChannelSortLabelKey = computed(() =>
+         getPortalChannelSortModeLabelKey(this.liveChannelSortMode())
+     );
+-    readonly liveRootItems = injectHeldAside(
++    readonly liveRootItems = computed(
+         () =>
+             this.xtreamStore.getPaginatedContent() as unknown as Record<
+                 string,
+@@ -491,12 +490,7 @@ export class LiveStreamLayoutComponent
+     readonly liveRootItemCount = computed(
+         () => this.xtreamStore.selectItemsFromSelectedCategory().length
+     );
+-    /** Aside, the grid asks no more of the films listed meanwhile. */
+-    readonly liveRootHasMore = computed(
+-        () =>
+-            this.xtreamStore.selectedContentType() === 'live' &&
+-            this.xtreamStore.hasMoreContent()
+-    );
++    readonly liveRootHasMore = this.xtreamStore.hasMoreContent;
+     /**
+      * What the old Direct header counts (T12 D2): the whole account, whatever
+      * the category or the search (LivePage.tsx:59-68; C63 A).
+@@ -512,12 +506,9 @@ export class LiveStreamLayoutComponent
+     readonly liveCategoryNames = createXtreamLiveCategoryNames(
+         this.xtreamStore
+     );
+-    private readonly liveTilesCategory = injectHeldAside(() =>
+-        this.selectedCategoryId()
+-    );
+     /** The grid starts over with each category (C63 A), as Films' does. */
+     readonly liveRootResetKey = computed(
+-        () => `live-root:${this.liveTilesCategory() ?? ''}`
++        () => `live-root:${this.selectedCategoryId() ?? ''}`
+     );
+     /**
+      * What opens the tiles at their top, as Films' grid (`gridResetKey`): a
+@@ -766,13 +757,6 @@ export class LiveStreamLayoutComponent
+             play: (program, channel) => void this.playCatchup(program, channel),
+             backToLive: () => this.returnToLivePlayback(),
+         });
+-        // Back from Films by the mini: the store's selection is Direct's
+-        // again, before the tiles look whether they start over.
+-        keepSelectionThroughAside({
+-            host: this.hostElement.nativeElement,
+-            playing: this.guideChannel,
+-            tiles: this.liveRootItems,
+-        });
+         effect(() => {
+             const key = this.liveTilesTopKey();
+             if (
+@@ -801,6 +785,11 @@ export class LiveStreamLayoutComponent
+                 void this.playCatchup(program, item, channels);
+             },
+         });
++        // Back from Films by the mini: the store's selection is Direct's again.
++        keepSelectionThroughAside({
++            host: this.hostElement.nativeElement,
++            playing: this.guideChannel,
++        });
+         effect(() =>
+             this.guideSource.setPlayback(
+                 this.guideChannel(),
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+index 2c054908..a49d9d00 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+@@ -1,4 +1,3 @@
+-import type { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
+ import { signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+@@ -35,9 +34,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+     const categorySearchTerm = signal('');
+     const liveCategories = signal<unknown[]>([]);
+     const toggleFavorite = jest.fn().mockResolvedValue(true);
+-    const selectedItem = signal<unknown>(null);
+-    const selectedTypeContentLoading = signal(false);
+-    const selectedContentType = signal('live');
+     const epgQueueService = {
+         epgResult$: NEVER,
+         enterAccount: jest.fn(),
+@@ -58,9 +54,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+         liveCategories.set([]);
+         currentPlaylist.set(null);
+         toggleFavorite.mockClear();
+-        selectedItem.set(null);
+-        selectedTypeContentLoading.set(false);
+-        selectedContentType.set('live');
+         epgQueueService.invalidate.mockClear();
  
-     it('sends the PC what its own button would, then each press; the list is new once it answered', async () => {
-         const { downloads, http } = setUpDownloads();
-diff --git a/libs/ui/components/src/lib/season-container/episode-phone.spec.ts b/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
-index d94917e4..f3714b02 100644
---- a/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
-+++ b/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
-@@ -301,8 +301,7 @@ describe('a series’ episodes on a phone held upright', () => {
-         expect(pause.mock.calls).toEqual([[18]]);
-         comes('paused');
-         expect(written()).toEqual(['DOWNLOADS.PC_PAUSED']);
--        // Never « Resume », which would read as the episode's own.
--        expect(await press()).toBe('DOWNLOADS.TO_PC');
-+        expect(await press()).toBe('DOWNLOADS.RESUME');
-         comes('failed');
-         expect(await press()).toBe('DOWNLOADS.RETRY');
-         expect(resume.mock.calls).toEqual([[18], [18]]);
-diff --git a/libs/ui/components/src/lib/season-container/season-pc-downloads.ts b/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
-index 27525ae2..6f551054 100644
---- a/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
-+++ b/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
-@@ -37,9 +37,7 @@ const ACTIONS: Readonly<
-     none: { key: 'DOWNLOADS.TO_PC', icon: 'download' },
-     queued: { key: 'DOWNLOADS.PAUSE', icon: 'pause' },
-     downloading: { key: 'DOWNLOADS.PAUSE', icon: 'pause' },
--    // Never « Resume »: next to « Play from the beginning », it reads as the
--    // episode's own.
--    paused: { key: 'DOWNLOADS.TO_PC', icon: 'download' },
-+    paused: { key: 'DOWNLOADS.RESUME', icon: 'play_arrow' },
-     failed: { key: 'DOWNLOADS.RETRY', icon: 'replay' },
- };
+         await TestBed.configureTestingModule({
+@@ -78,10 +71,10 @@ describe('PortalChannelsListComponent — its gestures', () => {
+                         liveLines,
+                         categorySearchTerm,
+                         getCategoriesBySelectedType: liveCategories,
+-                        selectedItem,
++                        selectedItem: signal(null),
+                         epgItems: signal([]),
+-                        selectedTypeContentLoading,
+-                        selectedContentType,
++                        selectedTypeContentLoading: signal(false),
++                        selectedContentType: signal('live'),
+                         currentPlaylist,
+                         selectedCategoryId: signal(1),
+                         setSelectedCategory: jest.fn(),
+@@ -189,136 +182,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+         open.mockRestore();
+     });
  
+-    // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 Dec 2026): a channel plays far
+-    // down the list, the page goes aside beside the mini, alive but out of the
+-    // document, then comes back. Its rows were still drawn far down, the list
+-    // at its top: empty by Home, back at its first channels by Films.
+-    it('comes back from Home and from Films on the rows it was left at, and beside the next channel asked of the mini', async () => {
+-        let report: (() => void)[] = [];
+-        Reflect.set(
+-            globalThis,
+-            'ResizeObserver',
+-            class {
+-                constructor(private readonly callback: () => void) {}
+-                observe = () => report.push(this.callback);
+-                disconnect = () =>
+-                    (report = report.filter((each) => each !== this.callback));
+-            }
+-        );
+-        const page: HTMLElement = fixture.nativeElement;
+-        const place = page.parentElement;
+-        try {
+-            selectedChannels.set(
+-                Array.from({ length: 60 }, (_, index) => ({
+-                    title: `Channel ${index + 1}`,
+-                    xtream_id: index + 1,
+-                }))
+-            );
+-            // Idea 44: what is typed finds each channel by its other version only.
+-            const versions = selectedChannels().map((_line, index) => ({
+-                title: `Version ${index + 1}`,
+-                xtream_id: 1001 + index,
+-            }));
+-            versionRows.set(versions);
+-            liveLines.set(
+-                eachRowItsLine({
+-                    oneLine: signal(true),
+-                    linesOf: (rows) =>
+-                        rows.map(
+-                            (row) =>
+-                                ({
+-                                    ...row,
+-                                    xtream_id: row.xtream_id % 1000,
+-                                }) as typeof row
+-                        ),
+-                })
+-            );
+-            fixture.componentRef.setInput('searchTermInput', 'version');
+-            fixture.detectChanges();
+-            const viewport =
+-                fixture.componentInstance.viewport() as CdkVirtualScrollViewport;
+-            const pane = viewport.elementRef.nativeElement;
+-            Object.defineProperty(pane, 'clientHeight', { value: 520 });
+-            const smooth = jest
+-                .spyOn(viewport, 'scrollToIndex')
+-                .mockReturnValue();
+-            const render = async () => {
+-                for (let pass = 0; pass < 3; pass++) {
+-                    fixture.detectChanges();
+-                    await Promise.resolve();
+-                }
+-            };
+-            const rows = () => viewport.getRenderedRange();
+-            const leave = async () => {
+-                page.remove();
+-                pane.scrollTop = 0;
+-                report.forEach((callback) => callback());
+-                await render();
+-            };
+-            const comeBack = async () => {
+-                place?.append(page);
+-                fixture.detectChanges();
+-                report.forEach((callback) => callback());
+-                await render();
+-            };
+-            const drawnAround = (channel: number) =>
+-                rows().start < channel && channel <= rows().end;
+-
+-            await render();
+-            selectedItem.set({ xtream_id: 41 });
+-            await render();
+-            // He goes on down the list by himself, the channel out of it.
+-            pane.scrollTop = 25 * 68;
+-            pane.dispatchEvent(new Event('scroll'));
+-            viewport.checkViewportSize();
+-            await render();
+-            const left = rows();
+-            expect(drawnAround(26)).toBe(true);
+-            smooth.mockClear();
+-
+-            await leave();
+-            await comeBack();
+-            expect(pane.scrollTop).toBe(25 * 68);
+-            expect(rows()).toEqual(left);
+-
+-            // Films: the store's list, loading and selection are its own; a
+-            // film of number 2 is not the channel 2.
+-            await leave();
+-            const channels = selectedChannels();
+-            selectedContentType.set('vod');
+-            selectedTypeContentLoading.set(true);
+-            selectedChannels.set([]);
+-            versionRows.set([{ title: 'A film', xtream_id: 900 }]);
+-            selectedItem.set({ xtream_id: 2 });
+-            fixture.componentRef.setInput('searchTermInput', 'a film');
+-            await render();
+-            expect(fixture.componentInstance.filteredChannels()).toHaveLength(
+-                60
+-            );
+-            versionRows.set(versions);
+-            selectedContentType.set('live');
+-            selectedTypeContentLoading.set(false);
+-            selectedChannels.set([...channels]);
+-            selectedItem.set({ xtream_id: 41 });
+-            fixture.componentRef.setInput('searchTermInput', 'version');
+-            await comeBack();
+-            expect(fixture.componentInstance.viewport()).toBe(viewport);
+-            expect(pane.scrollTop).toBe(25 * 68);
+-            expect(rows()).toEqual(left);
+-
+-            // « Chaîne suivante » in the mini, three rows above it as the
+-            // list opens; nothing slides under the eyes.
+-            await leave();
+-            selectedItem.set({ xtream_id: 11 });
+-            await comeBack();
+-            expect(pane.scrollTop).toBe(7 * 68);
+-            expect(drawnAround(11)).toBe(true);
+-            expect(smooth).not.toHaveBeenCalled();
+-        } finally {
+-            Reflect.deleteProperty(globalThis, 'ResizeObserver');
+-        }
+-    });
+-
+     // The lock of the cause (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6): what this
+     // PC knew of a row waited 300 ms, like the request to the provider.
+     describe('the programmes of the rows that come on screen', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+index 7e742308..afbf5f91 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+@@ -7,12 +7,14 @@ import {
+     ScrollingModule,
+ } from '@angular/cdk/scrolling';
+ import {
++    afterRenderEffect,
+     ChangeDetectionStrategy,
+     ChangeDetectorRef,
+     Component,
+     computed,
+     effect,
+     inject,
++    Injector,
+     input,
+     OnDestroy,
+     output,
+@@ -44,6 +46,7 @@ import {
+     ChannelListItemComponent,
+     ChannelListSkeletonComponent,
+     EpgMappingDialogComponent,
++    openChannelListOnPlaying,
+ } from '@iptvnator/ui/components';
+ import {
+     ClickedStars,
+@@ -84,10 +87,6 @@ import {
+     EpgRefreshCoordinator,
+     xtreamCredentialsOf,
+ } from './epg-refresh-coordinator.service';
+-import {
+-    injectListedChannels,
+-    placeListByChannel,
+-} from './portal-channels-list-place';
+ import { ThisPcGuide } from './this-pc-guide';
+ import { XtreamFavoriteMarksService } from './xtream-favorite-marks.service';
+ import {
+@@ -99,7 +98,6 @@ import {
+     searchLiveChannels,
+ } from '../live-stream-layout/live-channel-search';
+ import { injectSeenQualityText } from '../live-stream-layout/live-seen-quality';
+-import { injectHeldAside } from '../live-stream-layout/live-page-return';
+ 
+ export interface XtreamChannelListItem {
+     readonly category_id?: string | number;
+@@ -186,25 +184,21 @@ export class PortalChannelsListComponent implements OnDestroy {
+     get channelItemSize(): number {
+         return this.supportsProviderEpg ? 68 : 52;
+     }
+-    private readonly listed = injectListedChannels(this.searchTermInput);
+-    readonly isSelectedTypeContentLoading = computed(
+-        () => this.listed().loading
+-    );
++    readonly isSelectedTypeContentLoading =
++        this.xtreamStore.selectedTypeContentLoading;
+     readonly channels = computed(() => {
+         const override = this.channelsOverride();
+-        return Array.isArray(override) ? override : this.listed().items;
++        if (Array.isArray(override)) {
++            return override;
++        }
++
++        return this.xtreamStore.selectItemsFromSelectedCategory() as XtreamChannelListItem[];
+     });
+-    private readonly categories = computed(() => this.listed().categories);
+-    private readonly term = computed(() => this.listed().term);
+-    /**
+-     * The store's own lines, which the fullscreen copy is handed too; held
+-     * aside, as they are, while Films is open.
+-     */
++    /** The store's own lines, which the fullscreen copy is handed too. */
+     private readonly showsStoreList = computed(
+-        () => this.channels() === this.listed().items
+-    );
+-    private readonly versionRows = injectHeldAside(
+-        () => this.xtreamStore.liveVersionRows() as XtreamChannelListItem[]
++        () =>
++            this.channels() ===
++            this.xtreamStore.selectItemsFromSelectedCategory()
+     );
+     /**
+      * A line stands at its first version's place, whichever it shows, as its
+@@ -231,11 +225,13 @@ export class PortalChannelsListComponent implements OnDestroy {
+      */
+     private readonly searchedChannels = computed(() =>
+         this.inOrder(
+-            this.showsStoreList() ? this.versionRows() : this.channels()
++            this.showsStoreList()
++                ? (this.xtreamStore.liveVersionRows() as XtreamChannelListItem[])
++                : this.channels()
+         )
+     );
+     readonly filteredChannels = computed(() => {
+-        const term = this.term();
++        const term = this.searchTermInput();
+         if (!term.trim()) {
+             prepareLiveChannelSearch(this.searchedChannels);
+             return this.sortedChannels();
+@@ -260,7 +256,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+         // store list, so it keeps the same order.
+         return sinkStreamingPlatformChannels(
+             sorted,
+-            this.categories()
++            this.xtreamStore.getCategoriesBySelectedType()
+         ) as XtreamChannelListItem[];
+     }
+ 
+@@ -297,7 +293,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+     });
+ 
+     readonly viewport = viewChild(CdkVirtualScrollViewport);
+-    private readonly pane = viewChild(ChannelScrollFocusDirective);
+ 
+     private subscriptions = new Subscription();
+     private readonly settingsStore = inject(SettingsStore);
+@@ -334,12 +329,91 @@ export class PortalChannelsListComponent implements OnDestroy {
+             untracked(() => this.repickPreviewsForOffsetChange());
+         });
+ 
+-        placeListByChannel({
+-            viewport: this.viewport,
+-            pane: this.pane,
+-            channels: this.filteredChannels,
+-            revealRequest: this.revealRequest,
+-            rowHeight: () => this.channelItemSize,
++        let appliedReveal = -1;
++        // A filtered-out viewport is recreated on reveal. CDK attaches its
++        // scroll strategy in a microtask after rendering; align on the next
++        // frame so scrollToIndex cannot silently run before that attachment.
++        afterRenderEffect((onCleanup) => {
++            const request = this.revealRequest();
++            const viewport = this.viewport();
++            const channels = this.filteredChannels();
++            if (!request || !viewport || appliedReveal === request.sequence)
++                return;
++            const index = channels.findIndex(
++                (item) => item.xtream_id === request.channelId
++            );
++            if (index < 0) return;
++            const frame = requestAnimationFrame(() => {
++                if (
++                    this.revealRequest()?.sequence !== request.sequence ||
++                    this.viewport() !== viewport
++                )
++                    return;
++                appliedReveal = request.sequence;
++                viewport.checkViewportSize();
++                viewport.scrollToIndex(index, 'auto');
++                viewport.elementRef.nativeElement.focus({
++                    preventScroll: true,
++                });
++            });
++            onCleanup(() => cancelAnimationFrame(frame));
++        });
++
++        const selectedChannelId = computed(() =>
++            Number(
++                (
++                    this.xtreamStore.selectedItem() as XtreamChannelListItem | null
++                )?.xtream_id
++            )
++        );
++        const injector = inject(Injector);
++        effect(() => {
++            const selectedId = selectedChannelId();
++            const viewport = this.viewport();
++
++            if (!viewport || !Number.isFinite(selectedId) || selectedId <= 0) {
++                return;
++            }
++
++            const filteredChannels = untracked(() => this.filteredChannels());
++            const selectedIndex = filteredChannels.findIndex(
++                (item) => Number(item.xtream_id) === selectedId
++            );
++            if (selectedIndex < 0) {
++                return;
++            }
++
++            // Just born with the channel, the list is not the CDK's yet: a
++            // `scrollToIndex` would go nowhere. Asked to show the channel, it
++            // opens on that very row, where the reveal above lands next.
++            if (viewport.getRenderedRange().end === 0) {
++                const reveal = untracked(this.revealRequest);
++                const revealing = !!reveal && reveal.sequence !== appliedReveal;
++                openChannelListOnPlaying(
++                    viewport,
++                    {
++                        playing: selectedIndex,
++                        rows: filteredChannels.length,
++                        rowHeight: this.channelItemSize,
++                        rowsAbove: revealing ? 0 : undefined,
++                    },
++                    injector
++                );
++                return;
++            }
++
++            const top = viewport.measureScrollOffset();
++            const rowTop = selectedIndex * this.channelItemSize;
++            if (
++                rowTop >= top &&
++                rowTop + this.channelItemSize <=
++                    top + viewport.getViewportSize()
++            ) {
++                // Even a smooth scroll to the current offset can cancel the
++                // user's first keyboard scroll after a pointer selection.
++                return;
++            }
++            viewport.scrollToIndex(selectedIndex, 'smooth');
+         });
+ 
+         effect(() => {
+diff --git a/libs/ui/components/src/index.ts b/libs/ui/components/src/index.ts
+index 2268d2e4..432bdc18 100644
+--- a/libs/ui/components/src/index.ts
++++ b/libs/ui/components/src/index.ts
+@@ -9,10 +9,7 @@ export {
+     prepareChannelNameSearch,
+     searchChannelsByName,
+ } from './lib/channel-list-container/channel-name-search';
+-export {
+-    openChannelListOnPlaying,
+-    ROWS_ABOVE_PLAYING,
+-} from './lib/channel-list-container/channel-list-opening';
++export { openChannelListOnPlaying } from './lib/channel-list-container/channel-list-opening';
+ export { calculateEpgProgress } from './lib/channel-list-container/epg-enrichment.util';
+ export * from './lib/channel-list-container/channel-context-menu/channel-context-menu.component';
+ export * from './lib/channel-list-container/channel-details-dialog/channel-details-dialog.component';
+@@ -55,7 +52,6 @@ export * from './lib/vod-sources/vod-sources-menu.component';
+ export * from './lib/watched-badge/watched-badge.component';
+ 
+ export * from './lib/channel-scroll-focus/channel-scroll-focus.directive';
+-export { keepScrollThroughDetour } from './lib/channel-scroll-focus/detour-scroll';
+ export * from './lib/scroll-position/create-scroll-position-preserver';
+ export * from './lib/menu-item-radio/menu-item-radio.directive';
+ export * from './lib/mini-player-keep-clear/mini-player-keep-clear.directive';
+diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-opening.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-opening.ts
+index 676c8d21..848aa160 100644
+--- a/libs/ui/components/src/lib/channel-list-container/channel-list-opening.ts
++++ b/libs/ui/components/src/lib/channel-list-container/channel-list-opening.ts
+@@ -2,7 +2,7 @@ import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
+ import { afterNextRender, Injector, untracked } from '@angular/core';
+ 
+ /** The rows kept above the playing one as the list opens on it. */
+-export const ROWS_ABOVE_PLAYING = 3;
++const ROWS_ABOVE_PLAYING = 3;
+ 
+ export interface ChannelListOpening {
+     /** The row of the channel that plays; below 0, the list has it not. */
+diff --git a/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.spec.ts b/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.spec.ts
+index 01fb9825..48c7daab 100644
+--- a/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.spec.ts
++++ b/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.spec.ts
+@@ -1,6 +1,5 @@
+ import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+-import { By } from '@angular/platform-browser';
+ import {
+     ChannelScrollFocusDirective,
+     focusLiveChannels,
+@@ -274,70 +273,6 @@ describe('Channel scroll focus', () => {
+         }
+     });
+ 
+-    // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 Dec 2026): the page the
+-    // mini-player keeps aside is taken out of the document, then put back:
+-    // the same elements, their scroll lost, told to a `ResizeObserver` alone.
+-    it('is back where it was left when its page comes back, or where it is asked to be meanwhile', () => {
+-        let report: (() => void)[] = [];
+-        Reflect.set(
+-            globalThis,
+-            'ResizeObserver',
+-            class {
+-                constructor(private readonly callback: () => void) {}
+-                observe = () => report.push(this.callback);
+-                disconnect = () =>
+-                    (report = report.filter((each) => each !== this.callback));
+-            }
+-        );
+-        const list = TestBed.createComponent(Host);
+-        const page: HTMLElement = list.nativeElement;
+-        const place = page.parentElement;
+-        const owner = page.querySelector('#live-channels') as HTMLElement;
+-        const move = (away: boolean) => {
+-            if (away) page.remove();
+-            else place?.append(page);
+-            owner.scrollTop = 0;
+-        };
+-        const tell = () => report.forEach((callback) => callback());
+-        const { detour } = list.debugElement
+-            .query(By.directive(ChannelScrollFocusDirective))
+-            .injector.get(ChannelScrollFocusDirective);
+-        try {
+-            TestBed.tick();
+-            list.detectChanges();
+-            owner.scrollTop = 680;
+-            owner.dispatchEvent(new Event('scroll'));
+-            // A resize inside the page is no return.
+-            owner.scrollTop = 700;
+-            tell();
+-            expect(owner.scrollTop).toBe(700);
+-            expect(detour.asideTop()).toBeNull();
+-            owner.scrollTop = 680;
+-
+-            move(true);
+-            expect(detour.asideTop()).toBe(680);
+-            owner.dispatchEvent(new Event('scroll'));
+-            tell();
+-            move(false);
+-            expect(detour.asideTop()).toBe(680);
+-            tell();
+-            expect(owner.scrollTop).toBe(680);
+-            expect(detour.asideTop()).toBeNull();
+-
+-            move(true);
+-            tell();
+-            detour.comeBackAt(1360);
+-            move(false);
+-            tell();
+-            expect(owner.scrollTop).toBe(1360);
+-
+-            list.destroy();
+-            expect(report).toHaveLength(0);
+-        } finally {
+-            Reflect.deleteProperty(globalThis, 'ResizeObserver');
+-        }
+-    });
+-
+     it('does not refocus when rows update asynchronously', () => {
+         category.focus();
+         pane.append(document.createElement('button'));
+diff --git a/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.ts b/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.ts
+index 82ed1237..7afe1ec9 100644
+--- a/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.ts
++++ b/libs/ui/components/src/lib/channel-scroll-focus/channel-scroll-focus.directive.ts
+@@ -1,6 +1,4 @@
+-import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
+ import { DestroyRef, Directive, ElementRef, inject } from '@angular/core';
+-import { keepScrollThroughDetour } from './detour-scroll';
+ 
+ const HIDDEN_PANE = '[inert], .sidebar-collapsed, .context-panel--collapsed';
+ 
+@@ -69,10 +67,7 @@ export function focusLiveChannels(event: KeyboardEvent): void {
+     target.focus({ preventScroll: true });
+ }
+ 
+-/**
+- * Native scroll ownership survives CDK row recycling, and its page's detour
+- * (`detour-scroll.ts`); row actions remain buttons.
+- */
++/** Native scroll ownership survives CDK row recycling; row actions remain buttons. */
+ @Directive({
+     selector: '[appChannelScrollFocus]',
+     host: {
+@@ -92,18 +87,6 @@ export class ChannelScrollFocusDirective {
+         index: number;
+         main: HTMLElement | null;
+     } | null = null;
+-    /** Null for the lists that draw every row (Favorites, Stalker). */
+-    private readonly rows = inject(CdkVirtualScrollViewport, {
+-        optional: true,
+-        self: true,
+-    });
+-    /**
+-     * Told no scroll, the CDK left its rows drawn far below the top: an empty
+-     * list. Its height is read again too: a window resized meanwhile had none.
+-     */
+-    readonly detour = keepScrollThroughDetour(this.host.nativeElement, () =>
+-        this.rows?.checkViewportSize()
+-    );
+ 
+     constructor() {
+         const observer = new MutationObserver((changes) =>
+diff --git a/libs/ui/epg/src/index.ts b/libs/ui/epg/src/index.ts
+index 3f0dafc2..a44d4d43 100644
+--- a/libs/ui/epg/src/index.ts
++++ b/libs/ui/epg/src/index.ts
+@@ -5,8 +5,6 @@ export * from './lib/epg-list-view/epg-list-view.component';
+ export * from './lib/epg-list-view/epg-list-view-row/epg-list-view-row.component';
+ export * from './lib/epg-list-view/epg-list-view.utils';
+ export * from './lib/epg-date';
+-// The channel lists come back with the same page as the guides.
+-export { observeEpgPageReturn } from './lib/epg-page-return';
+ export * from './lib/epg-timeline/epg-timeline.component';
+ export * from './lib/epg-timeline/epg-timeline-empty-state.component';
+ export * from './lib/epg-timeline/epg-timeline-track.component';

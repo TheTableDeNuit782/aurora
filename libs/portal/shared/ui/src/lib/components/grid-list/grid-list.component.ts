@@ -23,11 +23,8 @@ import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
 import {
     channelNameWithoutFrames,
     EpgProgram,
-    readProviderRating,
 } from '@iptvnator/shared/interfaces';
 import {
-    PortalSeriesBadge,
-    PortalWatchState,
     getXtreamCatchupDays,
     isXtreamCatchupAvailable,
 } from '@iptvnator/portal/shared/util';
@@ -35,6 +32,7 @@ import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
 import { LogoLoadedDirective } from '@iptvnator/pipes';
 import {
     keepPictures,
+    keepScrollThroughDetour,
     PosterFlight,
     PosterTwins,
     ProgressCapsuleComponent,
@@ -53,37 +51,19 @@ import {
     gridCardTooltip,
 } from './grid-card-labels';
 import { createGridCardCountries } from './grid-card-countries';
+import { formatGridRating, resolveGridRating } from './grid-card-rating';
 import { createGridChannelTiles } from './grid-channel-tiles';
 import { gridFlightKey, gridPaintedPoster } from './grid-poster-flight';
 import { revealGridCard } from './grid-top-title';
 import { createGridTopTitleKeeper } from './grid-top-title-keeper';
 import { createGridFirstScreen } from './grid-first-screen';
+import type { GridChannelVersionOf } from './grid-channel-tiles';
+import type { GridListItem } from './grid-list-item';
 import { watchGridVisibleItems } from './grid-visible-items';
 import { createGridRows } from './grid-near-rows.controller';
 import { PosterDrawnDirective } from './poster-drawn.directive';
 
-export interface GridListItem {
-    id?: number | string;
-    is_series?: number | string | boolean;
-    xtream_id?: number | string;
-    series_id?: number | string;
-    stream_id?: number | string;
-    category_id?: number | string;
-    poster_url?: string;
-    cover?: string;
-    stream_icon?: string;
-    title?: string;
-    o_name?: string;
-    name?: string;
-    rating?: string | number;
-    rating_imdb?: string | number;
-    progress?: number;
-    watchState?: PortalWatchState;
-    seriesBadge?: PortalSeriesBadge | null;
-    tv_archive?: number | string | null;
-    tv_archive_duration?: number | string | null;
-    [key: string]: unknown;
-}
+export type { GridListItem } from './grid-list-item';
 
 /**
  * A card's menu asked for (C73 B): right click, or the menu key, whose event
@@ -101,27 +81,6 @@ export interface GridCardMenuRequest {
 export interface GridTileProgram {
     readonly program: EpgProgram;
     readonly progress?: number | null;
-}
-
-/**
- * Card rating badge text. Provider stand-ins (`"N/A"`, `"-"`) and an unrated
- * zero read as no rating — see `readProviderRating` — so the badge is hidden
- * and {@link resolveGridRating} can reach the generic `rating` behind them.
- */
-export function formatGridRating(value: unknown): string | undefined {
-    const text = readProviderRating(value);
-    if (text === undefined) {
-        return undefined;
-    }
-
-    const numericRating = Number.parseFloat(text);
-    return Number.isFinite(numericRating) ? numericRating.toFixed(1) : text;
-}
-
-export function resolveGridRating(
-    item: Pick<GridListItem, 'rating' | 'rating_imdb'>
-): string | undefined {
-    return formatGridRating(item.rating_imdb) ?? formatGridRating(item.rating);
 }
 
 /**
@@ -346,11 +305,29 @@ export class GridListComponent {
      */
     readonly countryScope = input<readonly object[] | null>(null);
     readonly countryLanguage = input('en');
+    /**
+     * Idea 44: the version a channel's line shows, « FHD » — the button that
+     * asks for its other ones ({@link versionMenuRequested}). Null (every
+     * other grid), or null for a channel: no button.
+     */
+    readonly channelVersion = input<GridChannelVersionOf<GridListItem> | null>(
+        null
+    );
+    readonly versionMenuRequested = output<{
+        readonly item: GridListItem;
+        readonly button: HTMLElement;
+    }>();
+    protected onVersionClick(event: Event, item: GridListItem): void {
+        event.stopPropagation();
+        const button = event.currentTarget as HTMLElement;
+        this.versionMenuRequested.emit({ item, button });
+    }
     /** Direct's tiles and rows: their name, their « 4K », and the words a voice user says. */
     protected readonly channelTiles = createGridChannelTiles(
         this.countryScope,
         this.countryLanguage,
-        () => this.categoryNames()
+        () => this.categoryNames(),
+        this.channelVersion
     );
     /** The old cards' names: the account's set and the language, or null. */
     private readonly cardCountries = createGridCardCountries(
@@ -496,12 +473,11 @@ export class GridListComponent {
         // A channel's name without its frames (idea 7, C104 A); a film's
         // title as it is.
         const live = this.isLiveGrid();
-        const stripped = applyChannelNameStrip(
+        // Empty: the template shows the translated "Untitled" label.
+        return applyChannelNameStrip(
             live ? channelNameWithoutFrames(raw) : raw,
             live && this.settingsStore.stripCountryPrefix?.()
         );
-        // Empty: the template shows the translated "Untitled" label.
-        return stripped;
     };
 
     // The old `Skeleton`'s 18 cards (communs.md C9, `common.tsx:652`; S2-13).
@@ -512,6 +488,8 @@ export class GridListComponent {
     constructor() {
         // Back on this screen, its posters draw in the first frame.
         keepPictures(() => this.type() || 'cards');
+        // The phone's channels, come back to beside the mini.
+        keepScrollThroughDetour(this.host);
     }
 
     restoreScrollPosition(top: number): void {
