@@ -1,215 +1,242 @@
-diff --git a/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts b/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
-index 01392a4d..215fa02c 100644
---- a/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
-+++ b/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
-@@ -115,33 +115,6 @@ async function boxOf(shown: Locator) {
-     return (await shown.boundingBox()) ?? gone;
- }
+diff --git a/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts b/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
+index 6ef4a22c..5ec9d13e 100644
+--- a/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-mini-pc.e2e.ts
+@@ -619,7 +619,7 @@ test.describe("The PC's mini-player (4b-1)", () => {
+         }
+     });
  
--/** In the page: when the showcase and the PC's card were first drawn. */
--function watchHome(): void {
--    const drawn: Record<string, number> = {};
--    (window as unknown as { homeDrawn: typeof drawn }).homeDrawn = drawn;
--    const look = () => {
--        for (const id of ['dashboard-hero', 'dashboard-pc-film'])
--            if (
--                !drawn[id] &&
--                document
--                    .querySelector(`[data-test-id="${id}"]`)
--                    ?.getBoundingClientRect().height
--            )
--                drawn[id] = performance.now();
--        requestAnimationFrame(look);
--    };
--    requestAnimationFrame(look);
--}
+-    test('a channel of Direct left while it plays: its programme on air, the channel, the « Direct » pill; played again, left, then Direct again: its guide on the programme on air, the bar with its guide button, its channel lit in its category', async ({
++    test('a channel of Direct left while it plays: its programme on air, the channel, the « Direct » pill; played again, left, then Direct again: its guide on the programme on air, the bar with its guide button', async ({
+         dataDir,
+         request,
+     }) => {
+@@ -743,38 +743,6 @@ test.describe("The PC's mini-player (4b-1)", () => {
+                 await expect(guideButton).toBeEnabled();
+                 await expect(onAir).toBeInViewport({ ratio: 0.5 });
+             }
+-            // DEFAUT-CHAINE-PAS-SURLIGNEE-APRES-AGRANDIR (24 Dec 2026): by
+-            // Films, whose page empties the selection it shares with Direct.
+-            // The channel playing was no longer lit, and its list had gone
+-            // from its category to « All Items ».
+-            const lit = page.locator(
+-                'app-live-stream-layout [data-test-id="channel-item"].active'
+-            );
+-            const listed = page.locator(
+-                'app-live-stream-layout .sidebar .category-title'
+-            );
+-            await expect(lit).toContainText(LIVE_CHANNEL);
+-            await expect(listed).toHaveText(fixture.categoryName);
+-            await page
+-                .getByRole('link', { name: 'Movies', exact: true })
+-                .click();
+-            await expect(mini).toBeVisible();
+-            await expect(page.locator('app-category-content-view')).toHaveCount(
+-                1
+-            );
+-            await expect(page.locator('app-live-stream-layout')).toHaveCount(0);
+-            await miniPart(page, 'mini-expand').click();
+-            await expect(mini).toHaveCount(0);
+-            await expectSameVideoPlaying(page);
+-            await expect(onAir).toBeInViewport({ ratio: 0.5 });
+-            await page.mouse.move(800, 300);
+-            await page.screenshot({
+-                path: test.info().outputPath('direct-retour-films-1600.png'),
+-            });
+-            await expect(lit).toContainText(LIVE_CHANNEL);
+-            await expect(lit).toBeInViewport();
+-            await expect(listed).toHaveText(fixture.categoryName);
 -
--/** How long after the showcase the card came, in ms; before it: negative. */
--const cardAfterHero = (page: Page) =>
--    page.evaluate(() => {
--        const { homeDrawn } = window as unknown as {
--            homeDrawn: Record<string, number>;
+             // Another page of Direct opened meanwhile, its own guide button
+             // on the bar: leaving it never takes the button of the page
+             // kept aside (the exe did, 15:09: the tab opened a second page).
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+index 49060f01..4740ab12 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+@@ -597,85 +597,6 @@ describe('LiveStreamLayoutComponent', () => {
+         expect(component.activePlayback()).toBe(playback);
+     });
+ 
+-    // DEFAUT-CHAINE-PAS-SURLIGNEE-APRES-AGRANDIR (24 Dec 2026): the page the
+-    // mini-player keeps aside, out of the document, while Films empties the
+-    // selection both share; « Agrandir » brings the very same page back.
+-    it('comes back from Films on the channel playing, in the category it was left in', () => {
+-        const channel = { ...sampleChannel, category_id: '1' };
+-        const next = { ...channel, xtream_id: 102, name: 'Channel 102' };
+-        xtreamStore.setSelectedItem.mockImplementation((item: unknown) =>
+-            selectedItem.set(item)
+-        );
+-        xtreamStore.setSelectedCategory.mockImplementation(
+-            (id: number | null) => selectedCategoryId.set(id)
+-        );
+-        const page: HTMLElement = fixture.nativeElement;
+-        const place = page.parentElement;
+-        const arrive = (url: string) => {
+-            routerEvents.next(new NavigationEnd(1, url, url));
+-            fixture.detectChanges();
 -        };
--        return homeDrawn['dashboard-pc-film'] - homeDrawn['dashboard-hero'];
+-        const leaveForFilms = () => {
+-            page.remove();
+-            selectedItem.set(null);
+-            selectedCategoryId.set(null);
+-            fixture.detectChanges();
+-            selectedContentType.set('vod');
+-            selectedCategoryId.set(44);
+-            arrive('/workspace/xtreams/playlist-1/vod');
+-        };
+-        const enlarge = () => {
+-            place?.append(page);
+-            arrive('/workspace/xtreams/playlist-1/live');
+-            // The route's session, after the router: Direct, no category.
+-            selectedContentType.set('live');
+-            selectedCategoryId.set(null);
+-            fixture.detectChanges();
+-        };
+-        try {
+-            liveStreams.set([channel, next]);
+-            selectedCategoryId.set(1);
+-            selectedItem.set(channel);
+-            component.playLive(channel, true, [channel, next]);
+-            fixture.detectChanges();
+-            xtreamStore.setSelectedItem.mockClear();
+-            xtreamStore.setSelectedCategory.mockClear();
+-
+-            // Aside, it leaves Films its own film and category.
+-            leaveForFilms();
+-            expect(xtreamStore.setSelectedItem).not.toHaveBeenCalled();
+-            expect(xtreamStore.setSelectedCategory).not.toHaveBeenCalled();
+-
+-            enlarge();
+-            // The list's row (`selectedItem`), its category, the guide's
+-            // replays and the next channel: all on the channel playing.
+-            expect(selectedItem()).toEqual(channel);
+-            expect(selectedCategoryId()).toBe(1);
+-            expect(component.controlledArchiveDays()).toBe(3);
+-            expect(component.canZap()).toBe(true);
+-
+-            // « Tous les éléments », chosen in Direct, stays his choice, on
+-            // the spot and through the next detour.
+-            selectedCategoryId.set(null);
+-            fixture.detectChanges();
+-            expect(selectedCategoryId()).toBeNull();
+-            leaveForFilms();
+-            enlarge();
+-            expect(selectedCategoryId()).toBeNull();
+-            expect(selectedItem()).toEqual(channel);
+-
+-            // Stopped: nothing to put back.
+-            component['stopInlinePlayback']();
+-            fixture.detectChanges();
+-            leaveForFilms();
+-            enlarge();
+-            expect(selectedItem()).toBeNull();
+-        } finally {
+-            xtreamStore.setSelectedItem.mockReset();
+-            xtreamStore.setSelectedCategory.mockReset();
+-        }
 -    });
 -
- /** The PC's film, left at this second of a 30 s clip. */
- const LEFT_AT = 14;
- 
-@@ -304,25 +277,10 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', ()
-                 await expect(card).toBeVisible({ timeout: 25_000 });
-                 await expect(card).toContainText('Sur ton PC');
-                 await expect(card).toContainText('Synthetic PC Film');
--
--                // Aurora ouverte quand le film joue déjà, le PC vérifié un peu
--                // après l'Accueil, comme sur un Wi-Fi : la carte vient avec la
--                // vitrine, elle ne pousse pas la page deux secondes plus tard.
--                await page.route(
--                    `${AURORA_STORAGE_BACKEND_URL}/v1/instance`,
--                    async (route) => {
--                        await new Promise((later) => setTimeout(later, 300));
--                        await route.fallback();
--                    }
--                );
--                await page.addInitScript(watchHome);
--                await page.reload();
--                await expect(hero).toBeVisible({ timeout: 30_000 });
--                await expect(card).toBeVisible({ timeout: 25_000 });
--                expect(await cardAfterHero(page)).toBeLessThan(1_000);
--
--                // La page rouverte n'a plus le mot de la fiche d'avant :
--                // l'image est pour Hugo.
-+                // Le mot de la fiche d'avant, parti : l'image est pour Hugo.
-+                await expect(
-+                    page.locator('.mat-mdc-snack-bar-container')
-+                ).toHaveCount(0, { timeout: 15_000 });
-                 const at = await boxOf(card);
-                 const under = await boxOf(hero);
-                 const button = await boxOf(card.getByRole('button'));
-diff --git a/libs/services/src/lib/pc-playing-film.service.ts b/libs/services/src/lib/pc-playing-film.service.ts
-index e733a474..9833b5ec 100644
---- a/libs/services/src/lib/pc-playing-film.service.ts
-+++ b/libs/services/src/lib/pc-playing-film.service.ts
-@@ -9,7 +9,6 @@ import {
-     type AuroraPlayingFilm,
- } from '@iptvnator/shared/interfaces/aurora-playing-film';
- import { askPc, TV_PC_AWAY } from './pc-request';
--import { onSourceVerified } from './source-sync/source-authorization';
- import { sourceConnection } from './source-sync/source-connection';
- 
- const request = (what: SourceServerRequest) =>
-@@ -36,12 +35,6 @@ export class PcPlayingFilmService {
-     /** The film the PC plays, as last read; null: none, or a PC not heard. */
-     readonly film = this.now.asReadonly();
- 
--    /**
--     * Told each time this page has checked its PC's server; returns the way to
--     * stop. Before that check, {@link refresh} answers false, nothing asked.
--     */
--    readonly onChecked = onSourceVerified;
--
-     /** Reads it again; false when the PC's server did not answer. */
-     async refresh(): Promise<boolean> {
-         try {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
-index c245f8b8..f45dcec8 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
-@@ -41,8 +41,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
-         savePlaybackPosition: jest.Mock;
-     };
-     let seen: DocumentVisibilityState;
--    /** The page has checked its PC's server; null: nobody listens. */
--    let checked: (() => void) | null;
- 
-     const card = () =>
-         (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-@@ -70,10 +68,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
-                         refresh,
-                         take,
-                         gone: () => film.set(null),
--                        onChecked: (listener: () => void) => {
--                            checked = listener;
--                            return () => (checked = null);
--                        },
-                     },
-                 },
-                 {
-@@ -107,7 +101,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
-             savePlaybackPosition: jest.fn().mockResolvedValue(undefined),
-         };
-         seen = 'visible';
--        checked = null;
-         jest.spyOn(document, 'visibilityState', 'get').mockImplementation(
-             () => seen
-         );
-@@ -262,29 +255,14 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
-         expect(refresh).toHaveBeenCalledTimes(3);
-     });
- 
--    it('the PC not checked yet as the page opens: read as soon as it is, never later; heard, a check asks nothing more', async () => {
-+    it('the PC not heard as the page opens: again every 2 s, five times, then every 15 s', async () => {
-         refresh.mockResolvedValue(false);
-         render();
--        await wait(300);
--        expect(refresh).toHaveBeenCalledTimes(1);
--        // Hidden meanwhile: its return reads.
--        look('hidden');
--        checked?.();
--        expect(refresh).toHaveBeenCalledTimes(1);
--        look('visible');
--        expect(refresh).toHaveBeenCalledTimes(2);
--        await wait(0);
--
--        refresh.mockResolvedValue(true);
--        checked?.();
--        expect(refresh).toHaveBeenCalledTimes(3);
--        await wait(0);
--        checked?.();
-+        await wait(5 * 2_000);
-+        expect(refresh).toHaveBeenCalledTimes(6);
-         await wait(14_999);
--        expect(refresh).toHaveBeenCalledTimes(3);
-+        expect(refresh).toHaveBeenCalledTimes(6);
-         await wait(1);
--        expect(refresh).toHaveBeenCalledTimes(4);
--        fixture.destroy();
--        expect(checked).toBeNull();
-+        expect(refresh).toHaveBeenCalledTimes(7);
-     });
- });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-index 89c652be..00625744 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-@@ -27,6 +27,10 @@ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-play
- 
- /** Between two reads of what the PC plays, while the page is in front. */
- const READ_EVERY_MS = 15_000;
-+/** The server not heard: as the page opens, it may not be checked yet. */
-+const READ_AGAIN_MS = 2_000;
-+/** That soon only so many times: then the PC is off. */
-+const READ_AGAIN_TIMES = 5;
- 
- const ON_THE_PC = {
-     icon: 'desktop_windows',
-@@ -122,14 +126,20 @@ export class DashboardPcFilmComponent {
-         const page = inject(DOCUMENT);
-         const host: HTMLElement = inject(ElementRef).nativeElement;
-         let timer: ReturnType<typeof setTimeout> | undefined;
--        let heard = false;
-+        let unheard = 0;
-         let over = false;
-         const read = async () => {
-             clearTimeout(timer);
--            heard = this.busy() || (await this.pc.refresh());
-+            const heard = this.busy() || (await this.pc.refresh());
-+            unheard = heard ? 0 : unheard + 1;
-             if (over) return;
-             clearTimeout(timer);
--            timer = setTimeout(next, READ_EVERY_MS);
-+            timer = setTimeout(
-+                next,
-+                heard || unheard > READ_AGAIN_TIMES
-+                    ? READ_EVERY_MS
-+                    : READ_AGAIN_MS
-+            );
-         };
-         const next = () => {
-             // Hidden, nothing is read: its return reads at once. Kept aside
-@@ -144,15 +154,9 @@ export class DashboardPcFilmComponent {
-             next();
-         };
-         page.addEventListener('visibilitychange', back);
--        // The Home may open before the PC's server is checked: read as soon as
--        // it is, so the card comes with the page and never pushes it later.
--        const stopChecked = this.pc.onChecked(() => {
--            if (!heard) back();
--        });
-         inject(DestroyRef).onDestroy(() => {
-             over = true;
-             clearTimeout(timer);
--            stopChecked();
-             page.removeEventListener('visibilitychange', back);
+     it('shows embedded playback after selecting a channel from live root search results', () => {
+         const searchResultChannel = {
+             ...sampleChannel,
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 3f20df80..46319eea 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -129,7 +129,6 @@ import {
+ } from '@iptvnator/playback/util';
+ import { AccountFullCheckService } from '../account-full/account-full-check.service';
+ import { askPlaceAhead } from '../account-full/ask-place-ahead';
+-import { keepSelectionThroughAside } from './live-page-return';
+ import { XtreamStreamFailoverService } from './xtream-stream-failover.service';
+ import { LiveStartSlowNotice } from './live-start-slow-notice';
+ import { injectLiveSessionFailures } from './live-session-failures';
+@@ -760,11 +759,6 @@ export class LiveStreamLayoutComponent
+                 void this.playCatchup(program, item, channels);
+             },
          });
-         void read();
+-        // Back from Films by the mini: the store's selection is Direct's again.
+-        keepSelectionThroughAside({
+-            host: this.hostElement.nativeElement,
+-            playing: this.guideChannel,
+-        });
+         effect(() =>
+             this.guideSource.setPlayback(
+                 this.guideChannel(),
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+index d80d0cb2..5f04ccd3 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+@@ -351,7 +351,7 @@ describe('XtreamLiveChannelNavigationService', () => {
+         expect(service.remoteChannels()).toEqual([first]);
+     });
+ 
+-    it('invalidates a queue when its source changes, and keeps it through Films, unread there', () => {
++    it('invalidates a queue when its source or content type changes', () => {
+         service.capture(first);
+         currentPlaylist.set({ id: 'source-2' });
+         expect(service.remoteChannels()).toEqual([]);
+@@ -359,26 +359,9 @@ describe('XtreamLiveChannelNavigationService', () => {
+         currentPlaylist.set({ id: 'source-1' });
+         expect(service.remoteChannels()).toEqual([]);
+         service.capture(first);
+-        const queue = service.remoteChannels();
+-        expect(queue).toContain(first);
+-        const films = () => {
+-            selectedContentType.set('vod');
+-            TestBed.flushEffects();
+-            expect(service.remoteChannels()).toEqual([]);
+-            expect(service.activeItem()).toBeNull();
+-        };
+-        films();
+-        selectedContentType.set('live');
++        selectedContentType.set('vod');
+         TestBed.flushEffects();
+-        expect(service.remoteChannels()).toEqual(queue);
+-        expect(service.activeItem()).toBe(first);
+-
+-        // Another account chosen from Films: its own channels, its own queue.
+-        films();
+-        currentPlaylist.set({ id: 'source-2' });
+         selectedContentType.set('live');
+-        TestBed.flushEffects();
+-        currentPlaylist.set({ id: 'source-1' });
+         expect(service.remoteChannels()).toEqual([]);
+         expect(service.activeItem()).toBeNull();
+     });
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+index 509b180b..a573b2d7 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+@@ -225,20 +225,18 @@ export class XtreamLiveChannelNavigationService {
+     private navigationGeneration = 0;
+ 
+     constructor() {
++        let previousOwner = this.owner();
+         effect(() => {
+             const owner = this.owner();
+-            // No owner: Films or Series is open, and the page waits aside with
+-            // its player. It finds its queue again; meanwhile nobody reads it
+-            // (`items` asks for its owner). Judged on the account the queue
+-            // was captured for: one captured just before this runs is kept.
+-            untracked(() => {
+-                const queued = this.playing()?.owner;
+-                if (!owner || !queued || queued === owner) return;
+-                this.queue.clear();
+-                this.playing.set(null);
+-                this.pendingReveal.set(null);
+-                this.requestSequence++;
+-            });
++            if (owner !== previousOwner) {
++                previousOwner = owner;
++                untracked(() => {
++                    this.queue.clear();
++                    this.playing.set(null);
++                    this.pendingReveal.set(null);
++                    this.requestSequence++;
++                });
++            }
+         });
+         this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+             if (event instanceof NavigationStart) {
