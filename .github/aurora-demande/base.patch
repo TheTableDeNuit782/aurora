@@ -1,457 +1,116 @@
-diff --git a/apps/web/src/app/services/favorites-adapters.spec.ts b/apps/web/src/app/services/favorites-adapters.spec.ts
-index 5743a027..6259cfe2 100644
---- a/apps/web/src/app/services/favorites-adapters.spec.ts
-+++ b/apps/web/src/app/services/favorites-adapters.spec.ts
-@@ -296,35 +296,6 @@ describe('favorite provider references and projections', () => {
-             adapter.invoke(raw, 'removeFavorite', [replacement, 'source'])
-         ).rejects.toThrow('XTREAM_FAVORITE_IDENTITY_CONFLICT');
-         expect(set).not.toHaveBeenCalled();
--        // DEFAUT-ETOILE-ANNEE: under the name its list still gives it, the same
--        // film, whatever year and TMDB id its sheet says since.
--        const named = (listTitle: string) => ({
--            ...replacement,
--            identity: { ...replacement.identity, listTitle },
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
+index a7b410d0..053c250f 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
+@@ -1,8 +1,4 @@
+ import { PictureInPictureTestEnvironment } from '../player-controls/picture-in-picture.spec-helpers';
+-import {
+-    dropHeldPictureInPicture,
+-    holdPictureInPicture,
+-} from '../player-controls/web-video-picture-in-picture-lifecycle';
+ import { SimpleChange } from '@angular/core';
+ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+@@ -907,43 +903,23 @@ describe('HtmlVideoPlayerComponent', () => {
+                 };
+             }
+         ).playbackEnded.subscribe(() => events.push('ended'));
+-        const video = component.videoPlayer.nativeElement;
+-        // What the browser fetches from each `load()` on, dropping the rest.
+-        const loaded: (string | undefined)[] = [];
+-        jest.spyOn(video, 'load').mockImplementation(() => {
+-            loaded.push(video.querySelector('source')?.src);
 -        });
--        for (const [listTitle, starred] of [
--            ['Synthetic other item', false],
--            [saved.title, true],
--        ] as const)
--            expect(
--                await adapter.invoke(raw, 'isFavorite', [
--                    named(listTitle),
--                    'source',
--                ])
--            ).toBe(starred);
--        await adapter.invoke(raw, 'removeFavorite', [
--            named(saved.title),
--            'source',
--        ]);
--        expect(set.mock.calls).toEqual([
--            [
--                'source',
--                { provider: 'xtream', kind: 'movie', id: '42' },
--                false,
--                expect.objectContaining({ title: saved.title }),
--            ],
--        ]);
--        set.mockClear();
-         const original = {
-             ...replacement,
-             identity: { tmdbId: 100, releaseYear: 1995 },
-diff --git a/apps/web/src/app/services/favorites-xtream-adapter.ts b/apps/web/src/app/services/favorites-xtream-adapter.ts
-index cd220ef1..1ed4c69c 100644
---- a/apps/web/src/app/services/favorites-xtream-adapter.ts
-+++ b/apps/web/src/app/services/favorites-xtream-adapter.ts
-@@ -231,12 +231,8 @@ export class FavoritesXtreamAdapter {
-             typeof target !== 'number' && target.identity
-                 ? normalizeContentMetadataPatch(target.identity)
-                 : null;
--        const listTitle =
--            typeof target !== 'number' ? target.identity?.listTitle : undefined;
-         const conflictsWith = (item?: XtreamFavoriteItem | null) =>
-             !!item &&
--            // Under the same name in the list, the same title.
--            !(listTitle && item.title === listTitle) &&
-             (!!(
-                 identity?.tmdbId &&
-                 item.tmdb_id &&
-diff --git a/libs/portal/xtream/data-access/src/lib/clicked-star-notes.ts b/libs/portal/xtream/data-access/src/lib/clicked-star-notes.ts
-index ca10091c..1cbbbba7 100644
---- a/libs/portal/xtream/data-access/src/lib/clicked-star-notes.ts
-+++ b/libs/portal/xtream/data-access/src/lib/clicked-star-notes.ts
-@@ -1,6 +1,6 @@
- import { inject, Injectable } from '@angular/core';
- import { USER_DATA_STORAGE } from '@iptvnator/services';
--import type { XtreamSheetIdentity } from './xtream-content-metadata.util';
-+import type { ContentMetadataPatch } from '@iptvnator/shared/interfaces';
+-        jest.spyOn(video, 'play').mockResolvedValue(undefined);
++        jest.spyOn(
++            component.videoPlayer.nativeElement,
++            'load'
++        ).mockImplementation(() => undefined);
++        jest.spyOn(
++            component.videoPlayer.nativeElement,
++            'play'
++        ).mockResolvedValue(undefined);
  
- const KEY = 'xtream-clicked-stars';
- /** Not written after a week of starts: its title or its account is gone. */
-@@ -13,7 +13,7 @@ export interface ClickedStar {
-     readonly xtreamId: number;
-     readonly starred: boolean;
-     readonly backdropUrl?: string;
--    readonly identity?: XtreamSheetIdentity;
-+    readonly identity?: ContentMetadataPatch;
- }
+-        video.dispatchEvent(new Event('ended'));
+-        const url = 'https://stream.example/series/s01e03.mp4';
+-        component.playChannel({ ...TEST_CHANNEL, url });
+-        expect(loaded).toEqual([url]);
++        component.videoPlayer.nativeElement.dispatchEvent(new Event('ended'));
++        component.playChannel({
++            ...TEST_CHANNEL,
++            url: 'https://stream.example/series/s01e03.mp4',
++        });
+         fixture.destroy();
  
- export type ClickedStarNote = ClickedStar & { readonly at: number };
-diff --git a/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.spec.ts b/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.spec.ts
-index fd78afdb..efb15d64 100644
---- a/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.spec.ts
-@@ -26,18 +26,13 @@ describe('detail metadata favorite status ordering', () => {
-                 xtreamId: () => 42,
-                 contentType: 'movie',
-                 info: () => ({ tmdb_id: 200 }),
--                listTitle: () => 'FR - Alpha',
-             })
-         );
-         TestBed.tick();
-         expect(status).not.toHaveBeenCalled();
-         finish();
-         await new Promise((resolve) => setTimeout(resolve, 0));
--        // DEFAUT-ETOILE-ANNEE: the star knows the film by its list's name too.
--        expect(status).toHaveBeenCalledWith(42, 'p1', 'movie', {
--            tmdbId: 200,
--            listTitle: 'FR - Alpha',
--        });
-+        expect(status).toHaveBeenCalledWith(42, 'p1', 'movie', { tmdbId: 200 });
-     });
- 
-     it('refreshes identity after leaving and returning to the same detail', async () => {
-@@ -54,7 +49,6 @@ describe('detail metadata favorite status ordering', () => {
-                 xtreamId: () => 42,
-                 contentType: 'movie',
-                 info,
--                listTitle: () => null,
-             })
-         );
-         TestBed.tick();
-@@ -87,7 +81,6 @@ describe('detail metadata favorite status ordering', () => {
-                 xtreamId: id,
-                 contentType: 'movie',
-                 info: () => ({ tmdb_id: 200 }),
--                listTitle: () => null,
-             })
-         );
-         TestBed.tick();
-diff --git a/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.ts b/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.ts
-index cb88ac70..e21ba497 100644
---- a/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.ts
-+++ b/libs/portal/xtream/data-access/src/lib/content-metadata-backfill.ts
-@@ -4,8 +4,6 @@ import {
-     XtreamDetailMetadataSource,
-     xtreamContentMetadataKey,
-     xtreamDetailContentMetadata,
--    XtreamSheetIdentity,
--    xtreamSheetIdentity,
- } from './xtream-content-metadata.util';
- 
- /** What the backfill needs off the store, kept structural to avoid a cycle */
-@@ -15,7 +13,7 @@ interface ContentMetadataBackfillStore {
-         xtreamId: number,
-         playlistId: string,
-         contentType: 'movie' | 'series',
--        identity?: XtreamSheetIdentity
-+        identity?: ContentMetadataPatch
-     ): Promise<void>;
-     backfillContentMetadata(input: {
-         xtreamId: number | string;
-@@ -43,8 +41,6 @@ export function registerContentMetadataBackfill(options: {
-     playlistId: () => string | null | undefined;
-     xtreamId: () => number;
-     info: () => XtreamDetailMetadataSource | null | undefined;
--    /** Its name in the provider's list: what the star knows it by. */
--    listTitle: () => string | null | undefined;
- }): void {
-     let lastKey: string | null = null;
- 
-@@ -52,10 +48,6 @@ export function registerContentMetadataBackfill(options: {
-         const playlistId = options.playlistId();
-         const xtreamId = options.xtreamId();
-         const patch = xtreamDetailContentMetadata(options.info());
--        const identity = xtreamSheetIdentity(
--            options.info(),
--            options.listTitle()
--        );
- 
-         if (
-             !playlistId ||
-@@ -97,7 +89,7 @@ export function registerContentMetadataBackfill(options: {
-                 xtreamId,
-                 playlistId,
-                 options.contentType,
--                identity
-+                patch
-             );
-         })().catch(() => {
-             /* Keep optional detail enrichment non-blocking. */
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-index e7ee18b6..54b99ec8 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-@@ -21,7 +21,6 @@ import {
-     StreamType,
-     XtreamCredentials,
- } from '../services/xtream-api.service';
--import type { XtreamSheetIdentity } from '../xtream-content-metadata.util';
- 
- // Re-export for backward compatibility
- export type { PlaybackPositionData };
-@@ -50,7 +49,7 @@ export interface TypedXtreamCollectionRef {
-      * metadata patch: a cold PWA Favorite save applies it as its backfill
-      * would (3R-E2E-XTREAM-FAVORITES-RESTORE-INSTABLE-F4).
-      */
--    readonly identity?: Readonly<XtreamSheetIdentity>;
-+    readonly identity?: Readonly<ContentMetadataPatch>;
- }
- export type XtreamCollectionRef = number | TypedXtreamCollectionRef;
- 
-diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-index 59e110d8..cdc4a0b4 100644
---- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-@@ -274,45 +274,6 @@ describe('withFavorites', () => {
-         expect(dataSource.removeFavorite).not.toHaveBeenCalled();
-     });
- 
--    // DEFAUT-ETOILE-ANNEE: the row had kept 2024 from an earlier sheet, the
--    // provider says 2026 since. Its name in the list is still the row's: the
--    // same film. The catalogue drops the row's facts when that name changes.
--    it.each([
--        ['the same film once its list still names it so', 'FR - Alpha', true],
--        ['another film once its list names it otherwise', 'FR - Beta', false],
--    ])(
--        'takes a sheet whose year and TMDB id are no longer the kept ones for %s',
--        async (_label, listTitle, same) => {
--            runtime.supportsXtreamSqliteDataSource = true;
--            dataSource.getContentByXtreamId.mockImplementation(
--                async (_id, _playlist, _type, identity) =>
--                    identity ? null : { id: 7, title: 'FR - Alpha' }
--            );
--            dataSource.isFavorite.mockResolvedValue(true);
--            const facts = { tmdbId: 900, releaseYear: 2026 };
--            const identity = { ...facts, listTitle };
+         expect(events).toEqual(['ended']);
+-        // DEFAUT-FILM-FERME-GARDE-LA-PLACE: closed, the film gives the
+-        // account's one place back now, not when the element is collected.
+-        // Strict: `toEqual` takes [url] for [url, undefined].
+-        expect(loaded).toStrictEqual([url, undefined]);
+-    });
 -
--            await store.checkFavoriteStatus(42, 'p1', 'movie', identity);
--            expect(store.isFavorite()).toBe(same);
--            // The base is asked for the facts alone: it knows no list name.
--            expect(dataSource.getContentByXtreamId.mock.calls[0]).toEqual([
--                42,
--                'p1',
--                'movie',
--                facts,
--            ]);
--
--            await store.toggleFavorite(42, 'p1', 'movie', undefined, identity);
--            expect(store.isFavorite()).toBe(false);
--            expect(dataSource.removeFavorite.mock.calls).toEqual(
--                same ? [[{ id: 7, providerId: 42, type: 'movie' }, 'p1']] : []
--            );
--            expect(snackBar.open.mock.calls.map(([said]) => said)).toEqual(
--                same ? [] : ['PORTALS.FAVORITE_IDENTITY_CONFLICT']
--            );
+-    // 3R-FILM-PETITE-FENETRE-REPART-PAS-SEUL-F1: emptied, that window would
+-    // close before the next video is in it.
+-    it('leaves its picture to the small window held for the next video', () => {
+-        const windows = new PictureInPictureTestEnvironment();
+-        try {
+-            const video = component.videoPlayer.nativeElement;
+-            windows.installVideo(video);
+-            windows.setActive(video);
+-            holdPictureInPicture(fixture.nativeElement);
+-            const load = jest.spyOn(video, 'load').mockReturnValue(undefined);
+-            fixture.destroy();
+-            expect(load).not.toHaveBeenCalled();
+-        } finally {
+-            dropHeldPictureInPicture();
+-            windows.restore();
 -        }
--    );
--
-     it('does not publish a late toggle into a different displayed duplicate identity', async () => {
-         runtime.supportsXtreamSqliteDataSource = true;
-         let resolveOld!: (value: { id: number }) => void;
-diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
-index 36355fed..de116cc0 100644
---- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
-+++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.ts
-@@ -17,7 +17,6 @@ import { createLogger } from '@iptvnator/portal/shared/util/logger';
- import { ClickedStarNotes } from './clicked-star-notes';
- import { XTREAM_DATA_SOURCE } from './data-sources/xtream-data-source.interface';
- import { XtreamSeenFavorites } from './seen-favorites';
--import type { XtreamSheetIdentity } from './xtream-content-metadata.util';
+     });
  
- const favoriteTargetKey = (
-     playlistId: string,
-@@ -112,23 +111,14 @@ export const withFavorites = function () {
-                     id: number,
-                     playlist: string,
-                     type: 'live' | 'movie' | 'series',
--                    identity?: XtreamSheetIdentity
-+                    identity?: ContentMetadataPatch
-                 ) => {
--                    const { listTitle, ...facts } = identity ?? {};
--                    const row = [id, playlist, type] as const;
--                    const exact = sqlite() && identity ? [facts] : [];
--                    let content = await dataSource.getContentByXtreamId(
--                        ...row,
--                        ...exact
-+                    const content = await dataSource.getContentByXtreamId(
-+                        id,
-+                        playlist,
-+                        type,
-+                        ...(sqlite() && identity ? [identity] : [])
-                     );
--                    if (!content && exact.length > 0 && listTitle) {
--                        // Another year or TMDB id than the row kept, under the
--                        // same name in the list: the same title.
--                        const kept = await dataSource.getContentByXtreamId(
--                            ...row
--                        );
--                        if (kept?.title === listTitle) content = kept;
--                    }
-                     const contentId = content?.id ?? (sqlite() ? null : id);
-                     return contentId == null
-                         ? null
-@@ -192,7 +182,7 @@ export const withFavorites = function () {
-                         playlistId: string,
-                         contentType: 'live' | 'movie' | 'series',
-                         backdropUrl?: string,
--                        identity?: XtreamSheetIdentity,
-+                        identity?: ContentMetadataPatch,
-                         starred?: boolean
-                     ) {
-                         refresh = () =>
-@@ -375,7 +365,7 @@ export const withFavorites = function () {
-                         xtreamId: number | string,
-                         playlistId: string,
-                         contentType: 'live' | 'movie' | 'series',
--                        identity?: XtreamSheetIdentity
-+                        identity?: ContentMetadataPatch
-                     ) {
-                         refresh = () =>
-                             methods.checkFavoriteStatus(
-diff --git a/libs/portal/xtream/data-access/src/lib/xtream-content-metadata.util.ts b/libs/portal/xtream/data-access/src/lib/xtream-content-metadata.util.ts
-index b1e57635..5f16d8b1 100644
---- a/libs/portal/xtream/data-access/src/lib/xtream-content-metadata.util.ts
-+++ b/libs/portal/xtream/data-access/src/lib/xtream-content-metadata.util.ts
-@@ -69,25 +69,6 @@ export function xtreamDetailContentMetadata(
+     it('hides series navigation controls when series navigation is absent', () => {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+index 2612de0b..850df68f 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+@@ -18,10 +18,7 @@ import {
+ import Hls from 'hls.js';
+ import mpegts from 'mpegts.js';
+ import { type Channel, createDevLogger } from '@iptvnator/shared/interfaces';
+-import {
+-    holdsPictureInPicture,
+-    releaseVideoPictureInPicture,
+-} from '../player-controls/web-video-picture-in-picture-lifecycle';
++import { releaseVideoPictureInPicture } from '../player-controls/web-video-picture-in-picture-lifecycle';
+ import {
+     InlinePlaybackPlayer,
+     PlaybackDiagnostic,
+@@ -452,13 +449,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+         this.hls.stop();
+         this.shakaSession?.destroy();
+         this.shakaSession = null;
+-        // DEFAUT-FILM-FERME-GARDE-LA-PLACE: a film read as it is kept its
+-        // connection until the element was collected (17.7 s, measured), and
+-        // cut there by a parent's channel, Chromium asked for it again.
+-        const video = this.videoPlayer?.nativeElement;
+-        if (!video || holdsPictureInPicture(video)) return;
+-        clearNativeVideoSources(video);
+-        video.load();
+     }
+ 
+     private getVideoSession(): HtmlVideoElementSession {
+diff --git a/libs/ui/playback/src/lib/player-controls/web-video-picture-in-picture-lifecycle.ts b/libs/ui/playback/src/lib/player-controls/web-video-picture-in-picture-lifecycle.ts
+index 5d06e78c..c5a04e9f 100644
+--- a/libs/ui/playback/src/lib/player-controls/web-video-picture-in-picture-lifecycle.ts
++++ b/libs/ui/playback/src/lib/player-controls/web-video-picture-in-picture-lifecycle.ts
+@@ -79,11 +79,6 @@ export function holdPictureInPicture(host: Element): void {
      );
  }
  
--/**
-- * What a sheet says of its title: the facts above, and its name in the
-- * provider's list. The catalogue drops a row's facts once that name changes
-- * (`xtreamProviderPatch`), so a row under the same name is the same title,
-- * whatever year or TMDB id its sheet gives since (DEFAUT-ETOILE-ANNEE).
-- */
--export interface XtreamSheetIdentity extends ContentMetadataPatch {
--    listTitle?: string;
+-/** Its small window waits for the next video: emptied, it would close it. */
+-export function holdsPictureInPicture(video: HTMLVideoElement): boolean {
+-    return video === held;
 -}
 -
--export function xtreamSheetIdentity(
--    info: XtreamDetailMetadataSource | null | undefined,
--    listTitle: string | null | undefined
--): XtreamSheetIdentity | undefined {
--    const facts = xtreamDetailContentMetadata(info);
--    if (!facts) return undefined;
--    return listTitle ? { ...facts, listTitle } : facts;
--}
--
- /** Manual metadata is presentation, never evidence that a provider reused an ID. */
- export function preserveXtreamProviderIdentity<
-     T extends XtreamDetailMetadataSource,
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
-index 862da38d..55eb6d22 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
-@@ -109,22 +109,11 @@ describe('SerialDetailsComponent', () => {
-             store.toggleFavorite.mockResolvedValueOnce(false);
-             fixture.componentInstance.toggleFavorite();
-             await fixture.whenStable();
--            // DEFAUT-ETOILE-ANNEE: with its name in the list, a series'
--            // `info.name`.
--            const identity = { tmdbId: 901, listTitle: 'Series One' };
--            expect(store.toggleFavorite.mock.calls[0]).toEqual([
-+            expect(store.toggleFavorite.mock.calls[0].slice(0, 3)).toEqual([
-                 '103',
-                 'xtream-1',
-                 'series',
--                undefined,
--                identity,
-             ]);
--            expect(checkFavoriteStatus).toHaveBeenLastCalledWith(
--                103,
--                'xtream-1',
--                'series',
--                identity
--            );
-             expect(heard).not.toHaveBeenCalled();
- 
-             fixture.destroy();
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
-index 5b80577b..677f782f 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
-@@ -36,7 +36,7 @@ import {
- } from '@iptvnator/ui/components';
- import {
-     registerContentMetadataBackfill,
--    xtreamSheetIdentity,
-+    xtreamDetailContentMetadata,
-     XtreamStore,
- } from '@iptvnator/portal/xtream/data-access';
- import { detailYearLabel } from '@iptvnator/portal/shared/util';
-@@ -305,7 +305,6 @@ export class SerialDetailsComponent implements OnDestroy {
-             playlistId: () => this.currentPlaylistId(),
-             xtreamId: () => Number(this.selectedItem()?.series_id ?? 0),
-             info: () => this.selectedItem()?.info,
--            listTitle: () => this.selectedItem()?.info?.name,
-         });
-     }
- 
-@@ -430,10 +429,8 @@ export class SerialDetailsComponent implements OnDestroy {
-                 playlist.id,
-                 'series',
-                 this.selectedItem()?.info?.backdrop_path?.[0],
--                xtreamSheetIdentity(
--                    this.selectedItem()?.info,
--                    this.selectedItem()?.info?.name
--                )
-+                xtreamDetailContentMetadata(this.selectedItem()?.info) ??
-+                    undefined
-             )
-         );
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
-index 45517841..bf57da92 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.actions.spec.ts
-@@ -644,9 +644,6 @@ describe('VodDetailsRouteComponent fallback actions', () => {
-     it('binds the detail heart to the displayed metadata identity', async () => {
-         const item = richItem();
-         if (item.info && !Array.isArray(item.info)) item.info.tmdb_id = 200;
--        // DEFAUT-ETOILE-ANNEE: the list's name, never the detail's own.
--        const listTitle = 'FR - Metadata movie (2025)';
--        if (item.movie_data) item.movie_data.name = listTitle;
-         selectedItem.set(item);
-         fixture.detectChanges();
-         await fixture.whenStable();
-@@ -659,16 +656,7 @@ describe('VodDetailsRouteComponent fallback actions', () => {
-             'playlist-1',
-             'movie',
-             undefined,
--            { tmdbId: 200, releaseYear: 2025, listTitle }
--        );
--        const store = TestBed.inject(XtreamStore) as unknown as {
--            checkFavoriteStatus: jest.Mock;
--        };
--        expect(store.checkFavoriteStatus).toHaveBeenLastCalledWith(
--            650020,
--            'playlist-1',
--            'movie',
--            { tmdbId: 200, releaseYear: 2025, listTitle }
-+            expect.objectContaining({ tmdbId: 200, releaseYear: 2025 })
-         );
-     });
- 
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
-index 592721d7..772906cc 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.ts
-@@ -45,7 +45,7 @@ import {
- } from '@iptvnator/portal/shared/util';
- import {
-     registerContentMetadataBackfill,
--    xtreamSheetIdentity,
-+    xtreamDetailContentMetadata,
-     XtreamStore,
- } from '@iptvnator/portal/xtream/data-access';
- import {
-@@ -482,7 +482,6 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
-             playlistId: () => this.xtreamStore.currentPlaylist()?.id,
-             xtreamId: () => this.selectedVodId(),
-             info: () => this.selectedVodInfo(),
--            listTitle: () => xtreamVodListTitle(this.selectedItem()),
-         });
-     }
- 
-@@ -676,10 +675,7 @@ export class VodDetailsRouteComponent implements OnInit, OnDestroy {
-                 playlist.id,
-                 'movie',
-                 this.selectedVodInfo()?.backdrop_path?.[0],
--                xtreamSheetIdentity(
--                    this.selectedVodInfo(),
--                    xtreamVodListTitle(this.selectedItem())
--                )
-+                xtreamDetailContentMetadata(this.selectedVodInfo()) ?? undefined
-             )
-         );
- 
+ /** The new `<video>` has its first metadata: the window held is its own. */
+ export async function takeHeldPictureInPicture(
+     video: HTMLVideoElement
