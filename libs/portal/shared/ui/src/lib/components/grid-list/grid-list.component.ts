@@ -32,7 +32,6 @@ import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
 import { LogoLoadedDirective } from '@iptvnator/pipes';
 import {
     keepPictures,
-    keepScrollThroughDetour,
     PosterFlight,
     PosterTwins,
     ProgressCapsuleComponent,
@@ -171,6 +170,8 @@ export class GridListComponent {
      */
     protected readonly starIcon = this.icon('star');
     protected readonly starBorderIcon = this.icon('star_border');
+    protected readonly bookmarkIcon = this.icon('bookmark');
+    protected readonly bookmarkBorderIcon = this.icon('bookmark_border');
     protected readonly chevronIcon = this.icon('chevron_right');
     protected readonly placeholderIcon = computed(() =>
         this.icon(this.getPlaceholderIcon())
@@ -343,6 +344,13 @@ export class GridListComponent {
     readonly favoriteIds = input<ReadonlySet<string> | null>(null);
     /** A card's star was pressed; the card itself does not open. */
     readonly favoriteToggled = output<GridListItem>();
+    /**
+     * Idea 122: the grid ids of the titles in one of his lists. Null draws no
+     * bookmark; the others come with their star, never before it.
+     */
+    readonly listedIds = input<ReadonlySet<string> | null>(null);
+    /** A card's bookmark was pressed; the card itself does not open. */
+    readonly listRequested = output<GridListItem>();
     protected favoriteIdOf(item: GridListItem): string | null {
         const id = item.xtream_id;
         return this.favoriteIds() && id != null && id !== ''
@@ -352,6 +360,10 @@ export class GridListComponent {
     protected onFavoriteClick(event: Event, item: GridListItem): void {
         event.stopPropagation();
         this.favoriteToggled.emit(item);
+    }
+    protected onListClick(event: Event, item: GridListItem): void {
+        event.stopPropagation();
+        this.listRequested.emit(item);
     }
     /**
      * The hint of a watched film's « ✓ VU » (films.md:477, S2-13): the right
@@ -473,11 +485,12 @@ export class GridListComponent {
         // A channel's name without its frames (idea 7, C104 A); a film's
         // title as it is.
         const live = this.isLiveGrid();
-        // Empty: the template shows the translated "Untitled" label.
-        return applyChannelNameStrip(
+        const stripped = applyChannelNameStrip(
             live ? channelNameWithoutFrames(raw) : raw,
             live && this.settingsStore.stripCountryPrefix?.()
         );
+        // Empty: the template shows the translated "Untitled" label.
+        return stripped;
     };
 
     // The old `Skeleton`'s 18 cards (communs.md C9, `common.tsx:652`; S2-13).
@@ -488,8 +501,6 @@ export class GridListComponent {
     constructor() {
         // Back on this screen, its posters draw in the first frame.
         keepPictures(() => this.type() || 'cards');
-        // The phone's channels, come back to beside the mini.
-        keepScrollThroughDetour(this.host);
     }
 
     restoreScrollPosition(top: number): void {

@@ -7,12 +7,14 @@ import {
     ScrollingModule,
 } from '@angular/cdk/scrolling';
 import {
+    afterRenderEffect,
     ChangeDetectionStrategy,
     ChangeDetectorRef,
     Component,
     computed,
     effect,
     inject,
+    Injector,
     input,
     OnDestroy,
     output,
@@ -44,6 +46,7 @@ import {
     ChannelListItemComponent,
     ChannelListSkeletonComponent,
     EpgMappingDialogComponent,
+    openChannelListOnPlaying,
 } from '@iptvnator/ui/components';
 import {
     ClickedStars,
@@ -84,10 +87,6 @@ import {
     EpgRefreshCoordinator,
     xtreamCredentialsOf,
 } from './epg-refresh-coordinator.service';
-import {
-    injectListedChannels,
-    placeListByChannel,
-} from './portal-channels-list-place';
 import { ThisPcGuide } from './this-pc-guide';
 import { XtreamFavoriteMarksService } from './xtream-favorite-marks.service';
 import {
@@ -99,7 +98,6 @@ import {
     searchLiveChannels,
 } from '../live-stream-layout/live-channel-search';
 import { injectSeenQualityText } from '../live-stream-layout/live-seen-quality';
-import { injectHeldAside } from '../live-stream-layout/live-page-return';
 
 export interface XtreamChannelListItem {
     readonly category_id?: string | number;
@@ -186,25 +184,21 @@ export class PortalChannelsListComponent implements OnDestroy {
     get channelItemSize(): number {
         return this.supportsProviderEpg ? 68 : 52;
     }
-    private readonly listed = injectListedChannels(this.searchTermInput);
-    readonly isSelectedTypeContentLoading = computed(
-        () => this.listed().loading
-    );
+    readonly isSelectedTypeContentLoading =
+        this.xtreamStore.selectedTypeContentLoading;
     readonly channels = computed(() => {
         const override = this.channelsOverride();
-        return Array.isArray(override) ? override : this.listed().items;
+        if (Array.isArray(override)) {
+            return override;
+        }
+
+        return this.xtreamStore.selectItemsFromSelectedCategory() as XtreamChannelListItem[];
     });
-    private readonly categories = computed(() => this.listed().categories);
-    private readonly term = computed(() => this.listed().term);
-    /**
-     * The store's own lines, which the fullscreen copy is handed too; held
-     * aside, as they are, while Films is open.
-     */
+    /** The store's own lines, which the fullscreen copy is handed too. */
     private readonly showsStoreList = computed(
-        () => this.channels() === this.listed().items
-    );
-    private readonly versionRows = injectHeldAside(
-        () => this.xtreamStore.liveVersionRows() as XtreamChannelListItem[]
+        () =>
+            this.channels() ===
+            this.xtreamStore.selectItemsFromSelectedCategory()
     );
     /**
      * A line stands at its first version's place, whichever it shows, as its
@@ -231,11 +225,13 @@ export class PortalChannelsListComponent implements OnDestroy {
      */
     private readonly searchedChannels = computed(() =>
         this.inOrder(
-            this.showsStoreList() ? this.versionRows() : this.channels()
+            this.showsStoreList()
+                ? (this.xtreamStore.liveVersionRows() as XtreamChannelListItem[])
+                : this.channels()
         )
     );
     readonly filteredChannels = computed(() => {
-        const term = this.term();
+        const term = this.searchTermInput();
         if (!term.trim()) {
             prepareLiveChannelSearch(this.searchedChannels);
             return this.sortedChannels();
@@ -260,7 +256,7 @@ export class PortalChannelsListComponent implements OnDestroy {
         // store list, so it keeps the same order.
         return sinkStreamingPlatformChannels(
             sorted,
-            this.categories()
+            this.xtreamStore.getCategoriesBySelectedType()
         ) as XtreamChannelListItem[];
     }
 
@@ -297,7 +293,6 @@ export class PortalChannelsListComponent implements OnDestroy {
     });
 
     readonly viewport = viewChild(CdkVirtualScrollViewport);
-    private readonly pane = viewChild(ChannelScrollFocusDirective);
 
     private subscriptions = new Subscription();
     private readonly settingsStore = inject(SettingsStore);
@@ -334,12 +329,91 @@ export class PortalChannelsListComponent implements OnDestroy {
             untracked(() => this.repickPreviewsForOffsetChange());
         });
 
-        placeListByChannel({
-            viewport: this.viewport,
-            pane: this.pane,
-            channels: this.filteredChannels,
-            revealRequest: this.revealRequest,
-            rowHeight: () => this.channelItemSize,
+        let appliedReveal = -1;
+        // A filtered-out viewport is recreated on reveal. CDK attaches its
+        // scroll strategy in a microtask after rendering; align on the next
+        // frame so scrollToIndex cannot silently run before that attachment.
+        afterRenderEffect((onCleanup) => {
+            const request = this.revealRequest();
+            const viewport = this.viewport();
+            const channels = this.filteredChannels();
+            if (!request || !viewport || appliedReveal === request.sequence)
+                return;
+            const index = channels.findIndex(
+                (item) => item.xtream_id === request.channelId
+            );
+            if (index < 0) return;
+            const frame = requestAnimationFrame(() => {
+                if (
+                    this.revealRequest()?.sequence !== request.sequence ||
+                    this.viewport() !== viewport
+                )
+                    return;
+                appliedReveal = request.sequence;
+                viewport.checkViewportSize();
+                viewport.scrollToIndex(index, 'auto');
+                viewport.elementRef.nativeElement.focus({
+                    preventScroll: true,
+                });
+            });
+            onCleanup(() => cancelAnimationFrame(frame));
+        });
+
+        const selectedChannelId = computed(() =>
+            Number(
+                (
+                    this.xtreamStore.selectedItem() as XtreamChannelListItem | null
+                )?.xtream_id
+            )
+        );
+        const injector = inject(Injector);
+        effect(() => {
+            const selectedId = selectedChannelId();
+            const viewport = this.viewport();
+
+            if (!viewport || !Number.isFinite(selectedId) || selectedId <= 0) {
+                return;
+            }
+
+            const filteredChannels = untracked(() => this.filteredChannels());
+            const selectedIndex = filteredChannels.findIndex(
+                (item) => Number(item.xtream_id) === selectedId
+            );
+            if (selectedIndex < 0) {
+                return;
+            }
+
+            // Just born with the channel, the list is not the CDK's yet: a
+            // `scrollToIndex` would go nowhere. Asked to show the channel, it
+            // opens on that very row, where the reveal above lands next.
+            if (viewport.getRenderedRange().end === 0) {
+                const reveal = untracked(this.revealRequest);
+                const revealing = !!reveal && reveal.sequence !== appliedReveal;
+                openChannelListOnPlaying(
+                    viewport,
+                    {
+                        playing: selectedIndex,
+                        rows: filteredChannels.length,
+                        rowHeight: this.channelItemSize,
+                        rowsAbove: revealing ? 0 : undefined,
+                    },
+                    injector
+                );
+                return;
+            }
+
+            const top = viewport.measureScrollOffset();
+            const rowTop = selectedIndex * this.channelItemSize;
+            if (
+                rowTop >= top &&
+                rowTop + this.channelItemSize <=
+                    top + viewport.getViewportSize()
+            ) {
+                // Even a smooth scroll to the current offset can cancel the
+                // user's first keyboard scroll after a pointer selection.
+                return;
+            }
+            viewport.scrollToIndex(selectedIndex, 'smooth');
         });
 
         effect(() => {

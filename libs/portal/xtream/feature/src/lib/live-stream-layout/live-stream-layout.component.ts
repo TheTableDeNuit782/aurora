@@ -137,7 +137,7 @@ import {
 } from '@iptvnator/playback/util';
 import { AccountFullCheckService } from '../account-full/account-full-check.service';
 import { askPlaceAhead } from '../account-full/ask-place-ahead';
-import { injectHeldAside, keepSelectionThroughAside } from './live-page-return';
+import { keepSelectionThroughAside } from './live-page-return';
 import { XtreamStreamFailoverService } from './xtream-stream-failover.service';
 import { LiveStartSlowNotice } from './live-start-slow-notice';
 import { injectLiveSessionFailures } from './live-session-failures';
@@ -290,9 +290,8 @@ export class LiveStreamLayoutComponent
     readonly categoryItemCounts = this.xtreamStore.getCategoryItemCounts;
     readonly epgItems = this.xtreamStore.epgItems;
     readonly currentEpgItem = this.xtreamStore.currentEpgItem;
-    readonly isSelectedTypeContentLoading = injectHeldAside(() =>
-        this.xtreamStore.selectedTypeContentLoading()
-    );
+    readonly isSelectedTypeContentLoading =
+        this.xtreamStore.selectedTypeContentLoading;
     readonly isLoadingEpg = this.xtreamStore.isLoadingEpg;
     readonly selectedCategoryId = this.xtreamStore.selectedCategoryId;
     readonly channelNavigation = inject(XtreamLiveChannelNavigationService);
@@ -451,7 +450,7 @@ export class LiveStreamLayoutComponent
     readonly liveChannelSortLabelKey = computed(() =>
         getPortalChannelSortModeLabelKey(this.liveChannelSortMode())
     );
-    readonly liveRootItems = injectHeldAside(
+    readonly liveRootItems = computed(
         () =>
             this.xtreamStore.getPaginatedContent() as unknown as Record<
                 string,
@@ -491,12 +490,7 @@ export class LiveStreamLayoutComponent
     readonly liveRootItemCount = computed(
         () => this.xtreamStore.selectItemsFromSelectedCategory().length
     );
-    /** Aside, the grid asks no more of the films listed meanwhile. */
-    readonly liveRootHasMore = computed(
-        () =>
-            this.xtreamStore.selectedContentType() === 'live' &&
-            this.xtreamStore.hasMoreContent()
-    );
+    readonly liveRootHasMore = this.xtreamStore.hasMoreContent;
     /**
      * What the old Direct header counts (T12 D2): the whole account, whatever
      * the category or the search (LivePage.tsx:59-68; C63 A).
@@ -512,12 +506,9 @@ export class LiveStreamLayoutComponent
     readonly liveCategoryNames = createXtreamLiveCategoryNames(
         this.xtreamStore
     );
-    private readonly liveTilesCategory = injectHeldAside(() =>
-        this.selectedCategoryId()
-    );
     /** The grid starts over with each category (C63 A), as Films' does. */
     readonly liveRootResetKey = computed(
-        () => `live-root:${this.liveTilesCategory() ?? ''}`
+        () => `live-root:${this.selectedCategoryId() ?? ''}`
     );
     /**
      * What opens the tiles at their top, as Films' grid (`gridResetKey`): a
@@ -766,13 +757,6 @@ export class LiveStreamLayoutComponent
             play: (program, channel) => void this.playCatchup(program, channel),
             backToLive: () => this.returnToLivePlayback(),
         });
-        // Back from Films by the mini: the store's selection is Direct's
-        // again, before the tiles look whether they start over.
-        keepSelectionThroughAside({
-            host: this.hostElement.nativeElement,
-            playing: this.guideChannel,
-            tiles: this.liveRootItems,
-        });
         effect(() => {
             const key = this.liveTilesTopKey();
             if (
@@ -800,6 +784,11 @@ export class LiveStreamLayoutComponent
             playArchive: (program, item, channels) => {
                 void this.playCatchup(program, item, channels);
             },
+        });
+        // Back from Films by the mini: the store's selection is Direct's again.
+        keepSelectionThroughAside({
+            host: this.hostElement.nativeElement,
+            playing: this.guideChannel,
         });
         effect(() =>
             this.guideSource.setPlayback(
