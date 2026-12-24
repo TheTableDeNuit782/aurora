@@ -1,218 +1,147 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/with-recent-items.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/with-recent-items.feature.spec.ts
-index 1b1c9027..783361e4 100644
---- a/libs/portal/xtream/data-access/src/lib/with-recent-items.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/with-recent-items.feature.spec.ts
-@@ -246,7 +246,6 @@ describe('withRecentItems', () => {
-             'movie',
-             { tmdbId: 100, releaseYear: 1995 }
-         );
--        expect(dataSource.getContentByXtreamId).toHaveBeenCalledTimes(1);
-         expect(dataSource.addRecentItem).toHaveBeenCalledWith(
-             { id: 2, type: 'movie', providerId: 42 },
-             'p',
-@@ -255,43 +254,6 @@ describe('withRecentItems', () => {
-         );
-     });
- 
--    // DEFAUT-REPRENDRE-ANNEE: the row had kept 2024 from an earlier sheet, the
--    // provider said 2026 since: watched, it never entered the history.
--    it('records under its number a title whose kept year is no longer its sheet’s', async () => {
--        runtime.supportsXtreamSqliteDataSource = true;
--        dataSource.getContentByXtreamId.mockImplementation(
--            async (_id, _playlist, _type, identity) =>
--                identity ? null : { id: 7 }
--        );
--        const playedContent = { title: 'Synthetic series', releaseYear: 2026 };
--        const playlist = signal({ id: 'p' });
--        store.addRecentItem({
--            xtreamId: 26528,
--            contentType: 'series',
--            playlist,
--            playedContent,
--        });
--        await new Promise((resolve) => setTimeout(resolve, 0));
--        expect(dataSource.getContentByXtreamId.mock.calls).toEqual([
--            [26528, 'p', 'series', { releaseYear: 2026 }],
--            [26528, 'p', 'series'],
--        ]);
--        expect(dataSource.addRecentItem).toHaveBeenCalledWith(
--            { id: 7, type: 'series', providerId: 26528 },
--            'p',
--            undefined,
--            playedContent
--        );
--        // Only the view is written there: never the facts the row contradicts.
--        await store.backfillContentMetadata({
--            xtreamId: 26528,
--            contentType: 'series',
--            playlist,
--            patch: { tmdbId: 200, releaseYear: 2026 },
--        });
--        expect(dataSource.setContentMetadataIfMissing).not.toHaveBeenCalled();
--    });
--
-     it('looks recent items up with the requested content type before saving one', async () => {
-         dataSource.getContentByXtreamId.mockResolvedValue({
-             id: 3941697,
-diff --git a/libs/portal/xtream/data-access/src/lib/xtream-recent-operations.ts b/libs/portal/xtream/data-access/src/lib/xtream-recent-operations.ts
-index ddc1639b..3bd53af2 100644
---- a/libs/portal/xtream/data-access/src/lib/xtream-recent-operations.ts
-+++ b/libs/portal/xtream/data-access/src/lib/xtream-recent-operations.ts
-@@ -30,14 +30,12 @@ export async function recordXtreamRecent(
-               releaseYear: playedContent.releaseYear ?? undefined,
-           })
-         : null;
--    const row = [xtreamId, playlistId, contentType] as const;
--    const exact = sqlite && identity ? [identity] : [];
--    let content = await dataSource.getContentByXtreamId(...row, ...exact);
--    // A row that kept another year or TMDB id than the sheet's was still the
--    // one played: without it, the title never entered the history
--    // (DEFAUT-REPRENDRE-ANNEE).
--    if (!content && exact.length > 0)
--        content = await dataSource.getContentByXtreamId(...row);
-+    const content = await dataSource.getContentByXtreamId(
-+        xtreamId,
-+        playlistId,
-+        contentType,
-+        ...(sqlite && identity ? [identity] : [])
-+    );
-     const contentId = content?.id ?? (sqlite ? null : xtreamId);
-     if (!current() || contentId == null) return;
-     await dataSource.addRecentItem(
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
-index 8e4552d2..cf7d78e6 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
-@@ -538,68 +538,49 @@ describe('VodDetailsPlaybackService — external session ownership', () => {
-         expect(recentItem.playlist()).toEqual({ id: ROUTE_PLAYLIST });
-     });
- 
--    it.each([
--        ['the API-only data source', false],
--        // DEFAUT-REPRENDRE-ANNEE: watched all the same, under its number.
--        ['the SQLite one, whose row kept another year', true],
--    ])(
--        'saves a confirmation that arrives after a playlist switch without touching the store: %s',
--        async (_label, sqlite) => {
--            // A « playing » can confirm after the page is gone (the TV's, a slow
--            // start); the store's recent list belongs to the other playlist by then.
--            if (sqlite) {
--                jest.spyOn(
--                    TestBed.inject(RuntimeCapabilitiesService),
--                    'supportsXtreamSqliteDataSource',
--                    'get'
--                ).mockReturnValue(true);
--                xtreamDataSource.getContentByXtreamId.mockImplementation(
--                    async (...asked: unknown[]) =>
--                        asked[3] ? null : { id: 77 }
--                );
--            }
--            const detail = {
--                name: 'Played replacement',
--                tmdb_id: 200,
--                releasedate: '2026-01-01',
--            } as XtreamVodInfo;
--            service.bind({
--                vodId: routeVodId,
--                vodInfo: signal(detail),
--                activeSource,
--            });
--            await service.startResolvedPlayback({
--                streamUrl: 'https://example.com/route.mkv',
--                title: 'Slow start',
--            });
--            currentPlaylist.set({ id: 'playlist-switched-meanwhile' });
--            detail.name = 'Later detail';
--            detail.tmdb_id = 999;
-+    it('saves a confirmation that arrives after a playlist switch without touching the store', async () => {
-+        // A « playing » can confirm after the page is gone (the TV's, a slow
-+        // start); the store's recent list belongs to the other playlist by then.
-+        const detail = {
-+            name: 'Played replacement',
-+            tmdb_id: 200,
-+            releasedate: '2026-01-01',
-+        } as XtreamVodInfo;
-+        service.bind({
-+            vodId: routeVodId,
-+            vodInfo: signal(detail),
-+            activeSource,
-+        });
-+        await service.startResolvedPlayback({
-+            streamUrl: 'https://example.com/route.mkv',
-+            title: 'Slow start',
-+        });
-+        currentPlaylist.set({ id: 'playlist-switched-meanwhile' });
-+        detail.name = 'Later detail';
-+        detail.tmdb_id = 999;
- 
--            TestBed.inject(PlaybackHistoryGate).confirm({
--                streamUrls: ['https://example.com/route.mkv'],
--            });
--            await new Promise((resolve) => setTimeout(resolve, 0));
-+        TestBed.inject(PlaybackHistoryGate).confirm({
-+            streamUrls: ['https://example.com/route.mkv'],
-+        });
-+        await Promise.resolve();
- 
--            expect(addRecentItem).not.toHaveBeenCalled();
--            expect(xtreamDataSource.getContentByXtreamId).toHaveBeenCalledTimes(
--                sqlite ? 2 : 1
--            );
--            expect(
--                xtreamDataSource.getContentByXtreamId
--            ).toHaveBeenLastCalledWith(ROUTE_VOD_ID, ROUTE_PLAYLIST, 'movie');
--            expect(xtreamDataSource.addRecentItem).toHaveBeenCalledWith(
--                { id: 77, type: 'movie', providerId: ROUTE_VOD_ID },
--                ROUTE_PLAYLIST,
--                undefined,
--                expect.objectContaining({
--                    title: 'Played replacement',
--                    tmdbId: 200,
--                    releaseYear: 2026,
--                })
--            );
--        }
--    );
-+        expect(addRecentItem).not.toHaveBeenCalled();
-+        expect(xtreamDataSource.getContentByXtreamId).toHaveBeenCalledWith(
-+            ROUTE_VOD_ID,
-+            ROUTE_PLAYLIST,
-+            'movie'
-+        );
-+        expect(xtreamDataSource.addRecentItem).toHaveBeenCalledWith(
-+            { id: 77, type: 'movie', providerId: ROUTE_VOD_ID },
-+            ROUTE_PLAYLIST,
-+            undefined,
-+            expect.objectContaining({
-+                title: 'Played replacement',
-+                tmdbId: 200,
-+                releaseYear: 2026,
-+            })
-+        );
-+    });
- 
-     it.each([
-         ['the API-only data source', false, 1],
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts b/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
-index c790c5f3..01126c87 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
-@@ -109,12 +109,12 @@ async function saveWithoutListRefresh(
-         playlistId,
-         () => sourceConnection()?.instanceId
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-hero.presenter.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-hero.presenter.ts
+index a28554f2..fc41cb2e 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-hero.presenter.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-hero.presenter.ts
+@@ -103,11 +103,6 @@ export class StalkerSeriesHeroPresenter {
+         ratingChipLabel(this.info()?.rating_imdb)
      );
--    const row = [id, playlistId, contentType] as const;
--    const exact = !keysByXtreamId && identity ? [identity] : [];
--    let content = await dataSource.getContentByXtreamId(...row, ...exact);
--    // As there: a row that kept another year or TMDB id is still the one played.
--    if (!content && exact.length > 0)
--        content = await dataSource.getContentByXtreamId(...row);
-+    const content = await dataSource.getContentByXtreamId(
-+        id,
-+        playlistId,
-+        contentType,
-+        ...(!keysByXtreamId && identity ? [identity] : [])
-+    );
-     const contentId = content?.id ?? (keysByXtreamId ? id : null);
-     if (!current()) return;
-     if (contentId != null) {
+ 
+-    /** Kinopoisk's own, written as the « ★ » is: never « 7.455 ». */
+-    readonly kinopoiskRating = computed(() =>
+-        ratingChipLabel(this.info()?.rating_kinopoisk)
+-    );
+-
+     /**
+      * The old sheet's « 3 saison(s) »: the seasons that have episodes, a lazy
+      * series' seasons still to load included. Null while the list is on its
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.html b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.html
+index 38e33ad6..164f2b14 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.html
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.html
+@@ -92,8 +92,10 @@
+             @for (country of hero.countryChips(); track country.label) {
+                 <app-meta-chip>{{ country.label }}</app-meta-chip>
+             }
+-            @if (heroPresenter.kinopoiskRating(); as kinopoisk) {
+-                <app-meta-chip>KP {{ kinopoisk }}</app-meta-chip>
++            @if (serial.info.rating_kinopoisk) {
++                <app-meta-chip
++                    >KP {{ serial.info.rating_kinopoisk }}</app-meta-chip
++                >
+             }
+         </ng-template>
+ 
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
+index 784ebba3..d6de8429 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
+@@ -52,7 +52,7 @@ describe('StalkerSeriesViewComponent, the old sheet', () => {
+                 releasedate: '2024-01-02',
+                 genre: 'Drama, Thriller',
+                 rating_imdb: '7.455',
+-                rating_kinopoisk: '7.128',
++                rating_kinopoisk: '7.1',
+                 tmdb_id: 777,
+                 tmdb_status: 'ended',
+                 tmdb_trailer: 'dQw4w9WgXcQ',
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-hero.presenter.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-hero.presenter.ts
+index 0ee30865..4a4a52fc 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-hero.presenter.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-hero.presenter.ts
+@@ -206,11 +206,6 @@ export class VodDetailsHeroPresenter {
+         );
+     });
+ 
+-    /** Kinopoisk's own, written as the « ★ » is: never « 7.455 ». */
+-    readonly kinopoiskRating = computed(() =>
+-        ratingChipLabel(this.info()?.rating_kinopoisk)
+-    );
+-
+     /**
+      * Idea 5: the file's real quality, from the provider's scan — « 4K »,
+      * « H.265 », « 8.2 Mb/s », « 23.98 i/s » — or null when it scanned
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
+index 22c07201..7a09f11b 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
+@@ -265,7 +265,7 @@
+             }
+         </p>
+     }
+-    @if (hero.kinopoiskRating(); as kinopoisk) {
++    @if (selectedVodInfo()?.rating_kinopoisk; as kinopoisk) {
+         <div class="details__meta-item">
+             <span class="label">{{
+                 'XTREAM.KINOPOISK_RATING' | translate
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
+index bd6268af..5396596a 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
+@@ -846,10 +846,6 @@ describe('VodDetailsRouteComponent', () => {
+             '6.3 Mb/s',
+             '.mkv',
+         ]);
+-        // Kinopoisk's, under the buttons, is written as the « ★ » is.
+-        expect(
+-            host.querySelector('.details__meta-item .value')?.textContent
+-        ).toBe('7.5');
+     });
+ 
+     // Window 4's « Tu regardes » (idea 24, c938a8c80): the pause screen
+diff --git a/libs/ui/playback/src/lib/vod-details/vod-details-hero.state.ts b/libs/ui/playback/src/lib/vod-details/vod-details-hero.state.ts
+index a643353e..a54bdb05 100644
+--- a/libs/ui/playback/src/lib/vod-details/vod-details-hero.state.ts
++++ b/libs/ui/playback/src/lib/vod-details/vod-details-hero.state.ts
+@@ -85,10 +85,6 @@ export function createVodDetailsHeroState(deps: VodDetailsHeroStateDeps) {
+         }),
+         /** The old sheet's « ★ 7.4 » chip: one decimal, none for a zero. */
+         ratingChip: computed(() => ratingChipLabel(deps.meta().ratingImdb)),
+-        /** Kinopoisk's own, written as the « ★ » is: never « 7.455 ». */
+-        kinopoiskRating: computed(() =>
+-            ratingChipLabel(deps.meta().ratingKinopoisk)
+-        ),
+         durationSeconds,
+         durationLabel,
+         genreChips: computed(() => {
+diff --git a/libs/ui/playback/src/lib/vod-details/vod-details.component.html b/libs/ui/playback/src/lib/vod-details/vod-details.component.html
+index 26b6e536..9788597b 100644
+--- a/libs/ui/playback/src/lib/vod-details/vod-details.component.html
++++ b/libs/ui/playback/src/lib/vod-details/vod-details.component.html
+@@ -78,12 +78,12 @@
+     </ng-template>
+ 
+     <ng-template appDetailMeta>
+-        @if (hero.kinopoiskRating(); as kinopoisk) {
++        @if (meta.ratingKinopoisk) {
+             <div class="details__meta-item">
+                 <span class="label">{{
+                     'XTREAM.KINOPOISK_RATING' | translate
+                 }}</span>
+-                <span class="value">{{ kinopoisk }}</span>
++                <span class="value">{{ meta.ratingKinopoisk }}</span>
+             </div>
+         }
+     </ng-template>
+diff --git a/libs/ui/playback/src/lib/vod-details/vod-details.component.spec.ts b/libs/ui/playback/src/lib/vod-details/vod-details.component.spec.ts
+index cfd38ab7..b1aaa549 100644
+--- a/libs/ui/playback/src/lib/vod-details/vod-details.component.spec.ts
++++ b/libs/ui/playback/src/lib/vod-details/vod-details.component.spec.ts
+@@ -502,7 +502,7 @@ describe('VodDetailsComponent offline playback', () => {
+                         releasedate: '2026-01-02',
+                         genre: 'Drama, Thriller',
+                         rating_imdb: '7.455',
+-                        rating_kinopoisk: '7.128',
++                        rating_kinopoisk: '7.1',
+                         tmdb_countries: [{ code: 'IT', name: 'Italy' }],
+                     },
+                 },
+@@ -594,8 +594,7 @@ describe('VodDetailsComponent offline playback', () => {
+             expect(text('.details__credits')).toContain('Nadia Rook');
+             expect(text('.details__credits')).toContain('Mara Venn');
+             expect(text('.details__meta')).not.toContain('Nadia Rook');
+-            // To one decimal, as the « ★ » is.
+-            expect(text('.details__meta-item .value')).toBe('7.1');
++            expect(text('.details__meta')).toContain('7.1');
+         });
+ 
+         it('lines up Play, Download in words, the star, watched, then ⋯', async () => {
