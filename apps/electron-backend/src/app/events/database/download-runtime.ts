@@ -31,6 +31,7 @@ import { leavePlace, waitForPlaceToStart } from './download-place';
 import { transferWithReconnects } from './download-reconnect';
 import { readQueueOrder, RUNNING_QUEUE_POSITION } from './download-queue-order';
 import {
+    hasNoChanges,
     requestDownloadCancellation,
     requestDownloadPause,
     requestDownloadYield,
@@ -334,7 +335,7 @@ function finishTask(task: DownloadTask): void {
 
 async function startDownload(task: DownloadTask): Promise<void> {
     const db = await getDatabase();
-    await db
+    const started = await db
         .update(schema.downloads)
         .set({
             errorMessage: null,
@@ -344,6 +345,13 @@ async function startDownload(task: DownloadTask): Promise<void> {
             updatedAt: sql`CURRENT_TIMESTAMP`,
         })
         .where(eq(schema.downloads.id, task.id));
+    // Taken off the list while its request waited for a disk asleep: with no
+    // row, it would run unseen on the account's one place
+    // (5-DISQUE-ENDORMI-TELECHARGEMENT-FANTOME-F4).
+    if (hasNoChanges(started)) {
+        finishTask(task);
+        return;
+    }
     broadcastDownloadUpdate();
 
     let reservation: ReservedPartialDownloadFile | undefined;

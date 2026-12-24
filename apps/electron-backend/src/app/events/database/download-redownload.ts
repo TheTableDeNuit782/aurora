@@ -17,6 +17,7 @@ import { resolveStoredDownloadHeaders } from './download-request-headers';
 import { assertDownloadMediaFile } from './download-media-file';
 import { enqueueDownload } from './download-runtime';
 import { NEXT_QUEUE_POSITION } from './download-queue-order';
+import { hasNoChanges } from './download-task';
 
 export interface RedownloadMissingResult {
     error?: string;
@@ -31,15 +32,6 @@ function isWritableDirectory(directory: string): boolean {
     } catch {
         return false;
     }
-}
-
-function hasNoChanges(result: unknown): boolean {
-    return (
-        typeof result === 'object' &&
-        result !== null &&
-        'changes' in result &&
-        (result as { changes: number }).changes === 0
-    );
 }
 
 export async function redownloadMissingRequest(

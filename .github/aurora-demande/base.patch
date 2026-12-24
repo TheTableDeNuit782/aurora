@@ -1,145 +1,160 @@
-diff --git a/apps/electron-backend/src/app/events/database/download-recovery.spec.ts b/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
-index 8cdeb1c0..26af6329 100644
---- a/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
-@@ -464,25 +464,16 @@ describe('resetStaleDownloads', () => {
-                 status: 'completed',
-                 totalBytes: 100,
-             },
--            // Cut off too, then started again by hand while the disk woke.
--            { filePath: null, id: 5, status: 'queued', totalBytes: null },
-         ];
--        const newOne = { ...rows[4], id: 6 };
-         const set = jest.fn(() => ({
-             where: jest.fn().mockResolvedValue(undefined),
-         }));
-         const db = {
--            select: jest.fn(() => {
--                // Asked for by hand while the disk woke.
--                if (asked.length > 0 && !rows.includes(newOne)) {
--                    rows.push(newOne);
--                }
--                return {
--                    from: jest.fn(() => ({
--                        where: async (which: SQL) => rowsAskedFor(rows, which),
--                    })),
--                };
--            }),
-+            select: jest.fn(() => ({
-+                from: jest.fn(() => ({
-+                    where: async (which: SQL) => rowsAskedFor(rows, which),
-+                })),
-+            })),
-             update: jest.fn(() => ({ set })),
-         };
- 
-@@ -502,7 +493,7 @@ describe('resetStaleDownloads', () => {
-         let handed: number[];
-         try {
-             const { resetStaleDownloads } = await import('./download-recovery');
--            handed = await resetStaleDownloads((id) => id === 5);
-+            handed = await resetStaleDownloads();
-         } finally {
-             statSyncOverride = null;
+diff --git a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
+index b4471757..16421c04 100644
+--- a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
+@@ -83,15 +83,12 @@ async function loadRuntime(options: {
+     refuses?: (url: string) => number | null;
+     /** A download's row is written. */
+     writes?: (row: Record<string, unknown>) => void;
+-    /** How many rows a write found; without it, the database says nothing. */
+-    found?: (row: Record<string, unknown>) => number;
+ }) {
+     jest.resetModules();
+     const set = jest.fn<{ where: jest.Mock }, [Record<string, unknown>]>(
+         (row) => {
+             options.writes?.(row);
+-            const said = options.found && { changes: options.found(row) };
+-            return { where: jest.fn().mockResolvedValue(said) };
++            return { where: jest.fn().mockResolvedValue(undefined) };
          }
-diff --git a/apps/electron-backend/src/app/events/database/download-recovery.ts b/apps/electron-backend/src/app/events/database/download-recovery.ts
-index 3b400609..f267ff5e 100644
---- a/apps/electron-backend/src/app/events/database/download-recovery.ts
-+++ b/apps/electron-backend/src/app/events/database/download-recovery.ts
-@@ -197,14 +197,8 @@ export async function removeLeftPartials(): Promise<void> {
-  * (4-40, download-startup-resume.ts): never a download paused by hand — that
-  * one was already 'paused' and is not read here —, nor one whose partial is
-  * gone (it fails, as before). Empty when the pass itself failed.
-- *
-- * A disk asleep takes seconds to answer, and the window is open: one asked for
-- * meanwhile is new, or `isRunning`, and was cut off by nothing
-- * (5-DISQUE-ENDORMI-TELECHARGEMENT-DU-MOMENT-F4).
-  */
--export async function resetStaleDownloads(
--    isRunning: (downloadId: number) => boolean = () => false
--): Promise<number[]> {
-+export async function resetStaleDownloads(): Promise<number[]> {
-     try {
-         const db = await getDatabase();
-         const cutOff = inArray(schema.downloads.status, [
-@@ -212,15 +206,11 @@ export async function resetStaleDownloads(
-             'downloading',
-         ]);
-         const files = await db
--            .select({
--                filePath: schema.downloads.filePath,
--                id: schema.downloads.id,
--            })
-+            .select({ filePath: schema.downloads.filePath })
-             .from(schema.downloads)
-             .where(cutOff);
--        if (files.length === 0) return [];
-         await askDisk(files.flatMap((row) => filesOfDownload(row.filePath)));
--        const found = await db
-+        const rows = await db
-             .select({
-                 filePath: schema.downloads.filePath,
-                 contentType: schema.downloads.contentType,
-@@ -229,16 +219,7 @@ export async function resetStaleDownloads(
-                 totalBytes: schema.downloads.totalBytes,
-             })
-             .from(schema.downloads)
--            .where(
--                and(
--                    cutOff,
--                    inArray(
--                        schema.downloads.id,
--                        files.map((row) => row.id)
--                    )
--                )
--            );
--        const rows = found.filter((row) => !isRunning(row.id));
-+            .where(cutOff);
-         const proofs = await readArchiveFinalizations(
-             db,
-             rows
-diff --git a/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts b/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
-index e87947e6..f45ec2aa 100644
---- a/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
-@@ -3,7 +3,6 @@ import {
-     getHandler,
-     mockForgetStartupResume,
-     mockGetDatabase,
--    mockHasRuntimeDownload,
-     mockIsOnline,
-     mockRecoverStaleDownloads,
-     mockRemoveLeftPartials,
-@@ -42,10 +41,7 @@ describe('downloads events — the startup resume', () => {
-         await startupPass();
+     );
+     const db = { update: jest.fn(() => ({ set })) };
+@@ -255,13 +252,9 @@ describe('download queue order at start (4-22)', () => {
+     });
  
-         expect(mockRemoveLeftPartials).toHaveBeenCalledTimes(1);
--        // Told which ones run already: his click may come before a slow disk.
--        expect(mockRecoverStaleDownloads.mock.calls).toEqual([
--            [mockHasRuntimeDownload],
--        ]);
-+        expect(mockRecoverStaleDownloads).toHaveBeenCalledTimes(1);
-         expect(mockResumeDownloadsCutByRestart).toHaveBeenCalledWith(
-             [4, 2],
-             expect.any(Object)
-diff --git a/apps/electron-backend/src/app/events/database/downloads.events.ts b/apps/electron-backend/src/app/events/database/downloads.events.ts
-index 957fc98a..724cdec9 100644
---- a/apps/electron-backend/src/app/events/database/downloads.events.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads.events.ts
-@@ -47,7 +47,6 @@ import { cancelSpeedTest, speedTestRequest } from './download-speed-test';
+     it('starts the next one in the queue order, not in the order they arrived', async () => {
+-        let starts = 0;
+         const { runtime, urls } = await loadRuntime({
+             headers: RESUMABLE,
+-            queueOrder: async () => [44, 43, 45],
+-            // The third one to start was taken off the list: its row is gone.
+-            found: ({ status }) =>
+-                status === 'downloading' && ++starts === 3 ? 0 : 1,
++            queueOrder: async () => [44, 43],
+         });
+         runtime.enqueueDownload(task(42, 'running'));
+         await waitUntil(() => urls().length === 1);
+@@ -275,14 +268,7 @@ describe('download queue order at start (4-22)', () => {
+             'https://example.test/running.mp4',
+             'https://example.test/put-before.mp4',
+         ]);
+-
+-        // Without its row it never runs, and the queue goes on after it.
+-        runtime.enqueueDownload(task(45, 'after-the-gone-one'));
+         await runtime.pauseDownload(44);
+-        await waitUntil(() => urls().length === 3);
+-        expect(urls()[2]).toBe('https://example.test/after-the-gone-one.mp4');
+-        expect(runtime.hasRuntimeDownload(43)).toBe(false);
+-        await runtime.pauseDownload(45);
+     });
+ 
+     it('without a readable order, the first arrived starts, as before', async () => {
+diff --git a/apps/electron-backend/src/app/events/database/download-redownload.ts b/apps/electron-backend/src/app/events/database/download-redownload.ts
+index a2ad92b5..7b6a77b0 100644
+--- a/apps/electron-backend/src/app/events/database/download-redownload.ts
++++ b/apps/electron-backend/src/app/events/database/download-redownload.ts
+@@ -17,7 +17,6 @@ import { resolveStoredDownloadHeaders } from './download-request-headers';
+ import { assertDownloadMediaFile } from './download-media-file';
+ import { enqueueDownload } from './download-runtime';
+ import { NEXT_QUEUE_POSITION } from './download-queue-order';
+-import { hasNoChanges } from './download-task';
+ 
+ export interface RedownloadMissingResult {
+     error?: string;
+@@ -34,6 +33,15 @@ function isWritableDirectory(directory: string): boolean {
+     }
+ }
+ 
++function hasNoChanges(result: unknown): boolean {
++    return (
++        typeof result === 'object' &&
++        result !== null &&
++        'changes' in result &&
++        (result as { changes: number }).changes === 0
++    );
++}
++
+ export async function redownloadMissingRequest(
+     downloadId: number
+ ): Promise<RedownloadMissingResult> {
+diff --git a/apps/electron-backend/src/app/events/database/download-resume-requests.ts b/apps/electron-backend/src/app/events/database/download-resume-requests.ts
+index 4242f481..95b9325f 100644
+--- a/apps/electron-backend/src/app/events/database/download-resume-requests.ts
++++ b/apps/electron-backend/src/app/events/database/download-resume-requests.ts
+@@ -11,7 +11,6 @@ import { assertDownloadMediaFile } from './download-media-file';
+ import { resolveStoredDownloadHeaders } from './download-request-headers';
+ import { enqueueDownload, hasRuntimeDownload } from './download-runtime';
+ import { NEXT_QUEUE_POSITION } from './download-queue-order';
+-import { hasNoChanges } from './download-task';
+ 
+ export async function retryDownloadRequest(
+     downloadId: number,
+@@ -186,3 +185,12 @@ export async function resumeDownloadRequest(
+     });
+     return { success: true };
+ }
++
++function hasNoChanges(result: unknown): boolean {
++    return (
++        typeof result === 'object' &&
++        result !== null &&
++        'changes' in result &&
++        (result as { changes: number }).changes === 0
++    );
++}
+diff --git a/apps/electron-backend/src/app/events/database/download-runtime.ts b/apps/electron-backend/src/app/events/database/download-runtime.ts
+index 3020b54e..7309b659 100644
+--- a/apps/electron-backend/src/app/events/database/download-runtime.ts
++++ b/apps/electron-backend/src/app/events/database/download-runtime.ts
+@@ -31,7 +31,6 @@ import { leavePlace, waitForPlaceToStart } from './download-place';
+ import { transferWithReconnects } from './download-reconnect';
+ import { readQueueOrder, RUNNING_QUEUE_POSITION } from './download-queue-order';
  import {
-     broadcastDownloadUpdate,
-     cancelDownload,
--    hasRuntimeDownload,
-     pauseDownload,
-     setMainWindow,
- } from './download-runtime';
-@@ -381,7 +380,7 @@ ipcMain.handle('DOWNLOADS_CLEAR_COMPLETED', (_event, playlistId?: string) =>
-  * network — and in the folder « Resume » would use.
-  */
- async function resetStaleDownloads(): Promise<void> {
--    const cutByRestart = await recoverStaleDownloads(hasRuntimeDownload);
-+    const cutByRestart = await recoverStaleDownloads();
-     // Not waited for: it asks the disk for every film it has.
-     void removeLeftPartials();
-     if (!Array.isArray(cutByRestart) || cutByRestart.length === 0) return;
+-    hasNoChanges,
+     requestDownloadCancellation,
+     requestDownloadPause,
+     requestDownloadYield,
+@@ -335,7 +334,7 @@ function finishTask(task: DownloadTask): void {
+ 
+ async function startDownload(task: DownloadTask): Promise<void> {
+     const db = await getDatabase();
+-    const started = await db
++    await db
+         .update(schema.downloads)
+         .set({
+             errorMessage: null,
+@@ -345,13 +344,6 @@ async function startDownload(task: DownloadTask): Promise<void> {
+             updatedAt: sql`CURRENT_TIMESTAMP`,
+         })
+         .where(eq(schema.downloads.id, task.id));
+-    // Taken off the list while its request waited for a disk asleep: with no
+-    // row, it would run unseen on the account's one place
+-    // (5-DISQUE-ENDORMI-TELECHARGEMENT-FANTOME-F4).
+-    if (hasNoChanges(started)) {
+-        finishTask(task);
+-        return;
+-    }
+     broadcastDownloadUpdate();
+ 
+     let reservation: ReservedPartialDownloadFile | undefined;
+diff --git a/apps/electron-backend/src/app/events/database/download-task.ts b/apps/electron-backend/src/app/events/database/download-task.ts
+index 901f8505..cdd406c8 100644
+--- a/apps/electron-backend/src/app/events/database/download-task.ts
++++ b/apps/electron-backend/src/app/events/database/download-task.ts
+@@ -80,16 +80,6 @@ export interface DownloadTask {
+     reopen?: () => void;
+ }
+ 
+-/** The database wrote no row: it is gone, or no longer in the state asked. */
+-export function hasNoChanges(result: unknown): boolean {
+-    return (
+-        typeof result === 'object' &&
+-        result !== null &&
+-        'changes' in result &&
+-        (result as { changes: number }).changes === 0
+-    );
+-}
+-
+ export function requestDownloadCancellation(task: DownloadTask): boolean {
+     if (task.catchupCommitStarted) return false;
+     task.cancelRequested = true;
