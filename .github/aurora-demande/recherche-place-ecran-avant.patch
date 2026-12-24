@@ -1,0 +1,347 @@
+diff --git a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
+index b65d10b7c1..1a7094a681 100644
+--- a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
++++ b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
+@@ -40,7 +40,6 @@
+             <div
+                 #resultsContainer
+                 class="results-container"
+-                data-workspace-scroll-key="search-results"
+                 appInfiniteScroll
+                 [infiniteHasMore]="nearEndHasMore()"
+                 [infiniteAppending]="nearEndAppending()"
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-drawn-results.ts b/libs/portal/xtream/feature/src/lib/search-results/search-drawn-results.ts
+deleted file mode 100644
+index 8925c3e1eb..0000000000
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-drawn-results.ts
++++ /dev/null
+@@ -1,75 +0,0 @@
+-import {
+-    inject,
+-    Injectable,
+-    linkedSignal,
+-    untracked,
+-    type WritableSignal,
+-} from '@angular/core';
+-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+-import { NavigationStart, Router } from '@angular/router';
+-
+-/**
+- * Render window for the account's search, which receives its complete result
+- * set in one response. The window grows via the layout's `nearEnd` scroll
+- * hook.
+- */
+-export const IN_PORTAL_RESULTS_CHUNK = 60;
+-
+-/** The account's titles, in their order: never the other groups' cards. */
+-const DRAWN_TITLES = '[data-search-titles] > *';
+-
+-/** By question: the titles it takes down to where its page was left. */
+-@Injectable({ providedIn: 'root' })
+-class SearchDrawnMemory {
+-    readonly down = new Map<string, number>();
+-}
+-
+-/**
+- * How many of the account's titles are drawn: the first chunk for each
+- * question asked, more as the end comes near. The same question answered
+- * again (Back, the catalog refreshed) keeps them.
+- *
+- * DEFAUT-RECHERCHE-PLACE: a Back draws at once the titles down to where the
+- * page was left, so the shell's memory (`WorkspaceScrollMemoryService`) finds
+- * its place in the first image. Chunk by chunk, the page went down in jumps,
+- * and « À la télé », under the titles, passed for the place. Never more than
+- * it takes: 600 titles gone through, then the page left at its top, open
+- * again on the first 60.
+- *
+- * Built in the page's injection context; `page` holds the results and ends
+- * where they stop showing.
+- */
+-export function injectDrawnResults(
+-    question: () => string,
+-    page: () => HTMLElement | undefined
+-): WritableSignal<number> {
+-    const { down } = inject(SearchDrawnMemory);
+-    const router = inject(Router);
+-    let back = router.currentNavigation?.()?.trigger === 'popstate';
+-    const drawn = linkedSignal({
+-        source: question,
+-        computation: (asked) =>
+-            (back && down.get(asked)) || IN_PORTAL_RESULTS_CHUNK,
+-    });
+-
+-    /** Called while the page is still there. */
+-    const note = () => {
+-        const asked = question();
+-        const count = drawn();
+-        const element = page();
+-        down.delete(asked);
+-        if (!element || count <= IN_PORTAL_RESULTS_CHUNK) return;
+-        const bottom = element.getBoundingClientRect().bottom;
+-        const under = Array.from(
+-            element.querySelectorAll(DRAWN_TITLES)
+-        ).findIndex((title) => title.getBoundingClientRect().top >= bottom);
+-        const chunks = (under < 0 ? count : under) / IN_PORTAL_RESULTS_CHUNK;
+-        down.set(asked, Math.ceil(chunks) * IN_PORTAL_RESULTS_CHUNK);
+-    };
+-    router.events?.pipe(takeUntilDestroyed()).subscribe((event) => {
+-        if (!(event instanceof NavigationStart)) return;
+-        untracked(note);
+-        back = event.navigationTrigger === 'popstate';
+-    });
+-    return drawn;
+-}
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
+index 48932503f3..54a34dd6e2 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
+@@ -164,7 +164,7 @@
+                     @if (group.kind === 'live') {
+                         <!-- A channel in a line: what its card shows (logo,
+                              name); no guide to read here. -->
+-                        <ul class="search-phone-channels" data-search-titles>
++                        <ul class="search-phone-channels">
+                             @for (item of group.items; track item.id) {
+                                 <li>
+                                     <button
+@@ -200,7 +200,7 @@
+                             }
+                         </ul>
+                     } @else {
+-                        <div class="results-grid" data-search-titles>
++                        <div class="results-grid">
+                             @for (item of group.items; track item.id) {
+                                 <app-content-card
+                                     [allowPostersOnly]="false"
+@@ -222,7 +222,7 @@
+             }
+         } @else {
+             <!-- Playlist-level Search Results (windowed; grows via nearEnd) -->
+-            <div class="results-grid" data-search-titles>
++            <div class="results-grid">
+                 @for (item of visibleInPortalResults(); track item.id) {
+                     <app-content-card
+                         [allowPostersOnly]="false"
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+index 70c374681f..9fa3e6ddbf 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+@@ -8,6 +8,7 @@ import {
+     ElementRef,
+     inject,
+     Injector,
++    linkedSignal,
+     signal,
+     untracked,
+     viewChild,
+@@ -61,10 +62,6 @@ import {
+ import { phoneUpright } from '@iptvnator/ui/components';
+ 
+ import { type SearchCard, type SearchExtraCard } from './search-card';
+-import {
+-    IN_PORTAL_RESULTS_CHUNK,
+-    injectDrawnResults,
+-} from './search-drawn-results';
+ import { injectHeldAnswer, withoutUntickedTypes } from './search-held-answer';
+ import { orderedForPhone, searchPhoneGroups } from './search-phone';
+ import { injectSearchOnTv } from './search-on-tv';
+@@ -109,6 +106,13 @@ const GROUP_TITLE_KEYS: Record<SearchExtraGroup['kind'], string> = {
+     sources: 'PORTALS.SEARCH_VIEW.GROUP_SOURCES',
+ };
+ 
++/**
++ * Render window for the account's search, which receives its complete result
++ * set in one response. The window grows via the layout's `nearEnd` scroll
++ * hook.
++ */
++const IN_PORTAL_RESULTS_CHUNK = 60;
++
+ /**
+  * The account's search: the loupe's page, `/workspace/xtreams/<id>/search`.
+  * The global search it also served left the app (R3, C215 a, Hugo, 29 Nov
+@@ -426,11 +430,11 @@ export class SearchResultsComponent implements AfterViewInit {
+         excludeHidden: this.excludeHidden,
+     });
+ 
+-    /** Back to the first chunk at each question asked, never at its answers. */
+-    private readonly inPortalVisibleCount = injectDrawnResults(
+-        () => this.searchResetIdentity(),
+-        () => this.layoutElement()?.nativeElement
+-    );
++    /** Resets to the first chunk whenever a new result set replaces the old. */
++    private readonly inPortalVisibleCount = linkedSignal({
++        source: () => this.shownSearchResults(),
++        computation: () => IN_PORTAL_RESULTS_CHUNK,
++    });
+ 
+     /**
+      * A phone held upright: the results by type, Films, Séries, TV en direct
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+index 930cf698b3..00525f9e88 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+@@ -1,7 +1,6 @@
+ import { inject, Injector, provideEnvironmentInitializer } from '@angular/core';
+ import { Route, UrlMatcher } from '@angular/router';
+ import { XtreamSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
+-import { WORKSPACE_KEEP_SCROLL_ON_BACK } from '@iptvnator/shared/interfaces';
+ import { firstValueFrom, isObservable } from 'rxjs';
+ import { provideXtreamCatalogFacade } from './xtream-catalog-facade.service';
+ import { provideXtreamWorkspaceRouteSession } from './xtream-workspace-route-session.service';
+@@ -236,9 +235,6 @@ export function createXtreamRoutes(): Route[] {
+                         },
+                         {
+                             path: 'search',
+-                            // Back from a sheet: the results where they were
+-                            // left (DEFAUT-RECHERCHE-PLACE).
+-                            data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                             loadComponent: loadSearchResultsComponent,
+                         },
+                         {
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index f1c4766a9d..339e738cb1 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -156,7 +156,6 @@ export * from './lib/phone-app';
+ export * from './lib/phone-app-back';
+ export * from './lib/phone-app-film';
+ export * from './lib/phone-app-place';
+-export * from './lib/keep-scroll-on-back';
+ export * from './lib/phone-network';
+ 
+ export * from './lib/playlist-source-identity.util';
+diff --git a/libs/shared/interfaces/src/lib/keep-scroll-on-back.ts b/libs/shared/interfaces/src/lib/keep-scroll-on-back.ts
+deleted file mode 100644
+index 1479ea9c26..0000000000
+--- a/libs/shared/interfaces/src/lib/keep-scroll-on-back.ts
++++ /dev/null
+@@ -1,8 +0,0 @@
+-/**
+- * Route data flag: a Back (or a Forward) to this page puts it where it was
+- * left (`WorkspaceScrollMemoryService`). Opt-in, one page at a time: the home
+- * page first (Hugo, 18 Nov 2026 at 02:13: « quand je clique sur une fiche de
+- * film et que je fais retour je retourne pas au j'y etais mais pas loin »).
+- * Here, for the portals' own routes to say it too.
+- */
+-export const WORKSPACE_KEEP_SCROLL_ON_BACK = 'workspaceKeepScrollOnBack';
+diff --git a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
+index 5f7bc3e6cd..e69308687e 100644
+--- a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
++++ b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
+@@ -9,15 +9,19 @@ import {
+     keepPhoneAppPlace,
+     phoneApp,
+     phoneAppPlaceIn,
+-    WORKSPACE_KEEP_SCROLL_ON_BACK,
+ } from '@iptvnator/shared/interfaces';
+ 
+-export { WORKSPACE_KEEP_SCROLL_ON_BACK };
++/**
++ * Route data flag: a Back (or a Forward) to this page puts it where it was
++ * left. Opt-in, one page at a time: the home page first (Hugo, 18 Nov 2026 at
++ * 02:13: « quand je clique sur une fiche de film et que je fais retour je
++ * retourne pas au j'y etais mais pas loin »).
++ */
++export const WORKSPACE_KEEP_SCROLL_ON_BACK = 'workspaceKeepScrollOnBack';
+ 
+ /**
+- * Names a scroller inside the page whose place a Back keeps too: a rail's
+- * track, or the box the page itself scrolls in (the search's results). The
+- * name must be stable from one visit to the next.
++ * Names a sideways scroller inside the page (a rail's track) whose place a
++ * Back keeps too. The name must be stable from one visit to the next.
+  */
+ export const WORKSPACE_SCROLL_KEY_ATTRIBUTE = 'data-workspace-scroll-key';
+ 
+@@ -48,8 +52,6 @@ const USER_GESTURES = [
+ export type WorkspaceScrollPosition = {
+     top: number;
+     sideways: Readonly<Record<string, number>>;
+-    /** How far down each named box was; none in a phone's older entries. */
+-    down?: Readonly<Record<string, number>>;
+ };
+ 
+ /** A Back under way. */
+@@ -71,10 +73,6 @@ interface Restore {
+  * — a wheel, a touch, a key or a press ends it. A new navigation to a flagged
+  * page opens it at the top.
+  *
+- * A page that scrolls in a box of its own, which goes with its route, names
+- * it (`WORKSPACE_SCROLL_KEY_ATTRIBUTE`): the box is put back the same way
+- * (DEFAUT-RECHERCHE-PLACE).
+- *
+  * In the phone app, the place is kept with the history entry itself, each time
+  * a scroll ends: Android may close the app at any time, and its entries come
+  * back in a new page (`Reopen.java`), where navigation ids start again at 1.
+@@ -209,7 +207,7 @@ export class WorkspaceScrollMemoryService {
+     }
+ }
+ 
+-function namedScrollers(container: HTMLElement): HTMLElement[] {
++function sidewaysScrollers(container: HTMLElement): HTMLElement[] {
+     return Array.from(
+         container.querySelectorAll<HTMLElement>(
+             `[${WORKSPACE_SCROLL_KEY_ATTRIBUTE}]`
+@@ -219,14 +217,11 @@ function namedScrollers(container: HTMLElement): HTMLElement[] {
+ 
+ function snapshot(container: HTMLElement): WorkspaceScrollPosition {
+     const sideways: Record<string, number> = {};
+-    const down: Record<string, number> = {};
+-    for (const scroller of namedScrollers(container)) {
++    for (const scroller of sidewaysScrollers(container)) {
+         const key = scroller.getAttribute(WORKSPACE_SCROLL_KEY_ATTRIBUTE);
+-        if (!key) continue;
+-        if (scroller.scrollLeft > 0) sideways[key] = scroller.scrollLeft;
+-        if (scroller.scrollTop > 0) down[key] = scroller.scrollTop;
++        if (key && scroller.scrollLeft > 0) sideways[key] = scroller.scrollLeft;
+     }
+-    return { top: container.scrollTop, sideways, down };
++    return { top: container.scrollTop, sideways };
+ }
+ 
+ /** Puts `position` back, frame by frame, for `wait` ms at most. */
+@@ -240,7 +235,6 @@ function restore(
+     const until = view.performance.now() + wait;
+     let holdUntil = 0;
+     const sideways = Object.entries(position.sideways);
+-    const down = Object.entries(position.down ?? {});
+     let frame = 0;
+     let stopped = false;
+     const stop = () => {
+@@ -266,28 +260,18 @@ function restore(
+         // Each part is set again whenever it is off: as close as the page
+         // allows while it grows, and back after the page's own first scroll.
+         let corrected = false;
+-        let reached = true;
+-        const putDown = (box: HTMLElement, top: number) => {
+-            if (Math.abs(box.scrollTop - top) > 1) {
+-                box.scrollTop = top;
+-                corrected = true;
+-            }
+-            if (box.scrollHeight - box.clientHeight < top - 1) reached = false;
+-        };
+-        const named = (key: string) =>
+-            namedScrollers(container).find(
++        if (Math.abs(container.scrollTop - position.top) > 1) {
++            container.scrollTop = position.top;
++            corrected = true;
++        }
++        let reached =
++            container.scrollHeight - container.clientHeight >= position.top - 1;
++        for (const [key, left] of sideways) {
++            const scroller = sidewaysScrollers(container).find(
+                 (candidate) =>
+                     candidate.getAttribute(WORKSPACE_SCROLL_KEY_ATTRIBUTE) ===
+                     key
+             );
+-        putDown(container, position.top);
+-        for (const [key, top] of down) {
+-            const box = named(key);
+-            if (box) putDown(box, top);
+-            else reached = false;
+-        }
+-        for (const [key, left] of sideways) {
+-            const scroller = named(key);
+             if (!scroller) {
+                 reached = false;
+                 continue;
