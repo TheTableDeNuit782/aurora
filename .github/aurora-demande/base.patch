@@ -1,970 +1,327 @@
-diff --git a/apps/electron-backend/src/app/services/hosted-pc-stops.ts b/apps/electron-backend/src/app/services/hosted-pc-stops.ts
-index 5802681d..d0cb6c85 100644
---- a/apps/electron-backend/src/app/services/hosted-pc-stops.ts
-+++ b/apps/electron-backend/src/app/services/hosted-pc-stops.ts
-@@ -7,12 +7,7 @@ import {
-     type AuroraElsewhereStop,
-     type HostedServerParentMessage,
- } from '@iptvnator/shared/interfaces';
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+index 2005b063..42d66d4a 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+@@ -1,16 +1,6 @@
+ import { DestroyRef, inject, Injectable } from '@angular/core';
 -import {
--    downloadsCut,
--    downloadsEnded,
--    noteReading,
--    noteStops,
--} from './streams-let-go';
-+import { downloadsCut, noteReading, noteStops } from './streams-let-go';
+-    isXtreamAccountStreamUrl,
+-    RELEASED_STREAM_GRACE_MS,
+-    XtreamApiService,
+-} from '@iptvnator/portal/xtream/data-access';
+-import { DownloadsService } from '@iptvnator/services';
++import { XtreamApiService } from '@iptvnator/portal/xtream/data-access';
+ import type { StreamAccount } from '@iptvnator/shared/interfaces';
+-import {
+-    DownloadsJustEndedService,
+-    PlayingAnywhereService,
+-    PlayingStreamsService,
+-} from '@iptvnator/ui/playback';
+ import { readAccountUserInfo } from './account-user-info';
+ import { OthersSeenService } from './others-seen.service';
  
- interface PcStopsWorker {
-     postMessage(message: HostedServerParentMessage): void;
-@@ -33,24 +28,17 @@ interface PcStopsWorker {
-  *
-  * 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: and the places it knows lost, its
-  * phone's stops from before hiding whoever took them; left out without any.
-- *
-- * DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT (24 Dec 2026): with the page's
-- * stops, the downloads that ended: a film started on the phone just after one
-- * said « un autre appareil ». The page says its list again at each end.
+@@ -21,24 +11,16 @@ import { OthersSeenService } from './others-seen.service';
   */
- export function createHostedPcStops() {
-     let stops: AuroraElsewhereStop[] = [];
-     let playing: string[] = [];
-     let lost: AuroraElsewhereStop[] = [];
-     let worker: PcStopsWorker | undefined;
--    const message = () =>
--        ({
--            pcStops: [...stops, ...downloadsEnded()]
--                .sort((a, b) => a.at - b.at)
--                .slice(-AURORA_PLAYING_MAX_STOPPED),
--            ...(playing.length ? { pcPlaying: playing } : {}),
--            ...(lost.length ? { pcLost: lost } : {}),
--        }) satisfies HostedServerParentMessage;
-+    const message = (): HostedServerParentMessage => ({
-+        pcStops: stops,
-+        ...(playing.length ? { pcPlaying: playing } : {}),
-+        ...(lost.length ? { pcLost: lost } : {}),
-+    });
-     return {
-         /**
-          * From the PC page: its stops now, oldest first, what it reads and
-@@ -80,9 +68,8 @@ export function createHostedPcStops() {
-         /** The server is ready: it takes them at once. */
-         attach(process: PcStopsWorker): void {
-             worker = process;
--            const now = message();
--            if (now.pcStops.length || playing.length || lost.length)
--                process.postMessage(now);
-+            if (stops.length || playing.length || lost.length)
-+                process.postMessage(message());
-         },
-         /** The server exited: the next one takes them when ready. */
-         detach(process: PcStopsWorker): void {
-diff --git a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-index 214f03aa..488811b8 100644
---- a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-+++ b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-@@ -930,21 +930,11 @@ describe('desktop hosted server lifecycle', () => {
-             noteDownloadCut(cut, now - 7 * 60_000);
-             noteDownloadCut(cut, now);
-             noteDownloadStop(ended, true, now);
--            const done = 'http://provider.test/movie/cut/p/5.mp4';
--            noteDownloadStop(done, false, now);
--            const film = { url: FILM, at: now + 1 };
--            expect(invoke(HOSTED_SERVER_PC_STOPS, [film])).toEqual([
-+            noteDownloadStop('http://provider.test/movie/cut/p/5.mp4');
-+            expect(invoke(HOSTED_SERVER_PC_STOPS, [])).toEqual([
-                 { url: cut, at: now },
-                 { url: ended, at: now },
-             ]);
--            // That one goes to the phone with the page's stops, his place too
--            // (DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT); six minutes, no more.
--            expect(posted.pop()).toEqual({
--                pcStops: [{ url: done, at: now }, film],
--            });
--            noteDownloadStop(ended, true, now + 6 * 60_000);
--            invoke(HOSTED_SERVER_PC_STOPS, []);
--            expect(posted.pop()).toEqual({ pcStops: [] });
-             // Never in the store, never in the server's environment.
-             expect(JSON.stringify([...settings.values()])).not.toContain(FILM);
-             expect(
-diff --git a/apps/electron-backend/src/app/services/streams-let-go.ts b/apps/electron-backend/src/app/services/streams-let-go.ts
-index c90638ca..3c6c9d87 100644
---- a/apps/electron-backend/src/app/services/streams-let-go.ts
-+++ b/apps/electron-backend/src/app/services/streams-let-go.ts
-@@ -107,17 +107,6 @@ export function downloadsCut(now = Date.now()): AuroraElsewhereStop[] {
-         .map(({ url, at }) => ({ url, at }));
- }
+ export const DOUBT_ASKED_AGAIN_MS = 5.5 * 60_000;
  
--/**
-- * The downloads that left a place of Hugo's a moment ago, for his phone: its
-- * « Compte plein » took it for another device's, never for the film his PC
-- * had just downloaded (DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT).
-- */
--export function downloadsEnded(now = Date.now()): AuroraElsewhereStop[] {
--    return downloads
--        .filter((end) => !end.lost && isRecent(end, now))
--        .map(({ url, at }) => ({ url, at }));
+-type AccountAnswer = Awaited<ReturnType<typeof readAccountUserInfo>>;
+-
+ /**
+  * What the provider's answers say of who else is on an account, told to
+  * {@link OthersSeenService}. A doubt goes with the first answer that counts
+  * nobody. When he left the film cut, no panel asks any more: one read — no
+  * place taken — settles it, or he would be asked for three hours about nobody.
+- * That read leaves out what is his ({@link his}): « Réessayer » asks nothing,
+- * so the one place counted is most often his film, playing again.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class AccountOthersService {
+     private readonly api = inject(XtreamApiService);
+     private readonly seen = inject(OthersSeenService);
+-    private readonly streams = inject(PlayingStreamsService);
+-    private readonly anywhere = inject(PlayingAnywhereService);
+-    private readonly downloads = inject(DownloadsService);
+-    private readonly downloadEnds = inject(DownloadsJustEndedService);
+     private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+ 
+     constructor() {
+@@ -50,66 +32,31 @@ export class AccountOthersService {
+     /** Somebody else is counted there; `cut`: said of a film just cut. */
+     note(account: StreamAccount, cut = false): void {
+         const since = this.seen.note(account, cut);
+-        if (since === null) return;
++        const { username } = account;
++        if (since === null || this.timers.has(username)) return;
+         const delay = since + DOUBT_ASKED_AGAIN_MS - Date.now();
+         // Still counted that long after the cut: not his dead connection.
+         if (delay <= 0) return;
+-        const { username } = account;
+-        // Cut again since: the wait starts over.
+-        clearTimeout(this.timers.get(username));
+         this.timers.set(
+             username,
+             setTimeout(async () => {
+                 this.timers.delete(username);
+                 if (!this.seen.inDoubt(account)) return;
+-                const [userInfo] = await Promise.all([
+-                    readAccountUserInfo(this.api, account),
+-                    // On the phone: what its PC reads there, and stopped.
+-                    this.anywhere.refreshElsewhereStops(),
+-                ]);
+-                const count = counted(userInfo);
+-                if (count !== null && count <= this.his(account).length)
+-                    this.seen.nobody(account);
++                this.read(
++                    account,
++                    await readAccountUserInfo(this.api, account)
++                );
+             }, delay)
+         );
+     }
+ 
+     /** An answer of the provider: does it count nobody at all? */
+-    read(account: StreamAccount, userInfo: AccountAnswer): void {
+-        if (counted(userInfo) === 0) this.seen.nobody(account);
++    read(
++        account: StreamAccount,
++        userInfo: Awaited<ReturnType<typeof readAccountUserInfo>>
++    ): void {
++        // Said, not left out: an unsaid count reads as zero elsewhere.
++        if (String(userInfo?.active_cons ?? '').trim() === '0')
++            this.seen.nobody(account);
+     }
+-
+-    /**
+-     * What the provider may count there that is his — what this app, his phone
+-     * and his PC read, download, or let go of a moment ago. A parent whose
+-     * place he took back meanwhile (« Lancer quand même ») goes with the
+-     * doubt: when they come back they cut his film, and are seen again.
+-     */
+-    private his(account: StreamAccount): string[] {
+-        const nowMs = Date.now();
+-        return [
+-            ...this.streams.placesHeld(),
+-            ...this.streams.stoppedWithin(RELEASED_STREAM_GRACE_MS, nowMs),
+-            ...this.downloads
+-                .downloads()
+-                .filter(({ status }) => status === 'downloading')
+-                .map(({ url }) => url),
+-            ...this.downloadEnds
+-                .within(RELEASED_STREAM_GRACE_MS, nowMs)
+-                .filter((end) => this.streams.losses.mayCount(end))
+-                .map(({ url }) => url),
+-            ...this.anywhere.elsewhereHeldNow(),
+-            ...this.anywhere.pcReadingNow(),
+-            ...this.anywhere.elsewhereStoppedWithin(
+-                RELEASED_STREAM_GRACE_MS,
+-                nowMs
+-            ),
+-        ].filter((url) => isXtreamAccountStreamUrl(url, account));
+-    }
 -}
 -
- /** Hugo has just lost a place there: somebody may still have it. */
- export function placeLostLately(account: Account, now = Date.now()): boolean {
-     return lastLoss(account, now) > 0;
-diff --git a/apps/web-e2e/src/aurora-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-compte-plein.e2e.ts
-index ceab433f..af27c20d 100644
---- a/apps/web-e2e/src/aurora-compte-plein.e2e.ts
-+++ b/apps/web-e2e/src/aurora-compte-plein.e2e.ts
-@@ -25,9 +25,6 @@ import {
-  */
+-/** The places it counts; `null`: not said, which reads as zero elsewhere. */
+-function counted(userInfo: AccountAnswer): number | null {
+-    const said = String(userInfo?.active_cons ?? '').trim();
+-    return /^\d+$/.test(said) ? Number(said) : null;
+ }
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts b/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
+index 878e0bbf..abd455cb 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
+@@ -60,10 +60,9 @@ export class OthersSeenService {
+     ): number | null {
+         const { username } = account;
+         this.settle(nowMs);
+-        // Cut twice, it is his last dead connection that is still counted.
+         const since =
+-            this.lastLoss(account, nowMs) ??
+             this.doubts.get(username)?.since ??
++            this.lastLoss(account, nowMs) ??
+             (cut ? nowMs : null);
+         if (since === null) this.seen.set(username, nowMs);
+         else this.doubts.set(username, { since, at: nowMs });
+@@ -102,15 +101,14 @@ export class OthersSeenService {
+         { username, password }: StreamAccount,
+         nowMs: number
+     ): number | undefined {
+-        const there = this.streams.losses
++        return this.streams.losses
+             .within(AURORA_PLAYING_STOPPED_MS, nowMs)
+             .filter(({ url }) => {
+                 const its = xtreamAccountOfStream({ streamUrl: url });
+                 return its?.username === username && its.password === password;
+             })
+-            .map(({ at }) => at);
+-        // Not the last one told: a download's cut is told after the fact.
+-        return there.length ? Math.max(...there) : undefined;
++            .map(({ at }) => at)
++            .pop();
+     }
  
- const COMPTE = { username: 'plein', password: 'plein' };
--/** Ce que l'app garde sur le disque : `OTHERS_SEEN_KEY`, `STOPPED_STREAMS_KEY`. */
--const QUELQU_UN_VU = 'aurora-others-seen';
--const FILMS_LACHES = 'aurora-stopped-streams';
- 
- async function api<T>(
-     request: APIRequestContext,
-@@ -164,7 +161,7 @@ test.beforeEach(async ({ page, request }) => {
-     await interceptXtreamRequests(page);
- });
- 
--test('@compte-plein la fiche d’un film demande avant de lancer ; Aurora rouverte reconnaît le film qu’elle vient de lâcher, et demande un soir où quelqu’un d’autre était là', async ({
-+test('@compte-plein la fiche d’un film demande avant de lancer ; Aurora rouverte reconnaît le film qu’elle vient de lâcher', async ({
-     page,
-     request,
- }, testInfo) => {
-@@ -216,14 +213,6 @@ test('@compte-plein la fiche d’un film demande avant de lancer ; Aurora rouver
-     // comme le vrai le film d'avant.
-     const lu = () =>
-         video(page).evaluate((el) => (el as HTMLVideoElement).currentSrc);
--    // Un jour où l'app n'a vu personne d'autre : ce qu'elle a noté à la
--    // première feuille est mis de côté, pour la suite.
--    const vu = await page.evaluate((cle) => {
--        const note = localStorage.getItem(cle);
--        localStorage.removeItem(cle);
--        return note;
--    }, QUELQU_UN_VU);
--    expect(vu).toContain(`"${COMPTE.username}":`);
-     // Aurora fermée pendant le film, puis rouverte aussitôt.
-     await page.reload();
-     await expect(lire).toBeEnabled({ timeout: 15_000 });
-@@ -236,34 +225,6 @@ test('@compte-plein la fiche d’un film demande avant de lancer ; Aurora rouver
-         animations: 'disabled',
-         path: testInfo.outputPath('compte-plein-relance.png'),
-     });
--
--    // DEFAUT-PARENT-COUPE-SIX-MINUTES (C655 = 3, C684 = A, Hugo, 24 déc. 2026 à
--    // 20:41) : le même film, lâché il y a une minute, un soir où quelqu'un
--    // d'autre était là : la place peut être la sienne, l'app demande.
--    await page.addInitScript(
--        ({ cle, note, laches }) => {
--            localStorage.setItem(cle, note);
--            const arrets: { at: number }[] = JSON.parse(
--                localStorage.getItem(laches) ?? '[]'
--            );
--            localStorage.setItem(
--                laches,
--                JSON.stringify(
--                    arrets.map((arret) => ({ ...arret, at: arret.at - 60_000 }))
--                )
--            );
--        },
--        { cle: QUELQU_UN_VU, note: vu ?? '', laches: FILMS_LACHES }
--    );
--    await page.reload();
--    await expect(lire).toBeEnabled({ timeout: 15_000 });
--    // Le film est bien parmi ceux que l'app sait à elle, comme juste avant.
--    expect(
--        await page.evaluate((cle) => localStorage.getItem(cle), FILMS_LACHES)
--    ).toContain(`/${film.stream_id}.`);
--    await lire.click();
--    await expect(feuille(page)).toBeVisible({ timeout: 10_000 });
--    await expect(lecteur(page)).toHaveCount(0);
- });
- 
- test('@compte-plein la fiche d’une série demande avant le premier épisode, pas avant le suivant', async ({
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
-index 9a57f63c..5cc92e40 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
-@@ -32,11 +32,6 @@ import {
- import { AccountFullSheetComponent } from './account-full-sheet.component';
- import { ACCOUNT_AHEAD_FRESH_MS } from './account-place-ahead';
- import { CONNECTION_AHEAD_FRESH_MS } from './connection-ahead';
--import {
--    OTHERS_SEEN_KEY,
--    OTHERS_SEEN_MS,
--    OthersSeenService,
--} from './others-seen.service';
- import { PlaybackDownloadPauseService } from './playback-download-pause.service';
- 
- const ACCOUNT = {
-@@ -47,24 +42,6 @@ const ACCOUNT = {
- };
- const MY_FILM = 'http://x.example/movie/u/p/9.mp4';
- const OTHER_ACCOUNT_CHANNEL = 'http://x.example/live/someone/else/1.ts';
--const DOWNLOADING: DownloadItem = {
--    id: 3,
--    playlistId: 'mine',
--    xtreamId: 3,
--    contentType: 'vod',
--    title: 'Le film',
--    url: 'http://x.example/movie/u/p/3.mp4',
--    status: 'downloading',
--};
--/** The app's list of downloads becomes `rows`. */
--const downloadsBecome = (rows: DownloadItem[]) => {
--    TestBed.tick();
--    const list = TestBed.inject(DownloadsService).downloads as WritableSignal<
--        DownloadItem[]
--    >;
--    list.set(rows);
--    TestBed.tick();
--};
- 
- function setup(
-     userInfo: unknown,
-@@ -75,7 +52,6 @@ function setup(
-     // each setup is an app that knows nothing yet, not the previous one
-     // reopened (that case: playing-streams.service.spec.ts).
-     localStorage.removeItem('aurora-stopped-streams');
--    localStorage.removeItem(OTHERS_SEEN_KEY);
-     const getAccountInfo = jest.fn().mockResolvedValue({
-         user_info: userInfo,
-     });
-@@ -261,197 +237,10 @@ describe('AccountFullCheckService (compte plein)', () => {
-         await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
-         expect(open).toHaveBeenCalledTimes(1);
- 
--        // He starts anyway, then closes: his own place, for ten seconds;
--        // whoever cut him may be back after that.
-+        // He starts anyway, then closes: his own place again.
-         streams.begin(MY_FILM, () => Date.now() + 1)();
-         await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
-         expect(open).toHaveBeenCalledTimes(1);
--        jest.useFakeTimers({ now: Date.now() + 11_000 });
--        await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--    });
--
--    // DEFAUT-PARENT-COUPE-SIX-MINUTES (C655 = 3, Hugo, 23 Dec 2026; C684 = A,
--    // 24 Dec at 20:41): he closes a film, a parent starts one, he starts
--    // another within six minutes: the parent was cut without a word.
--    describe('somebody else seen on the account in the last three hours', () => {
--        const NOBODY = { active_cons: '0', max_connections: '1' };
--        const playlist = {
--            id: ACCOUNT._id,
--            serverUrl: ACCOUNT.serverUrl,
--            username: ACCOUNT.username,
--            password: ACCOUNT.password,
--        };
--        /** Somebody watches now; then the evening goes on, `laterMs` later. */
--        const seenThen = async (laterMs: number) => {
--            jest.useFakeTimers();
--            const app = setup(FULL);
--            await expect(app.service.confirmStart(ACCOUNT)).resolves.toBe(
--                false
--            );
--            jest.setSystemTime(Date.now() + laterMs);
--            app.open.mockClear();
--            return app;
--        };
--        /** His film closed `agoMs` ago. */
--        const closed = (streams: PlayingStreamsService, agoMs: number) =>
--            streams.begin(MY_FILM, () => Date.now() - agoMs)();
--        /** On the PC, a fiche only looked at. */
--        const looksAt = async (service: AccountFullCheckService) => {
--            const before = window.electron;
--            window.electron = {} as typeof window.electron;
--            try {
--                service.askAhead(playlist);
--                await jest.advanceTimersByTimeAsync(0);
--            } finally {
--                window.electron = before;
--            }
--        };
--
--        it('asks before a start even after his own film closed two minutes ago', async () => {
--            const { service, streams, open } = await seenThen(2 * 60 * 60_000);
--            closed(streams, 2 * 60_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--            expect(open).toHaveBeenCalledWith(
--                AccountFullSheetComponent,
--                expect.objectContaining({ data: { kind: 'other-device' } })
--            );
--        });
--
--        it('asks nothing for his film closed a few seconds ago: nobody had the time to come', async () => {
--            const { service, streams, open } = await seenThen(60_000);
--            closed(streams, 5_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
--            // Nor for a download cancelled a few seconds ago; a minute, yes.
--            jest.setSystemTime(Date.now() + 60_000);
--            downloadsBecome([DOWNLOADING]);
--            downloadsBecome([]);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
--            expect(open).not.toHaveBeenCalled();
--            jest.setSystemTime(Date.now() + 60_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--        });
--
--        it('asks nothing more after three hours, however often he starts films meanwhile', async () => {
--            const { service, streams, open } = await seenThen(
--                OTHERS_SEEN_MS - 60_000
--            );
--            // His own place, asked about: not somebody seen again.
--            closed(streams, 2 * 60_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--            jest.setSystemTime(Date.now() + 60_000);
--            open.mockClear();
--            closed(streams, 2 * 60_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
--            expect(open).not.toHaveBeenCalled();
--        });
--
--        it('knows it again once Aurora is closed and opened, and not on another account', async () => {
--            const kept = await seenThen(60_000);
--            // The user name alone, never the password.
--            const written = localStorage.getItem(OTHERS_SEEN_KEY) ?? '';
--            expect(JSON.parse(written)).toEqual({ u: expect.any(Number) });
--            const reopened = TestBed.runInInjectionContext(
--                () => new OthersSeenService()
--            );
--            expect(reopened.lately(ACCOUNT)).toBe(true);
--            kept.streams.begin(
--                OTHER_ACCOUNT_CHANNEL,
--                () => Date.now() - 2 * 60_000
--            )();
--            await expect(
--                kept.service.confirmStart({
--                    ...ACCOUNT,
--                    username: 'someone',
--                    password: 'else',
--                })
--            ).resolves.toBe(true);
--        });
--
--        it('sees somebody on a fiche only looked at, on the PC', async () => {
--            jest.useFakeTimers();
--            const { service, streams, open } = setup(FULL);
--            await looksAt(service);
--            expect(open).not.toHaveBeenCalled();
--            jest.setSystemTime(Date.now() + 60 * 60_000);
--            closed(streams, 2 * 60_000);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--        });
--
--        // Cut because his internet went: what the fiche finds counted may be
--        // his own dead connection.
--        it.each([
--            ['nobody', NOBODY, true],
--            ['somebody', FULL, false],
--        ])(
--            'waits for the next fiche to be sure just after a cut: %s there',
--            async (_, answer, starts) => {
--                jest.useFakeTimers();
--                const { service, streams, getAccountInfo } = setup(FULL);
--                const close = streams.begin(MY_FILM);
--                streams.placeLost(MY_FILM);
--                close();
--                await looksAt(service);
--                jest.setSystemTime(Date.now() + 5.2 * 60_000);
--                getAccountInfo.mockResolvedValue({ user_info: answer });
--                await looksAt(service);
--                getAccountInfo.mockResolvedValue({ user_info: FULL });
--                jest.setSystemTime(Date.now() + 60 * 60_000);
--                closed(streams, 2 * 60_000);
--                await expect(service.confirmStart(ACCOUNT)).resolves.toBe(
--                    starts
--                );
--            }
--        );
--
--        it('sees nobody in what is his: a film just closed, a download, his phone', async () => {
--            jest.useFakeTimers();
--            const { service, streams, getAccountInfo } = setup(FULL, false);
--            const nobodySeen = async (starts: boolean) => {
--                await looksAt(service);
--                await expect(service.confirmStart(ACCOUNT)).resolves.toBe(
--                    starts
--                );
--                expect(localStorage.getItem(OTHERS_SEEN_KEY)).toBeNull();
--                jest.setSystemTime(Date.now() + RELEASED_STREAM_GRACE_MS);
--            };
--            closed(streams, 60_000);
--            await nobodySeen(true);
--            downloadsBecome([DOWNLOADING]);
--            downloadsBecome([{ ...DOWNLOADING, status: 'completed' }]);
--            await nobodySeen(true);
--            phoneSays([MY_FILM], []);
--            await nobodySeen(false);
--            phoneSays([], []);
--            getAccountInfo.mockResolvedValue({ user_info: NOBODY });
--            await nobodySeen(true);
--        });
--    });
--
--    // DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT: the provider counts a finished
--    // download as long as a film closed.
--    it.each(['completed', 'paused', 'cancelled'] as const)(
--        'does not take a download just %s for another device, for six minutes',
--        async (end) => {
--            jest.useFakeTimers();
--            const { service, open } = setup(FULL, false, [DOWNLOADING]);
--            // A cancelled one leaves the list.
--            downloadsBecome(
--                end === 'cancelled' ? [] : [{ ...DOWNLOADING, status: end }]
--            );
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
--            expect(open).not.toHaveBeenCalled();
--            jest.setSystemTime(Date.now() + RELEASED_STREAM_GRACE_MS);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--        }
--    );
--
--    it('takes the place of a download the provider cut for somebody else’s', async () => {
--        const { service } = setup(FULL, false, [DOWNLOADING]);
--        // It waits for its place, or gave up.
--        for (const status of ['queued', 'failed'] as const) {
--            downloadsBecome([{ ...DOWNLOADING, status }]);
--            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
--        }
-     });
- 
-     describe('the place Hugo’s phone just let go (C407 D)', () => {
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
-index 5d738920..bc034604 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
-@@ -10,7 +10,6 @@ import {
- } from '@iptvnator/portal/xtream/data-access';
+     private write(): void {
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
+index c7a8d5be..328fb958 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
+@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
+ import { XtreamApiService } from '@iptvnator/portal/xtream/data-access';
  import { DownloadsService } from '@iptvnator/services';
  import {
 -    DownloadsJustEndedService,
      PlayingAnywhereService,
      PlayingStreamsService,
  } from '@iptvnator/ui/playback';
-@@ -24,11 +23,9 @@ import {
-     accountFullDialogConfig,
-     AccountFullSheetComponent,
- } from './account-full-sheet.component';
--import { AccountOthersService } from './account-others.service';
- import { AccountPlaceAhead } from './account-place-ahead';
- import { readAccountUserInfo } from './account-user-info';
- import { ConnectionAhead } from './connection-ahead';
--import { JUST_STOPPED_MS, OthersSeenService } from './others-seen.service';
- import { PlaybackDownloadPauseService } from './playback-download-pause.service';
- 
- export { ACCOUNT_FULL_CHECK_TIMEOUT_MS } from './account-user-info';
-@@ -71,10 +68,10 @@ export type AccountFullPlaylist = Omit<AccountFullTarget, '_id'> & {
-  * « Compte plein » before a start (the mock-up Hugo validated on 17 Nov 2026
-  * at 13:22; the check of `account-connections.ts`, 17 Nov). Asks the provider
-  * how many places the account uses, takes out what this app holds — its
-- * player, its downloads, the streams it stopped, the downloads that ended or
-- * the streams its probes opened a moment ago and the provider still counts —,
-- * and opens the sheet when someone else holds a place and the new title would
-- * go over the plan.
-+ * player, its downloads, the streams it stopped or its probes opened a moment
-+ * ago and the provider still counts —, and opens the sheet when someone else
-+ * holds a place and the
-+ * new title would go over the plan.
-  */
- @Injectable({ providedIn: 'root' })
- export class AccountFullCheckService {
-@@ -84,10 +81,6 @@ export class AccountFullCheckService {
-     private readonly streams = inject(PlayingStreamsService);
-     private readonly anywhere = inject(PlayingAnywhereService);
-     private readonly pauses = inject(PlaybackDownloadPauseService);
--    private readonly downloadEnds = inject(DownloadsJustEndedService);
--    /** Who else was on the account this evening (C655 = 3). */
--    private readonly othersSeen = inject(OthersSeenService);
--    private readonly others = inject(AccountOthersService);
-     /** The account read before the click (5-LECTEUR-F5). */
-     private readonly ahead = new AccountPlaceAhead();
-     /** The connection its film starts on, opened then too (idea 172). */
-@@ -130,15 +123,10 @@ export class AccountFullCheckService {
-      */
-     private async read(account: AccountFullTarget) {
-         const reading = readAccountUserInfo(this.api, account);
--        const pc = this.letGo(account)
--            ? this.anywhere.refreshElsewhereStops()
--            : null;
-+        if (!this.letGo(account)) return reading;
-+        const pc = this.anywhere.refreshElsewhereStops();
-         const userInfo = await reading;
--        this.others.read(account, userInfo);
--        // The PC knows its phone's stops by itself; the phone asks for its
--        // PC's once the sheet would show ({@link askPlace}).
--        if (window.electron) this.watch(account, userInfo);
--        if (pc && untracked(() => this.weigh(account, userInfo, 0).sheet)) {
-+        if (untracked(() => this.weigh(account, userInfo, 0).sheet)) {
-             const enough = new Promise<void>((resolve) =>
-                 setTimeout(resolve, PC_LOSSES_WAIT_MS)
-             );
-@@ -271,7 +259,6 @@ export class AccountFullCheckService {
-         if (sheet) {
-             await this.anywhere.refreshElsewhereStops();
-             if (!stillWanted()) return false;
--            this.watch(account, userInfo);
-             ({ sheet, others } = this.weigh(account, userInfo));
-         }
-         if (!sheet) return this.goes(account, userInfo, others);
-@@ -298,17 +285,11 @@ export class AccountFullCheckService {
-      * players, so they are taken out of its `others`.
-      *
-      * `recentlyReleased`: 0 to weigh as if nothing had just been let go.
--     * On an evening somebody else was there, only what stopped seconds ago:
--     * the provider never says more than the plan's places, so a parent who
--     * came after his film passed for it, and his next start cut them
--     * (DEFAUT-PARENT-COUPE-SIX-MINUTES, C655 = 3).
-      */
-     private weigh(
-         account: AccountFullTarget,
-         userInfo: Awaited<ReturnType<typeof readAccountUserInfo>>,
--        recentlyReleased = this.othersSeen.lately(account)
--            ? this.held(account).justStopped.length
--            : this.held(account).released.length
-+        recentlyReleased = this.held(account).released.length
-     ): { sheet: AccountFullSheet | null; others: number } {
-         const { pulling, phone, pc } = this.held(account);
-         const sheet = accountFullSheet(userInfo, {
-@@ -327,21 +308,6 @@ export class AccountFullCheckService {
-         return { sheet, others: Math.max(0, others - phone.length) };
-     }
- 
--    /**
--     * Somebody else has a place there now, whatever of his the provider may
--     * still count taken out: kept for the starts of the evening.
--     */
--    private watch(
--        account: AccountFullTarget,
--        userInfo: Awaited<ReturnType<typeof readAccountUserInfo>>
--    ): void {
--        untracked(() => {
--            const { released, pc } = this.held(account);
--            const { others } = this.weigh(account, userInfo, released.length);
--            if (others > pc.length) this.others.note(account);
--        });
--    }
--
-     /** What this app, Hugo's phone and his PC hold or just left on the account. */
-     private held(account: AccountFullTarget) {
-         const ours = (url: string) => isXtreamAccountStreamUrl(url, account);
-@@ -355,23 +321,10 @@ export class AccountFullCheckService {
-         const said = this.anywhere
-             .elsewhereStoppedWithin(RELEASED_STREAM_GRACE_MS, nowMs)
-             .filter(ours);
--        const ended = (withinMs: number) =>
--            this.downloadEnds
--                .within(withinMs, nowMs)
--                .filter((end) => this.streams.losses.mayCount(end))
--                .map(({ url }) => url)
--                .filter(ours);
-         return {
-             stopped,
-             said,
--            released: [...stopped, ...said, ...ended(RELEASED_STREAM_GRACE_MS)],
--            justStopped: [
--                ...this.streams
--                    .stopsWithin(JUST_STOPPED_MS, nowMs)
--                    .map(({ url }) => url),
--                ...this.anywhere.elsewhereStoppedWithin(JUST_STOPPED_MS, nowMs),
--                ...ended(JUST_STOPPED_MS),
--            ].filter(ours),
-+            released: [...stopped, ...said],
-             pulling: downloadsPulling(this.downloads.downloads(), account._id),
-             // What Hugo's phone reads on the account now: the sheet names it
-             // (4-IDEE-13-COMPTE-PLEIN-DIT-TON-TELEPHONE-F1). Not a film cut
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-index 328fb958..0c11aba7 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-@@ -6,8 +6,6 @@ import {
-     PlayingAnywhereService,
-     PlayingStreamsService,
- } from '@iptvnator/ui/playback';
--import { DOUBT_ASKED_AGAIN_MS } from './account-others.service';
--import { OTHERS_SEEN_KEY, OthersSeenService } from './others-seen.service';
+@@ -12,7 +11,6 @@ import { OTHERS_SEEN_KEY, OthersSeenService } from './others-seen.service';
  import { PlaceAfterCutService } from './place-after-cut.service';
  
  const FILM = 'http://x.example:8080/movie/u/p%40ss/9.mkv';
-@@ -19,19 +17,13 @@ describe('PlaceAfterCutService', () => {
-     /** What this app stopped, and what his PC did once asked. */
-     let stopped: string[];
-     let elsewhere: string[];
--    /** What his phone reads, seen from the PC; his PC, from the phone. */
--    let phoneReads: string[];
--    let pcReads: string[];
+-const ANOTHER_ACCOUNT = 'http://y.example/movie/a/b/1.mkv';
+ 
+ /** 3R-FILM-COUPE-REPART-SEUL-F1 (C647 B): may a film just cut start again? */
+ describe('PlaceAfterCutService', () => {
+@@ -24,10 +22,6 @@ describe('PlaceAfterCutService', () => {
+     /** What his phone reads, seen from the PC; his PC, from the phone. */
+     let phoneReads: string[];
+     let pcReads: string[];
+-    /** What the players here read; the downloads just ended; the cuts. */
+-    let held: string[];
+-    let ended: string[];
+-    let losses: { url: string; at: number }[];
      const refreshElsewhereStops = jest.fn();
  
      beforeEach(() => {
--        localStorage.removeItem(OTHERS_SEEN_KEY);
-         downloads.set([]);
-         getAccountInfo.mockReset();
-         stopped = [];
+@@ -38,9 +32,6 @@ describe('PlaceAfterCutService', () => {
          elsewhere = [];
--        phoneReads = [];
--        pcReads = [];
+         phoneReads = [];
+         pcReads = [];
+-        held = [];
+-        ended = [];
+-        losses = [];
          refreshElsewhereStops.mockReset().mockResolvedValue(undefined);
          TestBed.configureTestingModule({
              providers: [
-@@ -39,17 +31,12 @@ describe('PlaceAfterCutService', () => {
-                 { provide: DownloadsService, useValue: { downloads } },
-                 {
+@@ -50,14 +41,7 @@ describe('PlaceAfterCutService', () => {
                      provide: PlayingStreamsService,
--                    useValue: {
--                        stoppedWithin: () => stopped,
--                        losses: { within: () => [] },
--                    },
-+                    useValue: { stoppedWithin: () => stopped },
-                 },
-                 {
-                     provide: PlayingAnywhereService,
                      useValue: {
-                         elsewhereStoppedWithin: () => elsewhere,
--                        elsewhereHeldNow: () => phoneReads,
--                        pcReadingNow: () => pcReads,
-                         refreshElsewhereStops,
+                         stoppedWithin: () => stopped,
+-                        placesHeld: () => held,
+-                        losses: { within: () => losses, mayCount: () => true },
+-                    },
+-                },
+-                {
+-                    provide: DownloadsJustEndedService,
+-                    useValue: {
+-                        within: () => ended.map((url) => ({ url, at: 0 })),
++                        losses: { within: () => [] },
                      },
                  },
-@@ -57,11 +44,6 @@ describe('PlaceAfterCutService', () => {
+                 {
+@@ -159,57 +143,16 @@ describe('PlaceAfterCutService', () => {
+             expect(kept()).toEqual({ u: at });
          });
-     });
  
--    afterEach(() => {
--        jest.useRealTimers();
--        TestBed.resetTestingModule();
--    });
--
-     const ask = (userInfo: unknown, streamUrl = FILM, letGo?: boolean) => {
-         getAccountInfo.mockResolvedValue({ user_info: userInfo });
-         return TestBed.inject(PlaceAfterCutService).ask({
-@@ -99,113 +81,6 @@ describe('PlaceAfterCutService', () => {
-         await expect(ask(userInfo)).resolves.toBe(place);
-     });
+-        const TWO = { active_cons: '2', max_connections: '2' };
+-        const nothing = () => undefined;
+-        it.each<[string, object, boolean, () => unknown]>([
+-            ['nobody', FREE, false, nothing],
+-            ['somebody', FULL, true, nothing],
+-            ['nobody said to be', { max_connections: '1' }, true, nothing],
+-            // « Réessayer » asks nothing: the place counted is his film's.
+-            ['his film', FULL, false, () => (held = [FILM])],
+-            ['his film and somebody', TWO, true, () => (held = [FILM])],
+-            ['another film', FULL, true, () => (held = [ANOTHER_ACCOUNT])],
+-            ['his film, closed since', FULL, false, () => (stopped = [FILM])],
+-            [
+-                'his download',
+-                FULL,
+-                false,
+-                () => downloads.set([{ status: 'downloading', url: FILM }]),
+-            ],
+-            [
+-                'somebody, his download waiting',
+-                FULL,
+-                true,
+-                () => downloads.set([{ status: 'queued', url: FILM }]),
+-            ],
+-            ['his download, ended since', FULL, false, () => (ended = [FILM])],
+-            ['his phone', FULL, false, () => (phoneReads = [FILM])],
+-            [
+-                'his PC, once asked',
+-                FULL,
+-                false,
+-                () =>
+-                    refreshElsewhereStops.mockImplementation(async () => {
+-                        pcReads = [FILM];
+-                    }),
+-            ],
+-            [
+-                'what his PC stopped',
+-                FULL,
+-                false,
+-                () =>
+-                    refreshElsewhereStops.mockImplementation(async () => {
+-                        elsewhere = [FILM];
+-                    }),
+-            ],
++        it.each([
++            ['nobody', FREE, false],
++            ['somebody', FULL, true],
+         ])(
+-            'asks once more after the cut: %s there',
+-            async (_, answer, there, meanwhile) => {
++            'asks once more when he left the film: %s there',
++            async (_, answer, there) => {
+                 jest.useFakeTimers();
+                 await ask(FULL);
+                 await jest.advanceTimersByTimeAsync(60_000);
+                 await ask(FULL);
+-                meanwhile();
+                 getAccountInfo.mockClear().mockResolvedValue({
+                     user_info: answer,
+                 });
+@@ -225,26 +168,6 @@ describe('PlaceAfterCutService', () => {
+             }
+         );
  
--    // DEFAUT-PARENT-COUPE-SIX-MINUTES (C655 = 3): « Compte plein » said after
--    // a cut is somebody seen, for the starts of the next three hours.
--    describe('who has the place of a film cut', () => {
--        const FREE = { active_cons: '0', max_connections: '1' };
--        const FULL = { active_cons: '1', max_connections: '1' };
--        const seen = () =>
--            TestBed.inject(OthersSeenService).lately({ username: 'u' });
--        const later = (ms: number) => jest.setSystemTime(Date.now() + ms);
--
--        it('notes somebody, nobody on a free one', async () => {
--            await ask(FREE);
--            expect(seen()).toBe(false);
--            await ask(FULL);
--            expect(seen()).toBe(true);
--        });
--
--        // His internet went: the provider counts his own dead connection for
--        // five minutes, then nobody.
--        it('takes it back when the account counts nobody within six minutes, never after', async () => {
+-        // His internet went twice: his second dead connection is counted five
+-        // minutes more, long after the first is forgotten.
+-        it('waits for the last of two cuts', async () => {
 -            jest.useFakeTimers();
--            const before = { u: Date.now() - 60_000 };
--            localStorage.setItem(OTHERS_SEEN_KEY, JSON.stringify(before));
--            const kept = () =>
--                JSON.parse(localStorage.getItem(OTHERS_SEEN_KEY) ?? '{}');
+-            const cut = () => ({ url: FILM, at: Date.now() });
+-            losses = [cut()];
 -            await ask(FULL);
--            later(4 * 60_000);
+-            await jest.advanceTimersByTimeAsync(4 * 60_000);
+-            // A download's cut, told after the fact with its own time.
+-            losses = [...losses, cut(), { url: FILM, at: Date.now() - 90_000 }];
 -            await ask(FULL);
--            expect(kept()).toEqual({ u: Date.now() });
--            later(70_000);
--            await ask({ max_connections: '1' });
--            expect(kept()).not.toEqual(before);
--            await ask(FREE);
--            // Whoever was there before the cut stays known, and no later.
--            expect(kept()).toEqual(before);
--            expect(seen()).toBe(true);
--
--            // Counted longer than a dead connection is: somebody.
--            await ask(FULL);
--            const at = Date.now();
--            later(6 * 60_000);
--            await ask(FREE);
--            expect(kept()).toEqual({ u: at });
--        });
--
--        it.each([
--            ['nobody', FREE, false],
--            ['somebody', FULL, true],
--        ])(
--            'asks once more when he left the film: %s there',
--            async (_, answer, there) => {
--                jest.useFakeTimers();
--                await ask(FULL);
--                await jest.advanceTimersByTimeAsync(60_000);
--                await ask(FULL);
--                getAccountInfo.mockClear().mockResolvedValue({
--                    user_info: answer,
--                });
--                await jest.advanceTimersByTimeAsync(
--                    DOUBT_ASKED_AGAIN_MS - 60_001
--                );
--                expect(getAccountInfo).not.toHaveBeenCalled();
--                await jest.advanceTimersByTimeAsync(1);
--                expect(seen()).toBe(there);
--                await jest.advanceTimersByTimeAsync(60 * 60_000);
--                expect(getAccountInfo).toHaveBeenCalledTimes(1);
--                expect(seen()).toBe(there);
--            }
--        );
--
--        it('asks no more once the doubt is gone', async () => {
--            jest.useFakeTimers();
--            await ask(FULL);
--            await ask(FREE);
 -            getAccountInfo.mockClear();
--            await jest.advanceTimersByTimeAsync(60 * 60_000);
+-            await jest.advanceTimersByTimeAsync(DOUBT_ASKED_AGAIN_MS - 1);
 -            expect(getAccountInfo).not.toHaveBeenCalled();
--        });
--
--        it('sees nobody else in his own phone, which cut the film', async () => {
--            phoneReads = [FILM];
--            await expect(ask(FULL)).resolves.toBe('full');
--            expect(seen()).toBe(false);
--            // It let go since: the provider counts it a while.
--            phoneReads = [];
--            elsewhere = [FILM];
--            await ask(FULL);
--            expect(seen()).toBe(false);
--            // Another account's film explains nothing.
--            elsewhere = ['http://y.example/movie/a/b/1.mkv'];
--            await ask(FULL);
--            expect(seen()).toBe(true);
--        });
--
--        it('on the phone, asks his PC without holding « Compte plein » back', async () => {
--            let answer: () => void = () => undefined;
--            refreshElsewhereStops.mockReturnValue(
--                new Promise<void>((resolve) => (answer = resolve))
--            );
--            await expect(ask(FULL)).resolves.toBe('full');
--            expect(seen()).toBe(true);
--            pcReads = [FILM];
--            answer();
--            await Promise.resolve();
+-            getAccountInfo.mockResolvedValue({ user_info: FREE });
+-            await jest.advanceTimersByTimeAsync(1);
+-            expect(getAccountInfo).toHaveBeenCalledTimes(1);
 -            expect(seen()).toBe(false);
 -        });
--    });
 -
+         it('asks no more once the doubt is gone', async () => {
+             jest.useFakeTimers();
+             await ask(FULL);
+@@ -264,7 +187,7 @@ describe('PlaceAfterCutService', () => {
+             await ask(FULL);
+             expect(seen()).toBe(false);
+             // Another account's film explains nothing.
+-            elsewhere = [ANOTHER_ACCOUNT];
++            elsewhere = ['http://y.example/movie/a/b/1.mkv'];
+             await ask(FULL);
+             expect(seen()).toBe(true);
+         });
+@@ -286,7 +209,7 @@ describe('PlaceAfterCutService', () => {
      it('counts a download of this account as ours, not another one', async () => {
          const full = { active_cons: '1', max_connections: '1' };
          downloads.set([
-@@ -225,6 +100,7 @@ describe('PlaceAfterCutService', () => {
-         await expect(ask(full, channel, true)).resolves.toBe('free');
-         expect(refreshElsewhereStops).not.toHaveBeenCalled();
-         await expect(ask(full, channel)).resolves.toBe('full');
-+        expect(refreshElsewhereStops).not.toHaveBeenCalled();
- 
-         // Somebody else as well: one more than ours.
-         const two = { active_cons: '2', max_connections: '1' };
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.ts b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.ts
-index 38cb1e00..d59a75db 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.ts
-@@ -19,9 +19,7 @@ import {
-     PlayingAnywhereService,
-     PlayingStreamsService,
- } from '@iptvnator/ui/playback';
--import { AccountOthersService } from './account-others.service';
- import { readAccountUserInfo } from './account-user-info';
--import { OthersSeenService } from './others-seen.service';
- 
- /**
-  * 3R-FILM-COUPE-REPART-SEUL-F1 (C647 B, Hugo, 22 Dec 2026 at 21:35): whether
-@@ -39,10 +37,6 @@ import { OthersSeenService } from './others-seen.service';
-  * weighed as a start of his is (`AccountFullCheckService`): this app's stops
-  * of the last minutes are taken out, those of his PC too before « full » is
-  * said — else each look at a phone put down would read « Compte plein ».
-- *
-- * Told « Compte plein », he is asked before his next starts too (C655 = 3): on
-- * a doubt, nobody is cut. Not when his own phone or PC cut the film
-- * ({@link noteWho}).
-  */
- @Injectable({ providedIn: 'root' })
- export class PlaceAfterCutService {
-@@ -50,15 +44,12 @@ export class PlaceAfterCutService {
-     private readonly downloads = inject(DownloadsService);
-     private readonly streams = inject(PlayingStreamsService);
-     private readonly anywhere = inject(PlayingAnywhereService);
--    private readonly others = inject(AccountOthersService);
--    private readonly othersSeen = inject(OthersSeenService);
- 
-     async ask(stream: CutStream): Promise<PlaceAfterCut> {
-         const account = xtreamAccountOfStream(stream);
-         if (!account) return 'unknown';
-         const userInfo = await readAccountUserInfo(this.api, account);
-         if (!userInfo) return 'unreachable';
--        this.others.read(account, userInfo);
-         const pulling = this.downloads
-             .downloads()
-             .filter(
-@@ -66,12 +57,11 @@ export class PlaceAfterCutService {
-                     item.status === 'downloading' &&
-                     isXtreamAccountStreamUrl(item.url, account)
-             ).length;
--        const weigh = (elsewhere = 0) =>
-+        const weigh = () =>
-             xtreamConnectionState(userInfo, {
-                 ...NOTHING_HELD,
-                 downloads: pulling,
--                recentlyReleased:
--                    elsewhere + (stream.letGo ? this.ownStops(account) : 0),
-+                recentlyReleased: stream.letGo ? this.ownStops(account) : 0,
-             });
-         let state = weigh();
-         if (stream.letGo && state?.full) {
-@@ -80,47 +70,7 @@ export class PlaceAfterCutService {
-         }
-         // A plan that does not say its places, or how many are taken.
-         if (!state?.max || userInfo.active_cons === undefined) return 'unknown';
--        if (!state.full) return 'free';
--        // Not waited for: « Compte plein » shows as fast as before.
--        const cut = !stream.letGo;
--        void this.noteWho(
--            account,
--            cut,
--            () => !!weigh(this.elsewhere(account, cut))?.others
--        );
--        return 'full';
--    }
--
--    /**
--     * Somebody else has the place, unless his phone or his PC explains it. On
--     * the phone, a film cut has not asked its PC yet: what was noted meanwhile
--     * is taken back.
--     */
--    private async noteWho(
--        account: StreamAccount,
--        cut: boolean,
--        somebody: () => boolean
--    ): Promise<void> {
--        if (somebody()) this.others.note(account, cut);
--        if (cut) await this.anywhere.refreshElsewhereStops();
--        if (!somebody()) this.othersSeen.nobody(account);
--    }
--
--    /**
--     * What his phone and his PC read there now, and with `stops` what they
--     * stopped a moment ago ({@link ownStops} has it for a channel let go).
--     */
--    private elsewhere(account: StreamAccount, stops: boolean): number {
--        return [
--            ...this.anywhere.elsewhereHeldNow(),
--            ...this.anywhere.pcReadingNow(),
--            ...(stops
--                ? this.anywhere.elsewhereStoppedWithin(
--                      RELEASED_STREAM_GRACE_MS,
--                      Date.now()
--                  )
--                : []),
--        ].filter((url) => isXtreamAccountStreamUrl(url, account)).length;
-+        return state.full ? 'full' : 'free';
-     }
- 
-     /** What this app, and his others, stopped there a moment ago. */
-diff --git a/libs/ui/playback/src/index.ts b/libs/ui/playback/src/index.ts
-index a271266d..048c6a1b 100644
---- a/libs/ui/playback/src/index.ts
-+++ b/libs/ui/playback/src/index.ts
-@@ -18,6 +18,5 @@ export * from './lib/video-player/sidebar/sidebar.component';
- export * from './lib/vod-details/vod-details.component';
- export * from './lib/web-player-view/electron-stream-headers.service';
- export * from './lib/web-player-view/web-player-view.component';
--export * from './lib/web-player-view/downloads-just-ended.service';
- export * from './lib/web-player-view/playing-anywhere.service';
- export * from './lib/web-player-view/playing-streams.service';
-diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
-index 6f8caf5f..7dcde111 100644
---- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
-@@ -10,7 +10,6 @@ import {
-     AURORA_PLAYING_MAX_STOPPED,
-     AURORA_PLAYING_STOPPED_MS,
- } from '@iptvnator/shared/interfaces';
--import { DownloadsJustEndedService } from './downloads-just-ended.service';
- import {
-     notePlayingStream,
-     PC_STOPS_SEND_MS,
-@@ -782,7 +781,7 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
-     let opened: { url: string; at: number }[];
-     let streamsOpened: WritableSignal<number>;
-     let downloads: WritableSignal<
--        { id: number; url: string; status: string; progress?: number }[]
-+        { url: string; status: string; progress?: number }[]
-     >;
-     const start = () => {
-         TestBed.configureTestingModule({
-@@ -1003,13 +1002,13 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
- 
-         const pulled = 'http://x/movie/u/p/5.mkv';
-         const others = [
--            { id: 6, url: 'http://x/movie/u/p/6.mkv', status: 'queued' },
--            { id: 7, url: 'http://x/movie/u/p/7.mkv', status: 'paused' },
--            { id: 8, url: 'http://x/movie/u/p/8.mkv', status: 'completed' },
--            { id: 9, url: 'http://x/movie/u/p/9.mkv', status: 'failed' },
-+            { url: 'http://x/movie/u/p/6.mkv', status: 'queued' },
-+            { url: 'http://x/movie/u/p/7.mkv', status: 'paused' },
-+            { url: 'http://x/movie/u/p/8.mkv', status: 'completed' },
-+            { url: 'http://x/movie/u/p/9.mkv', status: 'failed' },
-         ];
-         downloads.set([
--            { id: 5, url: pulled, status: 'downloading', progress: 1 },
-+            { url: pulled, status: 'downloading', progress: 1 },
-             ...others,
+-            { status: 'downloading', url: ANOTHER_ACCOUNT },
++            { status: 'downloading', url: 'http://y.example/movie/a/b/1.mkv' },
+             { status: 'paused', url: FILM },
          ]);
-         TestBed.tick();
-@@ -1020,7 +1019,7 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
- 
-         // Its progress: a new list, the same addresses — nothing sent.
-         downloads.set([
--            { id: 5, url: pulled, status: 'downloading', progress: 2 },
-+            { url: pulled, status: 'downloading', progress: 2 },
-             ...others,
-         ]);
-         TestBed.tick();
-@@ -1038,7 +1037,7 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
-         // The players stopped, the download done: the stops alone.
-         stopPulled();
-         stopFilm();
--        downloads.set([{ id: 5, url: pulled, status: 'completed' }, ...others]);
-+        downloads.set([{ url: pulled, status: 'completed' }, ...others]);
-         TestBed.tick();
-         jest.advanceTimersByTime(PC_STOPS_SEND_MS);
-         const at = T + 8 * PC_STOPS_SEND_MS;
-@@ -1049,14 +1048,6 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
-             ],
-         ]);
-         expect(send).toHaveBeenCalledTimes(4);
--        // Its end known since, though nothing had asked for it yet
--        // (DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT).
--        expect(
--            TestBed.inject(DownloadsJustEndedService).within(
--                AURORA_PLAYING_STOPPED_MS,
--                Date.now()
--            )
--        ).toEqual([{ url: pulled, at }]);
-     });
- 
-     it('sends nothing, and waits on no probe, on the phone or without the bridge', () => {
-diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
-index 4076f2e1..589be6c6 100644
---- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
-@@ -21,7 +21,6 @@ import {
-     type AuroraElsewhereStop,
- } from '@iptvnator/shared/interfaces';
- import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
--import { DownloadsJustEndedService } from './downloads-just-ended.service';
- import { PlaceLosses } from './place-losses';
- import { refusedAtFirstRequest } from './refused-at-first-request';
- import {
-@@ -180,8 +179,6 @@ export class PlayingStreamsService {
-                 : window.electron?.hostedServerPcStops;
-         if (typeof tellServer === 'function') {
-             const downloads = inject(DownloadsService);
--            // From the start: one may end before « Compte plein » is asked.
--            inject(DownloadsJustEndedService);
-             const pulling = computed(() =>
-                 downloads
-                     .downloads()
+         await expect(ask(full)).resolves.toBe('full');
