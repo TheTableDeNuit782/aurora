@@ -211,7 +211,14 @@ describe('SearchResultsComponent — C200 account groups', () => {
             new UnifiedCollectionDataService(),
             createCollectionSources(signal(mode))(),
         ]);
-        await page.load({ mode, scope: 'all', sources });
+        // Every account's rows; the route names the open one all the same.
+        await page.load({
+            mode,
+            scope: 'all',
+            playlistId: 'p1',
+            portalType: 'xtream',
+            sources,
+        });
         await page.heartsRead();
     }
 

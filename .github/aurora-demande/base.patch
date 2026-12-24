@@ -1,802 +1,432 @@
 diff --git a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
-index 9530b0ad..3671a2d4 100644
+index 8d0758dd..9530b0ad 100644
 --- a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
 +++ b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
-@@ -19,15 +19,9 @@ import {
-     xtreamMockServer,
- } from './electron-test-fixtures';
- import { guideImports, watchGuideImports } from './guide-imports.helpers';
--import {
--    holdIpcChannel,
--    launchElectronWithChannelHolds,
--} from './ipc-channel-hold';
- import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
- 
+@@ -28,8 +28,6 @@ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
  const term = 'Orbite';
--/** The programmes of the M3U favourites, asked of the guide's base. */
--const PROGRAMMES = 'EPG_GET_PROGRAMS_FOR_CHANNELS';
+ /** The programmes of the M3U favourites, asked of the guide's base. */
+ const PROGRAMMES = 'EPG_GET_PROGRAMS_FOR_CHANNELS';
+-/** « À la télé »: a word typed, looked for in the guide's base. */
+-const ON_TV = 'DB_SEARCH_PROGRAMMES';
  /** The bar's loupe: the only search field left (R3, C215 a). */
  const barSearchFieldSelector =
      'app-workspace-shell-header .search-field input[type="search"]';
-@@ -340,7 +334,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+@@ -342,10 +340,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
              resourcePath: '/ce-soir.m3u',
          }
      );
--    const app = await launchElectronWithChannelHolds(dataDir, [PROGRAMMES]);
-+    const app = await launchElectronApp(dataDir);
+-    const app = await launchElectronWithChannelHolds(dataDir, [
+-        PROGRAMMES,
+-        ON_TV,
+-    ]);
++    const app = await launchElectronWithChannelHolds(dataDir, [PROGRAMMES]);
      const page = app.mainWindow;
      try {
          await page.route('https://example.com/**', (route) => route.abort());
-@@ -502,25 +496,8 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+@@ -505,34 +500,21 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+         await programmes.click();
+         await expect(page.getByTestId('xtream-epg-guide')).toBeEnabled();
          await expect(guidePage).toHaveCount(0);
+-        // There before the guide is read again, never « Aucun résultat »
+-        // meanwhile (5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3).
+-        const onTvRead = await holdIpcChannel(app, ON_TV);
          await page.goBack();
-         await expect(programmes).toHaveText(['Déjà commencé']);
--
--        // The page opened again seven minutes later: the evening is there
--        // before the guide answers (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
--        await page.clock.setFixedTime(tomorrowAt(19, 12));
--        const programmesRead = await holdIpcChannel(app, PROGRAMMES);
-         await fillWorkspaceSearch(page, '');
--        await expect(before).toBeVisible();
--        await programmesRead.waitUntilHeld();
--        await page.locator(barSearchFieldSelector).blur();
+-        await onTvRead.waitUntilHeld();
 -        await page.screenshot({
--            path: test.info().outputPath('recherche-ce-soir-revenue.png'),
+-            path: test.info().outputPath('recherche-tele-revenue.png'),
 -        });
--        expect(await rows.count()).toBe(3);
--        await programmesRead.release();
--        await expect(rows.locator('.soir__quand .meta')).toHaveText([
--            'in 1 h 53',
--            'in 3 h 28',
--            'in 4 h 03',
--        ]);
-+        await expect(rows).toHaveCount(3);
+-        await expect(programmes).toHaveText(['Déjà commencé']);
+-        await onTvRead.release();
+         await expect(programmes).toHaveText(['Déjà commencé']);
  
-         // A line opens its channel, as the home page's favourite card does.
-         await rows.nth(0).click();
-diff --git a/apps/electron-backend-e2e/src/search-groups.e2e.ts b/apps/electron-backend-e2e/src/search-groups.e2e.ts
-index 4a73e0fb..7000bd04 100644
---- a/apps/electron-backend-e2e/src/search-groups.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search-groups.e2e.ts
-@@ -6,17 +6,12 @@ import {
-     closeElectronApp,
-     createMutableTextServer,
-     expect,
--    fillWorkspaceSearch,
--    openGlobalFavorites,
-+    launchElectronApp,
-     resetMockServers,
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
- import { startDownload } from './downloads.e2e-support';
--import {
--    holdIpcChannel,
--    launchElectronWithChannelHolds,
--} from './ipc-channel-hold';
- import { openDownloads } from './workspace-bar.helpers';
- 
- // ---------------------------------------------------------------------------
-@@ -28,9 +23,6 @@ import { openDownloads } from './workspace-bar.helpers';
- // Historique or Comptes (`?depuis=`), that page's matches first.
- // ---------------------------------------------------------------------------
- 
--/** Every account's favorites, asked of the base. */
--const ALL_FAVORITES = 'DB_GET_ALL_GLOBAL_FAVORITES';
--
- /** Opens an address of the app with its query, as the router would. */
- async function openInApp(page: Page, address: string): Promise<void> {
-     await page.evaluate((target) => {
-@@ -89,9 +81,7 @@ test.describe('C200 — the account search, with the page it came from', () => {
-             contentType: 'video/mp4',
-             resourcePath: '/media/loupe-item.mp4',
+         // The page opened again seven minutes later: the evening is there
+         // before the guide answers (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
+-        // Another page in between: the evening is asked as the search opens,
+-        // a word typed or not.
+-        await page.getByTestId('bar-tab-movies').click();
+-        await expect(page).toHaveURL(/\/vod/);
+         await page.clock.setFixedTime(tomorrowAt(19, 12));
+         const programmesRead = await holdIpcChannel(app, PROGRAMMES);
+-        await fillWorkspaceSearch(page, '', { submit: true });
++        await fillWorkspaceSearch(page, '');
+         await expect(before).toBeVisible();
+         await programmesRead.waitUntilHeld();
+         await page.locator(barSearchFieldSelector).blur();
+         await page.screenshot({
+             path: test.info().outputPath('recherche-ce-soir-revenue.png'),
          });
--        const app = await launchElectronWithChannelHolds(dataDir, [
--            ALL_FAVORITES,
--        ]);
-+        const app = await launchElectronApp(dataDir);
-         const page = app.mainWindow;
-         try {
-             await page.setViewportSize({ width: 1600, height: 900 });
-@@ -203,28 +193,11 @@ test.describe('C200 — the account search, with the page it came from', () => {
-                     .outputPath('loupe-depuis-telechargements.png'),
-             });
- 
--            // From Favoris, its loupe: every account's favorites first. The
--            // page has just shown them: they are there before the base
--            // answers (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
--            await openGlobalFavorites(page);
--            await expect(
--                page
--                    .locator('app-content-card:visible')
--                    .filter({ hasText: filmTitle })
--                    .first()
--            ).toBeVisible({ timeout: 20_000 });
--            const favorites = await holdIpcChannel(app, ALL_FAVORITES);
--            await fillWorkspaceSearch(page, filmTitle, { submit: true });
--            await page.waitForURL(/\/search\?.*depuis=global-favorites/);
--            await expect
--                .poll(() => screenOrder(page), { timeout: 30_000 })
--                .toContain('catalog');
--            await favorites.waitUntilHeld();
--            await page.screenshot({
--                path: test.info().outputPath('loupe-avant-la-base.png'),
--            });
--            expect((await screenOrder(page))[0]).toBe('search-group-favorites');
--            await favorites.release();
-+            // From Favoris: every account's favorites first.
-+            await openInApp(
-+                page,
-+                `${search}?q=${term}&depuis=global-favorites`
-+            );
-             await expect
-                 .poll(() => screenOrder(page), { timeout: 30_000 })
-                 .toEqual([
-diff --git a/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts b/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
-index 678f7645..c4ae8fec 100644
---- a/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
-+++ b/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
-@@ -187,7 +187,6 @@ describe('SearchBeforeTypingComponent on a phone held upright', () => {
-                 {
-                     provide: TonightOnFavoritesService,
-                     useValue: {
--                        known: () => [],
-                         load: jest.fn().mockResolvedValue([]),
-                         offsetMinutes: () => 0,
-                     },
-diff --git a/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts b/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
-index b7f120ee..191d7910 100644
---- a/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
-+++ b/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
-@@ -108,7 +108,6 @@ describe('SearchBeforeTypingComponent', () => {
-     /** The bar's loupe, lent by the shell. */
-     const barSearch = { query: signal(''), input: jest.fn() };
-     const tonightGuides = {
--        known: jest.fn<TonightChannel[], [unknown]>(),
-         load: jest.fn<Promise<TonightChannel[]>, [unknown]>(),
-         offsetMinutes: () => 0,
-     };
-@@ -172,7 +171,6 @@ describe('SearchBeforeTypingComponent', () => {
-         dataSource.searchContent.mockResolvedValue([]);
-         positions.clear();
-         favouriteChannels.set([]);
--        tonightGuides.known.mockReturnValue([]);
-         tonightGuides.load.mockResolvedValue([]);
-         countriesApart.mockReturnValue(null);
-         categoryNames.mockReturnValue(null);
-@@ -364,23 +362,6 @@ describe('SearchBeforeTypingComponent', () => {
-             expect(texts(host, '.logo-chaine')[1]).toBe('ON7');
-         });
- 
--        it('shows what was last read from the first picture, the guides asked again behind (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3)', async () => {
--            tonightGuides.known.mockReturnValue(guides.slice(1));
--            const host = render();
--            const titles = () => texts(host, '.colonne--soir .ligne__titre');
--
--            expect(tonightGuides.known).toHaveBeenCalledWith([rivage, onde]);
--            expect(titles()).toEqual(['Les Cartographes']);
--
--            await settle();
--            fixture.detectChanges();
--            expect(titles()).toEqual([
--                'Trois Lunes',
--                'Les Cartographes',
--                'Le Bal des Lucioles',
--            ]);
--        });
--
-         it('stands alone when nothing was begun', async () => {
-             const host = render();
-             await settle();
-diff --git a/apps/web/src/app/search-before-typing/search-before-typing.component.ts b/apps/web/src/app/search-before-typing/search-before-typing.component.ts
-index fad73574..8d9bc6c5 100644
---- a/apps/web/src/app/search-before-typing/search-before-typing.component.ts
-+++ b/apps/web/src/app/search-before-typing/search-before-typing.component.ts
-@@ -325,20 +325,13 @@ export class SearchBeforeTypingComponent {
-         });
- 
-         // The favourite channels, as the Accueil's « En direct » reads them;
--        // each change reads their guides again (kept five minutes). What was
--        // last read of the evening is there meanwhile, from the first picture
--        // (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
-+        // each change reads their guides again (kept five minutes).
-         void this.data.reloadGlobalFavorites();
-         let reading = 0;
-         effect(() => {
-             const favourites = this.data.globalFavoriteLiveItems();
-             const ticket = ++reading;
-             untracked(() => {
--                if (this.tonightChannels().length === 0) {
--                    this.tonightChannels.set(
--                        this.tonightGuides.known(favourites)
--                    );
--                }
-                 void this.tonightGuides.load(favourites).then((channels) => {
-                     if (ticket === reading) {
-                         this.tonightChannels.set(channels);
-diff --git a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
-index 3d0373c2..79e30c88 100644
---- a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
-+++ b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
-@@ -190,44 +190,6 @@ describe('TonightOnFavoritesService', () => {
-         expect(loadEpgItems).toHaveBeenCalledTimes(3);
-     });
- 
--    // 5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3 (24 Dec 2026): opened again five
--    // minutes later, the page was empty until every guide was read again.
--    it('knows at once what it last read of the evening, that evening only', async () => {
--        const [onde, rivage] = [xtream('Onde', 1), m3u('Rivage', 'rivage')];
--        loadEpgItems.mockResolvedValue([epgItem('Le Bal', at(23, 15))]);
--        getProgramsForChannels.mockResolvedValue({
--            rivage: [epgItem('Trois Lunes', at(21, 5))],
--        });
--        expect(service.known([onde, rivage], at(19, 5))).toEqual([]);
--        const read = await service.load([onde, rivage], at(19, 5));
--
--        // Another favourite, not read yet, is not there.
--        const favourites = [xtream('Autre', 2), onde, rivage];
--        expect(service.known(favourites, at(19, 15))).toEqual(read);
--        expect(read.map(({ programmes }) => programmes[0].title)).toEqual([
--            'Le Bal',
--            'Trois Lunes',
--        ]);
--
--        // A guide that fails now keeps what it said; one that answers wins.
--        loadEpgItems.mockRejectedValue(new Error('portal down'));
--        getProgramsForChannels.mockRejectedValue(new Error('no database'));
--        expect(await service.load([onde, rivage], at(19, 15))).toEqual(read);
--        loadEpgItems.mockResolvedValue([]);
--        getProgramsForChannels.mockResolvedValue({});
--        const emptied = await service.load([onde, rivage], at(19, 25));
--        expect(emptied.map(({ programmes }) => programmes)).toEqual([[], []]);
--        expect(service.known([onde, rivage], at(19, 26))).toEqual(emptied);
--
--        // Another offset, another evening: nothing is known.
--        offset = 60;
--        expect(service.known([onde], at(19, 26))).toEqual([]);
--        offset = 0;
--        await service.load([onde], at(19, 40));
--        expect(service.known([onde], at(19, 40))).toHaveLength(1);
--        expect(service.known([onde], at(19, 5, 21))).toEqual([]);
--    });
--
-     it('asks nothing without a favourite channel', async () => {
-         expect(await service.load([], at(19, 5))).toEqual([]);
-         expect(loadEpgItems).not.toHaveBeenCalled();
-diff --git a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
-index c4f68acb..e701ccbc 100644
---- a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
-+++ b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
-@@ -50,40 +50,21 @@ export class TonightOnFavoritesService {
-         readonly at: number;
-         readonly channels: Promise<TonightChannel[]>;
-     } | null = null;
--    /** The last guide read of each channel, for one evening and one offset. */
--    private lastRead: {
--        readonly evening: string;
--        readonly programmes: Map<string, TonightProgramme[]>;
--    } = { evening: '', programmes: new Map() };
- 
-     /** The Réglages offset the guide is shown with (minutes). */
-     offsetMinutes(): number {
-         return this.settings.resolvedEpgOffsetMinutes();
-     }
- 
--    /**
--     * What was last read of this evening on these channels, at once: the page
--     * opened again shows it while `load` asks their guides again
--     * (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
--     */
--    known(
--        favourites: readonly PortalActivityItem[],
--        nowMs = Date.now()
--    ): TonightChannel[] {
--        const programmes = this.readOf(
--            tonightWindow(nowMs),
--            this.offsetMinutes()
--        );
--        return tonightChannels(favourites)
--            .filter((item) => programmes.has(tonightChannelId(item)))
--            .map((item) => tonightChannel(item, programmes));
--    }
--
-     load(
-         favourites: readonly PortalActivityItem[],
-         nowMs = Date.now()
-     ): Promise<TonightChannel[]> {
--        const channels = tonightChannels(favourites);
-+        const channels = favourites
-+            .filter(
-+                (item) => item.type === 'live' && !isCatalogUnavailable(item)
-+            )
-+            .slice(0, TONIGHT_CHANNEL_LIMIT);
-         if (channels.length === 0) {
-             return Promise.resolve([]);
-         }
-@@ -102,49 +83,32 @@ export class TonightOnFavoritesService {
-         return read;
-     }
- 
--    /** The programmes read so far, forgotten with the evening they are of. */
--    private readOf(
--        window: TonightWindow,
--        offset: number
--    ): Map<string, TonightProgramme[]> {
--        const evening = `${window.toMs}#${offset}`;
--        if (this.lastRead.evening !== evening) {
--            this.lastRead = { evening, programmes: new Map() };
--        }
--        return this.lastRead.programmes;
--    }
--
-     private async read(
-         channels: readonly PortalActivityItem[],
-         window: TonightWindow,
-         offset: number
-     ): Promise<TonightChannel[]> {
--        const programmes = this.readOf(window, offset);
-         const [m3u, portals] = await Promise.all([
-             this.readM3u(channels, window, offset),
-             this.readPortals(channels),
-         ]);
--        channels.forEach((item, index) => {
--            const answer = buildDashboardPortalLiveEpgEntry(item)
--                ? portals[index]
--                : m3u && (m3u.get(item.epg_lookup_key?.trim() ?? '') ?? []);
--            // A guide that fails keeps what it last said of this evening.
--            if (answer) {
--                programmes.set(tonightChannelId(item), answer);
--            }
--        });
--        return channels.map((item) => tonightChannel(item, programmes));
-+        return channels.map((item, index) => ({
-+            id: tonightChannelId(item),
-+            name: item.title,
-+            logo: item.poster_url?.trim() || null,
-+            programmes:
-+                portals[index] ??
-+                m3u.get(item.epg_lookup_key?.trim() ?? '') ??
-+                [],
-+        }));
-     }
- 
--    /**
--     * Every M3U favourite's XMLTV at once, over tonight at the provider clock;
--     * `null` when the guide does not answer.
--     */
-+    /** Every M3U favourite's XMLTV at once, over tonight at the provider clock. */
-     private async readM3u(
-         channels: readonly PortalActivityItem[],
-         window: TonightWindow,
-         offset: number
--    ): Promise<Map<string, TonightProgramme[]> | null> {
-+    ): Promise<Map<string, TonightProgramme[]>> {
-         const keys = [
-             ...new Set(
-                 channels
-@@ -164,10 +128,7 @@ export class TonightOnFavoritesService {
-                 toMs: epgProviderClockMs(window.toMs, offset),
-             })
-             .catch(() => null);
--        if (!answer) {
--            return null;
--        }
--        for (const [key, programmes] of Object.entries(answer)) {
-+        for (const [key, programmes] of Object.entries(answer ?? {})) {
-             found.set(key, toProgrammes(programmes));
-         }
-         return found;
-@@ -175,7 +136,7 @@ export class TonightOnFavoritesService {
- 
-     /**
-      * One guide per Xtream or Stalker favourite, a few at a time; `null` at
--     * the index of a channel that is not a portal's, or whose portal fails.
-+     * the index of a channel that is not a portal's.
-      */
-     private async readPortals(
-         channels: readonly PortalActivityItem[]
-@@ -192,8 +153,8 @@ export class TonightOnFavoritesService {
-                 }
-                 const rows = await this.resolver
-                     .loadEpgItems(entry.item)
--                    .catch(() => null);
--                found[index] = rows && toProgrammes(rows);
-+                    .catch(() => []);
-+                found[index] = toProgrammes(rows);
-             }
-         };
-         await Promise.all(
-@@ -203,28 +164,6 @@ export class TonightOnFavoritesService {
+-        await expect(rows).toHaveCount(3);
++        expect(await rows.count()).toBe(3);
+         await programmesRead.release();
+         await expect(rows.locator('.soir__quand .meta')).toHaveText([
+             'in 1 h 53',
+diff --git a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+index 2a387026..3e640eb9 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+@@ -65,13 +65,6 @@ export class CollectionLastVisitService {
      }
  }
  
--/** The first favourite channels: those whose guides are read. */
--function tonightChannels(
--    favourites: readonly PortalActivityItem[]
--): PortalActivityItem[] {
--    return favourites
--        .filter((item) => item.type === 'live' && !isCatalogUnavailable(item))
--        .slice(0, TONIGHT_CHANNEL_LIMIT);
--}
--
--function tonightChannel(
--    item: PortalActivityItem,
--    programmes: ReadonlyMap<string, TonightProgramme[]>
--): TonightChannel {
--    const id = tonightChannelId(item);
--    return {
--        id,
--        name: item.title,
--        logo: item.poster_url?.trim() || null,
--        programmes: programmes.get(id) ?? [],
--    };
--}
--
- function toProgrammes(
-     rows: readonly (
-         EpgProgram | { title: string; start: string; start_timestamp?: string }
-diff --git a/libs/portal/shared/data-access/src/lib/collection/index.ts b/libs/portal/shared/data-access/src/lib/collection/index.ts
-index 7f6dba54..4059cced 100644
---- a/libs/portal/shared/data-access/src/lib/collection/index.ts
-+++ b/libs/portal/shared/data-access/src/lib/collection/index.ts
-@@ -1,6 +1,5 @@
- export * from './collection-last-visit.service';
- export * from './collection-reload-indicator';
--export * from './collection-sources';
- export * from './unified-collection-data.service';
- export * from './unified-favorites-data.service';
- export * from './unified-recent-data.service';
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
-index d889bbc9..50b1c322 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
-@@ -17,6 +17,35 @@ import {
- } from '@iptvnator/portal/shared/data-access';
- import { CollectionScope } from '@iptvnator/portal/shared/util';
+-/**
+- * Every account's list is the same one whichever account is open: the page
+- * names that account all the same, and the search reads the list without it
+- * (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
+- */
+ function visitId(key: CollectionVisitKey): string {
+-    return key.scope === 'all'
+-        ? `${key.mode}|all`
+-        : [key.mode, key.scope, key.playlistId, key.portalType].join('|');
++    return [key.mode, key.scope, key.playlistId, key.portalType].join('|');
+ }
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
+index e8fa81d3..06a3a179 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
+@@ -3,7 +3,6 @@ import {
+     computed,
+     effect,
+     inject,
+-    Injectable,
+     Injector,
+     type Signal,
+     signal,
+@@ -54,20 +53,12 @@ export interface SearchOnTv {
+     readonly rows: readonly SearchListRow[];
+ }
  
-+/**
-+ * What the sources hold, for the rows kept from the last visit: M3U and
-+ * Stalker sources carry their own favorites and history, a refresh renumbers
-+ * a catalog, a renamed source renames its rows. `null` until they are read.
-+ * Must run in an injection context.
-+ */
-+export function createCollectionSources(
-+    mode: Signal<CollectionMode>
-+): Signal<string | null> {
-+    const store = inject(Store);
-+    const playlists = store.selectSignal(selectAllPlaylistsMeta);
-+    const playlistsLoaded = store.selectSignal(selectPlaylistsLoadingFlag);
-+    return computed(() =>
-+        playlistsLoaded()
-+            ? JSON.stringify(
-+                  playlists().map((playlist) => [
-+                      playlist._id,
-+                      playlist.title,
-+                      playlist.importDate,
-+                      playlist.updateDate,
-+                      playlist.xtreamContentTypes,
-+                      playlist.favorites,
-+                      mode() === 'recent' ? playlist.recentlyViewed : null,
-+                  ])
-+              )
-+            : null
-+    );
-+}
-+
+-/** What the guide found, and what it was asked. */
++/** What the guide found, for the account it was asked for. */
+ interface Found {
+     readonly playlistId: string;
+-    readonly term: string;
+-    readonly excludeHidden: boolean;
+     readonly hits: readonly ProgrammeSearchHit[];
+ }
+ 
+-/** The last answer, for the page opened again on its term. */
+-@Injectable({ providedIn: 'root' })
+-class OnTvLastFound {
+-    found: Found | null = null;
+-}
+-
  /**
-  * Re-load the collection whenever what it should contain changes: its mode,
-  * the playlist or scope it is bound to, and — for favorites — the playlist
-diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-index 768c398a..905ac67b 100644
---- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-+++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
-@@ -44,7 +44,6 @@ import {
- import {
-     CollectionLoadRequest,
-     CollectionMode,
--    createCollectionSources,
-     UnifiedCollectionDataService,
- } from '@iptvnator/portal/shared/data-access';
- import { EmptyStateComponent } from '@iptvnator/playlist/shared/ui';
-@@ -68,7 +67,10 @@ import {
-     setupCollectionViewStateSync,
- } from './unified-collection-history';
- import { createCollectionModeLabels } from './unified-collection-labels';
--import { setupCollectionLoad } from './unified-collection-load';
-+import {
-+    createCollectionSources,
-+    setupCollectionLoad,
-+} from './unified-collection-load';
- import { setupHistoryClearPhoneAction } from './unified-collection-phone-bar';
- import { createCollectionRowActions } from './unified-collection-row-actions';
- import { createCollectionScopeState } from './unified-collection-scope';
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-index 9fa3e6dd..76264430 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-@@ -36,7 +36,11 @@ import {
-     ContentCardComponent,
- } from '@iptvnator/portal/shared/ui';
- import { SearchLayoutComponent } from '@iptvnator/portal/shared/ui';
--import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
-+import {
-+    UnifiedFavoritesDataService,
-+    UnifiedRecentDataService,
-+    WorkspaceBackNavigationService,
-+} from '@iptvnator/portal/shared/data-access';
- import {
-     buildXtreamNavigationTarget,
-     injectAccountSearchStart,
-@@ -65,7 +69,6 @@ import { type SearchCard, type SearchExtraCard } from './search-card';
- import { injectHeldAnswer, withoutUntickedTypes } from './search-held-answer';
- import { orderedForPhone, searchPhoneGroups } from './search-phone';
- import { injectSearchOnTv } from './search-on-tv';
--import { injectSearchOriginRows } from './search-origin-rows';
- import { injectSearchPeople } from './search-people';
- import { SearchWaitComponent } from './search-wait.component';
+  * The channel a programme opens on: the account's first, but not in HEVC when
+  * another shows it too — not every player decodes that one.
+@@ -108,28 +99,9 @@ export function injectSearchOnTv(
+         injector.get(SettingsStore).resolvedEpgOffsetMinutes();
+     const isSearched = () => page.live() && page.term().length >= MIN_LETTERS;
  
-@@ -235,8 +238,12 @@ export class SearchResultsComponent implements AfterViewInit {
-         'depuis',
-         parseSearchOrigin
-     );
--    /** The favorites (or history) rows, when opened from their page. */
--    private readonly collectionRows = injectSearchOriginRows(this.searchOrigin);
-+    /** The favorites (or history) rows, read when opened from their page. */
-+    private readonly collectionRows = signal<{
-+        readonly origin: SearchOrigin;
-+        readonly items: readonly UnifiedCollectionItem[];
-+    } | null>(null);
-+    private collectionRowsVersion = 0;
- 
-     /**
-      * C200 (Hugo, 29 Nov 2026 at 18:05: « ça recherche dans les 4 écrans.
-@@ -615,6 +622,13 @@ export class SearchResultsComponent implements AfterViewInit {
-                 this.executeSearch();
-             }
-         });
-+
-+        // C200: opened from Favoris (or Historique once Hugo says yes to
-+        // Q1), its rows are read once; the term filters them on screen.
-+        effect(() => {
-+            const origin = this.searchOrigin();
-+            untracked(() => void this.loadCollectionRows(origin));
-+        });
-     }
- 
-     /**
-@@ -647,6 +661,39 @@ export class SearchResultsComponent implements AfterViewInit {
-         );
-     }
- 
-+    private async loadCollectionRows(
-+        origin: SearchOrigin | null
-+    ): Promise<void> {
-+        const version = ++this.collectionRowsVersion;
-+        const reader =
-+            origin === 'global-favorites'
-+                ? () =>
-+                      this.injector
-+                          .get(UnifiedFavoritesDataService)
-+                          .getFavorites('all')
-+                : origin === 'global-recent'
-+                  ? () =>
-+                        this.injector
-+                            .get(UnifiedRecentDataService)
-+                            .getRecentItems('all')
-+                  : null;
-+        if (!origin || !reader) {
-+            this.collectionRows.set(null);
-+            return;
-+        }
-+        try {
-+            const items = await reader();
-+            if (version === this.collectionRowsVersion) {
-+                this.collectionRows.set({ origin, items });
-+            }
-+        } catch (error) {
-+            this.logger.error('Error reading the search origin rows', error);
-+            if (version === this.collectionRowsVersion) {
-+                this.collectionRows.set(null);
-+            }
-+        }
-+    }
-+
-     /** A finished file opens as on the Downloads page (its offline sheet). */
-     private downloadCard(
-         item: SettledDownload,
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-index 8101b343..0746f72f 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-@@ -4,8 +4,6 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
- import { Store } from '@ngrx/store';
- import { of } from 'rxjs';
- import {
--    createCollectionSources,
--    UnifiedCollectionDataService,
-     UnifiedFavoritesDataService,
-     UnifiedRecentDataService,
- } from '@iptvnator/portal/shared/data-access';
-@@ -13,10 +11,7 @@ import {
-     buildCollectionDetailNavigation,
-     buildCollectionPortalNavigation,
- } from '@iptvnator/portal/shared/ui';
--import {
--    noteCollectionWrite,
--    type UnifiedCollectionItem,
--} from '@iptvnator/portal/shared/util';
-+import type { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
- import {
-     SearchFilters,
-     XtreamContentItem,
-@@ -181,11 +176,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
-                 },
-                 {
-                     provide: UnifiedFavoritesDataService,
--                    useValue: {
--                        getFavorites,
--                        membershipUid: (row: UnifiedCollectionItem) => row.uid,
--                        isXtreamFavorite: async () => true,
--                    },
-+                    useValue: { getFavorites },
-                 },
-                 {
-                     provide: UnifiedRecentDataService,
-@@ -194,10 +185,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
-                 ...(extraProviders as never[]),
-             ],
-         });
--        return openSearch();
--    }
--
--    function openSearch(): SearchResultsComponent {
-         const component = TestBed.runInInjectionContext(
-             () => new SearchResultsComponent()
-         );
-@@ -205,16 +192,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
-         return component;
-     }
- 
--    /** Favoris (or Historique) shows its rows, then is left for the search. */
--    async function visitPage(mode: 'favorites' | 'recent'): Promise<void> {
--        const [page, sources] = TestBed.runInInjectionContext(() => [
--            new UnifiedCollectionDataService(),
--            createCollectionSources(signal(mode))(),
--        ]);
--        await page.load({ mode, scope: 'all', sources });
--        await page.heartsRead();
--    }
--
-     async function settle(): Promise<void> {
-         await new Promise((resolve) => setTimeout(resolve, 0));
-         TestBed.flushEffects();
-@@ -305,62 +282,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
-         ]);
-     });
- 
--    // 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3 (24 Dec 2026): read at
--    // each opening, the group came after the results and pushed them down.
--    describe.each([
--        ['global-favorites', 'favorites'],
--        ['global-recent', 'recent'],
--    ] as const)('from %s, just shown', (depuis, mode) => {
--        const reader = () =>
--            mode === 'favorites' ? getFavorites : getRecentItems;
--        const ids = (component: SearchResultsComponent) =>
--            shape(component)
--                .filter(({ kind }) => kind === mode)
--                .flatMap((group) => group.ids);
--        const film = `${depuis}:xtream::p1::7`;
--        const channel = `${depuis}:m3u::m1::x`;
--
--        beforeEach(async () => {
--            setUp({ q: 'dune', depuis }, FAVORITES);
--            await visitPage(mode);
--        });
--
--        it('has its group at once; the base, read behind, has the last word', async () => {
--            let answer: (rows: UnifiedCollectionItem[]) => void = () =>
--                undefined;
--            reader().mockReturnValueOnce(
--                new Promise((resolve) => (answer = resolve))
--            );
--            const component = openSearch();
--            const groups = component.extraGroups();
--            expect(ids(component)).toEqual([film, channel]);
--            answer(FAVORITES.map((row) => ({ ...row })));
--            await settle();
--            // The same rows: the cards on screen are not made again.
--            expect(component.extraGroups()).toBe(groups);
--
--            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
--            const next = openSearch();
--            expect(ids(next)).toEqual([film, channel]);
--            await settle();
--            expect(ids(next)).toEqual([film]);
--
--            // Nothing read: what the page showed stays.
--            reader().mockRejectedValueOnce(new Error('busy'));
--            const unread = openSearch();
--            await settle();
--            expect(ids(unread)).toEqual([film, channel]);
--        });
--
--        it('waits for the base once a favorite changed since', async () => {
--            noteCollectionWrite('favorites');
--            const component = openSearch();
--            expect(ids(component)).toEqual([]);
--            await settle();
--            expect(ids(component)).toEqual([film, channel]);
--        });
+-    /**
+-     * 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: until the guide is read
+-     * again, what it said for the same search the last time, under the titles
+-     * found then. A term only the guide answers opened on « Aucun résultat ».
+-     */
+-    const memory = inject(OnTvLastFound);
+-    const before = memory.found;
+-    const found = computed(() => {
+-        const answered = answer();
+-        if (answered || !before) return answered;
+-        const term = page.term();
+-        return before.term === term &&
+-            page.answeredTerm() === term &&
+-            before.excludeHidden === page.excludeHidden() &&
+-            injector.get(EpgPreferencesService).enabled()
+-            ? before
+-            : null;
 -    });
 -
-     it('opens a favorite as the Favoris page does, or on that page', async () => {
-         const component = setUp({ q: 'dune', depuis: 'global-favorites' });
-         await settle();
-diff --git a/tools/aurora-speed/gestes-semer.cjs b/tools/aurora-speed/gestes-semer.cjs
-index f9948c62..1ae067de 100644
---- a/tools/aurora-speed/gestes-semer.cjs
-+++ b/tools/aurora-speed/gestes-semer.cjs
-@@ -268,18 +268,6 @@ async function preparer(page, profil, quoi) {
-             localStorage.setItem('aurora-hidden-titles', JSON.stringify(noms));
-             dispatchEvent(new Event('aurora-lists-taken'));
-         });
--    // (la 3, 24 déc.) Un mot du 1er favori montré, écrit dans la loupe sans Entrée : son groupe a donc toujours une carte.
--    else if (quoi === 'mot-d-un-favori')
--        await page.evaluate(() => {
--            const nom = document
--                .querySelector('app-content-card .content-card__activation')
--                .getAttribute('aria-label');
--            const loupe = document.querySelector(
--                '#workspace-shell-search-input'
--            );
--            loupe.value = (nom.match(/\p{L}{4,}/u) ?? [nom])[0];
--            loupe.dispatchEvent(new Event('input', { bubbles: true }));
+-    // Back from the channel: the page opens on titles found before, and the
+-    // guide is read at once. Never a term being typed: read at its third
+-    // letter, the guide was read twice.
++    // Back from the channel: the page opens on titles found before, and finds
++    // the group where it was at once. Never a term being typed: read at its
++    // third letter, the guide was read twice.
+     let foundBefore: string | null | undefined;
+     effect((onCleanup) => {
+         languageChanges();
+@@ -152,9 +124,7 @@ export function injectSearchOnTv(
+                     nowMs: epgProviderClockMs(Date.now(), offsetMinutes()),
+                     excludeHidden,
+                 });
+-                if (!current) return;
+-                memory.found = { playlistId, term, excludeHidden, hits };
+-                answer.set(memory.found);
++                if (current) answer.set({ playlistId, hits });
+             } catch {
+                 /* The titles found are there without them. */
+             }
+@@ -237,13 +207,13 @@ export function injectSearchOnTv(
+ 
+     return computed(() => {
+         languageTick();
+-        const said = found();
+-        if (!said || !isSearched() || said.playlistId !== page.playlistId())
++        const found = answer();
++        if (!found || !isSearched() || found.playlistId !== page.playlistId())
+             return null;
+         const term = page.term();
+         const offset = offsetMinutes();
+         const rows: SearchListRow[] = [];
+-        for (const hit of said.hits) {
++        for (const hit of found.hits) {
+             const stopMs = epgDisplayTimeMs(Date.parse(hit.stop), offset);
+             // A letter more is typed: what still holds it stays meanwhile.
+             if (stopMs <= Date.now() || !titleMatchesTerm(hit.title, term))
+@@ -254,7 +224,7 @@ export function injectSearchOnTv(
+                 id: `${channel.xtreamId}@${hit.start}`,
+                 title: hit.title,
+                 subtitle: whenAndWhere(channel, startMs, stopMs),
+-                open: () => open(said.playlistId, channel, hit),
++                open: () => open(found.playlistId, channel, hit),
+             });
+         }
+         return rows.length > 0
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
+index ad407897..5c7e5112 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
+@@ -2,7 +2,6 @@ import {
+     computed,
+     effect,
+     inject,
+-    Injectable,
+     Injector,
+     linkedSignal,
+     signal,
+@@ -55,15 +54,6 @@ interface Judged {
+     readonly people: readonly TmdbPersonSearchResult[];
+ }
+ 
+-/** The last answer, for the page opened again on its term. */
+-@Injectable({ providedIn: 'root' })
+-class PeopleLastFound {
+-    found: {
+-        readonly term: string;
+-        readonly people: readonly TmdbPersonSearchResult[];
+-    } | null = null;
+-}
+-
+ function asMember(person: TmdbPersonSearchResult): TmdbEnrichedCastMember {
+     return {
+         name: person.name,
+@@ -82,7 +72,7 @@ function asMember(person: TmdbPersonSearchResult): TmdbEnrichedCastMember {
+  */
+ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+     const injector = inject(Injector);
+-    const answer = signal<readonly TmdbPersonSearchResult[] | null>(null);
++    const answer = signal<readonly TmdbPersonSearchResult[]>([]);
+     /** Films and series both left out: nobody plays in a channel. */
+     const term = computed(() => {
+         const { movie, series } = page.filters();
+@@ -104,21 +94,6 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+         }
+     };
+ 
+-    /**
+-     * 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: until TMDB answers this
+-     * page, whom it found for the same name the last time. Come after the
+-     * list, the photo pushed it down.
+-     */
+-    const memory = inject(PeopleLastFound);
+-    const before = memory.found;
+-    const people = computed(
+-        () =>
+-            answer() ??
+-            (before && before.term === term() && isTmdbReady()
+-                ? before.people
+-                : [])
+-    );
+-
+     // The page's first name is asked at once: Back from a person's page
+     // finds them where they were.
+     let pause = 0;
+@@ -129,13 +104,11 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+         const timer = setTimeout(async () => {
+             pause = SEARCH_PAUSE_MS;
+             try {
+-                const found = await injector
++                const people = await injector
+                     .get(TmdbEnrichmentService)
+                     .findPeople(wanted);
+-                if (!current) return;
+-                memory.found = { term: wanted, people: found };
+                 // Above a list already read, they would push it.
+-                if (!page.isScrolled()) answer.set(found);
++                if (current && !page.isScrolled()) answer.set(people);
+             } catch {
+                 /* The titles found are there without them. */
+             }
+@@ -151,7 +124,7 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+             term: term(),
+             answered: page.answeredTerm(),
+             found: page.found(),
+-            people: people(),
++            people: answer(),
+         }),
+         computation: (search, previous) => {
+             if (!search.term) return NOBODY;
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+index 6607156e..19634f47 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+@@ -163,14 +163,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+         return fixture.nativeElement as HTMLElement;
+     }
+ 
+-    /** The page left, then opened again on its term: Back. */
+-    function reopen(): HTMLElement {
+-        fixture.destroy();
+-        fixture = TestBed.createComponent(SearchResultsComponent);
+-        fixture.detectChanges();
+-        return fixture.nativeElement as HTMLElement;
+-    }
+-
+     it('draws « Me prévenir quand il arrive » under « Aucun résultat », not among the filters', () => {
+         const page = render();
+         const block = page.querySelector('[data-test-id="search-wait"]');
+@@ -404,35 +396,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                 expect(tmdb.findPeople.mock.calls).toEqual([[TERM]]);
+             });
+ 
+-            // 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: come after the list,
+-            // the photo pushed it down.
+-            it('has them from the first image when the page opens again on their name, TMDB’s next answer the last word', async () => {
+-                const KNOWN = { ...STATHAM, name: 'Zorglub Introuvable' };
+-                const THEM = `Zorglub Introuvable (Snatch) + 1 cards for « ${TERM} »`;
+-                tmdb.findPeople.mockResolvedValue([KNOWN]);
+-                const page = render();
+-                answer(page, ['Le film']);
+-                expect(await pause(page, 0)).toBe(THEM);
+-
+-                tmdb.findPeople.mockResolvedValue([]);
+-                const back = reopen();
+-                expect(shown(back)).toBe(THEM);
+-                // Another name is asked before anyone is shown.
+-                type(back, 'zorglub introuv');
+-                expect(answer(back, ['Le film'])).toBe(
+-                    '1 cards for « zorglub introuv »'
+-                );
+-                type(back, TERM);
+-                expect(answer(back, ['Le film'])).toBe(THEM);
+-                expect(await pause(back)).toBe(`1 cards for « ${TERM} »`);
+-
+-                // TMDB turned off since: nobody.
+-                tmdb.findPeople.mockResolvedValue([KNOWN]);
+-                await pause(reopen(), 0);
+-                tmdb.isEnabled.set(false);
+-                expect(shown(reopen())).toBe(`1 cards for « ${TERM} »`);
+-            });
+-
+             it('never pushes a list already scrolled', async () => {
+                 const page = await search('jason statham', ['A', 'B']);
+                 Object.defineProperty(
+@@ -642,65 +605,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(2);
+             });
+ 
+-            // 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: « Aucun résultat »
+-            // showed first, until the guide was read again.
+-            it('is there from the first image when the page opens again on its term, the guide’s next answer the last word', async () => {
+-                const SAID = ['Zorglub introuvable: TF1, jusqu’à 22:05'];
+-                const hit = programme(
+-                    'Zorglub introuvable',
+-                    at(23, 20),
+-                    at(23, 22, 5),
+-                    'TF1'
+-                );
+-                dbSearchProgrammes.mockResolvedValue([hit]);
+-                const page = open(TERM);
+-                expect(await pause(page, 0)).toEqual(SAID);
+-
+-                dbSearchProgrammes.mockRejectedValue(new Error('locked'));
+-                const back = reopen();
+-                expect(onTv(back)).toEqual(SAID);
+-                expect(shown(back)).toBe(`alert + 0 cards for « ${TERM} »`);
+-                expect(await pause(back, 0)).toEqual(SAID);
+-
+-                // Never for another search: a term, an account, what he hid.
+-                type(back, 'zorglub');
+-                answer(back, []);
+-                expect(onTv(back)).toEqual([]);
+-                type(back, TERM);
+-                expect(onTv(back)).toEqual([]);
+-                answer(back, []);
+-                expect(onTv(back)).toEqual(SAID);
+-                fixture.componentInstance.excludeHidden.set(true);
+-                fixture.detectChanges();
+-                expect(onTv(back)).toEqual([]);
+-                const store = TestBed.inject(
+-                    XtreamStore
+-                ) as unknown as MockXtreamStore;
+-                store.playlistId.set('p2');
+-                expect(onTv(reopen())).toEqual([]);
+-                store.playlistId.set('p1');
+-                expect(onTv(reopen())).toEqual(SAID);
+-
+-                // Over since, gone from the guide, or no guide any more.
+-                jest.setSystemTime(Date.parse(at(23, 22, 6)));
+-                expect(onTv(reopen())).toEqual([]);
+-                jest.setSystemTime(NOW);
+-                TestBed.inject(EpgPreferencesService).beginLoad();
+-                expect(onTv(reopen())).toEqual([]);
+-            });
+-
+-            it('goes at the next answer of the guide that no longer has it', async () => {
+-                dbSearchProgrammes.mockResolvedValue([
+-                    programme(TERM, at(23, 20), at(23, 22, 5), 'TF1'),
+-                ]);
+-                await pause(open(TERM), 0);
+-                dbSearchProgrammes.mockResolvedValue([]);
+-                const back = reopen();
+-                expect(onTv(back)).toHaveLength(1);
+-                expect(await pause(back, 0)).toEqual([]);
+-                expect(onTv(reopen())).toEqual([]);
+-            });
+-
+             it('keeps from letter to letter what still holds the term, and asks again without what he hid', async () => {
+                 const page = open();
+                 type(page, 'koh');
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+index d3221a90..8101b343 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+@@ -211,14 +211,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
+             new UnifiedCollectionDataService(),
+             createCollectionSources(signal(mode))(),
+         ]);
+-        // Every account's rows; the route names the open one all the same.
+-        await page.load({
+-            mode,
+-            scope: 'all',
+-            playlistId: 'p1',
+-            portalType: 'xtream',
+-            sources,
 -        });
-     // (la 1, 23 déc., 14:20) Le tri de Films, choisi dans sa liste comme à la souris ; il se garde dans la copie seulement.
-     else if (quoi === 'films-par-nom' || quoi === 'films-par-date') {
-         await page
++        await page.load({ mode, scope: 'all', sources });
+         await page.heartsRead();
+     }
+ 
 diff --git a/tools/aurora-speed/gestes-suite-4.cjs b/tools/aurora-speed/gestes-suite-4.cjs
-index 090718af..8f1ae011 100644
+index cb783e3b..090718af 100644
 --- a/tools/aurora-speed/gestes-suite-4.cjs
 +++ b/tools/aurora-speed/gestes-suite-4.cjs
-@@ -70,18 +70,6 @@ module.exports = [
+@@ -114,18 +114,6 @@ module.exports = [
+         vu: T('search-on-tv'),
+         reseau: true,
      },
-     { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
-     { prepare: 'films-par-date' },
--    // 62 (la 3, 24 déc. 2026, 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3) : de Favoris, la loupe et Entrée, jusqu'au groupe « Favoris », en
--    // tête. Avant elle, il attendait la base et poussait les résultats. Le film mis en étoile plus haut y est.
--    { va: onglet('favorites'), jusqua: '.fav-pill' },
--    { va: '.fav-pill[data-pill="movie"]', jusqua: 'app-content-card' },
--    { prepare: 'mot-d-un-favori' },
+-    // 63 encore (la 3, 24 déc. 2026, 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3) : revenir de la fiche d'un film trouvé, jusqu'au même bouton. Avant
+-    // elle, le guide du PC était relu d'abord. Un film seulement, jamais une chaîne : elle prendrait la place du compte.
 -    {
--        geste: 'recherche-ouvrir-favoris',
--        ligne: 62,
--        sur: '#workspace-shell-search-input',
--        par: 'Entree',
--        vu: T('search-group-favorites'),
+-        va: 'app-search-layout app-content-card:has(.type-badge.movie)',
+-        jusqua: 'app-content-hero .details__title',
 -    },
-     // 69 (la 3, 24 déc. 2026, 5-DIRECT-ETOILES-RETOUR-VIDES-F3) : revenir sur Direct jusqu'à « · 4 dans tes favoris » : avant elle, il arrivait après
-     // le reste de la ligne, comme les étoiles de la liste des chaînes. La copie du profil a des chaînes en favori.
-     { va: onglet('live'), jusqua: T('live-page-favorites') },
-diff --git a/tools/aurora-speed/measure-gestes.cjs b/tools/aurora-speed/measure-gestes.cjs
-index d29d0cfb..08fa0208 100644
---- a/tools/aurora-speed/measure-gestes.cjs
-+++ b/tools/aurora-speed/measure-gestes.cjs
-@@ -508,16 +508,6 @@ function gesteDansLaPage({
-             element.focus();
-             element.value = texte;
-             element.dispatchEvent(new Event('input', { bubbles: true }));
--        } else if (par === 'Entree') {
--            element.dispatchEvent(
--                new KeyboardEvent('keydown', {
--                    key: 'Enter',
--                    code: 'Enter',
--                    keyCode: 13,
--                    bubbles: true,
--                    cancelable: true,
--                })
--            );
-         } else element.click();
-         requestAnimationFrame(tour);
-     });
+-    {
+-        geste: 'recherche-retour-a-la-tele',
+-        ligne: 63,
+-        sur: T('workspace-header-back'),
+-        vu: T('search-on-tv'),
+-    },
+ 
+     { va: onglet('m3u'), jusqua: 'app-source-row' },
+     { geste: 'sources-tri-ouvrir', ligne: 129, sur: '.sort-trigger', vu: MENU },

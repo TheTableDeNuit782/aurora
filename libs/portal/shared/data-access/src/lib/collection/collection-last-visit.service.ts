@@ -65,6 +65,13 @@ export class CollectionLastVisitService {
     }
 }
 
+/**
+ * Every account's list is the same one whichever account is open: the page
+ * names that account all the same, and the search reads the list without it
+ * (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
+ */
 function visitId(key: CollectionVisitKey): string {
-    return [key.mode, key.scope, key.playlistId, key.portalType].join('|');
+    return key.scope === 'all'
+        ? `${key.mode}|all`
+        : [key.mode, key.scope, key.playlistId, key.portalType].join('|');
 }

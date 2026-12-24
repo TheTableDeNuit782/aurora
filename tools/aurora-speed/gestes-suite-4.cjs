@@ -114,6 +114,18 @@ module.exports = [
         vu: T('search-on-tv'),
         reseau: true,
     },
+    // 63 encore (la 3, 24 déc. 2026, 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3) : revenir de la fiche d'un film trouvé, jusqu'au même bouton. Avant
+    // elle, le guide du PC était relu d'abord. Un film seulement, jamais une chaîne : elle prendrait la place du compte.
+    {
+        va: 'app-search-layout app-content-card:has(.type-badge.movie)',
+        jusqua: 'app-content-hero .details__title',
+    },
+    {
+        geste: 'recherche-retour-a-la-tele',
+        ligne: 63,
+        sur: T('workspace-header-back'),
+        vu: T('search-on-tv'),
+    },
 
     { va: onglet('m3u'), jusqua: 'app-source-row' },
     { geste: 'sources-tri-ouvrir', ligne: 129, sur: '.sort-trigger', vu: MENU },
