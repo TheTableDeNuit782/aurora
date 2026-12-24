@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { TILE_PASSING_GAP_MS } from '@iptvnator/portal/shared/ui';
 import {
     EpgQueueService,
     XtreamStore,
@@ -16,11 +17,7 @@ import {
     EpgRefreshContribution,
     EpgRefreshCoordinator,
 } from '../portal-channels-list/epg-refresh-coordinator.service';
-import {
-    injectLiveTileEpg,
-    LiveTileEpg,
-    TILE_PASSING_GAP_MS,
-} from './live-tile-epg';
+import { injectLiveTileEpg, LiveTileEpg } from './live-tile-epg';
 
 /**
  * C88 A (Hugo, 19 Nov 2026 at 19:12, « C88 A »): Direct's tiles take the

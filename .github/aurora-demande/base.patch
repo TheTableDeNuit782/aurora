@@ -11,11 +11,397 @@ index b04ec112..9ea329b9 100644
  // its jest lock: « a list born while a channel plays shows the programmes
  // already cached in its first render »).
  //
+diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
+index 7af9b5ff..59423db7 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
+@@ -2,14 +2,11 @@ import { Component, input, output, signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+ import { Store } from '@ngrx/store';
+-import { BehaviorSubject, Observable, of, Subject } from 'rxjs';
++import { BehaviorSubject, of } from 'rxjs';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import { FavoritesActions } from '@iptvnator/m3u-state';
+ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+-import {
+-    LiveTilesPageComponent,
+-    TILE_PASSING_GAP_MS,
+-} from '@iptvnator/portal/shared/ui';
++import { LiveTilesPageComponent } from '@iptvnator/portal/shared/ui';
+ import {
+     EpgPreferencesService,
+     RuntimeCapabilitiesService,
+@@ -43,7 +40,6 @@ class StubLiveTilesPageComponent {
+     readonly channelActivated = output<Channel>();
+     readonly favoriteToggled = output<Channel>();
+     readonly visibleRowsChange = output<readonly Channel[]>();
+-    readonly rowsPassing = input<(rows: readonly Channel[]) => void>();
+ }
+ 
+ function channel(name: string, extra: Partial<Channel> = {}): Channel {
+@@ -81,9 +77,8 @@ describe('M3uLiveTilesComponent', () => {
+     } as unknown as EpgProgram;
+     const epg = {
+         epgAvailable$: available.asObservable(),
+-        getCurrentProgramsForChannels: jest.fn(
+-            (_keys: string[]): Observable<Map<string, EpgProgram | null>> =>
+-                of(new Map([['tf1.fr', program]]))
++        getCurrentProgramsForChannels: jest.fn(() =>
++            of(new Map([['tf1.fr', program]]))
+         ),
+         getChannelMetadataForChannels: jest.fn(() =>
+             of(new Map([['tf1.fr', { iconUrl: 'http://logo.test/tf1' }]]))
+@@ -105,9 +100,6 @@ describe('M3uLiveTilesComponent', () => {
+         offset.set(0);
+         available.next(false);
+         jest.clearAllMocks();
+-        epg.getCurrentProgramsForChannels.mockImplementation(() =>
+-            of(new Map([['tf1.fr', program]]))
+-        );
+         TestBed.configureTestingModule({
+             imports: [M3uLiveTilesComponent],
+             providers: [
+@@ -277,81 +269,6 @@ describe('M3uLiveTilesComponent', () => {
+         expect(page().tileOf()).toBe(known);
+     });
+ 
+-    // The lock of 5-M3U-TUILES-PROGRAMME-300-MS-F2: a tile a scroll passed over
+-    // never had its programme, it waited for the grid to stand still.
+-    it('gives the tiles a scroll passes over their programme, one read at a time', () => {
+-        const names = ['A', 'B', 'C', 'D', 'E'];
+-        const [a, b, c, d, e] = names.map((name) =>
+-            channel(name, {
+-                tvg: { id: name, name: '', url: '', logo: '', rec: '' },
+-            })
+-        );
+-        const reads: string[][] = [];
+-        const answers: Subject<Map<string, EpgProgram | null>>[] = [];
+-        epg.getCurrentProgramsForChannels.mockImplementation((keys) => {
+-            reads.push(keys);
+-            const answer = new Subject<Map<string, EpgProgram | null>>();
+-            answers.push(answer);
+-            return answer;
+-        });
+-        const pass = (...tiles: Channel[]) => {
+-            page().rowsPassing()?.(tiles);
+-            fixture.detectChanges();
+-        };
+-        const answer = () => {
+-            const keys = reads.at(-1) ?? [];
+-            answers.at(-1)?.next(new Map(keys.map((key) => [key, program])));
+-            fixture.detectChanges();
+-        };
+-        const shown = () =>
+-            names.filter((name) =>
+-                page().tilePrograms()?.has(`http://liste.test/${name}.ts`)
+-            );
+-        guides.set(['http://guide.test/xmltv']);
+-        fixture.componentRef.setInput('channels', [a, b, c, d, e]);
+-        fixture.detectChanges();
+-        page().visibleRowsChange.emit([a]);
+-        fixture.detectChanges();
+-        answer();
+-        epg.getChannelMetadataForChannels.mockClear();
+-
+-        // Nothing waited for; the tiles already there keep theirs meanwhile.
+-        pass(a, b);
+-        expect(reads).toEqual([['A'], ['A', 'B']]);
+-        expect(shown()).toEqual(['A']);
+-        // The scroll goes on: that read is not thrown away for the next rows.
+-        pass(b, c);
+-        pass(c, d);
+-        expect(reads).toHaveLength(2);
+-        answer();
+-        expect(shown()).toEqual(['A', 'B']);
+-        // Then the tiles now on screen, once the grid has had time to draw.
+-        jest.advanceTimersByTime(TILE_PASSING_GAP_MS - 1);
+-        fixture.detectChanges();
+-        expect(reads).toHaveLength(2);
+-        jest.advanceTimersByTime(1);
+-        fixture.detectChanges();
+-        expect(reads.at(-1)).toEqual(['C', 'D']);
+-        expect(shown()).toEqual(['A', 'B']);
+-
+-        // The grid stands still before that answer: its tiles win, the ones
+-        // still waiting are dropped, and the logos are asked for at last.
+-        pass(d);
+-        expect(epg.getChannelMetadataForChannels).not.toHaveBeenCalled();
+-        page().visibleRowsChange.emit([e]);
+-        fixture.detectChanges();
+-        expect(reads.at(-1)).toEqual(['E']);
+-        answer();
+-        jest.advanceTimersByTime(TILE_PASSING_GAP_MS);
+-        fixture.detectChanges();
+-        expect(shown()).toEqual(['E']);
+-        expect(reads).toHaveLength(4);
+-        expect(epg.getChannelMetadataForChannels).toHaveBeenCalledTimes(1);
+-        // The next scroll is heard at once.
+-        pass(d, e);
+-        expect(reads.at(-1)).toEqual(['D', 'E']);
+-    });
+-
+     it('asks again as soon as a guide is imported, even if one was already there', () => {
+         guides.set(['http://guide.test/xmltv']);
+         // Said once the sources are known at the start, before any import.
+diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
+index 5d4672c1..02071b15 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
+@@ -9,26 +9,9 @@ import {
+     output,
+     signal,
+ } from '@angular/core';
+-import {
+-    takeUntilDestroyed,
+-    toObservable,
+-    toSignal,
+-} from '@angular/core/rxjs-interop';
++import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+ import { Store } from '@ngrx/store';
+-import {
+-    delay,
+-    filter,
+-    map,
+-    of,
+-    scan,
+-    skip,
+-    startWith,
+-    Subject,
+-    switchMap,
+-    take,
+-    tap,
+-    throttle,
+-} from 'rxjs';
++import { filter, forkJoin, of, scan, skip, switchMap } from 'rxjs';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import {
+     FavoritesActions,
+@@ -40,7 +23,6 @@ import {
+     type GridListItem,
+     type GridTileProgram,
+     LiveTilesPageComponent,
+-    TILE_PASSING_GAP_MS,
+ } from '@iptvnator/portal/shared/ui';
+ import {
+     EpgPreferencesService,
+@@ -49,8 +31,6 @@ import {
+ } from '@iptvnator/services';
+ import {
+     type Channel,
+-    type EpgChannelMetadata,
+-    type EpgProgram,
+     epgProviderClockMs,
+     foldSearchText,
+     isForeignLanguageItem,
+@@ -106,8 +86,7 @@ const GUIDE_REFRESH_MS = 60_000;
+             [panelsHidden]="besideRestore()"
+             (channelActivated)="channelActivated.emit($event)"
+             (favoriteToggled)="toggleFavorite($event)"
+-            (visibleRowsChange)="rest($event)"
+-            [rowsPassing]="pass"
++            (visibleRowsChange)="visible.set($event)"
+         />
+     `,
+     styles: `
+@@ -219,18 +198,10 @@ export class M3uLiveTilesComponent {
+     );
+ 
+     /** The tiles on screen: the only ones whose programmes are asked for. */
+-    private readonly visible = linkedSignal<
+-        readonly Channel[],
+-        readonly Channel[]
+-    >({ source: this.channels, computation: () => [] });
+-    /** Those of the last stop: a logo redraws every tile, it waits for one. */
+-    private readonly rested = linkedSignal<
+-        readonly Channel[],
+-        readonly Channel[]
+-    >({ source: this.channels, computation: () => [] });
+-    private readonly passed = new Subject<readonly Channel[]>();
+-    private readonly stops = new Subject<void>();
+-    private readonly answered = new Subject<void>();
++    readonly visible = linkedSignal<readonly Channel[], readonly Channel[]>({
++        source: this.channels,
++        computation: () => [],
++    });
+     private readonly tick = signal(0);
+     /**
+      * The guides imported since the page opened, counted: the service says
+@@ -245,12 +216,8 @@ export class M3uLiveTilesComponent {
+         ),
+         { initialValue: 0 }
+     );
+-    private readonly reading = computed(() => ({
+-        on: this.guide(),
+-        scope:
+-            this.playlistGuides().length > 0
+-                ? { sourceUrls: this.playlistGuides() }
+-                : undefined,
++    private readonly asked = computed(() => ({
++        keys: this.guide() ? lookupKeys(this.visible()) : [],
+         // Read again at each of them: a minute gone, a guide just imported,
+         // the display offset changed.
+         again: [
+@@ -258,38 +225,27 @@ export class M3uLiveTilesComponent {
+             this.guidesImported(),
+             this.settings.resolvedEpgOffsetMinutes(),
+         ],
++        sourceUrls: this.playlistGuides(),
+     }));
+-    /** The programmes of the tiles on screen, with the tiles they are for. */
+     private readonly answers = toSignal(
+-        toObservable(
+-            computed(() => ({ ...this.reading(), channels: this.visible() }))
+-        ).pipe(
+-            switchMap(({ on, scope, channels }) => {
+-                const keys = on ? lookupKeys(channels) : [];
+-                const programs =
+-                    keys.length > 0
+-                        ? this.epg.getCurrentProgramsForChannels(keys, scope)
+-                        : of(NO_PROGRAMS);
+-                return programs.pipe(
+-                    map((programs) => ({ channels, programs }))
+-                );
+-            }),
+-            tap(() => this.answered.next())
+-        ),
+-        { initialValue: { channels: [], programs: NO_PROGRAMS } }
+-    );
+-    private readonly metadata = toSignal(
+-        toObservable(
+-            computed(() => ({ ...this.reading(), channels: this.rested() }))
+-        ).pipe(
+-            switchMap(({ on, scope, channels }) => {
+-                const keys = on ? lookupKeys(channels) : [];
+-                return keys.length > 0
+-                    ? this.epg.getChannelMetadataForChannels(keys, scope)
+-                    : of(NO_METADATA);
++        toObservable(this.asked).pipe(
++            switchMap(({ keys, sourceUrls }) => {
++                if (keys.length === 0) return of(NO_ANSWER);
++                const scope =
++                    sourceUrls.length > 0 ? { sourceUrls } : undefined;
++                return forkJoin({
++                    programs: this.epg.getCurrentProgramsForChannels(
++                        keys,
++                        scope
++                    ),
++                    metadata: this.epg.getChannelMetadataForChannels(
++                        keys,
++                        scope
++                    ),
++                });
+             })
+         ),
+-        { initialValue: NO_METADATA }
++        { initialValue: NO_ANSWER }
+     );
+     /** By address, as the tiles; a progress is in the guide's own clock. */
+     readonly tilePrograms = computed<ReadonlyMap<
+@@ -297,13 +253,13 @@ export class M3uLiveTilesComponent {
+         GridTileProgram
+     > | null>(() => {
+         if (!this.guide()) return null;
+-        const { channels, programs } = this.answers();
++        const { programs } = this.answers();
+         const now = epgProviderClockMs(
+             Date.now(),
+             this.settings.resolvedEpgOffsetMinutes()
+         );
+         const tiles = new Map<string, GridTileProgram>();
+-        for (const channel of channels) {
++        for (const channel of this.visible()) {
+             const key = resolveChannelEpgLookupKey(channel);
+             const program = key ? programs.get(key) : null;
+             if (program) {
+@@ -321,7 +277,7 @@ export class M3uLiveTilesComponent {
+         ReadonlyMap<string, { iconUrl?: string | null } | null>,
+         ReadonlyMap<string, string>
+     >({
+-        source: this.metadata,
++        source: () => this.answers().metadata,
+         computation: (metadata, previous) => {
+             const kept = previous?.value ?? new Map<string, string>();
+             const next = new Map(kept);
+@@ -354,49 +310,17 @@ export class M3uLiveTilesComponent {
+             );
+             onCleanup(stopTicks);
+         });
+-        // One read at a time, the last tiles passed over kept for the next: a
+-        // read thrown away at each row would show nothing before the stop.
+-        this.stops
+-            .pipe(
+-                startWith(undefined),
+-                switchMap(() =>
+-                    this.passed.pipe(
+-                        throttle(
+-                            () =>
+-                                this.answered.pipe(
+-                                    take(1),
+-                                    delay(TILE_PASSING_GAP_MS)
+-                                ),
+-                            { leading: true, trailing: true }
+-                        )
+-                    )
+-                ),
+-                takeUntilDestroyed()
+-            )
+-            .subscribe((channels) => this.visible.set(channels));
+     }
+ 
+-    /** The grid is still: the tiles on screen. */
+-    rest(channels: readonly Channel[]): void {
+-        this.stops.next();
+-        this.visible.set(channels);
+-        this.rested.set(channels);
+-    }
+-
+-    /**
+-     * The tiles a scroll is passing over: their programmes are in this PC's
+-     * guide, no provider is asked (5-M3U-TUILES-PROGRAMME-300-MS-F2).
+-     */
+-    readonly pass = (channels: readonly Channel[]): void =>
+-        this.passed.next(channels);
+-
+     toggleFavorite(channel: Channel): void {
+         this.store.dispatch(FavoritesActions.updateFavorites({ channel }));
+     }
+ }
+ 
+-const NO_PROGRAMS: ReadonlyMap<string, EpgProgram | null> = new Map();
+-const NO_METADATA: ReadonlyMap<string, EpgChannelMetadata | null> = new Map();
++const NO_ANSWER = {
++    programs: new Map(),
++    metadata: new Map(),
++} as const;
+ 
+ function lookupKeys(channels: readonly Channel[]): string[] {
+     const keys = channels.map((channel) => resolveChannelEpgLookupKey(channel));
+diff --git a/libs/portal/shared/ui/src/index.ts b/libs/portal/shared/ui/src/index.ts
+index 0e289eed..1e06fa85 100644
+--- a/libs/portal/shared/ui/src/index.ts
++++ b/libs/portal/shared/ui/src/index.ts
+@@ -19,7 +19,6 @@ export * from './lib/components/unified-collection/unified-collection-page.compo
+ export * from './lib/components/unified-collection/unified-collection-detail.directive';
+ export * from './lib/components/unified-collection/unified-live-tab.component';
+ export * from './lib/components/unified-collection/unified-collection-detail-navigation';
+-export { TILE_PASSING_GAP_MS } from './lib/components/grid-list/grid-visible-items';
+ export * from './lib/live-page/live-catalog-showcase';
+ export * from './lib/live-page/live-list-search.component';
+ export * from './lib/live-page/live-page-header.component';
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
-index a8a45e3a..48ba550e 100644
+index 3a3a1bb7..48ba550e 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.component.ts
-@@ -240,13 +240,6 @@ export class GridListComponent {
+@@ -7,7 +7,6 @@ import {
+     inject,
+     input,
+     output,
+-    untracked,
+ } from '@angular/core';
+ import { NgTemplateOutlet } from '@angular/common';
+ import { MatButtonModule } from '@angular/material/button';
+@@ -241,13 +240,6 @@ export class GridListComponent {
      readonly seenQuality = input<
          ((id: string | number | null | undefined) => string | null) | null
      >(null);
@@ -29,7 +415,7 @@ index a8a45e3a..48ba550e 100644
      // Before its output: on destroy it still reports an empty slice.
      protected readonly visibleItems = watchGridVisibleItems(
          this.items,
-@@ -254,8 +247,7 @@ export class GridListComponent {
+@@ -255,8 +247,7 @@ export class GridListComponent {
          (visible) => this.visibleItemsChange.emit(visible),
          // A view or a size changes which channels are on screen, the
          // grid's box unchanged: the rows show other ones than the tiles.
@@ -172,10 +558,10 @@ index 65375f4b..717c4724 100644
          const programs = new Map<string, GridTileProgram>([
              [
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
-index 14b33730..0ae02304 100644
+index e61dd8ec..0ae02304 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-visible-items.ts
-@@ -1,22 +1,17 @@
+@@ -1,32 +1,22 @@
  import {
      afterEveryRender,
      afterRenderEffect,
@@ -200,7 +586,17 @@ index 14b33730..0ae02304 100644
   * for the tiles a scroll only passes over.
   */
  export const GRID_VISIBLE_SETTLE_MS = 300;
-@@ -43,12 +38,6 @@ export const GRID_VISIBLE_MARGIN_ROWS = 1;
+ /** One row beyond each edge, so the next row's programme is already asked for. */
+ export const GRID_VISIBLE_MARGIN_ROWS = 1;
+-/**
+- * The least time between two renders of a scroll: each programme shown has
+- * every tile of the grid checked again, and a PC keeps them all.
+- */
+-export const TILE_PASSING_GAP_MS = 100;
+ 
+ /**
+  * Tells which items of the grid are on screen (C88 A: the programme on air on
+@@ -48,12 +38,6 @@ export const TILE_PASSING_GAP_MS = 100;
   *   at most, never once per change);
   * - and with an empty slice when the grid goes away, so the caller never
   *   keeps asking for tiles no longer there.
@@ -213,7 +609,7 @@ index 14b33730..0ae02304 100644
   * Call it in an injection context, before the grid's output that `report`
   * emits on: destroy callbacks run in the order they were registered, and an
   * output ignores an emit once its own has run.
-@@ -95,22 +84,13 @@ export function watchGridVisibleItems<T extends object>(
+@@ -100,22 +84,13 @@ export function watchGridVisibleItems<T extends object>(
      /** The items on screen. */
      report: (visible: readonly T[]) => void,
      /** Signals that lay the cards out anew (a view, a size), read for change. */
@@ -237,7 +633,7 @@ index 14b33730..0ae02304 100644
      let reportedAt = Number.NEGATIVE_INFINITY;
      /** What the last render laid out, to tell a new list from a next page. */
      let seen: { list: readonly T[]; shape: unknown; on: boolean } | null = null;
-@@ -121,45 +101,29 @@ export function watchGridVisibleItems<T extends object>(
+@@ -126,45 +101,29 @@ export function watchGridVisibleItems<T extends object>(
       */
      let freshPending = false;
  
@@ -291,7 +687,7 @@ index 14b33730..0ae02304 100644
      const settled = (): void => {
          timer = undefined;
          freshPending = false;
-@@ -169,46 +133,40 @@ export function watchGridVisibleItems<T extends object>(
+@@ -174,46 +133,40 @@ export function watchGridVisibleItems<T extends object>(
          clearTimeout(timer);
          timer = setTimeout(settled, GRID_VISIBLE_SETTLE_MS);
      };
@@ -347,7 +743,7 @@ index 14b33730..0ae02304 100644
              const before = seen;
              seen = { list, shape, on };
              if (!on) {
-@@ -221,7 +179,7 @@ export function watchGridVisibleItems<T extends object>(
+@@ -226,7 +179,7 @@ export function watchGridVisibleItems<T extends object>(
                  !sameShape(before.shape, shape) ||
                  (list !== before.list && !extendsList(before.list, list));
              if (fresh) readFresh();
@@ -356,6 +752,83 @@ index 14b33730..0ae02304 100644
          },
      });
      // The cards of a new list may come a render later than it (its
+diff --git a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.html b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.html
+index c3b71d4f..ee41aab8 100644
+--- a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.html
++++ b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.html
+@@ -64,7 +64,6 @@
+         [favoriteIds]="favoriteIds()"
+         (favoriteToggled)="toggleFavorite($event)"
+         [tilePrograms]="tilePrograms()"
+-        [tilesPassing]="tellPassing"
+         (visibleItemsChange)="tellVisible($event)"
+         (itemClicked)="activate($event)"
+     >
+diff --git a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.spec.ts b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.spec.ts
+index fddf0ce6..fb293aab 100644
+--- a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.spec.ts
+@@ -52,7 +52,6 @@ const rows = (count: number, from = 0): Row[] =>
+         (favoriteToggled)="favorited.push($event)"
+         (drawnRowsChange)="drawn.push($event)"
+         (visibleRowsChange)="visible.push($event)"
+-        [rowsPassing]="passing"
+     >
+         <p liveTilesNotice>120/400</p>
+     </app-live-tiles-page>`,
+@@ -74,8 +73,6 @@ class HostComponent {
+     readonly played: Row[] = [];
+     readonly favorited: Row[] = [];
+     readonly visible: (readonly Row[])[] = [];
+-    readonly passed: (readonly Row[])[] = [];
+-    readonly passing = (rows: readonly Row[]) => this.passed.push(rows);
+     readonly drawn: (readonly Row[])[] = [];
+ }
+ 
+@@ -309,8 +306,6 @@ describe('LiveTilesPageComponent', () => {
+ 
+         grid().visibleItemsChange.emit(page().items().slice(0, 2));
+         expect(host.visible).toEqual([host.rows().slice(0, 2)]);
+-        grid().tilesPassing()?.(page().items().slice(2, 4));
+-        expect(host.passed).toEqual([host.rows().slice(2, 4)]);
+         // A tile the page no longer draws plays nothing.
+         grid().itemClicked.emit({ xtream_id: 'gone' });
+         expect(host.played).toHaveLength(1);
+diff --git a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.ts b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.ts
+index b2f5a50f..e050f37a 100644
+--- a/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.ts
++++ b/libs/portal/shared/ui/src/lib/live-page/live-tiles-page.component.ts
+@@ -104,8 +104,6 @@ export class LiveTilesPageComponent<T extends object> {
+     readonly drawnRowsChange = output<readonly T[]>();
+     /** The channels on screen, whose programmes are worth asking for. */
+     readonly visibleRowsChange = output<readonly T[]>();
+-    /** Told of the channels a scroll is passing over (the grid's `tilesPassing`). */
+-    readonly rowsPassing = input<((rows: readonly T[]) => void) | null>(null);
+ 
+     readonly phone = phoneUpright();
+     readonly liveView = createLiveTilesView();
+@@ -195,16 +193,11 @@ export class LiveTilesPageComponent<T extends object> {
+     }
+ 
+     tellVisible(tiles: readonly GridListItem[]): void {
+-        this.visibleRowsChange.emit(this.rowsOf(tiles));
+-    }
+-
+-    readonly tellPassing = (tiles: readonly GridListItem[]): void =>
+-        this.rowsPassing()?.(this.rowsOf(tiles));
+-
+-    private rowsOf(tiles: readonly GridListItem[]): readonly T[] {
+         const drawn = this.drawn();
+-        return tiles
+-            .map((tile) => drawn.get(tile))
+-            .filter((row): row is T => row !== undefined);
++        this.visibleRowsChange.emit(
++            tiles
++                .map((tile) => drawn.get(tile))
++                .filter((row): row is T => row !== undefined)
++        );
+     }
+ }
 diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
 index db841217..5b915dbe 100644
 --- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
@@ -837,23 +1310,17 @@ index 9997ac0a..840926e4 100644
          const start = Math.floor(Date.now() / 1000) - 600;
          TestBed.inject(EpgQueueService).epgResult$.next({
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-index e7d8ca20..f58f3cf4 100644
+index 50db8d9e..f58f3cf4 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-@@ -16,11 +16,7 @@ import {
-     EpgRefreshContribution,
-     EpgRefreshCoordinator,
- } from '../portal-channels-list/epg-refresh-coordinator.service';
--import {
--    injectLiveTileEpg,
--    LiveTileEpg,
--    TILE_PASSING_GAP_MS,
--} from './live-tile-epg';
-+import { injectLiveTileEpg, LiveTileEpg } from './live-tile-epg';
- 
- /**
-  * C88 A (Hugo, 19 Nov 2026 at 19:12, « C88 A »): Direct's tiles take the
-@@ -63,8 +59,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+@@ -1,6 +1,5 @@
+ import { Component, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import { TILE_PASSING_GAP_MS } from '@iptvnator/portal/shared/ui';
+ import {
+     EpgQueueService,
+     XtreamStore,
+@@ -60,8 +59,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
      let results: Subject<{ streamId: number; items: EpgItem[] }>;
      let queue: {
          getCached: jest.Mock;
@@ -862,7 +1329,7 @@ index e7d8ca20..f58f3cf4 100644
          enqueue: jest.Mock;
          invalidate: jest.Mock;
          forgetVisible: jest.Mock;
-@@ -133,8 +127,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+@@ -130,8 +127,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
          results = new Subject();
          queue = {
              getCached: jest.fn((id: number) => cache.get(id) ?? null),
@@ -871,7 +1338,7 @@ index e7d8ca20..f58f3cf4 100644
              enqueue: jest.fn().mockResolvedValue(undefined),
              invalidate: jest.fn((id: number) => cache.delete(id)),
              forgetVisible: jest.fn(),
-@@ -266,12 +258,10 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+@@ -263,12 +258,10 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
          enabled.set(false);
          cache.set(101, [JOURNAL]);
          const { epg } = create();
@@ -884,7 +1351,7 @@ index e7d8ca20..f58f3cf4 100644
          expect(queue.getCached).not.toHaveBeenCalled();
          expect(queue.enqueue).not.toHaveBeenCalled();
          expect(collect?.()).toBeNull();
-@@ -285,126 +275,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+@@ -282,126 +275,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
          expect(epg.programs()).toBeNull();
      });
  
@@ -1026,24 +1493,30 @@ index 0dbc0b61..34fb80ed 100644
              invalidate: (): void => undefined,
              forgetVisible: (): void => undefined,
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-index 34820a30..cbe8480b 100644
+index fc527342..cbe8480b 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-@@ -38,13 +38,6 @@ import {
+@@ -7,10 +7,7 @@ import {
+     untracked,
+ } from '@angular/core';
+ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+-import {
+-    type GridTileProgram,
+-    TILE_PASSING_GAP_MS,
+-} from '@iptvnator/portal/shared/ui';
++import type { GridTileProgram } from '@iptvnator/portal/shared/ui';
+ import { createLogger } from '@iptvnator/portal/shared/util';
+ import {
+     EpgQueueService,
+@@ -41,7 +38,6 @@ import {
      EpgRefreshCoordinator,
      xtreamCredentialsOf,
  } from '../portal-channels-list/epg-refresh-coordinator.service';
 -import { ThisPcGuide } from '../portal-channels-list/this-pc-guide';
--
--/**
-- * The least time between two renders of a scroll: each programme shown has
-- * every tile of the grid checked again, and a PC keeps them all.
-- */
--export const TILE_PASSING_GAP_MS = 100;
  
  interface TileChannel {
      readonly xtream_id: number;
-@@ -56,12 +49,6 @@ export interface LiveTileEpg {
+@@ -53,12 +49,6 @@ export interface LiveTileEpg {
      readonly programs: () => ReadonlyMap<string, GridTileProgram> | null;
      /** The grid's tiles on screen (its `visibleItemsChange`). */
      onVisible(items: readonly Record<string, unknown>[]): void;
@@ -1056,7 +1529,7 @@ index 34820a30..cbe8480b 100644
  }
  
  /** The tiles the queue can ask for: a provider stream id, a positive integer. */
-@@ -110,10 +97,7 @@ export function injectLiveTileEpg(): LiveTileEpg {
+@@ -107,10 +97,7 @@ export function injectLiveTileEpg(): LiveTileEpg {
          () => preferences.enabled() && runtime.supportsProviderEpg
      );
      const shown = signal<ReadonlyMap<string, GridTileProgram>>(new Map());
@@ -1067,7 +1540,7 @@ index 34820a30..cbe8480b 100644
  
      const clockMs = (): number =>
          epgProviderClockMs(
-@@ -138,63 +122,26 @@ export function injectLiveTileEpg(): LiveTileEpg {
+@@ -135,63 +122,26 @@ export function injectLiveTileEpg(): LiveTileEpg {
          program,
          progress: epgProgramProgressPercent(program, clockMs()),
      });
@@ -1136,7 +1609,7 @@ index 34820a30..cbe8480b 100644
                  xtreamCredentialsOf(account)
              )
              .catch((error) => {
-@@ -206,14 +153,18 @@ export function injectLiveTileEpg(): LiveTileEpg {
+@@ -203,14 +153,18 @@ export function injectLiveTileEpg(): LiveTileEpg {
  
      const load = (channels: TileChannel[]): void => {
          if (!isOn() || !playlist()) return;
@@ -1159,7 +1632,7 @@ index 34820a30..cbe8480b 100644
          request(uncached, channels);
      };
  
-@@ -225,7 +176,11 @@ export function injectLiveTileEpg(): LiveTileEpg {
+@@ -222,7 +176,11 @@ export function injectLiveTileEpg(): LiveTileEpg {
          items: EpgItem[];
      }): void => {
          if (!isOn()) return;
@@ -1172,7 +1645,7 @@ index 34820a30..cbe8480b 100644
          if (program) apply(streamId, program);
      };
  
-@@ -321,13 +276,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
+@@ -318,13 +276,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
      return {
          programs: () => (enabled() ? shown() : null),
          onVisible(items) {

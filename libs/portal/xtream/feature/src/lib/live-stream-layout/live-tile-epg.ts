@@ -7,7 +7,10 @@ import {
     untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import type { GridTileProgram } from '@iptvnator/portal/shared/ui';
+import {
+    type GridTileProgram,
+    TILE_PASSING_GAP_MS,
+} from '@iptvnator/portal/shared/ui';
 import { createLogger } from '@iptvnator/portal/shared/util';
 import {
     EpgQueueService,
@@ -39,12 +42,6 @@ import {
     xtreamCredentialsOf,
 } from '../portal-channels-list/epg-refresh-coordinator.service';
 import { ThisPcGuide } from '../portal-channels-list/this-pc-guide';
-
-/**
- * The least time between two renders of a scroll: each programme shown has
- * every tile of the grid checked again, and a PC keeps them all.
- */
-export const TILE_PASSING_GAP_MS = 100;
 
 interface TileChannel {
     readonly xtream_id: number;
