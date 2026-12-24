@@ -39,9 +39,9 @@ export class SeenThisEveningService {
         this.here.asReadonly();
 
     /** This app saw somebody there, for sure. */
-    note({ username }: SeenAccount, at = Date.now(), nowMs = at): void {
+    note({ username }: SeenAccount, at = Date.now()): void {
         this.here.set(
-            latestOthersSeen([...untracked(this.here), { username, at }], nowMs)
+            latestOthersSeen([...untracked(this.here), { username, at }], at)
         );
         write(OTHERS_SEEN_KEY, untracked(this.here));
     }

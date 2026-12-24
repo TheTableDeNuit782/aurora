@@ -18,6 +18,7 @@ import {
     test,
     waitForXtreamWorkspaceReady,
 } from './electron-test-fixtures';
+import { reloadFromMainProcess } from './renderer-reload.support';
 import { enterAccount } from './support/open-active-account';
 import {
     configureLiveFormat,
@@ -245,7 +246,8 @@ test('@compte-plein @electron the place Hugo’s phone just let go is his: no «
                 timeout: 10_000,
             })
             .toBe(1);
-        // The PC's, known again when Aurora opens again the same evening.
+        // The PC's, known again when Aurora opens again the same evening. The
+        // main process reloads the page: page.reload() finds no file there.
         await page.evaluate(
             (at) =>
                 localStorage.setItem(
@@ -254,7 +256,7 @@ test('@compte-plein @electron the place Hugo’s phone just let go is his: no «
                 ),
             Date.now() - 60_000
         );
-        await page.reload();
+        await reloadFromMainProcess(app);
         await expect
             .poll(() => seenFor('phone-e2e'), {
                 message: 'whom the PC saw never reached its server',

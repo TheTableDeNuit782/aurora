@@ -71,7 +71,9 @@ const downloadsBecome = (rows: DownloadItem[]) => {
 function setup(
     userInfo: unknown,
     answer: boolean | undefined = false,
-    downloads: DownloadItem[] = []
+    downloads: DownloadItem[] = [],
+    /** What the last run left on disk. */
+    leftOnDisk: () => void = () => undefined
 ) {
     // C319 b: the stream service reads the stops on disk when it is made —
     // each setup is an app that knows nothing yet, not the previous one
@@ -80,6 +82,7 @@ function setup(
     localStorage.removeItem(OTHERS_SEEN_KEY);
     localStorage.removeItem(OTHERS_SEEN_ELSEWHERE_KEY);
     localStorage.removeItem(OTHERS_SEEN_DOUBTS_KEY);
+    leftOnDisk();
     const getAccountInfo = jest.fn().mockResolvedValue({
         user_info: userInfo,
     });
@@ -478,6 +481,40 @@ describe('AccountFullCheckService (compte plein)', () => {
             expect(open).not.toHaveBeenCalled();
             jest.setSystemTime(Date.now() + RELEASED_STREAM_GRACE_MS);
             await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
+        }
+    );
+
+    // DEFAUT-COMPTE-PLEIN-TELECHARGEMENT-PUIS-REOUVERT.
+    it.each([
+        ['ended', true],
+        ['running', true],
+        ['nothing', false],
+    ] as const)(
+        'Aurora closed and opened again a minute after a download (%s): his own place, no sheet',
+        async (download, starts) => {
+            // What the last run left on disk, read by the PC's page alone.
+            const host = window as unknown as { electron?: unknown };
+            host.electron = {
+                hostedServerPcStops: () => Promise.resolve(undefined),
+            };
+            try {
+                const at = Date.now() - 60_000;
+                const { service, open } = setup(FULL, false, [], () => {
+                    sessionStorage.clear();
+                    if (download === 'nothing') return;
+                    localStorage.setItem(
+                        'aurora-stopped-streams',
+                        JSON.stringify([{ url: DOWNLOADING.url, at, download }])
+                    );
+                });
+                await expect(service.confirmStart(ACCOUNT)).resolves.toBe(
+                    starts
+                );
+                expect(open).toHaveBeenCalledTimes(starts ? 0 : 1);
+            } finally {
+                TestBed.resetTestingModule();
+                delete host.electron;
+            }
         }
     );
 

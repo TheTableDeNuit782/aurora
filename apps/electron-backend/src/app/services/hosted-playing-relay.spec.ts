@@ -20,7 +20,7 @@ import {
     PLAYING_RELAY_RETRY_MS,
     type PlayingRelayDeps,
 } from './hosted-playing-relay';
-import { streamsLetGo, streamsReading } from './streams-let-go';
+import { streamsReading } from './streams-let-go';
 
 const TV = 'http://provider.test/live/u/p/1.ts';
 const FILM = 'http://provider.test/movie/u/p/2.mp4';
@@ -295,8 +295,9 @@ describe('createPlayingRelay (T3, step 5: « le téléphone lit »)', () => {
     });
 
     it('forgets the phone when a failed read comes after the report expired', async () => {
+        const saw = [{ username: 'u', agoMs: 0 }];
         const pc = setup([
-            state([TV], 45_000),
+            state([TV], 45_000, undefined, undefined, undefined, saw),
             () => new Response('', { status: 503 }),
         ]);
         await pc.relay.refresh();
@@ -307,6 +308,9 @@ describe('createPlayingRelay (T3, step 5: « le téléphone lit »)', () => {
         await pc.relay.refresh();
         expect(pc.shown).toEqual([[TV], []]);
         expect(streamsReading(ACCOUNT)).toBe(0);
+        // Whom it saw this evening does not go with what it reads.
+        const seen = [{ username: 'u', at: START }];
+        expect(pc.seen).toEqual([seen, seen]);
     });
 
     it('clears the page when the server stops, and an old read does not come back after', async () => {
@@ -377,8 +381,6 @@ describe('createPlayingRelay (T3, step 5: « le téléphone lit »)', () => {
                     { url: TV, at: START - 5_000 },
                 ],
             ]);
-            // Nor does a download that starts take them for somebody else's.
-            expect(streamsLetGo(ACCOUNT, START)).toBe(2);
         });
 
         it('an older server says none: none set', async () => {

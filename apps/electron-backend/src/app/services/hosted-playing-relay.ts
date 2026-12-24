@@ -19,7 +19,7 @@ import {
     parseAuroraPhoneFilm,
     type AuroraPhoneFilm,
 } from '@iptvnator/shared/interfaces/aurora-playing-film';
-import { noteReading, noteStops } from './streams-let-go';
+import { noteReading } from './streams-let-go';
 
 /**
  * T3, step 5 (« le téléphone lit »), the PC's side: when the phone tells its
@@ -208,7 +208,6 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
                 instanceId: session.instanceId,
             });
             if (gen !== generation) return;
-            noteStops('phone', state.stops);
             // Cut there for somebody else, a film holds no place.
             noteReading(
                 'phone',
@@ -228,11 +227,12 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
                 `[hosted-playing] ${(error as Error)?.message ?? String(error)}`
             );
             // What was read stays until it would have expired anyway; the
-            // stops too, the page judging their age (C407 D).
+            // stops and who it saw too, the page judging their age (C407 D).
             if (now() >= knownUntil) {
                 noteReading('phone', []);
+                const { stops, seen } = shown;
                 if (shown.urls.length || shown.film)
-                    await show({ ...NOTHING, stops: shown.stops }, gen).catch(
+                    await show({ ...NOTHING, stops, seen }, gen).catch(
                         () => undefined
                     );
             }
