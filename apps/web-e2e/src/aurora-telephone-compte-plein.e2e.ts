@@ -4,6 +4,7 @@ import type {
     APIRequestContext,
     Browser,
     BrowserContextOptions,
+    Locator,
     Page,
 } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -721,6 +722,15 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                 animations: 'disabled',
                 path: testInfo.outputPath(nom),
             });
+        /** Its name under its round, never cut (« Télécharger su… »). */
+        const nomEntier = (bouton: Locator) =>
+            expect
+                .poll(() =>
+                    bouton
+                        .locator('.play-btn__label')
+                        .evaluate((nom) => nom.scrollWidth - nom.clientWidth)
+                )
+                .toBe(0);
         await page.route(`${AURORA_STORAGE_BACKEND_URL}${duPc}/17`, (route) =>
             route.fulfill({ json: { path: film } })
         );
@@ -729,14 +739,15 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
         );
         try {
             await joindreLePc(page);
-            await test.step('le film : « Télécharger sur le PC », où il en est, puis « Sur ton PC »', async () => {
+            await test.step('le film : « Vers le PC », où il en est, puis « Sur ton PC »', async () => {
                 await page.goto(fiche);
                 const bouton = page.locator(
                     '[data-testid="vod-download-start"]'
                 );
-                await expect(bouton).toContainText('Télécharger sur le PC', {
+                await expect(bouton).toHaveText(/^\s*Vers le PC\s*$/, {
                     timeout: 30_000,
                 });
+                await nomEntier(bouton);
                 await image('telecharger-sur-le-pc.png');
                 await bouton.tap();
                 await expect(
@@ -753,6 +764,11 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                         }),
                     },
                 ]);
+                const enRoute = page.locator(
+                    '[data-testid="vod-download-progress"]'
+                );
+                await expect(enRoute).toHaveText(/^\s*Pause\s*$/);
+                await nomEntier(enRoute);
                 await image('vers-ton-pc-fiche.png');
                 lePc.films = [leFilm];
                 lePc.enRoute = [];
@@ -760,9 +776,7 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                     timeout: 10_000,
                 });
                 await expect(bouton).toHaveCount(0);
-                await expect(
-                    page.locator('[data-testid="vod-download-progress"]')
-                ).toHaveCount(0);
+                await expect(enRoute).toHaveCount(0);
             });
 
             await test.step('un épisode : par son « ⋯ », et où il en est sur sa ligne', async () => {
