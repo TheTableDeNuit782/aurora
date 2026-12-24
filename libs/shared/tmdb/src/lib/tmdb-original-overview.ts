@@ -1,4 +1,3 @@
-import { languageCode } from './tmdb-language-fallback';
 import type { TmdbDetails } from './tmdb.types';
 
 /** A title's page as TMDB sends it with `translations` appended. */
@@ -29,12 +28,11 @@ const OWN_REGIONS = new Map([
  * Taken only where it is the very text the title's own page gives: the one of
  * the region TMDB answers for. Another region alone is not (a Spanish series
  * told outside Spain has no overview on its own page, and the provider's then
- * shows): the overview stays empty, and that page is asked as before. A title
- * of the app's own language has no other page to ask: left as it is.
+ * shows): the overview stays empty, and that page is asked as before. For a
+ * title of the app's own language, that region's text is this very page's.
  */
 export function withOriginalOverview<T extends TmdbDetails>(
-    answer: TmdbDetailsWithTranslations<T>,
-    language: string
+    answer: TmdbDetailsWithTranslations<T>
 ): T {
     if (!answer || typeof answer !== 'object') return answer;
     const { translations, ...rest } = answer;
@@ -42,7 +40,6 @@ export function withOriginalOverview<T extends TmdbDetails>(
     const all = translations?.translations;
     if (!Array.isArray(all) || page.overview?.trim()) return page;
     const original = page.original_language?.trim().toLowerCase();
-    if (original === languageCode(language)) return page;
     const region = OWN_REGIONS.get(original ?? '');
     const own =
         region &&

@@ -157,10 +157,7 @@ export class TmdbApiClient {
         );
         return original
             ? details
-            : withShownVideos(
-                  withOriginalOverview<T>(details, language),
-                  language
-              );
+            : withShownVideos(withOriginalOverview<T>(details), language);
     }
 
     /**
