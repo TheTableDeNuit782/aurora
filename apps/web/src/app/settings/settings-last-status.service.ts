@@ -14,24 +14,30 @@ import type {
  */
 @Injectable({ providedIn: 'root' })
 export class SettingsLastStatus {
-    /** Null before its first answer, and never one of a send under way. */
+    /** Null before its first answer. */
     backup: FirebaseBackupStatus | null = null;
     server: HostedServerStatus | null = null;
     /** The phone's code, as the card shows it. */
     phoneCode: string | null = null;
+    private listening = false;
 
-    keepBackup(status: FirebaseBackupStatus): void {
-        if (status.state !== 'sending' && status.state !== 'restoring')
-            this.backup = status;
-    }
-
-    /** Settings opened: asked before their pages are, never over an answer. */
+    /**
+     * Settings opened: asked before their pages are, never over an answer.
+     * From then on the backup is heard for good, its card open or not: an
+     * account signed in, a send that ends while another page is on screen.
+     */
     askAhead(): void {
         const main = typeof window === 'undefined' ? null : window.electron;
         const unheard = () => undefined;
+        if (!this.listening && main?.onFirebaseBackupStatus) {
+            this.listening = true;
+            main.onFirebaseBackupStatus((status) => {
+                this.backup = status;
+            });
+        }
         if (!this.backup)
             main?.firebaseBackupStatus?.().then((status) => {
-                if (!this.backup) this.keepBackup(status);
+                this.backup ??= status;
             }, unheard);
         if (!this.server)
             main?.hostedServerControl?.('status').then((status) => {

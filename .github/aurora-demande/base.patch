@@ -1,181 +1,176 @@
-diff --git a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
-index 937ed2df..8d0758dd 100644
---- a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
-@@ -512,7 +512,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
-         await onTvRead.waitUntilHeld();
-         await page.screenshot({
-             path: test.info().outputPath('recherche-tele-revenue.png'),
--            animations: 'disabled',
-         });
-         await expect(programmes).toHaveText(['Déjà commencé']);
-         await onTvRead.release();
-@@ -532,7 +531,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
-         await page.locator(barSearchFieldSelector).blur();
-         await page.screenshot({
-             path: test.info().outputPath('recherche-ce-soir-revenue.png'),
--            animations: 'disabled',
-         });
-         await expect(rows).toHaveCount(3);
-         await programmesRead.release();
-diff --git a/apps/electron-backend-e2e/src/search-groups.e2e.ts b/apps/electron-backend-e2e/src/search-groups.e2e.ts
-index d411dcb6..4a73e0fb 100644
---- a/apps/electron-backend-e2e/src/search-groups.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search-groups.e2e.ts
-@@ -222,7 +222,6 @@ test.describe('C200 — the account search, with the page it came from', () => {
-             await favorites.waitUntilHeld();
-             await page.screenshot({
-                 path: test.info().outputPath('loupe-avant-la-base.png'),
--                animations: 'disabled',
-             });
-             expect((await screenOrder(page))[0]).toBe('search-group-favorites');
-             await favorites.release();
-diff --git a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
-index db822191..2a387026 100644
---- a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
-+++ b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
-@@ -35,7 +35,6 @@ export interface CollectionVisit {
- @Injectable({ providedIn: 'root' })
- export class CollectionLastVisitService {
-     private readonly visits = new Map<string, CollectionVisit>();
--    private readonly latest = new Map<CollectionWriteKind, CollectionVisit>();
-     private told = 0;
+diff --git a/apps/electron-backend-e2e/src/ipc-channel-hold.ts b/apps/electron-backend-e2e/src/ipc-channel-hold.ts
+index bfac3b46..53bc44cd 100644
+--- a/apps/electron-backend-e2e/src/ipc-channel-hold.ts
++++ b/apps/electron-backend-e2e/src/ipc-channel-hold.ts
+@@ -1,5 +1,5 @@
+ import { writeFileSync } from 'node:fs';
+-import { dirname, join } from 'node:path';
++import { join } from 'node:path';
+ import type { LaunchedElectronApp } from './electron-test-fixtures';
+ import {
+     electronMainPath,
+@@ -21,13 +21,9 @@ type HoldGlobal = typeof globalThis & {
  
-     constructor() {
-@@ -56,39 +55,16 @@ export class CollectionLastVisitService {
-     }
- 
-     read(key: CollectionVisitKey, stamp: string): CollectionVisit | null {
--        return stillTrue(this.visits.get(visitId(key)), stamp);
--    }
--
--    /**
--     * What the page showed last, for the search opened from it: every
--     * account's rows when they are known, else the list it was on. With an
--     * account open, the page opens on that account's alone
--     * (global-collection-route.component.ts).
--     */
--    lastShown(
--        mode: CollectionWriteKind,
--        stamp: string
--    ): CollectionVisit | null {
--        return (
--            this.read({ mode, scope: 'all' }, stamp) ??
--            stillTrue(this.latest.get(mode), stamp)
--        );
-+        const visit = this.visits.get(visitId(key));
-+        // An empty list proves nothing: a source may just have been unreadable.
-+        return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
-     }
- 
-     keep(key: CollectionVisitKey, visit: CollectionVisit): void {
-         this.visits.set(visitId(key), visit);
--        this.latest.set(key.mode, visit);
-     }
- }
- 
--/** An empty list proves nothing: a source may just have been unreadable. */
--function stillTrue(
--    visit: CollectionVisit | undefined,
--    stamp: string
--): CollectionVisit | null {
--    return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
--}
--
- /**
-  * Every account's list is the same one whichever account is open: the page
-  * names that account all the same, and the search reads the list without it
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts b/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
-index d86aef05..3e54cd18 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
-@@ -38,9 +38,8 @@ function collectionOf(origin: SearchOrigin | null): CollectionWriteKind | null {
-  *
-  * That page showed them a moment ago: they are there from the first picture,
-  * and read again behind (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
-- * Waited for, the group came after the results and pushed them down. Shown for
-- * the open account alone, they are its own, and the base adds the others'.
-- * Once a favorite, the history or a source changed, the base is read first.
-+ * Waited for, the group came after the results and pushed them down. Once a
-+ * favorite, the history or a source changed, the base is read first.
-  */
- export function injectSearchOriginRows(
-     origin: Signal<SearchOrigin | null>
-@@ -60,7 +59,10 @@ export function injectSearchOriginRows(
-         const held = sources();
-         return held === null
-             ? null
--            : lastVisit.lastShown(mode, lastVisit.stamp(mode, held));
-+            : lastVisit.read(
-+                  { mode, scope: 'all' },
-+                  lastVisit.stamp(mode, held)
-+              );
-     };
- 
-     const load = async (from: SearchOrigin | null): Promise<void> => {
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-index 1d86e3a4..d3221a90 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
-@@ -206,18 +206,15 @@ describe('SearchResultsComponent — C200 account groups', () => {
-     }
- 
-     /** Favoris (or Historique) shows its rows, then is left for the search. */
--    async function visitPage(
--        mode: 'favorites' | 'recent',
--        scope: 'all' | 'playlist' = 'all'
--    ): Promise<void> {
-+    async function visitPage(mode: 'favorites' | 'recent'): Promise<void> {
-         const [page, sources] = TestBed.runInInjectionContext(() => [
-             new UnifiedCollectionDataService(),
-             createCollectionSources(signal(mode))(),
-         ]);
--        // The route names the open account whatever the scope.
-+        // Every account's rows; the route names the open one all the same.
-         await page.load({
-             mode,
--            scope,
-+            scope: 'all',
-             playlistId: 'p1',
-             portalType: 'xtream',
-             sources,
-@@ -330,12 +327,12 @@ describe('SearchResultsComponent — C200 account groups', () => {
-         const film = `${depuis}:xtream::p1::7`;
-         const channel = `${depuis}:m3u::m1::x`;
- 
--        beforeEach(() => {
-+        beforeEach(async () => {
-             setUp({ q: 'dune', depuis }, FAVORITES);
-+            await visitPage(mode);
+ // Serialized into the test bootstrap; all runtime dependencies are arguments.
+ function installChannelHolds(
+-    { app, ipcMain }: Pick<typeof import('electron'), 'app' | 'ipcMain'>,
+-    channels: readonly string[],
+-    appPath: string
++    { ipcMain }: Pick<typeof import('electron'), 'ipcMain'>,
++    channels: readonly string[]
+ ): void {
+-    // Launched from the test's folder, the app would look there for what is
+-    // built beside it: the phone's server read « unavailable ».
+-    app.getAppPath = () => appPath;
+     const register = ipcMain.handle;
+     const scope = globalThis as HoldGlobal;
+     scope.__ipcChannelHolds = {};
+@@ -63,7 +59,7 @@ export function launchElectronWithChannelHolds(
+     writeFileSync(
+         entryPoint,
+         [
+-            `(${installChannelHolds.toString()})(require('electron'), ${JSON.stringify(channels)}, ${JSON.stringify(dirname(electronMainPath))});`,
++            `(${installChannelHolds.toString()})(require('electron'), ${JSON.stringify(channels)});`,
+             `require(${JSON.stringify(electronMainPath)});`,
+         ].join('\n')
+     );
+diff --git a/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts b/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
+index 4cb41a3f..e1c8eefd 100644
+--- a/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
++++ b/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
+@@ -1063,30 +1063,20 @@ describe('SettingsFirebaseBackupComponent', () => {
+             expect(find('password')).not.toBeNull();
          });
  
-         it('has its group at once; the base, read behind, has the last word', async () => {
--            await visitPage(mode);
-             let answer: (rows: UnifiedCollectionItem[]) => void = () =>
-                 undefined;
-             reader().mockReturnValueOnce(
-@@ -362,24 +359,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
-             expect(ids(unread)).toEqual([film, channel]);
-         });
- 
--        // With an account open, the page opens on that account's list.
--        it('has the open account’s rows at once, the others’ behind', async () => {
--            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
--            await visitPage(mode, 'playlist');
--            const component = openSearch();
--            expect(ids(component)).toEqual([film]);
+-        it('opens again on what was said since it was left: signed in, then up to date', async () => {
+-            const { bridge, push } = makeBridge(status());
+-            await mount(bridge, () => {
+-                const last = TestBed.inject(SettingsLastStatus);
+-                last.askAhead();
+-                last.askAhead();
+-                expect(bridge.onFirebaseBackupStatus).toHaveBeenCalledTimes(1);
+-            });
+-            expect(find('password')).not.toBeNull();
+-            push({ ...SIGNED_IN, state: 'restoring' });
 -            await settle();
--            expect(ids(component)).toEqual([film, channel]);
--
--            // Every account's list, once shown, is the fuller one.
--            await visitPage(mode);
--            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
--            await visitPage(mode, 'playlist');
--            expect(ids(openSearch())).toEqual([film, channel]);
+-            holdStatus(bridge);
+-            reopen();
+-            expect(find('state')?.textContent).toContain(
+-                `${KEY}STATE_RESTORING`
+-            );
+-            expect(find('password')).toBeNull();
+-            fixture.destroy();
+-            push(SIGNED_IN);
+-            holdStatus(bridge);
+-            reopen();
+-            expect(find('state')?.textContent).toContain(`${KEY}STATE_READY`);
+-            expect(find('password')).toBeNull();
 -        });
--
-         it('waits for the base once a favorite changed since', async () => {
--            await visitPage(mode);
-             noteCollectionWrite('favorites');
-             const component = openSearch();
-             expect(ids(component)).toEqual([]);
++        it.each(['sending', 'restoring'] as const)(
++            'never opens again on « %s »: it may be over',
++            async (state) => {
++                const { bridge, push } = makeBridge(SIGNED_IN);
++                await mount(bridge);
++                push({ ...SIGNED_IN, state });
++                await settle();
++                holdStatus(bridge);
++                reopen();
++                expect(find('state')?.textContent).toContain(
++                    `${KEY}STATE_READY`
++                );
++            }
++        );
+ 
+         it('shows no field while nothing is known, then what it says', async () => {
+             const { bridge } = makeBridge(SIGNED_IN);
+diff --git a/apps/web/src/app/settings/settings-firebase-backup.component.ts b/apps/web/src/app/settings/settings-firebase-backup.component.ts
+index ad546b4c..17c13f7f 100644
+--- a/apps/web/src/app/settings/settings-firebase-backup.component.ts
++++ b/apps/web/src/app/settings/settings-firebase-backup.component.ts
+@@ -530,7 +530,7 @@ export class SettingsFirebaseBackupComponent implements OnInit {
+     /** The status; the empty fields filled from it (never the password). */
+     private show(status: FirebaseBackupStatus): void {
+         this.status.set(status);
+-        this.last.backup = status;
++        this.last.keepBackup(status);
+         if (status.configured) {
+             // Connected: the last restore's note is over for good.
+             this.importNoteGone.set(this.importSummary());
+diff --git a/apps/web/src/app/settings/settings-last-status.service.ts b/apps/web/src/app/settings/settings-last-status.service.ts
+index 3b42c95a..56129dc2 100644
+--- a/apps/web/src/app/settings/settings-last-status.service.ts
++++ b/apps/web/src/app/settings/settings-last-status.service.ts
+@@ -14,30 +14,24 @@ import type {
+  */
+ @Injectable({ providedIn: 'root' })
+ export class SettingsLastStatus {
+-    /** Null before its first answer. */
++    /** Null before its first answer, and never one of a send under way. */
+     backup: FirebaseBackupStatus | null = null;
+     server: HostedServerStatus | null = null;
+     /** The phone's code, as the card shows it. */
+     phoneCode: string | null = null;
+-    private listening = false;
+ 
+-    /**
+-     * Settings opened: asked before their pages are, never over an answer.
+-     * From then on the backup is heard for good, its card open or not: an
+-     * account signed in, a send that ends while another page is on screen.
+-     */
++    keepBackup(status: FirebaseBackupStatus): void {
++        if (status.state !== 'sending' && status.state !== 'restoring')
++            this.backup = status;
++    }
++
++    /** Settings opened: asked before their pages are, never over an answer. */
+     askAhead(): void {
+         const main = typeof window === 'undefined' ? null : window.electron;
+         const unheard = () => undefined;
+-        if (!this.listening && main?.onFirebaseBackupStatus) {
+-            this.listening = true;
+-            main.onFirebaseBackupStatus((status) => {
+-                this.backup = status;
+-            });
+-        }
+         if (!this.backup)
+             main?.firebaseBackupStatus?.().then((status) => {
+-                this.backup ??= status;
++                if (!this.backup) this.keepBackup(status);
+             }, unheard);
+         if (!this.server)
+             main?.hostedServerControl?.('status').then((status) => {
+diff --git a/apps/web/src/app/settings/test-stubs/firebase-backup-bridge.stub.ts b/apps/web/src/app/settings/test-stubs/firebase-backup-bridge.stub.ts
+index bcbfb65d..af141329 100644
+--- a/apps/web/src/app/settings/test-stubs/firebase-backup-bridge.stub.ts
++++ b/apps/web/src/app/settings/test-stubs/firebase-backup-bridge.stub.ts
+@@ -46,7 +46,7 @@ export function answer(
+  * listens.
+  */
+ export function makeBridge(initial: FirebaseBackupStatus) {
+-    const listeners = new Set<(next: FirebaseBackupStatus) => void>();
++    let push: ((next: FirebaseBackupStatus) => void) | null = null;
+     const unsubscribe = jest.fn();
+     const bridge = {
+         firebaseBackupStatus: jest.fn(() => Promise.resolve(initial)),
+@@ -64,18 +64,14 @@ export function makeBridge(initial: FirebaseBackupStatus) {
+         >(() => answer(true, null, SIGNED_IN)),
+         onFirebaseBackupStatus: jest.fn(
+             (callback: (next: FirebaseBackupStatus) => void) => {
+-                listeners.add(callback);
+-                return () => {
+-                    listeners.delete(callback);
+-                    unsubscribe();
+-                };
++                push = callback;
++                return unsubscribe;
+             }
+         ),
+     };
+     return {
+         bridge,
+         unsubscribe,
+-        push: (next: FirebaseBackupStatus) =>
+-            listeners.forEach((listener) => listener(next)),
++        push: (next: FirebaseBackupStatus) => push?.(next),
+     };
+ }

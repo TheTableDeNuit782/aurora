@@ -1063,20 +1063,30 @@ describe('SettingsFirebaseBackupComponent', () => {
             expect(find('password')).not.toBeNull();
         });
 
-        it.each(['sending', 'restoring'] as const)(
-            'never opens again on « %s »: it may be over',
-            async (state) => {
-                const { bridge, push } = makeBridge(SIGNED_IN);
-                await mount(bridge);
-                push({ ...SIGNED_IN, state });
-                await settle();
-                holdStatus(bridge);
-                reopen();
-                expect(find('state')?.textContent).toContain(
-                    `${KEY}STATE_READY`
-                );
-            }
-        );
+        it('opens again on what was said since it was left: signed in, then up to date', async () => {
+            const { bridge, push } = makeBridge(status());
+            await mount(bridge, () => {
+                const last = TestBed.inject(SettingsLastStatus);
+                last.askAhead();
+                last.askAhead();
+                expect(bridge.onFirebaseBackupStatus).toHaveBeenCalledTimes(1);
+            });
+            expect(find('password')).not.toBeNull();
+            push({ ...SIGNED_IN, state: 'restoring' });
+            await settle();
+            holdStatus(bridge);
+            reopen();
+            expect(find('state')?.textContent).toContain(
+                `${KEY}STATE_RESTORING`
+            );
+            expect(find('password')).toBeNull();
+            fixture.destroy();
+            push(SIGNED_IN);
+            holdStatus(bridge);
+            reopen();
+            expect(find('state')?.textContent).toContain(`${KEY}STATE_READY`);
+            expect(find('password')).toBeNull();
+        });
 
         it('shows no field while nothing is known, then what it says', async () => {
             const { bridge } = makeBridge(SIGNED_IN);

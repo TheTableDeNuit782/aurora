@@ -530,7 +530,7 @@ export class SettingsFirebaseBackupComponent implements OnInit {
     /** The status; the empty fields filled from it (never the password). */
     private show(status: FirebaseBackupStatus): void {
         this.status.set(status);
-        this.last.keepBackup(status);
+        this.last.backup = status;
         if (status.configured) {
             // Connected: the last restore's note is over for good.
             this.importNoteGone.set(this.importSummary());
