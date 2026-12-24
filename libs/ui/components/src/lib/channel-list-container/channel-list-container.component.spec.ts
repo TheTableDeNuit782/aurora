@@ -485,7 +485,9 @@ describe('ChannelListContainerComponent', () => {
     });
 
     it('debounces visible channel EPG row refreshes after EPG imports complete', () => {
-        jest.useFakeTimers();
+        // Mid-minute: the rows also refresh when the clock turns the minute,
+        // and the two seconds below must not cross one.
+        jest.useFakeTimers({ now: new Date(2026, 3, 11, 12, 0, 30) });
         try {
             runtimeCapabilities.supportsEpg = true;
             activePlaylistSignal.set({
