@@ -220,7 +220,8 @@ describe('SeasonContainerComponent default-season fallback', () => {
         component.toggleWatched(episode);
         expect(show(true, 101)).toBe('1');
         open(24);
-        expect(show(true, 101)).toBe('2');
+        expect(show(false, 101)).toBe('2');
+        expect(show(true, 101, 201)).toBe('3');
     });
 
     it('still prefers an in-progress season over the unwatched fallback', () => {

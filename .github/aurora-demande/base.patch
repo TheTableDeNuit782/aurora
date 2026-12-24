@@ -1,330 +1,632 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts b/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-index bc0b41db..dd6a3313 100644
---- a/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-library-progress.e2e.ts
-@@ -12,7 +12,7 @@ import {
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
- import { startDownload } from './downloads.e2e-support';
--import { openBarTab, openDownloads } from './workspace-bar.helpers';
-+import { openDownloads } from './workspace-bar.helpers';
- import { openDownloadsDisk } from './downloads-disk.helpers';
+diff --git a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
+index fa0ed2de..4322b87a 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
+@@ -1,11 +1,9 @@
+-import type { Page } from '@playwright/test';
+ import {
+     addXtreamPortal,
+     clickCategoryByNameExact,
+     closeElectronApp,
+     expect,
+     launchElectronApp,
+-    openGlobalFavorites,
+     openSettings,
+     openSettingsSection,
+     openWorkspaceSection,
+@@ -23,48 +21,12 @@ import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
+ // with `NowNext` in `avancement` mode (`notes/ecrans-ancien/direct.md` § 2) —
+ // in « Tout » and in a category, asked through the channel list's guide queue
+ // for the tiles on screen; nothing once the guide is off in the settings.
+-// The same tile in the Favourites says it too, from its first picture once
+-// the page was seen (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4).
+ // ---------------------------------------------------------------------------
  
- /**
-@@ -79,45 +79,6 @@ function progressOf(page: Page, title: string) {
-         .getByTestId('library-list-progress');
- }
+ const credentials = { username: 'epg', password: 'epg' };
  
--/**
-- * Every text the cell of `title` shows from now on, each once in a row, the
-- * empty one included: a page's first image is over before a test reads it.
-- */
--async function watchProgressOf(
+-/** What a Favourites tile says is on, each time it changes, from its first picture. */
+-async function watchFavoriteTile(
 -    page: Page,
 -    title: string
 -): Promise<() => Promise<string[]>> {
 -    await page.evaluate((wanted) => {
 -        const seen: string[] = [];
 -        new MutationObserver(() => {
--            const row = Array.from(
--                document.querySelectorAll('[data-test-id^="library-list-row-"]')
--            ).find(
--                (each) =>
--                    each
--                        .querySelector('[data-test-id="library-list-title"]')
--                        ?.textContent?.trim() === wanted
--            );
--            const cell = row?.querySelector(
--                '[data-test-id="library-list-progress"]'
--            );
--            if (!cell) return;
--            const shown = (cell.textContent ?? '').replace(/\s+/g, ' ').trim();
+-            const tile = Array.from(
+-                document.querySelectorAll(
+-                    'app-unified-favorites-families mat-card.grid-card--tile'
+-                )
+-            ).find((each) => each.getAttribute('title') === wanted);
+-            if (!tile) return;
+-            const shown =
+-                tile
+-                    .querySelector('.channel-tile-now-title')
+-                    ?.textContent?.trim() ?? '';
 -            if (seen[seen.length - 1] !== shown) seen.push(shown);
 -        }).observe(document.body, {
 -            characterData: true,
 -            childList: true,
 -            subtree: true,
 -        });
--        Object.assign(window, { progressShown: seen });
+-        Object.assign(window, { favoriteTileShown: seen });
 -    }, title);
 -    return () =>
 -        page.evaluate(
 -            () =>
--                (window as unknown as { progressShown: string[] }).progressShown
+-                (window as unknown as { favoriteTileShown: string[] })
+-                    .favoriteTileShown
 -        );
 -}
 -
- test.describe('Library list: « Où vous en êtes » (C66 2 B)', () => {
-     test('@downloads @electron each row says how far the same title was watched in streaming', async ({
+ test.describe("Aurora: the programme on air under Direct's tiles", () => {
+-    test('in « Tout », in a category and in the Favourites, and nothing with the guide off', async ({
++    test('in « Tout » and in a category, and nothing with the guide off', async ({
          dataDir,
-@@ -277,26 +238,6 @@ test.describe('Library list: « Où vous en êtes » (C66 2 B)', () => {
-                     .outputPath('bibliotheque-ou-vous-en-etes.png'),
+         request,
+     }) => {
+@@ -147,31 +109,6 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
+                 path: test.info().outputPath('direct-tuiles-emission.png'),
              });
  
--            // 5-TELECHARGEMENTS-DISQUE-PROGRESSION-DES-LA-1RE-IMAGE-F4: the
--            // page left, then opened again. Its cells were empty at first.
--            await openBarTab(page, 'Sources');
--            await expect(page.getByTestId('downloads-disk')).toHaveCount(0);
--            await savePositions(page, playlistId, [
--                {
--                    contentXtreamId: 8103,
--                    contentType: 'vod',
--                    positionSeconds: 1200,
--                    durationSeconds: 3000,
--                },
--            ]);
--            const shown = await watchProgressOf(page, 'Orbite Basse');
--            await openDownloadsDisk(page);
--            // Watched meanwhile: the database keeps the last word.
--            await expect(progressOf(page, 'Haute Marée')).toHaveText(
--                /^\s*30\smin left\s*$/
--            );
--            expect(await shown()).toEqual(['38 min left']);
--
-             // Idea 140 (Hugo's pick): what was watched to the end, ticked in
-             // one click, from the posters too; the bar says what it frees.
-             await page.getByTestId('downloads-disk-view-posters').click();
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts b/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-index 8c916ee7..781a946b 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.progress.spec.ts
-@@ -133,13 +133,6 @@ function text(element: Element | null | undefined): string {
-     return (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
- }
- 
--/** A row's « Où vous en êtes » cell, by its row key. */
--function cellOf(root: HTMLElement, key: string): Element | null {
--    return root.querySelector(
--        `[data-test-id="library-list-row-${key}"] [data-test-id="library-list-progress"]`
--    );
--}
--
- // The list as the tab shows it: the tab reads what was watched.
- describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-     let reads: jest.Mock;
-@@ -177,7 +170,12 @@ describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-         await new Promise((resolve) => setTimeout(resolve));
-         await fixture.whenStable();
-         const root = fixture.nativeElement as HTMLElement;
--        return { fixture, root, cell: (key: string) => cellOf(root, key) };
-+        /** Each row's « Où vous en êtes » cell, by its row key. */
-+        const cell = (key: string) =>
-+            root.querySelector(
-+                `[data-test-id="library-list-row-${key}"] [data-test-id="library-list-progress"]`
-+            );
-+        return { fixture, root, cell };
-     }
- 
-     it('heads the column « Où tu en es », after the size', async () => {
-@@ -369,110 +367,6 @@ describe('DownloadDiskTabComponent « Où vous en êtes » (C66 2 B)', () => {
-         expect(reads).toHaveBeenCalledWith('source-a');
-     });
- 
--    // 5-TELECHARGEMENTS-DISQUE-PROGRESSION-DES-LA-1RE-IMAGE-F4: read again
--    // from nothing at each visit, every cell and « Choisir ce qui est fini »
--    // came after the page's first image.
--    describe('from one visit to the next', () => {
--        const STARTED = vod(101, 4435, 6720);
--        const WATCHED = vod(101, 6700, 6720);
--        const FILM = movie(1, 101, 3);
--
--        /** From now on the database answers when the test says so. */
--        function answersByHand() {
--            const answers: {
--                resolve: (rows: PlaybackPositionData[]) => void;
--                reject: (error: Error) => void;
--            }[] = [];
--            reads.mockImplementation(
--                () =>
--                    new Promise((resolve, reject) =>
--                        answers.push({ resolve, reject })
--                    )
--            );
--            return answers;
--        }
--
--        /** The page opened again, stopped at its first image. */
--        function visit(entities: readonly DownloadLibraryEntity[]) {
--            const fixture = TestBed.createComponent(DownloadDiskTabComponent);
--            fixture.componentRef.setInput('entities', entities);
--            fixture.detectChanges();
--            const root = fixture.nativeElement as HTMLElement;
--            const settle = async () => {
--                await new Promise((resolve) => setTimeout(resolve));
--                await fixture.whenStable();
--            };
--            return {
--                root,
--                settle,
--                leave: () => fixture.destroy(),
--                film: (id = 1) => text(cellOf(root, `movie:${id}`)),
--            };
--        }
--
--        it('shows at once what the last visit read, then what the database says', async () => {
--            const seen = movie(2, 102, 2);
--            const { fixture } = await render([FILM, seen], {
--                'source-a': [
--                    STARTED,
--                    vod(102, 6100, 6720),
--                    // Watched in streaming, not downloaded yet.
--                    vod(103, 4435, 6720),
--                ],
--            });
--            fixture.destroy();
--            const answers = answersByHand();
--
--            const page = visit([FILM, seen, movie(3, 103, 1)]);
--            expect(page.film(1)).toBe('reste 38 min');
--            expect(page.film(2)).toBe('Vu en entier');
--            // Downloaded since: known, never « pas encore vu » on a guess.
--            expect(page.film(3)).toBe('reste 38 min');
--            expect(
--                page.root.querySelector(
--                    '[data-test-id="downloads-disk-finished"]'
+-            // The Favourites, opened twice: the second time, the tile
+-            // says it from its first picture. It came empty, then filled.
+-            await tile.hover();
+-            const star = tile.getByTestId('grid-card-fav');
+-            await star.click();
+-            await expect(star).toHaveAttribute('aria-pressed', 'true');
+-            const favorite = page
+-                .locator(
+-                    'app-unified-favorites-families mat-card.grid-card--tile'
 -                )
--            ).not.toBeNull();
--
--            // The database keeps the last word, asked once at each visit.
--            answers[0].resolve([WATCHED]);
--            await page.settle();
--            expect(page.film(1)).toBe('Vu en entier');
--            expect(page.film(2)).toBe('pas encore vu');
--            expect(reads).toHaveBeenCalledTimes(2);
--        });
--
--        it('keeps an answer that lands once the page is left, never an older one, and what it shows when a read fails', async () => {
--            const { fixture } = await render([FILM], {
--                'source-a': [STARTED],
+-                .and(page.getByTitle(name, { exact: true }));
+-            await openGlobalFavorites(page);
+-            await expect(
+-                favorite.locator('.channel-tile-now-title')
+-            ).toHaveText(current.title, { timeout: 20_000 });
+-            await openWorkspaceSection(page, 'Live TV');
+-            await expect(favorite).toHaveCount(0);
+-            const shown = await watchFavoriteTile(page, name);
+-            await openGlobalFavorites(page);
+-            await expect(favorite).toBeVisible({ timeout: 20_000 });
+-            await page.screenshot({
+-                path: test.info().outputPath('favoris-tuile-emission.png'),
 -            });
--            fixture.destroy();
--            const answers = answersByHand();
+-            expect(await shown()).toEqual([current.title]);
 -
--            // Two visits, the second answered first.
--            visit([FILM]).leave();
--            const second = visit([FILM]);
--            answers[1].resolve([WATCHED]);
--            await second.settle();
--            answers[0].resolve([STARTED]);
--            await second.settle();
--            expect(second.film()).toBe('Vu en entier');
--            second.leave();
--
--            // Left before its answer: the next visit opens on it.
--            const third = visit([FILM]);
--            third.leave();
--            answers[2].resolve([STARTED]);
--            await new Promise((resolve) => setTimeout(resolve));
--            const last = visit([FILM]);
--            expect(last.film()).toBe('reste 38 min');
--
--            answers[3].reject(new Error('read failed'));
--            await last.settle();
--            expect(last.film()).toBe('reste 38 min');
--        });
--    });
--
-     // Idea 140 (Hugo's pick): « un bouton « Choisir ce qui est fini » coche
-     // ces films ; tu vois la place que ça libère, tu confirmes ».
-     describe('« Choisir ce qui est fini »', () => {
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-progress.ts b/libs/portal/downloads/feature/src/lib/library/download-library-progress.ts
-index 3ef11183..62d0e8eb 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-progress.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-progress.ts
-@@ -1,7 +1,7 @@
+             // The guide turned off: no programme on any tile.
+             await openSettings(page);
+             await openSettingsSection(page, 'epg');
+diff --git a/libs/portal/shared/data-access/src/lib/collection/index.ts b/libs/portal/shared/data-access/src/lib/collection/index.ts
+index 53364c48..4059cced 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/index.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/index.ts
+@@ -1,6 +1,5 @@
+ export * from './collection-last-visit.service';
+ export * from './collection-reload-indicator';
+-export * from './kept-live-programs.service';
+ export * from './unified-collection-data.service';
+ export * from './unified-favorites-data.service';
+ export * from './unified-recent-data.service';
+diff --git a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.provider-epg.spec.ts b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.provider-epg.spec.ts
+index 8c19642b..2b93b4f4 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.provider-epg.spec.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.provider-epg.spec.ts
+@@ -9,17 +9,12 @@ import { EpgRuntimeBridgeService } from '@iptvnator/epg/data-access';
  import {
-+    DestroyRef,
-     effect,
-     inject,
--    Injectable,
-     signal,
-     untracked,
-     type Signal,
-@@ -173,53 +173,18 @@ function firstInOrder(items: readonly DownloadItem[]): DownloadItem {
- }
+     DataService,
+     EpgPreferencesService,
+-    EpgSourceSettingsService,
+     PlaylistsService,
+     RuntimeCapabilitiesService,
+     SettingsStore,
+ } from '@iptvnator/services';
+ import { EpgItem, EpgProgram, Playlist } from '@iptvnator/shared/interfaces';
+ import { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
+-import {
+-    KEPT_LIVE_PROGRAMS_LIMIT,
+-    KeptLiveProgramsService,
+-} from './kept-live-programs.service';
+ import { StreamResolverService } from './stream-resolver.service';
  
  /**
-- * What each source last answered, kept when the page is left
-- * (5-TELECHARGEMENTS-DISQUE-PROGRESSION-DES-LA-1RE-IMAGE-F4): read again from
-- * nothing at each visit, every « Où tu en es » cell and « Choisir ce qui est
-- * fini » came after the page's first image. The whole index is kept, not the
-- * rows on the screen: a file downloaded since is never « pas encore vu » on a
-- * guess. The database keeps the last word: each visit reads it again.
-- */
--@Injectable({ providedIn: 'root' })
--export class LibraryPositionsKept {
--    private readonly store = inject(PORTAL_PLAYBACK_POSITIONS, {
--        optional: true,
--    });
--    private readonly kept = signal<ReadonlyMap<string, LibraryPositionIndex>>(
--        new Map()
--    );
--    readonly sources = this.kept.asReadonly();
--    private reads = 0;
--    /** The read each source's index comes from: an older one never follows. */
--    private readonly shownRead = new Map<string, number>();
--
--    /** Reads a source; a read that fails leaves what is shown. */
--    async read(playlistId: string): Promise<void> {
--        if (!this.store) return;
--        const read = ++this.reads;
--        try {
--            const rows = await this.store.getAllPlaybackPositions(playlistId);
--            if (read < (this.shownRead.get(playlistId) ?? 0)) return;
--            this.shownRead.set(playlistId, read);
--            this.kept.update((previous) =>
--                new Map(previous).set(playlistId, indexLibraryPositions(rows))
--            );
--        } catch {
--            // Never read: its cells stay empty.
--        }
--    }
--}
--
--/**
-- * The positions of each source the library shows: at once those of the last
-- * visit, then what the database says, asked once per source and per visit of
-- * the page (the page is rebuilt when one comes back to it).
-+ * Reads the positions of each source the library shows, once per source and
-+ * per visit of the page (the page is rebuilt when one comes back to it). A
-+ * source whose read fails stays out of the map: its cells stay empty.
-  */
- export function injectLibraryPositions(
-     entities: Signal<readonly DownloadLibraryEntity[]>
- ): Signal<ReadonlyMap<string, LibraryPositionIndex>> {
--    const kept = inject(LibraryPositionsKept);
-+    const store = inject(PORTAL_PLAYBACK_POSITIONS, { optional: true });
-+    const loaded = signal<ReadonlyMap<string, LibraryPositionIndex>>(new Map());
-     const asked = new Set<string>();
-+    let destroyed = false;
-+    inject(DestroyRef).onDestroy(() => (destroyed = true));
- 
-     effect(() => {
-         const ids = new Set<string>();
-@@ -231,12 +196,24 @@ export function injectLibraryPositions(
-             }
-         }
-         untracked(() => {
-+            if (!store) return;
-             for (const id of ids) {
-                 if (asked.has(id)) continue;
-                 asked.add(id);
--                void kept.read(id);
-+                store
-+                    .getAllPlaybackPositions(id)
-+                    .then((rows) => {
-+                        if (destroyed) return;
-+                        loaded.update((previous) =>
-+                            new Map(previous).set(
-+                                id,
-+                                indexLibraryPositions(rows)
-+                            )
-+                        );
-+                    })
-+                    .catch(() => undefined);
-             }
+@@ -565,154 +560,6 @@ describe('StreamResolverService provider EPG', () => {
+             expect(heard).toHaveBeenCalledTimes(1);
          });
+ 
+-        // 5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4: each page asked
+-        // again from nothing, its rows empty meanwhile.
+-        describe('kept for the next page', () => {
+-            const kept = () => TestBed.inject(KeptLiveProgramsService);
+-            const keptTitles = () => titles(kept().onAir(rows, Date.now()));
+-
+-            it('says first what the provider said last, never this PC’s guide in between', async () => {
+-                let now = nowSeconds * 1000;
+-                const clock = jest
+-                    .spyOn(Date, 'now')
+-                    .mockImplementation(() => now);
+-                try {
+-                    const listing = (title: string, from = -60, to = 600) => ({
+-                        ...xtreamListing(title),
+-                        start_timestamp: String(nowSeconds + from),
+-                        stop_timestamp: String(nowSeconds + to),
+-                    });
+-                    const answers: Record<number, EpgItem[] | null> = {
+-                        1: [listing('Provider one')],
+-                        2: [],
+-                        3: [listing('Provider three')],
+-                    };
+-                    xtreamApi.getShortEpg.mockImplementation(
+-                        async (_credentials: unknown, streamId: number) => {
+-                            const items = answers[streamId];
+-                            if (!items) throw new Error('No answer');
+-                            return items;
+-                        }
+-                    );
+-                    let heard: unknown[] = [];
+-                    const visit = async () => {
+-                        heard = [];
+-                        // Past what the last answers are trusted for.
+-                        now += 61_000;
+-                        return titles(
+-                            await service.loadEpgForItems(rows, (known) =>
+-                                heard.push(titles(known))
+-                            )
+-                        );
+-                    };
+-                    const all = [
+-                        [1, 'Provider one'],
+-                        [2, 'PC two'],
+-                        [3, 'Provider three'],
+-                    ];
+-                    const stop = new Date(now + 600_000).toISOString();
+-                    epgBridge.getCurrentProgramsBatch.mockResolvedValue({
+-                        'one.xmltv': {
+-                            ...programOnThisPc('one.xmltv', 'PC one'),
+-                            stop,
+-                        },
+-                        'two.xmltv': {
+-                            ...programOnThisPc('two.xmltv', 'PC two'),
+-                            stop,
+-                        },
+-                    });
+-                    expect(await visit()).toEqual(all);
+-                    expect(keptTitles()).toEqual(all);
+-
+-                    // Told at once, whole: no title changes, and a failed
+-                    // request takes nothing away.
+-                    answers[3] = null;
+-                    expect(await visit()).toEqual(all);
+-                    expect(heard).toEqual([all]);
+-                    expect(xtreamApi.getShortEpg).toHaveBeenCalledTimes(6);
+-
+-                    // Silent, the provider leaves this PC's guide, as before;
+-                    // a real answer with nothing on now empties the row.
+-                    answers[1] = null;
+-                    answers[3] = [listing('Later', 300, 600)];
+-                    const last = [
+-                        [1, 'PC one'],
+-                        [2, 'PC two'],
+-                        [3, null],
+-                    ];
+-                    expect(await visit()).toEqual(last);
+-                    expect(keptTitles()).toEqual(last.slice(0, 2));
+-                } finally {
+-                    clock.mockRestore();
+-                }
+-            });
+-
+-            it.each(['changed$', 'edited$'] as const)(
+-                'is forgotten when a guide changes (%s), what an older question still learns included',
+-                async (change) => {
+-                    let answer!: (items: EpgItem[]) => void;
+-                    xtreamApi.getShortEpg.mockReturnValueOnce(
+-                        new Promise((resolve) => (answer = resolve))
+-                    );
+-                    const older = service.loadEpgForItems(rows);
+-                    await settle();
+-                    expect(keptTitles()).toHaveLength(2);
+-
+-                    TestBed.inject(EpgSourceSettingsService)[change].next();
+-                    expect(keptTitles()).toEqual([]);
+-                    answer([xtreamListing('From the old guide')]);
+-                    expect(titles(await older)).toHaveLength(3);
+-                    expect(keptTitles()).toEqual([]);
+-
+-                    await service.loadEpgForItems(rows);
+-                    expect(keptTitles()).toHaveLength(3);
+-                }
+-            );
+-
+-            it('holds the channels heard of last, and shows only what is on in the catalogue', () => {
+-                const onAir = programOnThisPc('any', 'On air');
+-                const keep = kept().keeper();
+-                const hear = (id: number, program: EpgProgram | null) =>
+-                    keep(
+-                        new Map([
+-                            [
+-                                JSON.stringify(['xtream', 'xtream-1', `${id}`]),
+-                                program,
+-                            ],
+-                        ])
+-                    );
+-                const shown = (
+-                    at = Date.now(),
+-                    extra: Partial<UnifiedCollectionItem> = {}
+-                ) =>
+-                    titles(
+-                        kept().onAir(
+-                            rows.map((item) => ({ ...item, ...extra })),
+-                            at
+-                        )
+-                    ).map(([id]) => id);
+-
+-                for (let id = 1; id <= KEPT_LIVE_PROGRAMS_LIMIT; id++) {
+-                    hear(id, onAir);
+-                }
+-                hear(1, onAir);
+-                expect(shown()).toEqual([1, 2, 3]);
+-                hear(KEPT_LIVE_PROGRAMS_LIMIT + 1, onAir);
+-                expect(shown()).toEqual([1, 3]);
+-                hear(3, null);
+-                expect(shown()).toEqual([1]);
+-
+-                expect(shown(Date.parse(onAir.start))).toEqual([1]);
+-                expect(shown(Date.parse(onAir.start) - 1)).toEqual([]);
+-                expect(shown(Date.parse(onAir.stop))).toEqual([]);
+-                expect(shown(Date.now(), { catalogStatus: 'missing' })).toEqual(
+-                    []
+-                );
+-                hear(1, { ...onAir, stop: 'no date' });
+-                expect(shown()).toEqual([]);
+-            });
+-        });
+-
+         it('asks the provider only for the rest when the uploaded guide is preferred', async () => {
+             preferUploaded = true;
+ 
+diff --git a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
+index 1f719842..3783bb3f 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/stream-resolver.service.ts
+@@ -1,7 +1,7 @@
+ import { isCatalogUnavailable } from '@iptvnator/shared/interfaces';
+ import { inject, Injectable, Injector } from '@angular/core';
+ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+-import { firstValueFrom, merge } from 'rxjs';
++import { firstValueFrom } from 'rxjs';
+ import { extractDrmFromRaw } from '@iptvnator/shared/m3u-utils';
+ import {
+     EpgPreferencesService,
+@@ -51,7 +51,6 @@ import {
+     collectionEpgKey,
+     createLogger,
+ } from '@iptvnator/portal/shared/util';
+-import { KeptLiveProgramsService } from './kept-live-programs.service';
+ 
+ type PlaylistWithChannels = Playlist & {
+     readonly playlist?: { readonly items?: Channel[] };
+@@ -122,7 +121,6 @@ export class StreamResolverService {
+     private readonly runtime = inject(RuntimeCapabilitiesService);
+     private readonly epgPreferences = inject(EpgPreferencesService);
+     private readonly epgSources = inject(EpgSourceSettingsService);
+-    private readonly keptPrograms = inject(KeptLiveProgramsService);
+     private readonly settingsStore = inject(SettingsStore);
+ 
+     /**
+@@ -153,14 +151,10 @@ export class StreamResolverService {
+     private readonly xtreamEpgFailureCooldownMs = 30 * 1000;
+ 
+     constructor() {
+-        const { changed$, edited$ } = this.epgSources;
+-        changed$.pipe(takeUntilDestroyed()).subscribe(() => {
++        this.epgSources.changed$.pipe(takeUntilDestroyed()).subscribe(() => {
+             this.xtreamEpgCache.clear();
+             this.xtreamEpgFailureTimestamps.clear();
+         });
+-        merge(changed$, edited$)
+-            .pipe(takeUntilDestroyed())
+-            .subscribe(() => this.keptPrograms.clear());
+     }
+ 
+     /** Local XMLTV: M3U guides, `epg_channel_id` matches, manual mappings. */
+@@ -260,8 +254,7 @@ export class StreamResolverService {
+      * What is on now for each live row. No row waits for the slowest answer:
+      * `onKnown` hears this PC's guide first, in one question per playlist,
+      * then each provider answer, which keeps the last word like in Live TV
+-     * (5-FAVORIS-EN-COURS-SANS-TOUT-LE-PROGRAMME-F7). Every answer is kept
+-     * for the next page that opens (`KeptLiveProgramsService`).
++     * (5-FAVORIS-EN-COURS-SANS-TOUT-LE-PROGRAMME-F7).
+      */
+     async loadEpgForItems(
+         items: UnifiedCollectionItem[],
+@@ -281,11 +274,6 @@ export class StreamResolverService {
+         // The rows stay raw and the list shifts them for display; every
+         // decision below is made against this one snapshot.
+         const clock = this.epgLoadClock();
+-        const keep = this.keptPrograms.keeper();
+-        const tell: KnownProgramsListener = (known) => {
+-            keep(known);
+-            onKnown?.(known);
+-        };
+         const xtreamByPlaylist = new Map<string, UnifiedCollectionItem[]>();
+         const stalkerByPlaylist = new Map<string, UnifiedCollectionItem[]>();
+ 
+@@ -316,7 +304,9 @@ export class StreamResolverService {
+         const tasks: Promise<void>[] = [];
+ 
+         if (loadsM3u) {
+-            tasks.push(this.loadM3uEpgBatch(items, epgMap, clock.nowMs, tell));
++            tasks.push(
++                this.loadM3uEpgBatch(items, epgMap, clock.nowMs, onKnown)
++            );
+         }
+ 
+         for (const [playlistId, playlistItems] of xtreamByPlaylist.entries()) {
+@@ -326,7 +316,7 @@ export class StreamResolverService {
+                     playlistItems,
+                     epgMap,
+                     clock,
+-                    tell
++                    onKnown
+                 )
+             );
+         }
+@@ -338,13 +328,12 @@ export class StreamResolverService {
+                     playlistItems,
+                     epgMap,
+                     clock,
+-                    tell
++                    onKnown
+                 )
+             );
+         }
+ 
+         await Promise.all(tasks.map((task) => task.catch(() => null)));
+-        keep(epgMap);
+         return epgMap;
+     }
+ 
+@@ -935,7 +924,7 @@ export class StreamResolverService {
+         items: UnifiedCollectionItem[],
+         epgMap: Map<string, EpgProgram | null>,
+         nowMs: number,
+-        onKnown: KnownProgramsListener
++        onKnown?: KnownProgramsListener
+     ): Promise<void> {
+         const keys = new Set<string>();
+         for (const item of items) {
+@@ -954,7 +943,7 @@ export class StreamResolverService {
+         for (const key of keys) {
+             epgMap.set(key, known.get(key) ?? null);
+         }
+-        if (known.size > 0) onKnown(known);
++        if (known.size > 0) onKnown?.(known);
+     }
+ 
+     private async buildM3uDetail(
+@@ -1036,7 +1025,7 @@ export class StreamResolverService {
+         channels: UnifiedCollectionItem[],
+         epgMap: Map<string, EpgProgram | null>,
+         clock: EpgLoadClock,
+-        onKnown: KnownProgramsListener
++        onKnown?: KnownProgramsListener
+     ): Promise<void> {
+         const nowSeconds = Math.floor(clock.nowMs / 1000);
+         // This PC's guide first, for every row at once.
+@@ -1048,22 +1037,19 @@ export class StreamResolverService {
+             return;
+         }
+ 
+-        const kept = this.keptPrograms.onAir(channels, clock.nowMs);
+         const known = new Map<string, EpgProgram>();
+         const unanswered: XtreamGuideRow[] = [];
+         const toConfirm: XtreamGuideRow[] = [];
+         for (const row of rows) {
+-            const { key, onThisPc } = row;
+-            if (onThisPc) epgMap.set(key, onThisPc);
+-            const isSettled =
+-                onThisPc !== null && (row.mapped || this.prefersUploadedEpg);
+-            // Before the provider says it again, what it said last: this PC's
+-            // guide in between would change the title twice.
+-            const shown = isSettled ? onThisPc : (kept.get(key) ?? onThisPc);
+-            if (shown) known.set(key, shown);
+-            if (!isSettled) (shown ? toConfirm : unanswered).push(row);
++            if (!row.onThisPc) {
++                unanswered.push(row);
++                continue;
++            }
++            known.set(row.key, row.onThisPc);
++            if (!row.mapped && !this.prefersUploadedEpg) toConfirm.push(row);
+         }
+-        if (known.size > 0) onKnown(known);
++        for (const [key, program] of known) epgMap.set(key, program);
++        if (known.size > 0) onKnown?.(known);
+ 
+         // Then the provider, for the rows with nothing to show first. Limit
+         // concurrency to avoid overwhelming it with simultaneous EPG
+@@ -1073,9 +1059,8 @@ export class StreamResolverService {
+         const queue = [...unanswered, ...toConfirm].values();
+ 
+         const askNext = async (): Promise<void> => {
+-            for (const { key, streamId, onThisPc } of queue) {
+-                let program: EpgProgram | null = null;
+-                let isSilent = true;
++            for (const { key, streamId } of queue) {
++                let program: EpgProgram | null;
+                 try {
+                     const items = await this.fetchXtreamEpgItems(
+                         playlistId,
+@@ -1089,23 +1074,18 @@ export class StreamResolverService {
+                             Number(item.start_timestamp) <= nowSeconds &&
+                             nowSeconds < Number(item.stop_timestamp)
+                     );
+-                    if (current) {
+-                        program = this.toXtreamProgram(current, streamId);
+-                    }
+-                    isSilent = items.length === 0;
++                    program = current
++                        ? this.toXtreamProgram(current, streamId)
++                        : null;
+                 } catch {
+-                    /* As silent as an empty answer. */
++                    program = null;
+                 }
+ 
+-                const shown = known.get(key) ?? null;
+-                // A provider with nothing to say leaves this PC's guide, or
+-                // what it said itself the time before.
+-                epgMap.set(
+-                    key,
+-                    program ?? onThisPc ?? (isSilent ? shown : null)
+-                );
++                const shown = epgMap.get(key) ?? null;
++                // A provider with nothing to say leaves this PC's guide.
++                epgMap.set(key, program ?? shown);
+                 if (program && !isSameAiring(shown, program)) {
+-                    onKnown(new Map([[key, program]]));
++                    onKnown?.(new Map([[key, program]]));
+                 }
+             }
+         };
+@@ -1296,7 +1276,7 @@ export class StreamResolverService {
+         channels: UnifiedCollectionItem[],
+         epgMap: Map<string, EpgProgram | null>,
+         clock: EpgLoadClock,
+-        onKnown: KnownProgramsListener
++        onKnown?: KnownProgramsListener
+     ): Promise<void> {
+         const now = clock.nowMs;
+         const playlist = (await firstValueFrom(
+@@ -1350,7 +1330,7 @@ export class StreamResolverService {
+                         }
+                     }
+                     epgMap.set(epgKey, preview);
+-                    if (preview) onKnown(new Map([[epgKey, preview]]));
++                    if (preview) onKnown?.(new Map([[epgKey, preview]]));
+                 } catch {
+                     epgMap.set(epgKey, null);
+                 }
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts
+index 2b2647ce..fe45b9b0 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-families.component.spec.ts
+@@ -4,7 +4,6 @@ import {
+     input,
+     output,
+     signal,
+-    WritableSignal,
+ } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+@@ -14,10 +13,7 @@ import {
+     RuntimeCapabilitiesService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import {
+-    KeptLiveProgramsService,
+-    StreamResolverService,
+-} from '@iptvnator/portal/shared/data-access';
++import { StreamResolverService } from '@iptvnator/portal/shared/data-access';
+ import {
+     collectionEpgKey,
+     PORTAL_SHEET_PREFETCH,
+@@ -462,59 +458,6 @@ describe('UnifiedFavoritesFamiliesComponent (« Tout », T14 F4)', () => {
+         expect(shown()).toEqual([]);
      });
--    return kept.sources;
-+    return loaded.asReadonly();
- }
+ 
+-    // 5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4: every visit began with
+-    // empty tiles.
+-    it('opens on what was heard last and is still on at the shown clock, before any answer', async () => {
+-        const [arte, bfm, gulli] = ['Arte', 'BFM', 'Gulli'].map((name) =>
+-            channel(name)
+-        );
+-        const heard = (
+-            item: UnifiedCollectionItem,
+-            from: number,
+-            to: number,
+-            title = `Sur ${item.name}`
+-        ) =>
+-            [
+-                collectionEpgKey(item) as string,
+-                {
+-                    start: new Date(Date.now() + from * 60_000).toISOString(),
+-                    stop: new Date(Date.now() + to * 60_000).toISOString(),
+-                    channel: item.name,
+-                    title,
+-                    desc: null,
+-                    category: null,
+-                },
+-            ] as const;
+-        TestBed.inject(KeptLiveProgramsService).keeper()(
+-            new Map([heard(arte, -90, -30), heard(bfm, -30, 30)])
+-        );
+-        // The guide is shown an hour later than it says.
+-        (
+-            TestBed.inject(SettingsStore)
+-                .resolvedEpgOffsetMinutes as unknown as WritableSignal<number>
+-        ).set(60);
+-        let finish!: (programs: Map<string, EpgProgram>) => void;
+-        loadEpgForItems.mockReturnValue(
+-            new Promise((resolve) => {
+-                finish = resolve;
+-            })
+-        );
+-        const shown = () =>
+-            [...(grid()?.tilePrograms()?.values() ?? [])].map(
+-                ({ program }) => program.title
+-            );
+-
+-        show([arte, bfm, gulli]);
+-        expect(loadEpgForItems).toHaveBeenCalledTimes(1);
+-        expect(shown()).toEqual(['Sur Arte']);
+-
+-        // The answer has the last word.
+-        finish(new Map([heard(gulli, -90, -30, 'Le dessin animé')]));
+-        await fixture.whenStable();
+-        fixture.detectChanges();
+-        expect(shown()).toEqual(['Le dessin animé']);
+-    });
+-
+     // 5-FAVORIS-EMISSION-FINIE-RESTE-F8: it stayed until the page was left.
+     it('shows what follows as a programme ends, asking for its tile alone, and later again where nothing follows', async () => {
+         const clock = (time: string) => `2026-12-23T${time}:00.000Z`;
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-epg-map.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-epg-map.ts
+index ed54144c..a8ed3d85 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-epg-map.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-live-epg-map.ts
+@@ -3,10 +3,7 @@ import {
+     RuntimeCapabilitiesService,
+ } from '@iptvnator/services';
+ import { effect, inject, Signal, signal, untracked } from '@angular/core';
+-import {
+-    KeptLiveProgramsService,
+-    StreamResolverService,
+-} from '@iptvnator/portal/shared/data-access';
++import { StreamResolverService } from '@iptvnator/portal/shared/data-access';
+ import {
+     collectionEpgKey,
+     UnifiedCollectionItem,
+@@ -41,7 +38,6 @@ export function createUnifiedLiveEpgMap(options: {
+     offsetMinutes: Signal<number>;
+ }): UnifiedLiveEpgMap {
+     const streamResolver = inject(StreamResolverService);
+-    const keptPrograms = inject(KeptLiveProgramsService);
+     const preferences = inject(EpgPreferencesService);
+     const programs = signal<Map<string, EpgProgram | null>>(new Map());
+     let requestId = 0;
+@@ -57,15 +53,6 @@ export function createUnifiedLiveEpgMap(options: {
+         }
+         const isCurrent = () =>
+             preferences.enabled() && currentRequestId === requestId;
+-        // What was heard last and is still on fills the rows in their first
+-        // picture (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4).
+-        const kept = keptPrograms.onAir(
+-            items,
+-            epgProviderClockMs(Date.now(), untracked(options.offsetMinutes))
+-        );
+-        if (kept.size > 0) {
+-            programs.update((shown) => new Map([...kept, ...shown]));
+-        }
+         void streamResolver
+             .loadEpgForItems(items, (known) => {
+                 if (!isCurrent()) return;
