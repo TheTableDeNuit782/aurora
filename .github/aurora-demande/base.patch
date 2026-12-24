@@ -1,142 +1,348 @@
-diff --git a/tools/aurora-speed/phone-page-server.mjs b/tools/aurora-speed/phone-page-server.mjs
-index af826e27..268a3921 100644
---- a/tools/aurora-speed/phone-page-server.mjs
-+++ b/tools/aurora-speed/phone-page-server.mjs
-@@ -7,23 +7,6 @@ import path from 'node:path';
- /** The folder of the archive the PC serves to the phone (electron-builder.json, « hosted-pwa »). */
- export const PAGE_FOLDER = 'hosted-pwa';
+diff --git a/tools/aurora-speed/measure-fiches-rouvertes.cjs b/tools/aurora-speed/measure-fiches-rouvertes.cjs
+index 82c7e44e..7cd1a026 100644
+--- a/tools/aurora-speed/measure-fiches-rouvertes.cjs
++++ b/tools/aurora-speed/measure-fiches-rouvertes.cjs
+@@ -10,10 +10,6 @@
+ // À la fin de chaque passage, une fiche JAMAIS ouverte chez un fournisseur qui se tait (5-FICHE-SURVOL-UNE-SECONDE-DE-TROP-F1) : la 1re demande de
+ // chaque fiche attend 1,6 s, la suivante non. « contenu » : du clic à la fiche entière, sa pastille grise partie. Ce que le plafond tient : l'app
+ // redemande au lieu d'attendre (ask-again-while-silent.ts).
+-// Un geste de plus (la 4, 24 déc. 2026, 5-FICHES-SAISON-OUVERTE-AVANT-F4), « serie-suivante » : la saison 1 marquée vue, la fiche se rouvre de la grille sur
+-// la 2, que personne n'a encore demandée à TMDB. « imageTard » et « resumeTard » : quand sa première ligne a son image et son résumé. Le survol les demande
+-// (5aa9e2f2b4) ; avant, il redemandait la 1, et les lignes restaient grises le temps que TMDB réponde : une seconde ici (fiches-rouvertes-tmdb.cjs).
+-//   FICHES_ROUVERTES_SUITE=saison : ce geste seul, avec le témoin.
+ // Le témoin : la page Général des Réglages (measure-lecteur.cjs), que rien de tout cela ne touche.
+ //   SPEED_PROVIDER_PORT=<port> node measure-fiches-rouvertes.cjs <port de l'exe> <sortie.json> [--sans-animations]
+ // Code 0 : mesuré ; 1 : un geste raté, dit.
+@@ -33,7 +29,6 @@ const {
+     revelerDansLaPage,
+ } = require('./lecteur-dans-la-page.cjs');
+ const { rouvrirDansLaPage } = require('./fiches-rouvertes-dans-la-page.cjs');
+-const { DELAI, brancherTmdb } = require('./fiches-rouvertes-tmdb.cjs');
  
+ const ACCUEIL = T('bar-brand');
+ const CARTE = 'app-grid-list mat-card:not(.grid-card--tile)';
+@@ -46,8 +41,6 @@ const RANGEE =
+     '[data-test-id="dashboard-continue-watching-rail"] a.rail__card-link';
+ const SAISON = '.season-tabs__pill[aria-selected="true"]';
+ const AUTRE_SAISON = '.season-tabs__pill[aria-selected="false"]';
+-const SAISON_VUE = '[data-testid="toggle-season-watched"]';
+-const LIGNE = 'app-episode-item';
+ const FICHE = 'app-content-hero';
+ /** Le titre que la fiche montre : la rangée « Reprendre » ouvre par /workspace/global-recent, une adresse sans aucun numéro. */
+ const TITRE = `${FICHE} .details__title`;
+@@ -78,33 +71,12 @@ const SERIE = [
+         lire: 'largeur',
+     },
+ ];
+-const SAISON_SUIVANTE = [
+-    { nom: 'saison', sel: SAISON, lire: 'texte' },
+-    { nom: 'image', sel: `${LIGNE} .episode-item__thumb img`, lire: 'src' },
+-    {
+-        nom: 'resume',
+-        sel: `${LIGNE} .episode-item__description`,
+-        lire: 'texte',
+-    },
+-];
 -/**
-- * What the phone's browser runs before the page: `window.firstScreen`, the time of the first image that shows Aurora, its splash gone.
-- * Text, never a function: tsx wraps a named function in a helper of its own (`__name`) that a browser does not have, the script died
-- * without a word and the page was waited for 30 s (24 Dec 2026).
+- * `place` : celle que la fiche doit montrer à la fin ; `saison` : la deuxième, où l'épisode a été joué ; `fin` : ce que d'autres repères
+- * doivent dire à la fin ; `survol` : la souris reste posée sur la carte plus longtemps que TMDB ne met à répondre ;
+- * `calme` : la fiche est finie quand plus rien n'y bouge depuis ce temps, plus long que deux réponses de TMDB à la suite.
 - */
--export const FIRST_SCREEN = `new MutationObserver(() => {
--    if (
--        window.firstScreen ||
--        !document.querySelector('app-root *') ||
--        document.getElementById('initial-splash')
--    )
--        return;
--    requestAnimationFrame(() => {
--        window.firstScreen ??= performance.now();
--    });
--}).observe(document, { childList: true, subtree: true });`;
--
- /**
-  * Writes the phone's page of an exe into `to`, and says how many files it has.
-  * An archive starts with four numbers: the 2nd is the size of what comes before the files (8 bytes aside), the 4th the length of
-diff --git a/tools/aurora-speed/phone-page-speed.mts b/tools/aurora-speed/phone-page-speed.mts
-index beff7914..4ed96e1e 100644
---- a/tools/aurora-speed/phone-page-speed.mts
-+++ b/tools/aurora-speed/phone-page-speed.mts
-@@ -22,11 +22,7 @@ import { dirname, join, resolve } from 'node:path';
- import { fileURLToPath, pathToFileURL } from 'node:url';
- import { median } from './import-ceiling.mjs';
- import { judgePhonePage } from './phone-page-ceiling.mjs';
--import {
--    auroraStarts,
--    FIRST_SCREEN,
--    unpackPage,
--} from './phone-page-server.mjs';
-+import { auroraStarts, unpackPage } from './phone-page-server.mjs';
++/** `place` : celle que la fiche doit montrer à la fin ; `saison` : la deuxième, où l'épisode a été joué. */
+ const GESTES = [
+     { geste: 'film-accueil', marques: FILM, place: PLACES.un },
+     { geste: 'film-grille', marques: FILM, place: PLACES.deux },
+     { geste: 'serie-accueil', marques: SERIE, place: PLACES.un, saison: /2/ },
+     { geste: 'serie-grille', marques: SERIE, place: PLACES.deux, saison: /2/ },
+-    {
+-        geste: 'serie-suivante',
+-        marques: SAISON_SUIVANTE,
+-        saison: /2/,
+-        fin: { image: /\/mesure-s2e1\.jpg$/, resume: /de la saison 2\.$/ },
+-        survol: 2 * DELAI,
+-        calme: 3 * DELAI,
+-    },
+ ];
  
- const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
- const app = (file: string) =>
-@@ -143,7 +139,24 @@ async function open(context: BrowserContext, port: number): Promise<Opening> {
-         demandes += 1;
-         bytes += e.encodedDataLength;
-     });
--    await tab.addInitScript({ content: FIRST_SCREEN });
-+    await tab.addInitScript(() => {
-+        const seen = window as unknown as { firstScreen?: number };
-+        const look = () => {
-+            if (
-+                seen.firstScreen ||
-+                !document.querySelector('app-root *') ||
-+                document.getElementById('initial-splash')
-+            )
-+                return;
-+            requestAnimationFrame(() => {
-+                seen.firstScreen ??= performance.now();
-+            });
-+        };
-+        new MutationObserver(look).observe(document, {
-+            childList: true,
-+            subtree: true,
+ /** Le silence du vrai fournisseur, mesuré : 1 595 ms avant le premier octet, une demande sur vingt. */
+@@ -141,27 +113,17 @@ function juger(g, r) {
+             ...r,
+             erreur: `la fiche finit sans rien dire : ${manque.nom}`,
+         };
+-    if (g.place !== undefined) {
+-        const [min, max] = attenduDe(g.place);
+-        const barre = Number.parseFloat(montre('barre'));
+-        if (!(barre >= min && barre <= max))
+-            return {
+-                ...r,
+-                erreur: `la fiche finit à ${montre('barre')}, attendu de ${min} à ${max} %`,
+-            };
+-    }
+-    if (g.saison && !g.saison.test(montre('saison')))
++    const [min, max] = attenduDe(g.place);
++    const barre = Number.parseFloat(montre('barre'));
++    if (!(barre >= min && barre <= max))
+         return {
+             ...r,
+-            erreur: `la fiche finit sur « ${montre('saison')} », attendu la 2e saison`,
++            erreur: `la fiche finit à ${montre('barre')}, attendu de ${min} à ${max} %`,
+         };
+-    const faux = Object.entries(g.fin ?? {}).find(
+-        ([nom, attendu]) => !attendu.test(montre(nom))
+-    );
+-    if (faux)
++    if (g.saison && !g.saison.test(montre('saison')))
+         return {
+             ...r,
+-            erreur: `la fiche finit avec un autre repère, ${faux[0]} : « ${montre(faux[0])} »`,
++            erreur: `la fiche finit sur « ${montre('saison')} », attendu la 2e saison`,
+         };
+     return r;
+ }
+@@ -313,7 +275,7 @@ const fournisseur = async (demande) =>
+         )
+     ).json();
+ 
+-async function etapes(page, sortie, noter, garder, suite) {
++async function etapes(page, sortie, noter, garder) {
+     const image = (nom) =>
+         page
+             .screenshot({ path: sortie.replace(/\.json$/, `-${nom}.png`) })
+@@ -329,7 +291,7 @@ async function etapes(page, sortie, noter, garder, suite) {
+         if (r.erreur) throw new Error(`${TEMOIN.geste} : ${r.erreur}`);
+     };
+     /** La souris se pose sur la carte comme une vraie main (l'app lit la place au survol), puis le clic se mesure. */
+-    const rouvrir = async (geste, tour, sur, n, titre, dire = () => ({})) => {
++    const rouvrir = async (geste, tour, sur, n, titre, rang) => {
+         garder();
+         const g = GESTES.find((x) => x.geste === geste);
+         const carte = page.locator(sur).nth(n);
+@@ -338,9 +300,7 @@ async function etapes(page, sortie, noter, garder, suite) {
+             .catch(() => undefined);
+         await pause(400);
+         await carte.hover({ timeout: 10000 }).catch(() => undefined);
+-        await pause(g.survol ?? 300);
+-        // Lu juste avant le clic : après lui, on ne saurait plus ce que le survol avait déjà fait.
+-        const enPlus = dire();
++        await pause(300);
+         let r = await page
+             .evaluate(rouvrirDansLaPage, {
+                 geste,
+@@ -348,7 +308,6 @@ async function etapes(page, sortie, noter, garder, suite) {
+                 n,
+                 fiche: FICHE,
+                 marques: g.marques,
+-                calme: g.calme,
+             })
+             .catch((x) => ({
+                 ecran: geste,
+@@ -360,7 +319,7 @@ async function etapes(page, sortie, noter, garder, suite) {
+                 r.erreur = `une autre fiche s’est ouverte : « ${titreNet(vu) || 'aucun titre'} », attendu « ${titreNet(titre)} »`;
+         }
+         r = resumer(juger(g, r));
+-        noter({ ...r, tour, ...enPlus });
++        noter({ ...r, tour, ...(rang === undefined ? {} : { rang }) });
+         if (tour === 1 || r.erreur) await image(geste);
+         if (r.erreur) throw new Error(`${geste} : ${r.erreur}`);
+     };
+@@ -397,36 +356,10 @@ async function etapes(page, sortie, noter, garder, suite) {
+         await aller(page, ACCUEIL, '.rails-page');
+     };
+ 
+-    /** La 1re saison vue, sa fiche se rouvre sur la 2e : l'app l'a-t-elle demandée à TMDB dès le survol ? */
+-    const saisonSuivante = async (tour) => {
+-        garder();
+-        // Une série neuve à chaque tour : les gestes d'avant ont pris les quatre premières.
+-        const n = tour + 3;
+-        const tmdb = await brancherTmdb(page);
+-        try {
+-            await aller(page, onglet('series'), CARTE);
+-            await aller(page, CARTE, SAISON_VUE, n);
+-            const titre = await titreCalme(page);
+-            await tmdb.rendue(1);
+-            await aller(page, SAISON_VUE, `${SAISON_VUE}[aria-pressed="true"]`);
+-            await aller(page, onglet('series'), CARTE);
+-            if (tmdb.demandees.includes(2))
+-                throw new Error(
+-                    'serie-suivante : la 2e saison a été demandée à TMDB avant le survol, il n’y a plus rien à mesurer'
+-                );
+-            await rouvrir('serie-suivante', tour, CARTE, n, titre, () => ({
+-                demandeeAuSurvol: tmdb.demandees.includes(2),
+-            }));
+-        } finally {
+-            await tmdb.debrancher();
+-        }
+-    };
+-
+     // Un passage arrêté en route a pu le laisser muet : le même sert les trois.
+     await fournisseur('muet=0');
+     for (const tour of [1, 2]) {
+         await temoin(tour);
+-        if (suite === 'saison') continue;
+         for (const [sorte, onglets, bouton] of [
+             ['film', 'movies', LIRE],
+             ['serie', 'series', EPISODE],
+@@ -447,14 +380,7 @@ async function etapes(page, sortie, noter, garder, suite) {
+                 );
+             await jouerPuisFermer(bouton, PLACES.un);
+             const rang = await dansLaRangee(page, cle);
+-            await rouvrir(
+-                `${sorte}-accueil`,
+-                tour,
+-                RANGEE,
+-                rang,
+-                titre,
+-                () => ({ rang })
+-            );
++            await rouvrir(`${sorte}-accueil`, tour, RANGEE, rang, titre, rang);
+             await jouerPuisFermer(
+                 sorte === 'film' ? LIRE : REPRENDRE,
+                 PLACES.deux
+@@ -463,10 +389,7 @@ async function etapes(page, sortie, noter, garder, suite) {
+             await rouvrir(`${sorte}-grille`, tour, CARTE, n, titre);
+         }
+     }
+-    if (suite !== 'saison')
+-        for (const tour of [1, 2])
+-            for (const m of MUETTES) await muette(m, tour);
+-    for (const tour of [1, 2]) await saisonSuivante(tour);
++    for (const tour of [1, 2]) for (const m of MUETTES) await muette(m, tour);
+     garder();
+ }
+ 
+@@ -517,18 +440,12 @@ async function mesurer(port, sortie, sansAnimations) {
+             hauteur: innerHeight,
+             dpr: devicePixelRatio,
+         }));
+-        await etapes(
+-            page,
+-            sortie,
+-            noter,
+-            () => {
+-                if (dehors)
+-                    throw new Error(
+-                        'REFUS : un film est demandé hors de ce PC ; la mesure s’arrête'
+-                    );
+-            },
+-            process.env.FICHES_ROUVERTES_SUITE
+-        );
++        await etapes(page, sortie, noter, () => {
++            if (dehors)
++                throw new Error(
++                    'REFUS : un film est demandé hors de ce PC ; la mesure s’arrête'
++                );
 +        });
-+    });
-     await tab.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'commit' });
-     const first = await tab.waitForFunction(
-         () => (window as unknown as { firstScreen?: number }).firstScreen,
-diff --git a/tools/aurora-speed/phone-page.test.mjs b/tools/aurora-speed/phone-page.test.mjs
-index 1f66e967..55130c71 100644
---- a/tools/aurora-speed/phone-page.test.mjs
-+++ b/tools/aurora-speed/phone-page.test.mjs
-@@ -5,13 +5,8 @@ import fs, { existsSync, readFileSync } from 'node:fs';
- import os from 'node:os';
- import path from 'node:path';
- import test from 'node:test';
--import vm from 'node:vm';
- import { judgePhonePage } from './phone-page-ceiling.mjs';
--import {
--    auroraStarts,
--    FIRST_SCREEN,
--    unpackPage,
--} from './phone-page-server.mjs';
-+import { auroraStarts, unpackPage } from './phone-page-server.mjs';
+         code = 0;
+     } catch (x) {
+         // Une étape perdue rend fausses toutes celles d'après : le passage s'arrête là, et se dit raté.
+diff --git a/tools/aurora-speed/measure-fiches-rouvertes.test.cjs b/tools/aurora-speed/measure-fiches-rouvertes.test.cjs
+index 33080fe1..b84ddf46 100644
+--- a/tools/aurora-speed/measure-fiches-rouvertes.test.cjs
++++ b/tools/aurora-speed/measure-fiches-rouvertes.test.cjs
+@@ -16,13 +16,6 @@ const {
+     titreNet,
+ } = require('./measure-fiches-rouvertes.cjs');
+ const { fichierDe, repondre, servir } = require('./lecteur-serveur.cjs');
+-const {
+-    API,
+-    IMAGES,
+-    PIXEL,
+-    brancherTmdb,
+-    fauxTmdb,
+-} = require('./fiches-rouvertes-tmdb.cjs');
  
- const CEILINGS = {
-     ouverture: { maxMs: 1000, maxKo: 1400, maxDemandes: 77 },
-@@ -187,51 +182,6 @@ test('the page comes out of the archive byte for byte, its folders too, and noth
-         ]);
-     }));
+ const MARQUES = [{ nom: 'barre', sel: '.barre', lire: 'aria-valuenow' }];
  
--test('the browser gets a text that runs on its own: the time of the first image without the splash, kept', () => {
--    const shown = new Set(['initial-splash']);
--    const frames = [];
--    let changed;
--    let watched;
--    let now = 0;
--    // Nothing else than a browser's own names: one more (tsx's `__name`) and the text does not run.
--    const browser = vm.createContext({
--        document: {
--            querySelector: (s) =>
--                s === 'app-root *' && shown.has('app') ? {} : null,
--            getElementById: (id) => (shown.has(id) ? {} : null),
--        },
--        MutationObserver: class {
--            constructor(callback) {
--                changed = callback;
--            }
--            observe(_page, options) {
--                watched = options;
--            }
--        },
--        performance: { now: () => now },
--        requestAnimationFrame: (frame) => frames.push(frame),
--    });
--    browser.window = browser;
--    vm.runInContext(FIRST_SCREEN, browser);
--    assert.ok(watched.childList && watched.subtree);
--    changed();
--    shown.add('app');
--    changed();
--    assert.equal(frames.length, 0);
--    shown.delete('initial-splash');
--    changed();
--    changed();
--    assert.equal(browser.firstScreen, undefined);
--    for (now of [420, 437]) frames.shift()();
--    assert.equal(browser.firstScreen, 420);
--    changed();
--    assert.equal(frames.length, 0);
--
--    const speed = new URL('./phone-page-speed.mts', import.meta.url);
--    const sent = readFileSync(speed, 'utf8').match(/addInitScript\(.*\)/g);
--    assert.deepEqual(sent, ['addInitScript({ content: FIRST_SCREEN })']);
+@@ -166,92 +159,6 @@ test('ce que la fiche montre à la fin doit être la place laissée, sinon le ge
+     assert.match(serie('Saison 1'), /attendu la 2e saison/);
+ });
+ 
+-test('la saison suivante finit avec l’image et le résumé de la 2e, jamais ceux de la 1re', () => {
+-    const suivante = (saison, image, resume) =>
+-        juger(
+-            geste('serie-suivante'),
+-            vu({ saison: [saison, 0], image: [image, 9], resume: [resume, 9] })
+-        ).erreur;
+-    const image = (s) => `https://image.tmdb.org/t/p/w300/mesure-s${s}e1.jpg`;
+-    const resume = (s) => `Résumé de l’épisode 1 de la saison ${s}.`;
+-    assert.equal(suivante('Saison 2', image(2), resume(2)), undefined);
+-    assert.match(suivante('Saison 1', image(2), resume(2)), /la 2e saison/);
+-    assert.match(suivante('Saison 2', image(1), resume(2)), /repère, image/);
+-    assert.match(suivante('Saison 2', image(2), resume(1)), /repère, resume/);
+-    assert.match(suivante('Saison 2', null, resume(2)), /sans rien dire/);
+-    assert.equal(
+-        resumer(
+-            vu({
+-                image: [
+-                    image(2),
+-                    900,
+-                    [
+-                        [0, null],
+-                        [900, image(2)],
+-                    ],
+-                ],
+-            })
+-        ).imageTard,
+-        900
+-    );
 -});
 -
- test('an archive without the page, or a file of the page kept out of it, is refused', () =>
-     inFolder((dir) => {
-         const asar = path.join(dir, 'app.asar');
+-test('le faux TMDB : la série cherchée et elle seule, puis 300 épisodes à leur image et à leur résumé', () => {
+-    const repondre = fauxTmdb();
+-    const demander = (chemin) =>
+-        repondre(`https://api.themoviedb.org/3${chemin}`);
+-    const { results } = demander(
+-        '/search/tv?query=S%C3%A9rie%20de%20mesure%207&api_key=x'
+-    );
+-    assert.deepEqual(
+-        results.map((r) => r.name),
+-        ['Série de mesure 7']
+-    );
+-    const [{ id }] = results;
+-    assert.notEqual(demander('/search/tv?query=Autre').results[0].id, id);
+-    assert.equal(demander(`/tv/${id}`).name, 'Série de mesure 7');
+-    const { episodes } = demander(`/tv/${id}/season/2?language=fr-FR`);
+-    assert.equal(episodes.length, 300);
+-    assert.equal(new Set(episodes.map((e) => e.still_path)).size, 300);
+-    assert.match(episodes[0].overview, /de la saison 2\.$/);
+-    assert.match(
+-        `https://image.tmdb.org/t/p/w300${episodes[0].still_path}`,
+-        IMAGES
+-    );
+-    assert.doesNotMatch('https://image.tmdb.org/t/p/w342/affiche.jpg', IMAGES);
+-    assert.equal(demander('/trending/tv/week'), null);
+-});
+-
+-test('branché dans la page : chaque réponse attend autant, les saisons se comptent, puis la page est rendue au vrai', async () => {
+-    const routes = new Map();
+-    const page = {
+-        route: async (quoi, f) => void routes.set(quoi, f),
+-        unroute: async (quoi, f) =>
+-            void (routes.get(quoi) === f && routes.delete(quoi)),
+-    };
+-    const tmdb = await brancherTmdb(page, 60, 200);
+-    const demander = async (quoi, adresse) => {
+-        let rendu;
+-        await routes.get(quoi)({
+-            request: () => ({ url: () => adresse }),
+-            fulfill: async (r) => void (rendu = r),
+-        });
+-        return rendu;
+-    };
+-    const debut = performance.now();
+-    const saison = demander(API, 'https://api.themoviedb.org/3/tv/9/season/1');
+-    assert.deepEqual([tmdb.demandees, tmdb.rendues], [[1], []]);
+-    await tmdb.rendue(1);
+-    assert.ok(performance.now() - debut >= 55, 'répondu trop tôt');
+-    assert.equal((await saison).json.season_number, 1);
+-    const autre = await demander(API, 'https://api.themoviedb.org/3/person/9');
+-    assert.equal(autre.status, 404);
+-    assert.equal((await demander(IMAGES, 'x')).body, PIXEL);
+-    await assert.rejects(tmdb.rendue(2), /la saison 2 : éteint/);
+-    await tmdb.debrancher();
+-    assert.equal(routes.size, 0);
+-});
+-
+ test('un nombre par repère pour le juge des plafonds, et le pire ; un geste raté n’en a aucun', () => {
+     const r = resumer(
+         vu({
