@@ -21,6 +21,7 @@ import {
 } from '@iptvnator/shared/logging';
 import { createLogger } from '@iptvnator/portal/shared/util/logger';
 import {
+    asksCatalogAgain,
     DataService,
     DatabaseService,
     DbOperationEvent,
@@ -1123,10 +1124,19 @@ export function withContent() {
                 // already running. The workspace session currently syncs from
                 // multiple entry points during bootstrap, and without this guard
                 // Electron can duplicate the same Xtream load work.
+                // DEFAUT-FILMS-VIDE-AU-RETOUR-D-INTERNET-F3 (24 Dec 2026):
+                // opened without the network, the saved lists of the section
+                // on screen said « initialized » for all three; the network
+                // back, Films and Séries stayed empty. Done is every type
+                // 'ready': the others load now, beside those shown.
+                const initialized = store.isContentInitialized();
+                const isReady = (type: ContentType): boolean =>
+                    store.contentLoadStateByType()[type] === 'ready';
                 if (
                     (!ignoreBlockedState && store.contentInitBlockReason()) ||
                     store.isCancellingImport() ||
-                    store.isContentInitialized() ||
+                    (initialized &&
+                        importTypes.filter(isEnabled).every(isReady)) ||
                     store.activeImportSessionId()
                 ) {
                     return;
@@ -1142,14 +1152,13 @@ export function withContent() {
                 const failure = typesLoadedBeforeFailure;
                 typesLoadedBeforeFailure = null;
                 const keptTypes = new Set<ContentType>(
-                    failure?.playlistId === ctx.playlistId
-                        ? importTypes.filter(
-                              (type) =>
-                                  failure.types.has(type) &&
-                                  store.contentLoadStateByType()[type] ===
-                                      'ready'
-                          )
-                        : []
+                    importTypes.filter(
+                        (type) =>
+                            isReady(type) &&
+                            (initialized ||
+                                (failure?.playlistId === ctx.playlistId &&
+                                    failure.types.has(type)))
+                    )
                 );
                 // The page shown while the provider answered is kept the same
                 // way; only its completion mark is still rewritten.
@@ -1176,6 +1185,7 @@ export function withContent() {
                 activeImportAbortController = importController;
                 sessionRemoteWorkTypes.clear();
                 patchState(store, {
+                    isContentInitialized: false,
                     isImporting: false,
                     isCancellingImport: false,
                     importCount: 0,
@@ -2111,6 +2121,7 @@ export function withContent() {
                     const ctx = getCredentialsFromStore();
                     const cacheScope =
                         getPortalStore().selectedContentType?.() ?? null;
+                    if (ctx) dataSource.forgetMissingLists?.(ctx.playlistId);
 
                     if (blockReason) {
                         if (
@@ -2144,6 +2155,34 @@ export function withContent() {
                     }
 
                     await runContentInitialization(true);
+                },
+
+                /**
+                 * Saved lists show, the provider was out of reach, the network
+                 * is back: asked again. It answers: the sections left without
+                 * their lists load. Else nothing moves, where a retry would
+                 * block the account, the lists shown included.
+                 */
+                async recheckPortal(): Promise<void> {
+                    const portal = getPortalStore();
+                    const ctx = getCredentialsFromStore();
+                    if (
+                        !ctx ||
+                        !store.isContentInitialized() ||
+                        portal.portalStatus?.() !== 'unavailable'
+                    ) {
+                        return;
+                    }
+                    await resetHostConnectivityGuard(
+                        dataService,
+                        ctx.credentials.serverUrl
+                    );
+                    if (
+                        (await portal.checkPortalStatus?.()) === 'active' &&
+                        getCredentialsFromStore()?.playlistId === ctx.playlistId
+                    ) {
+                        await runContentInitialization();
+                    }
                 },
 
                 async cancelImport(): Promise<void> {
@@ -2386,17 +2425,15 @@ export function withContent() {
          * reach — asks again once by itself, wherever the user is: on Films
          * while only Séries failed, or away from the account. Lived in the
          * content gate, which saw it only from the section showing the error
-         * (3R-HORS-LIGNE-PENDANT-LE-CHARGEMENT-F1). Never for a verdict of the
-         * provider (expired, inactive, too large) nor a cancelled import.
+         * (3R-HORS-LIGNE-PENDANT-LE-CHARGEMENT-F1).
          */
         withHooks((store) => ({
             onInit() {
                 if (typeof window === 'undefined') return;
                 const askAgain = (): void => {
-                    if (!store.isContentBlocked()) return;
-                    const reason = store.contentInitBlockReason() ?? 'error';
-                    if (reason !== 'error' && reason !== 'unavailable') return;
-                    void store.retryContentInitialization();
+                    void (asksCatalogAgain(store)
+                        ? store.retryContentInitialization()
+                        : store.recheckPortal());
                 };
                 window.addEventListener('online', askAgain);
                 inject(DestroyRef).onDestroy(() =>
