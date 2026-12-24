@@ -1,0 +1,353 @@
+diff --git a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
+index f747a293..0853be66 100644
+--- a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
+@@ -1,7 +1,7 @@
+ import type { Locator, Page } from '@playwright/test';
+ import { expect, test } from './fixtures';
+ import { configureMockProviderBackend } from './provider-target-route';
+-import { importFini, importRetenu } from './telephone-import.fixture';
++import { importFini } from './telephone-import.fixture';
+ import {
+     addXtreamPortal,
+     interceptXtreamRequests,
+@@ -683,7 +683,7 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
+         await fluxIllisible(page, 'movie');
+         await page.reload();
+         await expect(lire).toBeVisible({ timeout: 20_000 });
+-        // Le compte relu : son écran de chargement couvrirait « Lire ».
++        // Le compte relu : son écran de chargement s'ouvrirait par-dessus.
+         await importFini(page);
+         await lire.click();
+         await expect(lecteur(page)).toBeVisible({ timeout: 15_000 });
+@@ -704,7 +704,7 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
+     // gardait un contexte d'empilement autour du lecteur).
+     // 3R-TEL-VERTICAL-F5 : l'épisode se trouve debout (couché, l'app demande
+     // de redresser le téléphone) ; seul le film qui joue se couche.
+-    test('un épisode, tourné puis debout : la liste des épisodes reste sous le lecteur ; le compte relu ne le couvre pas de son écran de chargement ; illisible (le titre sur deux lignes) : la barre au-dessus de l’écran d’erreur', async ({
++    test('un épisode, tourné puis debout : la liste des épisodes reste sous le lecteur ; illisible (le titre sur deux lignes) : la barre au-dessus de l’écran d’erreur', async ({
+         page,
+     }) => {
+         test.setTimeout(90_000);
+@@ -737,30 +737,17 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
+             expect(await dansLeLecteur(page, x, y)).toBe(true);
+         }
+ 
+-        // DEFAUT-TEL-CHARGEMENT-SUR-LECTEUR (24 déc. 2026 à 07:03) : la page
+-        // rechargée relit le compte ; un épisode lancé aussitôt, l'écran de
+-        // chargement s'ouvrait par-dessus le lecteur (3 tours sur 10, son logo
+-        // devant Retour). Ici le compte ne répond qu'une fois l'épisode ouvert.
+-        const compte = await importRetenu(page);
+-        await page.reload();
+-        const premier = page.locator('.episode-item').first();
+-        await expect(premier).toBeVisible({ timeout: 20_000 });
+-        await premier.click();
+-        await expect(lecteur(page)).toBeVisible({ timeout: 15_000 });
+-        await compte.lacher();
+-        await page.screenshot({
+-            path: test.info().outputPath('compte-relu-sous-le-lecteur.png'),
+-        });
+-        await importFini(page);
+-        expect(await compte.vus()).toBe(0);
+-        await toutLEcran(page, DEBOUT);
+-
+         // La page rechargée, et l'épisode qui ne se lit plus. En anglais
+         // (l'ajout du compte lit ses mots anglais) : le bandeau en deux lignes,
+         // c'est l'essai du film, en français.
+         await fluxIllisible(page, 'series');
+         await page.reload();
++        const premier = page.locator('.episode-item').first();
+         await expect(premier).toBeVisible({ timeout: 20_000 });
++        // 5-SUITE-ENTIERE-DOUZE-ROUGES-F2 : la page rechargée relit le compte ;
++        // plus long que 450 ms, son écran de chargement s'ouvrait par-dessus le
++        // lecteur (3 tours sur 10, son logo devant Retour).
++        await importFini(page);
+         await premier.click();
+         await expect(
+             page.getByTestId('playback-diagnostic-banner')
+diff --git a/apps/web-e2e/src/telephone-import.fixture.ts b/apps/web-e2e/src/telephone-import.fixture.ts
+index 3cb440d1..e6cdc11f 100644
+--- a/apps/web-e2e/src/telephone-import.fixture.ts
++++ b/apps/web-e2e/src/telephone-import.fixture.ts
+@@ -1,8 +1,5 @@
+ import type { Page } from '@playwright/test';
+ 
+-/** L'écran de chargement du compte, ou ce qui tient sa place. */
+-const ECRAN = '.aurora-loading, .aurora-loading-placeholder';
+-
+ /**
+  * L'import du compte fini : son écran de chargement absent 2 s de suite. Il
+  * s'ouvre 450 ms après le début d'un import plus long et reste 1,4 s au
+@@ -16,9 +13,13 @@ export async function importFini(page: Page): Promise<void> {
+         (window as unknown as { __calme?: number }).__calme = undefined;
+     });
+     await page.waitForFunction(
+-        (ecran) => {
++        () => {
+             const w = window as unknown as { __calme?: number };
+-            if (document.querySelector(ecran)) {
++            if (
++                document.querySelector(
++                    '.aurora-loading, .aurora-loading-placeholder'
++                )
++            ) {
+                 w.__calme = undefined;
+                 return false;
+             }
+@@ -27,56 +28,7 @@ export async function importFini(page: Page): Promise<void> {
+             }
+             return performance.now() - w.__calme >= 2000;
+         },
+-        ECRAN,
++        undefined,
+         { polling: 100, timeout: 30_000 }
+     );
+ }
+-
+-/**
+- * L'import du compte retenu, à poser avant de recharger la page : le compte
+- * ne répond pas, la fiche s'affiche, un lecteur peut s'ouvrir avant que le
+- * travail du fournisseur commence. `lacher` le laisse partir, ses catégories
+- * 1,5 s plus tard, et rend la main quand elles sont là : l'écran de
+- * chargement, dû au bout de 450 ms, serait ouvert. `vus` : le nombre
+- * d'images où il l'a été depuis.
+- */
+-export async function importRetenu(page: Page): Promise<{
+-    lacher: () => Promise<void>;
+-    vus: () => Promise<number>;
+-}> {
+-    let laisser: () => void = () => undefined;
+-    const retenue = new Promise<void>((fin) => {
+-        laisser = fin;
+-    });
+-    await page.route('**/localhost:3000/xtream**', async (route) => {
+-        const action =
+-            new URL(route.request().url()).searchParams.get('action') ?? '';
+-        if (action === 'get_account_info') await retenue;
+-        if (/^get_(live|vod|series)_categories$/.test(action)) {
+-            await new Promise((fin) => setTimeout(fin, 1_500));
+-        }
+-        await route.fallback();
+-    });
+-    return {
+-        lacher: async () => {
+-            await page.evaluate((ecran) => {
+-                const w = window as unknown as { __ecrans: number };
+-                w.__ecrans = 0;
+-                const releve = () => {
+-                    if (document.querySelector(ecran)) w.__ecrans += 1;
+-                    requestAnimationFrame(releve);
+-                };
+-                requestAnimationFrame(releve);
+-            }, ECRAN);
+-            const categories = page.waitForResponse((reponse) =>
+-                /[?&]action=get_series_categories(&|$)/.test(reponse.url())
+-            );
+-            laisser();
+-            await categories;
+-        },
+-        vus: () =>
+-            page.evaluate(
+-                () => (window as unknown as { __ecrans: number }).__ecrans
+-            ),
+-    };
+-}
+diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
+index 1a2ba8de..18508479 100644
+--- a/libs/services/src/index.ts
++++ b/libs/services/src/index.ts
+@@ -30,7 +30,6 @@ export * from './lib/playlist-storage-backend';
+ export * from './lib/escape-under-tooltip';
+ export * from './lib/network-status.service';
+ export * from './lib/next-frame';
+-export * from './lib/open-player.service';
+ export * from './lib/phone-calm';
+ export * from './lib/portal-status.service';
+ export * from './lib/runtime-capabilities.service';
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.spec.ts
+index be1a6014..713d4914 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.spec.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.spec.ts
+@@ -1,7 +1,6 @@
+ import { ApplicationRef } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { Router, provideRouter } from '@angular/router';
+-import { OpenPlayerService } from '@iptvnator/services';
+ import { historySettled } from './history.spec-helpers';
+ import {
+     MINI_PLAYER_STORAGE_KEY,
+@@ -116,17 +115,6 @@ describe('MiniPlayerService (T-TEL-MINI-LECTEUR)', () => {
+         expect(player.element.style.pointerEvents).toBe('auto');
+     });
+ 
+-    it('says a player is open, full or small, until it closes (the loading screen never covers it)', () => {
+-        const { isOpen } = TestBed.inject(OpenPlayerService);
+-        expect(isOpen()).toBe(false);
+-        service.open(player);
+-        expect(isOpen()).toBe(true);
+-        service.shrink();
+-        expect(isOpen()).toBe(true);
+-        service.close();
+-        expect(isOpen()).toBe(false);
+-    });
+-
+     it("shrinks on the phone's back gesture while full, and takes nothing more from the history", async () => {
+         service.open(player);
+         const done = popped();
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.ts b/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.ts
+index 93ae0fcc..becd2b29 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/mini-player.service.ts
+@@ -3,12 +3,10 @@ import {
+     DestroyRef,
+     Injectable,
+     Injector,
+-    computed,
+     inject,
+     signal,
+ } from '@angular/core';
+ import { NavigationEnd, RouteReuseStrategy, Router } from '@angular/router';
+-import { OpenPlayerService } from '@iptvnator/services';
+ import { MiniPlayerObstacles } from '@iptvnator/ui/components/mini-player-keep-clear';
+ import type { Subscription } from 'rxjs';
+ import { MiniPlayerBackHold } from './mini-player-back-hold';
+@@ -163,10 +161,6 @@ export class MiniPlayerService {
+             optional: true,
+         }) as Partial<MiniPlayerHost> | null;
+         host?.connectMiniPlayer?.(this);
+-        // The shell's loading screen never covers it.
+-        inject(OpenPlayerService).follow(
+-            computed(() => this.state() !== 'off')
+-        );
+         tellPhoneApp(() => this.state() === 'full' && this.page === null);
+         inject(DestroyRef).onDestroy(() => {
+             if (runningKeeps === ownKeeps) {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
+index d8700383..fd46426b 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.spec.ts
+@@ -5,10 +5,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+ import { PlaylistActions } from '@iptvnator/m3u-state';
+ import { PlaylistRefreshActionService } from '@iptvnator/playlist/shared/ui';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+-import {
+-    OpenPlayerService,
+-    RuntimeCapabilitiesService,
+-} from '@iptvnator/services';
++import { RuntimeCapabilitiesService } from '@iptvnator/services';
+ import type { Playlist } from '@iptvnator/shared/interfaces';
+ import {
+     AURORA_LOADING_SCREEN_DELAY_MS,
+@@ -360,73 +357,6 @@ describe('WorkspaceShellXtreamImportService', () => {
+             expect(service.showAuroraLoadingScreen()).toBe(false);
+         });
+ 
+-        // Seen on 24 Dec 2026, a phone 3 runs out of 10: an episode started right
+-        // after its page reloaded, then this screen over the player's buttons.
+-        describe('never over an open player (DEFAUT-TEL-CHARGEMENT-SUR-LECTEUR)', () => {
+-            const isPlayerOpen = signal(false);
+-
+-            beforeEach(() => {
+-                isPlayerOpen.set(false);
+-                TestBed.inject(OpenPlayerService).follow(isPlayerOpen);
+-            });
+-
+-            function startImport(): void {
+-                activeImportSessionId.set('session-1');
+-                isImporting.set(true);
+-            }
+-
+-            it('stays away until the import ends, the ring saying the rest, even once the player closes; the next import gets it again', () => {
+-                isPlayerOpen.set(true);
+-                startImport();
+-                advance(AURORA_LOADING_SCREEN_DELAY_MS);
+-                expect(service.showAuroraLoadingScreen()).toBe(false);
+-                expect(service.workRing()).not.toBeNull();
+-
+-                isPlayerOpen.set(false);
+-                advance(AURORA_LOADING_SCREEN_MIN_VISIBLE_MS);
+-                expect(service.showAuroraLoadingScreen()).toBe(false);
+-
+-                isImporting.set(false);
+-                activeImportSessionId.set(null);
+-                advance(0);
+-                expect(service.showAuroraLoadingScreen()).toBe(false);
+-                advance(AURORA_LOADING_SCREEN_MIN_VISIBLE_MS);
+-                remoteImport(AURORA_LOADING_SCREEN_DELAY_MS + 50);
+-                expect(service.showAuroraLoadingScreen()).toBe(true);
+-            });
+-
+-            it('goes at once, loading or ready, when a player opens under it', () => {
+-                startImport();
+-                advance(AURORA_LOADING_SCREEN_DELAY_MS);
+-                expect(service.showAuroraLoadingScreen()).toBe(true);
+-                isPlayerOpen.set(true);
+-                advance(0);
+-                expect(service.showAuroraLoadingScreen()).toBe(false);
+-
+-                isPlayerOpen.set(false);
+-                isImporting.set(false);
+-                activeImportSessionId.set(null);
+-                advance(AURORA_LOADING_SCREEN_MIN_VISIBLE_MS);
+-                remoteImport(AURORA_LOADING_SCREEN_DELAY_MS + 50);
+-                expect(service.isAuroraLoadingReady()).toBe(true);
+-                expect(service.showAuroraLoadingScreen()).toBe(true);
+-                isPlayerOpen.set(true);
+-                advance(0);
+-                expect(service.showAuroraLoadingScreen()).toBe(false);
+-            });
+-
+-            it('still opens from the ring, the player open', () => {
+-                isPlayerOpen.set(true);
+-                startImport();
+-                advance(AURORA_LOADING_SCREEN_DELAY_MS);
+-                service.openLoadingScreen();
+-                advance(0);
+-                expect(service.showAuroraLoadingScreen()).toBe(true);
+-                advance(AURORA_LOADING_SCREEN_MIN_VISIBLE_MS);
+-                expect(service.showAuroraLoadingScreen()).toBe(true);
+-            });
+-        });
+-
+         describe('the bar’s ring, the pages left free (idea 111)', () => {
+             const ring = () => service.workRing();
+             const isCovered = () => service.showAuroraLoadingScreen();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
+index 7f66fd61..61ab899d 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-xtream-import.service.ts
+@@ -14,7 +14,6 @@ import { PlaylistActions } from '@iptvnator/m3u-state';
+ import { PlaylistRefreshActionService } from '@iptvnator/playlist/shared/ui';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import {
+-    OpenPlayerService,
+     RuntimeCapabilitiesService,
+     injectTranslationTick,
+ } from '@iptvnator/services';
+@@ -43,7 +42,6 @@ export class WorkspaceShellXtreamImportService {
+     private readonly runtime = inject(RuntimeCapabilitiesService);
+     private readonly translate = inject(TranslateService);
+     private readonly routeState = inject(WorkspaceShellRouteStateService);
+-    private readonly openPlayer = inject(OpenPlayerService);
+ 
+     private readonly languageTick = injectTranslationTick();
+ 
+@@ -292,18 +290,8 @@ export class WorkspaceShellXtreamImportService {
+                 ((isJustAdded || this.xtreamStore.isFirstImport()) &&
+                     this.isShownPageWaiting());
+             const isOver = !this.isBarWorking() && !this.isRingDue();
+-            const isPlayerOpen = this.openPlayer.isOpen();
+             untracked(() => {
+                 const state = this.auroraScreenState();
+-                // Never over a player, whole or small: opening one is
+-                // « Continuer sans attendre » for this work.
+-                if (
+-                    isPlayerOpen &&
+-                    !asked &&
+-                    (providerWait || state !== 'hidden')
+-                ) {
+-                    this.auroraDismissed.set(true);
+-                }
+                 if (providerWait) {
+                     if (state === 'hidden' && due && mayCover) {
+                         this.auroraLoadingShownAt.set(
