@@ -12,8 +12,6 @@ export interface EpgListViewEffectsContext {
     readonly programs: () => readonly EpgProgram[];
     readonly isViewToday: () => boolean;
     readonly channelName: () => string;
-    /** The channel whose guide is shown, when the host names it. */
-    readonly channelKey: () => string | null;
     readonly scroll: EpgListScrollController;
 }
 
@@ -49,13 +47,7 @@ export function registerEpgListViewEffects(
         const today = ctx.isViewToday();
         const channel = ctx.channelName();
         untracked(() =>
-            ctx.scroll.maybeAutoScroll(
-                list,
-                programs,
-                today,
-                channel,
-                ctx.channelKey()
-            )
+            ctx.scroll.maybeAutoScroll(list, programs, today, channel)
         );
     });
 
