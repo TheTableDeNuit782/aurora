@@ -1,186 +1,24 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
-index ed830c52..d2097509 100644
---- a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
-@@ -105,69 +105,6 @@ async function createDeadPosterPortal() {
-     };
- }
+diff --git a/tools/aurora-speed/refresh-click-speed.mts b/tools/aurora-speed/refresh-click-speed.mts
+index 7d4d6b15..59aee651 100644
+--- a/tools/aurora-speed/refresh-click-speed.mts
++++ b/tools/aurora-speed/refresh-click-speed.mts
+@@ -132,9 +132,16 @@ const { getContentByXtreamId } = await import(
  
--/** A site of pictures of its own; a silent one takes the call and never answers. */
--async function createPictureSite(silent: boolean) {
--    const server = createServer((_request, response) => {
--        if (silent) return;
--        response
--            .writeHead(200, { 'content-type': 'image/svg+xml' })
--            .end(POSTER_SVG);
--    });
--    await new Promise<void>((resolve, reject) => {
--        server.once('error', reject);
--        server.listen(0, '127.0.0.1', resolve);
--    });
--    const address = server.address();
--    if (!address || typeof address === 'string')
--        throw new Error('Missing fixture port');
--    return {
--        origin: `http://127.0.0.1:${address.port}`,
--        close: () =>
--            new Promise<void>((resolve, reject) => {
--                server.close((error) => (error ? reject(error) : resolve()));
--                server.closeAllConnections();
--            }),
--    };
--}
--
--/**
-- * 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: Chromium asks for 10 pictures
-- * at once, 6 a site. Two sites that no longer answer held all ten, and the
-- * pictures of every other site waited 15 s (`picture-places.ts`). Counted in
-- * the page, on sites of their own: which pictures came, not how fast.
-- */
--async function picturesBesideSilentSites(page: Page): Promise<number> {
--    const silent = [
--        await createPictureSite(true),
--        await createPictureSite(true),
--    ];
--    const alive = await createPictureSite(false);
--    try {
--        return await page.evaluate(
--            async ({ silent, alive }) => {
--                const ask = (origin: string, count: number) =>
--                    Array.from({ length: count }, (_, index) => {
--                        const picture = new Image();
--                        picture.src = `${origin}/${index}.svg`;
--                        return picture;
--                    });
--                const held = silent.flatMap((origin) => ask(origin, 6));
--                const wanted = ask(alive, 6);
--                await Promise.race([
--                    Promise.all(wanted.map((picture) => picture.decode())),
--                    new Promise((resolve) => setTimeout(resolve, 8_000)),
--                ]);
--                const came = wanted.filter((picture) => picture.naturalWidth);
--                for (const picture of held) picture.src = '';
--                return came.length;
--            },
--            { silent: silent.map((site) => site.origin), alive: alive.origin }
--        );
--    } finally {
--        await Promise.all([...silent, alive].map((site) => site.close()));
--    }
--}
--
- /** TMDB's answer, from `page.route()`; the addresses it was asked. */
- async function serveTmdb(page: Page): Promise<string[]> {
-     const asked: string[] = [];
-@@ -260,8 +197,6 @@ test('@electron @aurora a film card whose poster breaks under a TMDB file name d
-             expect(tmdb).toContain(src);
-         }
-         expect(portal.state.broken.length).toBeGreaterThan(0);
--
--        expect(await picturesBesideSilentSites(page)).toBe(6);
-     } finally {
-         await closeElectronApp(app);
-         await portal.close();
-diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
-index 97b0d9ec..deb736ee 100644
---- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
-+++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
-@@ -1,6 +1,5 @@
- const mockSetPath = jest.fn();
- const mockHasSwitch = jest.fn();
--const mockGetSwitchValue = jest.fn();
- const mockAppendSwitch = jest.fn();
- const mockStatfs = jest.fn();
- 
-@@ -13,7 +12,6 @@ jest.mock('electron', () => ({
-         setPath: (...args: unknown[]) => mockSetPath(...args),
-         commandLine: {
-             hasSwitch: (...args: unknown[]) => mockHasSwitch(...args),
--            getSwitchValue: (...args: unknown[]) => mockGetSwitchValue(...args),
-             appendSwitch: (...args: unknown[]) => mockAppendSwitch(...args),
-         },
-     },
-@@ -29,11 +27,6 @@ jest.mock('@iptvnator/shared/database', () => ({
- 
- /** What `statfsSync` says of a disk with that many GiB free. */
- const freeGiB = (gib: number) => ({ bavail: gib * 256 * 1024, bsize: 4096 });
--/** The values this launch gave to one switch, in order. */
--const given = (name: string) =>
--    mockAppendSwitch.mock.calls
--        .filter(([switchName]) => switchName === name)
--        .map(([, value]) => value);
- 
- describe('Electron profile bootstrap (Aurora)', () => {
-     const saved = {
-@@ -48,8 +41,6 @@ describe('Electron profile bootstrap (Aurora)', () => {
-         jest.resetModules();
-         jest.clearAllMocks();
-         mockHasSwitch.mockReturnValue(false);
--        // Electron's answer for a switch nobody gave.
--        mockGetSwitchValue.mockReturnValue('');
-         mockStatfs.mockReturnValue(freeGiB(400));
-         delete process.env.IPTVNATOR_DATA_DIR;
-         delete process.env.IPTVNATOR_E2E_DATA_DIR;
-@@ -81,7 +72,9 @@ describe('Electron profile bootstrap (Aurora)', () => {
-         await import('./electron-profile-bootstrap');
-         expect(mockStatfs).toHaveBeenCalledTimes(1);
-         expect(mockStatfs.mock.calls[0][0]).toBe(mockSetPath.mock.calls[0][1]);
--        expect(given('disk-cache-size')).toEqual(['1610612736']);
-+        expect(mockAppendSwitch.mock.calls).toEqual([
-+            ['disk-cache-size', '1610612736'],
-+        ]);
-     });
- 
-     it.each<[string, () => unknown]>([
-@@ -96,7 +89,7 @@ describe('Electron profile bootstrap (Aurora)', () => {
-         mockStatfs.mockImplementation(disk);
-         await import('./electron-profile-bootstrap');
-         expect(mockSetPath).toHaveBeenCalledTimes(1);
--        expect(given('disk-cache-size')).toEqual([]);
-+        expect(mockAppendSwitch).not.toHaveBeenCalled();
-     });
- 
-     it('keeps the size given on the command line', async () => {
-@@ -104,24 +97,6 @@ describe('Electron profile bootstrap (Aurora)', () => {
-             (name: string) => name === 'disk-cache-size'
-         );
-         await import('./electron-profile-bootstrap');
--        expect(given('disk-cache-size')).toEqual([]);
--    });
--
--    // 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: that Chromium obeys it is
--    // seen in the real app (aurora-card-tmdb-twin.e2e.ts).
--    const PLACES =
--        'ThrottleDelayable:MaxDelayableRequests1/60/EffectiveConnectionType1/4G' +
--        '/MaxDelayableRequests2/60/EffectiveConnectionType2/Unknown';
--
--    it.each([
--        ['alone', '', [PLACES]],
--        ['after the features already given', 'A,B:c/1', [`A,B:c/1,${PLACES}`]],
--        ['not over a limit already given', 'ThrottleDelayable:x/1', []],
--    ])('lets 60 pictures come at once, %s', async (_how, before, expected) => {
--        mockGetSwitchValue.mockImplementation((name: string) =>
--            name === 'enable-features' ? before : ''
--        );
--        await import('./electron-profile-bootstrap');
--        expect(given('enable-features')).toEqual(expected);
-+        expect(mockAppendSwitch).not.toHaveBeenCalled();
-     });
- });
-diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
-index 65d150e8..c867e5cc 100644
---- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
-+++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
-@@ -4,7 +4,6 @@ import {
-     IPTVNATOR_DATA_DIR_ENV,
- } from '@iptvnator/shared/database';
- import { resolveAuroraProfile } from './aurora-profile';
--import { openPicturePlaces } from './picture-places';
- import { keepSeenImages } from './seen-images-cache';
- 
- // Aurora's own folders, before anything creates the data root.
-@@ -15,4 +14,3 @@ if (!process.env[IPTVNATOR_DATA_DIR_ENV]?.trim())
- getElectronUserDataPath(); // E2E: creates <dir>/user-data, as before
- app.setPath('userData', profile.userData);
- keepSeenImages(app.commandLine, profile.userData);
--openPicturePlaces(app.commandLine);
+ const db = await connection.getWorkerDatabase();
+ const sqlite = connection.getWorkerSqlite();
+-// As the app makes its own, indexes included: a star put falls without the unique one of `favorites`.
+-hooks.createTables(sqlite);
+-hooks.runMigrations(sqlite);
++for (const statement of [
++    ...hooks.createTableStatements,
++    ...hooks.columnMigrationStatements,
++]) {
++    try {
++        sqlite.exec(statement);
++    } catch (error) {
++        if (!String(error).includes('duplicate column name')) throw error;
++    }
++}
+ db.insert(schema.playlists)
+     .values({ id: 'p', name: 'Synthetic source', type: 'xtream' })
+     .run();
