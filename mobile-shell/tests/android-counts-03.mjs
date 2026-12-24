@@ -11,7 +11,7 @@
  * (android-poster-cache.mjs), the app's own weight (tools/check-apk.mjs).
  */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -592,16 +592,6 @@ try {
         const titles = new Set();
         const seen = { titles: 0, cards: 0, top: 0, end: false, on: true };
         window.syntheticList = seen;
-        seen.got = { click: 0, contextmenu: 0, on: '' };
-        for (const kind of ['click', 'contextmenu'])
-            window.addEventListener(
-                kind,
-                ({ target }) => {
-                    if (target.closest?.('app-grid-list mat-card')) seen.got[kind]++;
-                    seen.got.on = `${target.tagName}.${String(target.className).slice(0, 30)}`;
-                },
-                true
-            );
         const look = () => {
             if (!seen.on) return;
             const list = document.querySelector('app-grid-list');
@@ -631,18 +621,6 @@ try {
             const { titles, cards, top } = window.syntheticList;
             return { titles, cards, top };
         });
-
-    const tellPresses = async (name) => {
-        const said = await page.evaluate(() => ({
-            ...window.syntheticList.got,
-            list: Boolean(document.querySelector('app-grid-list')),
-            veil: Boolean(document.querySelector('.cdk-overlay-backdrop')),
-            top: Math.round(document.querySelector('app-grid-list')?.scrollTop ?? -1),
-        }));
-        console.log(`SEEN ${name}: ${JSON.stringify(said)}`);
-        return said;
-    };
-    const load = spawn(join(process.env.ANDROID_HOME, 'platform-tools/adb'), ['-s', serial, 'shell', 'for i in 1 2 3 4 5 6; do (while :; do :; done) & done; wait']);
     let flicks = 0;
     let down = await list();
     for (const end = Date.now() + 80000; Date.now() < end;) {
@@ -658,17 +636,12 @@ try {
             window.removeEventListener(kind, window.syntheticList.press, true);
     });
     const wentBy = `${JSON.stringify(down)} in ${flicks} flicks`;
-    load.kill();
-    adb('shell', 'pkill -f "[w]hile :" || true');
-    console.log(`SEEN went by ${wentBy}`);
-    await tellPresses('the presses of a busy phone');
     assert.ok(down.titles >= TITLES_SEEN, `The list must go by: ${wentBy}`);
     assert.ok(down.cards < CARDS_BELOW, `Too many cards are kept: ${wentBy}`);
     console.log(
         `PASS ${down.titles} titles went by, ${down.cards} cards at most in the page (${flicks} flicks)`
     );
 
-    throw Object.assign(new Error('END OF THE LIST'), { listOnly: true });
     // ----------------------------------- nobody touches it: nothing is drawn
     // First, that Android sees what the page draws: a mark that moves on purpose.
     forgetPictures();
@@ -781,8 +754,6 @@ try {
         'In airplane mode, Home must be the same.'
     );
     console.log(`PASS Home opened in airplane mode is the same: ${said}`);
-} catch (left) {
-    if (!left.listOnly) throw left;
 } finally {
     for (const back of [
         () => airplane(false),

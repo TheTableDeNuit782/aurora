@@ -562,14 +562,6 @@ try {
     console.log(
         `SEEN Home: ${asked.length} requests, the last ${Math.max(0, (lastAsked - openedAt) / 1000).toFixed(1)} s after the opening`
     );
-    // THE RACE, on purpose.
-    forgetBytes();
-    await page.evaluate((place) => {
-        new Image().src = `http://10.0.2.2:${place}`;
-    }, `${provider.address().port}${OUTSIDE}?late`);
-    await until(bytes, (count) => count > 0, 'The race must be seen.');
-    await delay(500);
-    console.log('SEEN the race is on');
     const pageAsked = [];
     const listen = (request) => pageAsked.push(new URL(request.url()).origin);
     page.on('request', listen);
@@ -600,16 +592,6 @@ try {
         const titles = new Set();
         const seen = { titles: 0, cards: 0, top: 0, end: false, on: true };
         window.syntheticList = seen;
-        seen.got = { click: 0, contextmenu: 0, on: '' };
-        for (const kind of ['click', 'contextmenu'])
-            window.addEventListener(
-                kind,
-                ({ target }) => {
-                    if (target.closest?.('app-grid-list mat-card')) seen.got[kind]++;
-                    seen.got.on = `${target.tagName}.${String(target.className).slice(0, 30)}`;
-                },
-                true
-            );
         const look = () => {
             if (!seen.on) return;
             const list = document.querySelector('app-grid-list');
@@ -631,38 +613,19 @@ try {
             event.preventDefault();
             event.stopImmediatePropagation();
         };
-        window.addEventListener('contextmenu', seen.press, true);
+        for (const kind of ['click', 'contextmenu'])
+            window.addEventListener(kind, seen.press, true);
     });
     const list = () =>
         page.evaluate(() => {
             const { titles, cards, top } = window.syntheticList;
             return { titles, cards, top };
         });
-
-    const tellPresses = async (name) => {
-        const said = await page.evaluate(() => ({
-            ...window.syntheticList.got,
-            list: Boolean(document.querySelector('app-grid-list')),
-            veil: Boolean(document.querySelector('.cdk-overlay-backdrop')),
-            top: Math.round(document.querySelector('app-grid-list')?.scrollTop ?? -1),
-        }));
-        console.log(`SEEN ${name}: ${JSON.stringify(said)}`);
-        return said;
-    };
     let flicks = 0;
     let down = await list();
     for (const end = Date.now() + 80000; Date.now() < end;) {
         flicks += 1;
-        if (flicks === 8 || flicks === 9) {
-            const [kind, held] = flicks === 8 ? ['click', '60'] : ['contextmenu', '900'];
-            await delay(2500);
-            for (const part of [0.5, 0.42, 0.6]) {
-                const at = [wide / 2, high * part].map((value) => String(Math.round(value)));
-                adb('shell', 'input', 'swipe', ...at, ...at, held);
-                await delay(1500);
-                if ((await tellPresses(`a finger of ${held} ms`))[kind]) break;
-            }
-        } else flick();
+        flick();
         await delay(400);
         down = await list();
         if (down.titles >= TITLES_SEEN) break;
