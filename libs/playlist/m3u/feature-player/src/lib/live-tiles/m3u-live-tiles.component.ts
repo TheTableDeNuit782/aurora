@@ -291,26 +291,43 @@ export class M3uLiveTilesComponent {
         ),
         { initialValue: NO_METADATA }
     );
+    /**
+     * What the guide said last of the tiles on screen, under its answer: the
+     * page opened again came without a programme, then filled
+     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+     */
+    private readonly known = computed(() => {
+        const channels = this.visible();
+        const programs = this.epg.lastProgramsForChannels(
+            lookupKeys(channels),
+            this.reading().scope
+        );
+        return { channels, programs };
+    });
     /** By address, as the tiles; a progress is in the guide's own clock. */
     readonly tilePrograms = computed<ReadonlyMap<
         string,
         GridTileProgram
     > | null>(() => {
         if (!this.guide()) return null;
-        const { channels, programs } = this.answers();
         const now = epgProviderClockMs(
             Date.now(),
             this.settings.resolvedEpgOffsetMinutes()
         );
         const tiles = new Map<string, GridTileProgram>();
-        for (const channel of channels) {
-            const key = resolveChannelEpgLookupKey(channel);
-            const program = key ? programs.get(key) : null;
-            if (program) {
-                tiles.set(channel.url, {
-                    program,
-                    progress: calculateEpgProgress(program, now),
-                });
+        for (const { channels, programs } of [this.known(), this.answers()]) {
+            for (const channel of channels) {
+                const key = resolveChannelEpgLookupKey(channel);
+                const program = programs.get(key);
+                if (program) {
+                    tiles.set(channel.url, {
+                        program,
+                        progress: calculateEpgProgress(program, now),
+                    });
+                } else if (program === null) {
+                    // Nothing on, says the answer: it has the last word.
+                    tiles.delete(channel.url);
+                }
             }
         }
         return tiles;

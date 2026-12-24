@@ -224,6 +224,24 @@ export class EpgService {
         );
     }
 
+    /**
+     * What the guide said last of these channels and is still on, at once: a
+     * page opened again shows it in its first picture, and asks
+     * `getCurrentProgramsForChannels` all the same
+     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+     */
+    lastProgramsForChannels(
+        channelIds: string[],
+        options?: EpgLookupOptions
+    ): Map<string, EpgProgram | null> {
+        const sourceUrls = normalizeLookupSourceUrls(options);
+        return this.programCache.lastOnAir(
+            channelIds,
+            sourceUrls.length > 0 ? sourceUrls : this.getGlobalEpgSourceUrls(),
+            this.epgClockMs()
+        );
+    }
+
     getChannelMetadataForChannels(
         channelIds: string[],
         options?: EpgLookupOptions

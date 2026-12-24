@@ -88,6 +88,7 @@ describe('M3uLiveTilesComponent', () => {
         getChannelMetadataForChannels: jest.fn(() =>
             of(new Map([['tf1.fr', { iconUrl: 'http://logo.test/tf1' }]]))
         ),
+        lastProgramsForChannels: jest.fn(),
     };
     const dispatch = jest.fn();
 
@@ -108,6 +109,7 @@ describe('M3uLiveTilesComponent', () => {
         epg.getCurrentProgramsForChannels.mockImplementation(() =>
             of(new Map([['tf1.fr', program]]))
         );
+        epg.lastProgramsForChannels.mockReturnValue(new Map());
         TestBed.configureTestingModule({
             imports: [M3uLiveTilesComponent],
             providers: [
@@ -275,6 +277,34 @@ describe('M3uLiveTilesComponent', () => {
         fixture.detectChanges();
         expect(epg.getCurrentProgramsForChannels).toHaveBeenCalledTimes(1);
         expect(page().tileOf()).toBe(known);
+    });
+
+    // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the page
+    // opened again came without a programme, then filled.
+    it('opens on what the guide said last, its answer having the last word', () => {
+        const answer = new Subject<Map<string, EpgProgram | null>>();
+        epg.getCurrentProgramsForChannels.mockReturnValue(answer);
+        epg.lastProgramsForChannels.mockReturnValue(
+            new Map([['tf1.fr', { ...program, title: 'Dit avant' }]])
+        );
+        const shown = () => {
+            fixture.detectChanges();
+            const tile = page().tilePrograms()?.get(tf1.url);
+            return tile && [tile.program.title, tile.progress];
+        };
+        guides.set(['http://guide.test/xmltv']);
+        fixture.detectChanges();
+
+        page().visibleRowsChange.emit([tf1, arte]);
+        expect(shown()).toEqual(['Dit avant', 25]);
+        expect(epg.lastProgramsForChannels).toHaveBeenLastCalledWith(
+            expect.arrayContaining(['tf1.fr']),
+            undefined
+        );
+        answer.next(new Map([['tf1.fr', program]]));
+        expect(shown()).toEqual(['Le journal', 25]);
+        answer.next(new Map([['tf1.fr', null]]));
+        expect(shown()).toBeUndefined();
     });
 
     // The lock of 5-M3U-TUILES-PROGRAMME-300-MS-F2: a tile a scroll passed over

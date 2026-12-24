@@ -1,1593 +1,616 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-index de95e639..fa0ed2de 100644
---- a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-@@ -15,7 +15,6 @@ import {
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
--import { letTimePass, watchPaintedText } from './painted-text.helpers';
- import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
- 
- // ---------------------------------------------------------------------------
-@@ -25,37 +24,43 @@ import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
- // in « Tout » and in a category, asked through the channel list's guide queue
- // for the tiles on screen; nothing once the guide is off in the settings.
- // The same tile in the Favourites says it too, from its first picture once
--// the page was seen (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4). So does
--// Direct's own, opened again when its guide is too old to be asked for no more
--// (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
-+// the page was seen (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4).
- // ---------------------------------------------------------------------------
- 
- const credentials = { username: 'epg', password: 'epg' };
- 
--const DIRECT_TILES =
--    'app-grid-list.live-all-items-grid mat-card.grid-card--tile';
--const FAVORITE_TILES =
--    'app-unified-favorites-families mat-card.grid-card--tile';
--
--/**
-- * The category survives a visit elsewhere (`xtream-epg.e2e.ts`); a click on
-- * it again would clear it.
-- */
--async function keepCategory(page: Page, name: string): Promise<void> {
--    const selected = page.locator(
--        'app-workspace-context-panel .category-item[aria-current="true"]'
--    );
--    await expect(
--        page
--            .locator('app-workspace-context-panel .category-item:visible')
--            .first()
--    ).toBeVisible({ timeout: 20_000 });
--    if (
--        (await selected.count()) === 0 ||
--        !(await selected.first().textContent())?.includes(name)
--    ) {
--        await clickCategoryByNameExact(page, name);
--    }
-+/** What a Favourites tile says is on, each time it changes, from its first picture. */
-+async function watchFavoriteTile(
-+    page: Page,
-+    title: string
-+): Promise<() => Promise<string[]>> {
-+    await page.evaluate((wanted) => {
-+        const seen: string[] = [];
-+        new MutationObserver(() => {
-+            const tile = Array.from(
-+                document.querySelectorAll(
-+                    'app-unified-favorites-families mat-card.grid-card--tile'
-+                )
-+            ).find((each) => each.getAttribute('title') === wanted);
-+            if (!tile) return;
-+            const shown =
-+                tile
-+                    .querySelector('.channel-tile-now-title')
-+                    ?.textContent?.trim() ?? '';
-+            if (seen[seen.length - 1] !== shown) seen.push(shown);
-+        }).observe(document.body, {
-+            characterData: true,
-+            childList: true,
-+            subtree: true,
-+        });
-+        Object.assign(window, { favoriteTileShown: seen });
-+    }, title);
-+    return () =>
-+        page.evaluate(
-+            () =>
-+                (window as unknown as { favoriteTileShown: string[] })
-+                    .favoriteTileShown
-+        );
- }
- 
- test.describe("Aurora: the programme on air under Direct's tiles", () => {
-@@ -82,7 +87,9 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
-             await openWorkspaceSection(page, 'Live TV');
-             await expect(page).toHaveURL(/\/live(\?|$)/);
- 
--            const tiles = page.locator(DIRECT_TILES);
-+            const tiles = page.locator(
-+                'app-grid-list.live-all-items-grid mat-card.grid-card--tile'
-+            );
-             const tileOf = (title: string) =>
-                 tiles.and(page.getByTitle(title, { exact: true })).first();
-             const tile = tileOf(name);
-@@ -147,43 +154,23 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
-             await star.click();
-             await expect(star).toHaveAttribute('aria-pressed', 'true');
-             const favorite = page
--                .locator(FAVORITE_TILES)
-+                .locator(
-+                    'app-unified-favorites-families mat-card.grid-card--tile'
-+                )
-                 .and(page.getByTitle(name, { exact: true }));
-             await openGlobalFavorites(page);
-             await expect(
-                 favorite.locator('.channel-tile-now-title')
-             ).toHaveText(current.title, { timeout: 20_000 });
--
--            // Direct again, more than five minutes later (a film, here the
--            // Favourites): its tile says it from its first picture too, and
--            // came empty, then filled, just the same.
--            await letTimePass(page, 6 * 60_000);
--            await expect(tiles).toHaveCount(0);
--            const direct = await watchPaintedText(page, {
--                items: DIRECT_TILES,
--                named: name,
--                text: '.channel-tile-now-title',
--            });
-             await openWorkspaceSection(page, 'Live TV');
--            await keepCategory(page, fixture.categoryName);
--            await expect(tile).toBeVisible({ timeout: 20_000 });
--            await page.screenshot({
--                path: test.info().outputPath('direct-revenu.png'),
--            });
--            await expect.poll(direct).toEqual([current.title]);
--
-             await expect(favorite).toHaveCount(0);
--            const shown = await watchPaintedText(page, {
--                items: FAVORITE_TILES,
--                named: name,
--                text: '.channel-tile-now-title',
--            });
-+            const shown = await watchFavoriteTile(page, name);
-             await openGlobalFavorites(page);
-             await expect(favorite).toBeVisible({ timeout: 20_000 });
-             await page.screenshot({
-                 path: test.info().outputPath('favoris-tuile-emission.png'),
-             });
--            await expect.poll(shown).toEqual([current.title]);
-+            expect(await shown()).toEqual([current.title]);
- 
-             // The guide turned off: no programme on any tile.
-             await openSettings(page);
-@@ -194,7 +181,26 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
-             );
-             await saveSettings(page);
-             await openWorkspaceSection(page, 'Live TV');
--            await keepCategory(page, fixture.categoryName);
-+            // The category survives the settings visit (`xtream-epg.e2e.ts`);
-+            // a click on it again would clear it.
-+            const selected = page.locator(
-+                'app-workspace-context-panel .category-item[aria-current="true"]'
-+            );
-+            await expect(
-+                page
-+                    .locator(
-+                        'app-workspace-context-panel .category-item:visible'
-+                    )
-+                    .first()
-+            ).toBeVisible({ timeout: 20_000 });
-+            if (!(
-+                (await selected.count()) > 0 &&
-+                (await selected.first().textContent())?.includes(
-+                    fixture.categoryName
-+                )
-+            )) {
-+                await clickCategoryByNameExact(page, fixture.categoryName);
-+            }
-             await expect(tile).toBeVisible({ timeout: 20_000 });
-             await expect(tiles.locator('.channel-tile-now-title')).toHaveCount(
-                 0
 diff --git a/apps/electron-backend-e2e/src/epg.e2e.ts b/apps/electron-backend-e2e/src/epg.e2e.ts
-index e22c03a5..882f545a 100644
+index 51ed24b3..e22c03a5 100644
 --- a/apps/electron-backend-e2e/src/epg.e2e.ts
 +++ b/apps/electron-backend-e2e/src/epg.e2e.ts
-@@ -1150,44 +1150,6 @@ test.describe('Electron EPG', () => {
-                 'Other Playlist Bulletin',
-                 { timeout: 30000 }
-             );
+@@ -23,7 +23,6 @@ import {
+     waitForM3uCatalog,
+ } from './electron-test-fixtures';
+ import { guideImports, watchGuideImports } from './guide-imports.helpers';
+-import { letTimePass, watchPaintedText } from './painted-text.helpers';
+ 
+ const fallbackLogoSvg = Buffer.from(
+     `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#16436b"/><text x="48" y="58" text-anchor="middle" font-size="28" font-family="Arial" fill="#f5f7fb">GN</text></svg>`
+@@ -1007,36 +1006,6 @@ test.describe('Electron EPG', () => {
+             await expect(
+                 channelItem.locator('.epg-title, .channel-tile-now-title')
+             ).toContainText('Playlist Scoped Bulletin', { timeout: 30000 });
 -
--            // The page opened again: the card says it from its first picture.
--            // It came without, then filled
--            // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
--            await openWorkspaceSection(app.mainWindow, 'Live TV');
--            await expect(card).toHaveCount(0);
--            await app.mainWindow.evaluate(() => {
--                const seen: string[] = [];
--                new MutationObserver(() => {
--                    const now = Array.from(
--                        document.querySelectorAll(
--                            '[data-test-id="dashboard-live-favorites-rail-card"]'
--                        )
--                    )
--                        .find((each) =>
--                            each.textContent?.includes('Mirror News')
--                        )
--                        ?.querySelector('.rail__channel-now')
--                        ?.textContent?.trim();
--                    if (now !== undefined && seen[seen.length - 1] !== now)
--                        seen.push(now);
--                }).observe(document.body, {
--                    characterData: true,
--                    childList: true,
--                    subtree: true,
--                });
--                Object.assign(window, { homeCardNow: seen });
--            });
+-            // The page opened again six minutes later, then the list its
+-            // channel brings as it plays: each says it from its first
+-            // picture. They came without, then filled
+-            // (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
 -            await goToDashboard(app.mainWindow);
--            await expect(card).toBeVisible({ timeout: 20000 });
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('accueil-chaine-emission.png'),
+-            await expect(channelItem).toHaveCount(0);
+-            await letTimePass(app.mainWindow, 6 * 60_000);
+-            const tile = await watchPaintedText(app.mainWindow, {
+-                items: 'app-m3u-live-tiles mat-card.grid-card--tile',
+-                named: 'Playlist Guide News',
+-                text: '.channel-tile-now-title',
 -            });
--            const said = await app.mainWindow.evaluate(
--                () =>
--                    (window as unknown as { homeCardNow: string[] }).homeCardNow
--            );
--            expect(said).toEqual(['Other Playlist Bulletin']);
+-            const row = await watchPaintedText(app.mainWindow, {
+-                items: '[data-test-id="channel-item"]',
+-                named: 'Playlist Guide News',
+-                text: '.epg-title',
+-            });
+-            await openWorkspaceSection(app.mainWindow, 'Live TV');
+-            await expect(channelItem).toBeVisible({ timeout: 20000 });
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('direct-m3u-revenu.png'),
+-            });
+-            await expect.poll(tile).toEqual(['Playlist Scoped Bulletin']);
+-            await channelItem.click();
+-            await expect.poll(row).toEqual(['Playlist Scoped Bulletin']);
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('direct-m3u-liste.png'),
+-            });
+-
+             await openSettings(app.mainWindow);
+             await openSettingsSection(app.mainWindow, 'epg');
+             await app.mainWindow
+@@ -1187,17 +1156,38 @@ test.describe('Electron EPG', () => {
+             // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
+             await openWorkspaceSection(app.mainWindow, 'Live TV');
+             await expect(card).toHaveCount(0);
+-            const said = await watchPaintedText(app.mainWindow, {
+-                items: '[data-test-id="dashboard-live-favorites-rail-card"]',
+-                named: 'Mirror News',
+-                text: '.rail__channel-now',
++            await app.mainWindow.evaluate(() => {
++                const seen: string[] = [];
++                new MutationObserver(() => {
++                    const now = Array.from(
++                        document.querySelectorAll(
++                            '[data-test-id="dashboard-live-favorites-rail-card"]'
++                        )
++                    )
++                        .find((each) =>
++                            each.textContent?.includes('Mirror News')
++                        )
++                        ?.querySelector('.rail__channel-now')
++                        ?.textContent?.trim();
++                    if (now !== undefined && seen[seen.length - 1] !== now)
++                        seen.push(now);
++                }).observe(document.body, {
++                    characterData: true,
++                    childList: true,
++                    subtree: true,
++                });
++                Object.assign(window, { homeCardNow: seen });
+             });
+             await goToDashboard(app.mainWindow);
+             await expect(card).toBeVisible({ timeout: 20000 });
+             await app.mainWindow.screenshot({
+                 path: test.info().outputPath('accueil-chaine-emission.png'),
+             });
+-            await expect.poll(said).toEqual(['Other Playlist Bulletin']);
++            const said = await app.mainWindow.evaluate(
++                () =>
++                    (window as unknown as { homeCardNow: string[] }).homeCardNow
++            );
++            expect(said).toEqual(['Other Playlist Bulletin']);
          } finally {
              await closeElectronApp(app);
              await guidelessServer.close();
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-index 2f2c9058..db841217 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-@@ -1,6 +1,5 @@
- import { TestBed } from '@angular/core/testing';
- import { EpgSourceSettingsService, SettingsStore } from '@iptvnator/services';
--import { KEPT_EPG_ANSWERS_LIMIT } from './epg-kept-answers';
- import { EpgQueueService } from './epg-queue.service';
- import { XtreamApiService } from './xtream-api.service';
- import { XtreamXmltvFallbackService } from './xtream-xmltv-fallback.service';
-@@ -506,161 +505,6 @@ describe('EpgQueueService', () => {
-         });
-     });
- 
--    // The lock of the cause (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4):
--    // an answer was thrown away after five minutes, and Direct opened again
--    // after a film began empty.
--    describe('an answer more than five minutes old', () => {
--        const FIVE_MINUTES = 5 * 60 * 1000 + 1;
--        let said: [number, string | undefined][];
--
--        beforeEach(async () => {
--            said = [];
--            service.epgResult$.subscribe(({ streamId, items }) =>
--                said.push([streamId, items[0]?.title])
--            );
--            fallback.getCurrentProgramsBatch.mockImplementation(
--                async (ids: string[]) =>
--                    Object.fromEntries(
--                        ids.map((id) => [id, makeEpgItem(id, 'on PC')])
--                    )
--            );
--            xtreamApi.getShortEpg.mockResolvedValue([
--                listing('Film', -15, 30),
--                listing('News', 20, 30),
--            ]);
--            await priv().fetchEpg(credentials, 1);
--            said.length = 0;
--        });
--
--        const recalled = () =>
--            service.recall(1)?.map(({ title }) => title) ?? null;
--        const row = { streamId: 1, epgChannelId: 'ch1', playlistId: 'one' };
--
--        it('still shows while a programme of it is on, its provider asked again', async () => {
--            jest.advanceTimersByTime(FIVE_MINUTES);
--            expect(service.getCached(1)).toBeNull();
--            expect(service.awaitsProvider(1)).toBe(false);
--            expect(recalled()).toEqual(['Film', 'News']);
--            expect(service.awaitsProvider(1)).toBe(true);
--
--            // Nothing between the two, then the second, then nothing.
--            jest.advanceTimersByTime(12 * 60 * 1000);
--            expect(recalled()).toBeNull();
--            jest.advanceTimersByTime(8 * 60 * 1000);
--            expect(recalled()).toEqual(['Film', 'News']);
--            jest.advanceTimersByTime(30 * 60 * 1000);
--            expect(recalled()).toBeNull();
--
--            // On at the provider clock, not at this PC's.
--            settings.resolvedEpgOffsetMinutes.mockReturnValue(60);
--            xtreamApi.getFullEpg.mockResolvedValue([
--                listing('Really on air', -75, 60),
--            ]);
--            await priv().fetchEpg(credentials, 1);
--            jest.advanceTimersByTime(FIVE_MINUTES);
--            expect(recalled()).toEqual(['Really on air']);
--        });
--
--        it('is said before this PC’s guide, until the provider answers', async () => {
--            jest.advanceTimersByTime(FIVE_MINUTES);
--            let answer!: (items: EpgItem[]) => void;
--            xtreamApi.getShortEpg.mockReturnValue(
--                new Promise<EpgItem[]>((resolve) => (answer = resolve))
--            );
--            await service.enqueue(
--                [row, { ...row, streamId: 2 }],
--                new Set([1, 2]),
--                credentials
--            );
--            expect(said).toEqual([
--                [1, 'Film'],
--                [2, 'on PC'],
--            ]);
--            answer([listing('Film, second part', -5, 30)]);
--            await runQueueFor(500);
--            expect(said.slice(2)).toContainEqual([1, 'Film, second part']);
--            expect(recalled()).toEqual(['Film, second part']);
--        });
--
--        it.each([
--            [
--                'the display offset',
--                () => settings.resolvedEpgOffsetMinutes.mockReturnValue(1),
--            ],
--            [
--                'a guide source',
--                () => TestBed.inject(EpgSourceSettingsService).changed$.next(),
--            ],
--            [
--                'a channel’s link, from any page',
--                () => TestBed.inject(EpgSourceSettingsService).edited$.next(),
--            ],
--            ['the guide of the channel', () => service.invalidate(1)],
--        ])('is forgotten when %s changes', (_, change) => {
--            jest.advanceTimersByTime(FIVE_MINUTES);
--            change();
--            expect(recalled()).toBeNull();
--        });
--
--        it('makes room, the oldest first, never for one still good', async () => {
--            await priv().fetchEpg(credentials, 2);
--            jest.advanceTimersByTime(FIVE_MINUTES);
--            // Said again: no longer the oldest.
--            await priv().fetchEpg(credentials, 1);
--            for (let id = 3; id <= KEPT_EPG_ANSWERS_LIMIT; id += 1) {
--                await priv().fetchEpg(credentials, id);
--            }
--            expect(service.recall(2)).not.toBeNull();
--            await priv().fetchEpg(credentials, 1001);
--            expect(service.recall(2)).toBeNull();
--            await priv().fetchEpg(credentials, 1002);
--            expect(service.getCached(1)).not.toBeNull();
--        });
--
--        // A stream id only means something inside its own account.
--        it('never crosses to another account, nor does what is on its way', async () => {
--            service.enterAccount('one');
--            await priv().fetchEpg(credentials, 1);
--            service.enterAccount('one');
--            expect(service.getCached(1)).not.toBeNull();
--            settings.preferUploadedEpgOverXtream.mockReturnValue(true);
--            const read = service.showFromThisPc([{ ...row, streamId: 5 }]);
--            settings.preferUploadedEpgOverXtream.mockReturnValue(false);
--            let answer!: (items: EpgItem[]) => void;
--            xtreamApi.getShortEpg.mockReturnValueOnce(
--                new Promise<EpgItem[]>((resolve) => (answer = resolve))
--            );
--            await service.enqueue([2, 3], new Set([2, 3]), credentials);
--            // On its way, and off the screen already.
--            service.forgetVisible([2]);
--
--            service.enterAccount('two');
--            settings.preferUploadedEpgOverXtream.mockReturnValue(true);
--            answer([listing('Of the first account', -15, 30)]);
--            expect((await read).size).toBe(0);
--            settings.preferUploadedEpgOverXtream.mockReturnValue(false);
--            const second = { ...credentials, username: 'second' };
--            await service.enqueue([4], new Set([4]), second);
--            await runQueueFor(1000);
--
--            expect([1, 2, 3, 5].map((id) => service.recall(id))).toEqual([
--                null,
--                null,
--                null,
--                null,
--            ]);
--            // The queue was still running for the first one.
--            expect(
--                xtreamApi.getShortEpg.mock.calls
--                    .slice(-2)
--                    .map(([account, streamId]) => [account.username, streamId])
--            ).toEqual([
--                ['user', 2],
--                ['second', 4],
--            ]);
--        });
--    });
--
-     it('only the latest enqueue commits queue state when prefetches overlap', async () => {
-         // Defer batch resolutions so we can interleave them.
-         let resolveA!: (v: Record<string, EpgItem>) => void;
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-index 41927b7b..d88f7845 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-@@ -9,7 +9,6 @@ import {
-     EpgSourceSettingsService,
-     SettingsStore,
- } from '@iptvnator/services';
--import { KeptEpgAnswers } from './epg-kept-answers';
- import {
-     type EpgQueueEntry,
-     programmeOf,
-@@ -22,6 +21,11 @@ import { createLogger } from '@iptvnator/portal/shared/util/logger';
- 
- export type { EpgQueueEntry } from './epg-queue-this-pc';
- 
-+interface CacheEntry {
-+    data: EpgItem[];
-+    timestamp: number;
-+}
-+
- /**
-  * Throttled EPG request queue with concurrency control, inter-request
-  * delay, and in-memory caching.  Prevents Xtream providers from
-@@ -35,10 +39,6 @@ export type { EpgQueueEntry } from './epg-queue-this-pc';
-  * the per-stream Xtream API call answers — and for good when it returns
-  * no programs.
-  *
-- * An answer is good for five minutes. Past that the provider is asked again,
-- * and what the answer has on air shows until it says
-- * (`recall`, 5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
-- *
-  * Because the XMLTV pre-fetch is async, two overlapping `enqueue` calls
-  * (e.g. fast viewport scroll) could otherwise interleave and let an
-  * older call commit stale queue state. A generation counter gates every
-@@ -54,18 +54,20 @@ export class EpgQueueService implements OnDestroy {
-     private readonly sources = inject(EpgSourceSettingsService);
-     private readonly sourceSubscription = this.sources.changed$.subscribe(
-         () => {
--            for (const streamId of this.forgetEverything()) {
--                this.epgResult$.next({ streamId, items: [] });
-+            this.enqueueGeneration++;
-+            this.queue = [];
-+            for (const id of new Set([
-+                ...this.cache.keys(),
-+                ...this.inFlight,
-+                ...this.visibleSet,
-+            ])) {
-+                this.invalidate(id);
-+                this.epgResult$.next({ streamId: id, items: [] });
-             }
-+            // Off the screen: nobody to tell, but their guide has changed too.
-+            for (const id of [...this.awaitingProvider]) this.invalidate(id);
-         }
-     );
--    /**
--     * A channel's link made by hand, or this PC's guide cleared, from any
--     * page: no answer from before is shown again. The rows keep theirs.
--     */
--    private readonly editSubscription = this.sources.edited$.subscribe(() =>
--        this.answers.forgetAll()
--    );
-     /**
-      * A source's programmes are in: « nothing on this channel », answered or
-      * on its way, may be wrong now. The programmes known stay.
-@@ -73,41 +75,35 @@ export class EpgQueueService implements OnDestroy {
-     private readonly importSubscription = this.sources.imported$.subscribe(
-         () => {
-             for (const id of new Set([
--                ...this.answers.streamIds(),
-+                ...this.cache.keys(),
-                 ...this.inFlight,
-             ])) {
--                if (!this.answers.last(id)?.length) this.invalidate(id);
-+                if (!this.cache.get(id)?.data.length) this.invalidate(id);
-             }
-         }
-     );
-     private readonly logger = createLogger('EpgQueueService');
-     private readonly previewLimit = 3;
- 
--    private readonly answers = new KeptEpgAnswers();
-+    private readonly cache = new Map<number, CacheEntry>();
-     private queue: number[] = [];
-     private readonly inFlight = new Set<number>();
-     /** Bumped by invalidate() so a stale in-flight result is discarded. */
-     private readonly invalidationEpoch = new Map<number, number>();
-     private readonly epgChannelByStreamId = new Map<number, string>();
-     private readonly xmltvPreviewByStreamId = new Map<number, EpgItem>();
--    /**
--     * Shown from this PC's guide, or from the answer before, the provider's
--     * still to come.
--     */
-+    /** Shown from this PC's guide, the provider's answer still to come. */
-     private readonly awaitingProvider = new Set<number>();
-     private visibleSet = new Set<number>();
-     private processing = false;
-     private enqueueGeneration = 0;
--    /** The playlist everything here is about: see `enterAccount`. */
--    private account: string | null = null;
--    /** Those of the last request: a queue still running follows them. */
--    private credentials: XtreamCredentials | null = null;
-     private readonly failureTimestamps = new Map<number, number>();
-     /** Display offset every per-stream memory below was recorded under. */
-     private stateOffsetMinutes = this.epgOffsetMinutes();
- 
-     private readonly maxConcurrency = 2;
-     private readonly delayMs = 200;
-+    private readonly cacheTtlMs = 5 * 60 * 1000; // 5 minutes
-     private readonly failureCooldownMs = 60 * 1000;
- 
-     /** Emits EPG results as they arrive. */
-@@ -116,46 +112,13 @@ export class EpgQueueService implements OnDestroy {
-     getCached(streamId: number): EpgItem[] | null {
-         if (!this.epgPreferences.enabled()) return null;
-         this.retireStateOfPreviousOffset();
--        return this.answers.good(streamId);
--    }
--
--    /**
--     * For a row or a tile with nothing to show: the answer before, too old to
--     * be one, while a programme of it is on. Its provider is asked all the
--     * same, once the list stands still (`awaitsProvider`).
--     */
--    recall(streamId: number): EpgItem[] | null {
--        if (!this.epgPreferences.enabled()) return null;
--        this.retireStateOfPreviousOffset();
--        const items = this.answers.onAir(streamId, this.epgOffsetMinutes());
--        if (items) this.awaitingProvider.add(streamId);
--        return items;
--    }
--
--    /**
--     * Told by a list before it reads anything here. A stream id only means
--     * something inside its own account: once another one opens, nothing heard
--     * for the one before shows, and nothing still on its way lands.
--     */
--    enterAccount(playlistId: string): void {
--        if (playlistId === this.account) return;
--        if (this.account !== null) this.forgetEverything();
--        this.account = playlistId;
--    }
--
--    /** The channels it knew something of, or was asking for. */
--    private forgetEverything(): ReadonlySet<number> {
--        this.enqueueGeneration++;
--        this.queue = [];
--        const known = new Set([
--            ...this.answers.streamIds(),
--            ...this.inFlight,
--            ...this.visibleSet,
--            ...this.awaitingProvider,
--        ]);
--        for (const id of known) this.invalidate(id);
--        this.failureTimestamps.clear();
--        return known;
-+        const entry = this.cache.get(streamId);
-+        if (!entry) return null;
-+        if (Date.now() - entry.timestamp > this.cacheTtlMs) {
-+            this.cache.delete(streamId);
-+            return null;
-+        }
-+        return entry.data;
-     }
- 
-     private epgOffsetMinutes(): number {
-@@ -176,7 +139,7 @@ export class EpgQueueService implements OnDestroy {
-             return;
-         }
-         this.stateOffsetMinutes = current;
--        this.answers.forgetAll();
-+        this.cache.clear();
-         this.failureTimestamps.clear();
-         this.awaitingProvider.clear();
-     }
-@@ -193,7 +156,7 @@ export class EpgQueueService implements OnDestroy {
-      * fetch through the mapping-aware `enqueue()` path.
-      */
-     invalidate(streamId: number): void {
--        this.answers.forget(streamId);
-+        this.cache.delete(streamId);
-         this.failureTimestamps.delete(streamId);
-         this.epgChannelByStreamId.delete(streamId);
-         this.xmltvPreviewByStreamId.delete(streamId);
-@@ -225,7 +188,7 @@ export class EpgQueueService implements OnDestroy {
-         );
-     }
- 
--    /** Shown before its provider has said anything, and still to be asked. */
-+    /** Shown from this PC's guide, its provider still to be asked. */
-     awaitsProvider(streamId: number): boolean {
-         return (
-             this.awaitingProvider.has(streamId) && this.shouldFetch(streamId)
-@@ -245,7 +208,6 @@ export class EpgQueueService implements OnDestroy {
-         const shown = new Map<number, EpgItem[]>();
-         if (!this.epgPreferences.enabled()) return shown;
-         this.retireStateOfPreviousOffset();
--        const account = this.account;
-         const offsetMinutes = this.epgOffsetMinutes();
-         const epochs = rows.map(({ streamId }) => this.epochOf(streamId));
-         const entries = rows.map((row) => ({ ...row }));
-@@ -255,9 +217,7 @@ export class EpgQueueService implements OnDestroy {
-             entries
-         );
- 
--        // Read for another account, or at the clock of another display
--        // offset: not what is on now.
--        if (account !== this.account) return shown;
-+        // Read at the clock of another display offset: not what is on now.
-         if (offsetMinutes !== this.epgOffsetMinutes()) return shown;
-         for (const [index, entry] of entries.entries()) {
-             const { streamId } = entry;
-@@ -330,7 +290,7 @@ export class EpgQueueService implements OnDestroy {
-         const preferUploaded = this.prefersThisPc();
- 
-         const ids = new Set<number>();
--        const shown: { streamId: number; items: EpgItem[] }[] = [];
-+        const onThisPc: { streamId: number; items: EpgItem[] }[] = [];
-         for (const { streamId } of normalized) {
-             if (!this.shouldFetch(streamId)) continue;
- 
-@@ -339,18 +299,13 @@ export class EpgQueueService implements OnDestroy {
-                 this.recordSuccess(streamId, [xmltv]);
-                 continue;
-             }
--            // What was heard last first: this PC's guide in between would
--            // change the title twice.
--            const items =
--                this.answers.onAir(streamId, this.epgOffsetMinutes()) ??
--                (xmltv ? [xmltv] : null);
--            if (items) shown.push({ streamId, items });
-+            if (xmltv) onThisPc.push({ streamId, items: [xmltv] });
- 
-             ids.add(streamId);
-         }
--        // A row already showing something looks answered to its list, which
--        // asks for the others only: on screen, it is queued; gone from it, it
--        // waits here to be asked if it comes back.
-+        // A row already showing this PC's guide looks answered to its list,
-+        // which asks for the others only: on screen, it is queued; gone from
-+        // it, it waits here to be asked if it comes back.
-         for (const streamId of this.awaitingProvider) {
-             if (this.visibleSet.has(streamId) && this.shouldFetch(streamId)) {
-                 ids.add(streamId);
-@@ -360,15 +315,16 @@ export class EpgQueueService implements OnDestroy {
-         this.queue = [...ids];
- 
-         // The provider is asked two channels at a time, 0.2 s apart; what
--        // is known of all of them is here now
-+        // this PC's guide says for all of them is here now
-         // (5-DIRECT-PROGRAMMES-GUIDE-DU-PC-F3).
--        for (const preview of shown) {
-+        for (const preview of onThisPc) {
-             this.awaitingProvider.add(preview.streamId);
-             this.epgResult$.next(preview);
-         }
- 
--        this.credentials = credentials;
--        if (!this.processing) this.processQueue();
-+        if (!this.processing) {
-+            this.processQueue(credentials);
-+        }
-     }
- 
-     /** Which guide a stream reads, and what it says now. */
-@@ -412,7 +368,8 @@ export class EpgQueueService implements OnDestroy {
- 
-     private pruneEphemeralMaps(visibleIds: Set<number>): void {
-         for (const id of [...this.epgChannelByStreamId.keys()]) {
--            // getCached() honors TTL: a too old answer keeps no preview alive.
-+            // getCached() honors TTL and lazily evicts expired entries;
-+            // a raw cache.has() would keep stale previews alive forever.
-             // Those waiting for their provider stand in for an empty answer.
-             if (
-                 !visibleIds.has(id) &&
-@@ -425,7 +382,7 @@ export class EpgQueueService implements OnDestroy {
-         }
-     }
- 
--    private async processQueue(): Promise<void> {
-+    private async processQueue(credentials: XtreamCredentials): Promise<void> {
-         this.processing = true;
- 
-         while (this.queue.length > 0) {
-@@ -440,10 +397,10 @@ export class EpgQueueService implements OnDestroy {
-             }
- 
-             if (!this.visibleSet.has(streamId)) continue;
--            if (!this.shouldFetch(streamId) || !this.credentials) continue;
-+            if (!this.shouldFetch(streamId)) continue;
- 
-             this.inFlight.add(streamId);
--            this.fetchEpg(this.credentials, streamId);
-+            this.fetchEpg(credentials, streamId);
- 
-             await this.delay(this.delayMs);
-         }
-@@ -570,12 +527,13 @@ export class EpgQueueService implements OnDestroy {
-             return;
-         }
-         this.queue.push(streamId);
--        this.credentials = credentials;
--        if (!this.processing) this.processQueue();
-+        if (!this.processing) {
-+            this.processQueue(credentials);
-+        }
-     }
- 
-     private recordSuccess(streamId: number, items: EpgItem[]): void {
--        const previous = this.answers.last(streamId);
-+        const previous = this.cache.get(streamId)?.data;
-         this.keepAnswer(streamId, items);
- 
-         if (previous && previous.length === 0 && items.length === 0) {
-@@ -585,7 +543,7 @@ export class EpgQueueService implements OnDestroy {
-     }
- 
-     private keepAnswer(streamId: number, items: EpgItem[]): void {
--        this.answers.keep(streamId, items);
-+        this.cache.set(streamId, { data: items, timestamp: Date.now() });
-         this.failureTimestamps.delete(streamId);
-         this.awaitingProvider.delete(streamId);
-     }
-@@ -597,7 +555,6 @@ export class EpgQueueService implements OnDestroy {
-     ngOnDestroy(): void {
-         this.sourceSubscription.unsubscribe();
-         this.importSubscription.unsubscribe();
--        this.editSubscription.unsubscribe();
-         this.epgResult$.complete();
-     }
- }
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-index aa73b5b2..50db8d9e 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-@@ -57,13 +57,9 @@ class TilesHostComponent {
- 
- describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88 A)', () => {
-     let cache: Map<number, EpgItem[]>;
--    /** The answers too old to be one. */
--    let old: Map<number, EpgItem[]>;
-     let results: Subject<{ streamId: number; items: EpgItem[] }>;
-     let queue: {
--        enterAccount: jest.Mock;
-         getCached: jest.Mock;
--        recall: jest.Mock;
-         showFromThisPc: jest.Mock;
-         awaitsProvider: jest.Mock;
-         enqueue: jest.Mock;
-@@ -132,11 +128,8 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         jest.spyOn(Date, 'now').mockImplementation(() => now);
-         cache = new Map();
-         results = new Subject();
--        old = new Map();
-         queue = {
--            enterAccount: jest.fn(),
-             getCached: jest.fn((id: number) => cache.get(id) ?? null),
--            recall: jest.fn((id: number) => old.get(id) ?? null),
-             showFromThisPc: jest.fn().mockResolvedValue(new Map()),
-             awaitsProvider: jest.fn().mockReturnValue(false),
-             enqueue: jest.fn().mockResolvedValue(undefined),
-@@ -175,34 +168,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         expect([...onScreen]).toEqual([101, 102]);
-     });
- 
--    // The lock of the cause (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4):
--    // Direct opened again after a film began empty, then filled.
--    it('opens on what was heard last, however old, and asks for it all the same', () => {
--        old.set(101, [JOURNAL, FILM]);
--        const { epg } = create();
--        epg.onVisible([tile(101), tile(102)]);
--        expect(titles(epg)).toEqual({ '101': 'Le Journal' });
--        expect(
--            queue.enqueue.mock.calls[0][0].map(
--                (entry: { streamId: number }) => entry.streamId
--            )
--        ).toEqual([101, 102]);
--
--        // Its programme still on: neither read nor asked for again.
--        queue.recall.mockClear();
--        epg.onVisible([tile(101)]);
--        expect(queue.recall).not.toHaveBeenCalled();
--        expect(queue.enqueue).toHaveBeenCalledTimes(1);
--
--        // 20:45: the next one is there on the minute, and is asked for.
--        now = BASE + 45 * 60_000;
--        const contribution = collect?.();
--        expect(titles(epg)).toEqual({ '101': 'Le Film' });
--        expect(
--            contribution?.staleEntries.map((entry) => entry.streamId)
--        ).toEqual([101]);
--    });
--
-     it('puts the answer on its tile, and never walks a tile back to a finished programme', () => {
-         const { epg } = create();
-         epg.onVisible([tile(102)]);
-@@ -288,11 +253,9 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         cache.set(101, [FILM]);
-         epg.onVisible([tile(101)]);
-         expect(titles(epg)).toEqual({ '101': 'Le Film' });
--        // The queue drops the first account's answers (its own spec).
--        queue.enterAccount.mockImplementation(() => cache.clear());
-         playlist.set({ ...playlist(), id: 'compte-2' });
-+        cache.clear();
-         TestBed.tick();
--        expect(queue.enterAccount).toHaveBeenLastCalledWith('compte-2');
-         expect(titles(epg)).toEqual({});
-     });
- 
-@@ -367,7 +330,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-             cache.set(101, [JOURNAL]);
-             const { epg } = create();
-             epg.onPassing([tile(101), tile(102), tile(103)]);
--            expect(queue.enterAccount).toHaveBeenCalledWith('compte-1');
-             expect(titles(epg)).toEqual({ '101': 'Le Journal' });
-             expect(reads.map(({ ids }) => ids)).toEqual([[102, 103]]);
- 
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
-index e76cd460..0dbc0b61 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.test-fixture.ts
-@@ -13,9 +13,7 @@ export function provideEmptyLiveTileEpgQueue(): Provider {
-     return {
-         provide: EpgQueueService,
-         useValue: {
--            enterAccount: (): void => undefined,
-             getCached: (): EpgItem[] | null => null,
--            recall: (): EpgItem[] | null => null,
-             showFromThisPc: (): Promise<ReadonlyMap<number, EpgItem[]>> =>
-                 Promise.resolve(new Map()),
-             awaitsProvider: (): boolean => false,
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-index efb45edc..fc527342 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-@@ -202,22 +202,13 @@ export function injectLiveTileEpg(): LiveTileEpg {
-     };
- 
-     const load = (channels: TileChannel[]): void => {
--        const account = playlist();
--        if (!isOn() || !account) return;
--        queue.enterAccount(account.id);
-+        if (!isOn() || !playlist()) return;
-         const known = new Map<number, EpgItem[]>();
-         const uncached: TileChannel[] = [];
-         for (const channel of channels) {
--            const streamId = channel.xtream_id;
--            let items = queue.getCached(streamId);
--            if (items === null && lacks(streamId)) {
--                uncached.push(channel);
--                // Direct opened again after a film: what was heard last and is
--                // still on shows in the first picture, and is asked again
--                // (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
--                items = queue.recall(streamId);
--            }
--            if (items) known.set(streamId, items);
-+            const cached = queue.getCached(channel.xtream_id);
-+            if (cached !== null) known.set(channel.xtream_id, cached);
-+            else if (lacks(channel.xtream_id)) uncached.push(channel);
-         }
-         show(known);
-         request(uncached, channels);
-@@ -236,8 +227,7 @@ export function injectLiveTileEpg(): LiveTileEpg {
-     };
- 
-     // The minute tick (#767): an airing programme only moves its bar; a
--    // finished one is replaced from what was heard last, however old, and
--    // refetched once.
-+    // finished one is replaced from the cache, or refetched once.
-     const collect = (): EpgRefreshContribution | null => {
-         const account = playlist();
-         if (!isOn() || !account || visible.length === 0) return null;
-@@ -254,16 +244,15 @@ export function injectLiveTileEpg(): LiveTileEpg {
-                 continue;
-             }
-             const cached = queue.getCached(channel.xtream_id);
--            const replacement = pickAiringOrUpcomingEpgItem(
--                cached ?? queue.recall(channel.xtream_id) ?? [],
--                now
--            );
--            if (replacement) apply(channel.xtream_id, replacement);
-             if (cached === null) {
-                 stale.push(channel);
-                 continue;
-             }
--            if (replacement) continue;
-+            const replacement = pickAiringOrUpcomingEpgItem(cached, now);
-+            if (replacement) {
-+                apply(channel.xtream_id, replacement);
-+                continue;
-+            }
-             // The provider has nothing for it and said so: asked again only
-             // once that answer expires.
-             if (cached.length === 0) continue;
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-index a7ee1cb5..cb7d0caa 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-@@ -28,9 +28,7 @@ describe('PortalChannelsListComponent — its gestures', () => {
-     const currentPlaylist = signal<unknown>(null);
-     const epgQueueService = {
-         epgResult$: NEVER,
--        enterAccount: jest.fn(),
-         getCached: jest.fn().mockReturnValue(null),
--        recall: jest.fn().mockReturnValue(null),
-         showFromThisPc: jest.fn().mockResolvedValue(new Map()),
-         awaitsProvider: jest.fn().mockReturnValue(false),
-         enqueue: jest.fn().mockResolvedValue(undefined),
-@@ -206,7 +204,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
-         afterEach(() => {
-             jest.useRealTimers();
-             epgQueueService.getCached.mockReturnValue(null);
--            epgQueueService.recall.mockReturnValue(null);
-             epgQueueService.awaitsProvider.mockReturnValue(false);
-             epgQueueService.showFromThisPc.mockResolvedValue(new Map());
-         });
-@@ -273,26 +270,12 @@ describe('PortalChannelsListComponent — its gestures', () => {
-             epgQueueService.getCached.mockImplementation((id: number) =>
-                 id === 1 ? [onAir('1 kept')] : null
-             );
--            // Too old to be an answer, and still on
--            // (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
--            epgQueueService.recall.mockImplementation((id: number) =>
--                id === 2 ? [onAir('2 heard')] : null
--            );
-             selectedChannels.set(channels(1, 60));
-             await draw();
--            expect((await titles()).slice(0, 3)).toEqual([
--                '1 kept',
--                '2 heard',
--                null,
--            ]);
--            expect(epgQueueService.enterAccount).toHaveBeenCalledWith(
--                'playlist-1'
--            );
-+            expect((await titles())[0]).toBe('1 kept');
-             expect(reads).toHaveLength(1);
-             expect(reads[0].ids).not.toContain(1);
--            // This PC stands in when its provider has nothing to say any more.
-             expect(reads[0].ids).toContain(2);
--            expect(reads[0].ids).toContain(3);
- 
-             // The list moves on while that read runs.
-             scroll(21, 24);
-@@ -375,22 +358,7 @@ describe('PortalChannelsListComponent — its gestures', () => {
-             scroll(1, 2);
-             expect(await titles()).toEqual(['Next', 'Next']);
- 
--            // On the minute, from an answer too old to be one, which is asked
--            // for again.
-             epgQueueService.getCached.mockReturnValue(null);
--            epgQueueService.recall.mockImplementation(() => [onAir('Later')]);
--            jest.advanceTimersByTime(29 * 60_000);
--            expect(await titles()).toEqual(['Next', 'Next']);
--            jest.advanceTimersByTime(2 * 60_000);
--            expect(await titles()).toEqual(['Later', 'Later']);
--            expect(asked().slice(-1)).toEqual([
--                [
--                    [1, 2],
--                    [1, 2],
--                ],
--            ]);
--
--            epgQueueService.recall.mockReturnValue(null);
-             scroll(31, 32);
-             currentPlaylist.set({ id: 'playlist-2' });
-             await reads[0].answer([31, 32]);
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-index 543ae26f..7f676e82 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-@@ -89,9 +89,7 @@ describe('PortalChannelsListComponent', () => {
-     };
-     const epgQueueService = {
-         epgResult$: epgResults$,
--        enterAccount: jest.fn(),
-         getCached: jest.fn().mockReturnValue(null),
--        recall: jest.fn().mockReturnValue(null),
-         showFromThisPc: jest.fn().mockResolvedValue(new Map()),
-         awaitsProvider: () => false,
-         enqueue: jest.fn().mockResolvedValue(undefined),
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-index eee25017..7e815ec3 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-@@ -626,13 +626,13 @@ export class PortalChannelsListComponent implements OnDestroy {
-      * re-entered.
-      *
-      * A programme that is still on air only has its progress bar moved: no
--     * cache read, no request. Once it ends the row is re-picked from what
--     * the queue heard last, however old, and a cache holding nothing on air
--     * or upcoming is dropped so the next fetch can refill it. A finished
--     * programme is never re-applied — it would keep presenting itself as
--     * current, and the earliest-item fallback used for a first paint could
--     * even move the row backwards. What is on screen stays there until a
--     * replacement arrives, so a refreshing row never blanks out.
-+     * cache read, no request. Once it ends the row is re-picked from the
-+     * queue's cache, and a cache holding nothing on air or upcoming is
-+     * dropped so the next fetch can refill it. A finished programme is never
-+     * re-applied — it would keep presenting itself as current, and the
-+     * earliest-item fallback used for a first paint could even move the row
-+     * backwards. What is on screen stays there until a replacement arrives,
-+     * so a refreshing row never blanks out.
-      *
-      * Deciding all this costs nothing but local state, so every mounted list
-      * does it for itself; what it cannot do alone is ASK, which is why the
-@@ -660,16 +660,16 @@ export class PortalChannelsListComponent implements OnDestroy {
-             }
- 
-             const cached = this.epgQueueService.getCached(streamId);
--            const replacement = pickAiringOrUpcomingEpgItem(
--                cached ?? this.epgQueueService.recall(streamId) ?? [],
--                now
--            );
--            if (replacement) this.applyProgram(streamId, replacement);
-             if (cached === null) {
-                 staleChannels.push(channel);
-                 continue;
-             }
--            if (replacement) continue;
-+
-+            const replacement = pickAiringOrUpcomingEpgItem(cached, now);
-+            if (replacement) {
-+                this.applyProgram(streamId, replacement);
-+                continue;
-+            }
- 
-             if (cached.length === 0) {
-                 // The provider has nothing for this channel and said so; that
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/this-pc-guide.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/this-pc-guide.ts
-index 853cab47..49d889b0 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/this-pc-guide.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/this-pc-guide.ts
-@@ -9,10 +9,7 @@ interface OnScreenChannel {
- 
- /** The rows or the tiles that show what {@link ThisPcGuide} finds. */
- export interface ThisPcGuideView<T extends OnScreenChannel> {
--    readonly queue: Pick<
--        EpgQueueService,
--        'enterAccount' | 'getCached' | 'recall' | 'showFromThisPc'
--    >;
-+    readonly queue: Pick<EpgQueueService, 'getCached' | 'showFromThisPc'>;
-     /** The account on screen; null while no programme may be shown. */
-     playlistId(): string | null;
-     /** The channels on screen now, a scroll still under way or not. */
-@@ -30,10 +27,8 @@ export interface ThisPcGuideView<T extends OnScreenChannel> {
-  * What this PC knows of Direct's channels as they come on screen, the
-  * provider never asked (5-DIRECT-LIGNES-PROGRAMME-300-MS-F6 for the rows,
-  * 5-DIRECT-TUILES-PROGRAMME-300-MS-F6 for the tiles): an answer still in
-- * memory shows at once, a too old one too while its programme is on
-- * (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4). The others share one read
-- * of the guide, one read at a time: the channels that only went past while it
-- * ran are never asked for.
-+ * memory shows at once. The others share one read of the guide, one read at a
-+ * time: the channels that only went past while it ran are never asked for.
-  */
- export class ThisPcGuide<T extends OnScreenChannel> {
-     /** Asked for since the view last stood still. */
-@@ -60,21 +55,14 @@ export class ThisPcGuide<T extends OnScreenChannel> {
-         const playlistId = this.view.playlistId();
-         if (playlistId === null) return;
- 
--        const { queue } = this.view;
--        queue.enterAccount(playlistId);
-         const known = new Map<number, EpgItem[]>();
-         const unread: T[] = [];
-         for (const channel of this.view.onScreen()) {
-             const streamId = channel.xtream_id;
-             if (!this.view.lacks(streamId)) continue;
--            const cached = queue.getCached(streamId);
--            const items = cached ?? queue.recall(streamId);
--            if (items) known.set(streamId, items);
--            // Behind an old answer, this PC's guide is read all the same: it
--            // stands in when the provider has nothing to say any more.
--            if (cached === null && !this.asked.has(streamId)) {
--                unread.push(channel);
--            }
-+            const cached = this.view.queue.getCached(streamId);
-+            if (cached !== null) known.set(streamId, cached);
-+            else if (!this.asked.has(streamId)) unread.push(channel);
-         }
-         this.show(known);
-         if (unread.length > 0 && !this.reading) {
-diff --git a/libs/shared/interfaces/src/lib/epg-display-offset.util.ts b/libs/shared/interfaces/src/lib/epg-display-offset.util.ts
-index 339f5f72..f4834b08 100644
---- a/libs/shared/interfaces/src/lib/epg-display-offset.util.ts
-+++ b/libs/shared/interfaces/src/lib/epg-display-offset.util.ts
-@@ -114,20 +114,6 @@ function epgItemSeconds(item: EpgItem, side: 'start' | 'stop'): number {
-     return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : Number.NaN;
+diff --git a/libs/epg/data-access/src/lib/epg-program-cache.ts b/libs/epg/data-access/src/lib/epg-program-cache.ts
+index 4e98646c..12841180 100644
+--- a/libs/epg/data-access/src/lib/epg-program-cache.ts
++++ b/libs/epg/data-access/src/lib/epg-program-cache.ts
+@@ -33,10 +33,6 @@ function isSameMinute(askedAtMs: number, nowMs: number): boolean {
+     return Math.floor(askedAtMs / MINUTE_MS) === Math.floor(nowMs / MINUTE_MS);
  }
  
--/** Whether one of these programmes is on at the provider clock. */
--export function hasEpgItemOnAirAtProviderClock(
--    items: readonly EpgItem[],
--    offsetMinutes: number,
--    nowMs = Date.now()
--): boolean {
--    const nowSeconds = epgProviderClockMs(nowMs, offsetMinutes) / 1000;
--    return items.some(
--        (item) =>
--            epgItemSeconds(item, 'start') <= nowSeconds &&
--            nowSeconds < epgItemSeconds(item, 'stop')
--    );
+-function isOnAt({ start, stop }: EpgProgram, clockMs: number): boolean {
+-    return Date.parse(start) <= clockMs && clockMs < Date.parse(stop);
 -}
 -
  /**
-  * Cuts the same window a short-EPG request would return — the first `limit`
-  * programmes still airing or upcoming — out of a full guide, but at the
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
-index 14ecfd67..48675cca 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.spec.ts
-@@ -1,11 +1,6 @@
--import {
--    computed,
--    createEnvironmentInjector,
--    EnvironmentInjector,
--    signal,
--} from '@angular/core';
-+import { computed, signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
--import { BehaviorSubject, EMPTY, of, Subject, throwError } from 'rxjs';
-+import { BehaviorSubject, EMPTY, of, throwError } from 'rxjs';
- import { EpgService } from '@iptvnator/epg/data-access';
- import {
-     DEFAULT_DASHBOARD_RAILS_SETTINGS,
-@@ -13,7 +8,7 @@ import {
-     type PlaylistMeta,
-     type PortalActivityItem,
- } from '@iptvnator/shared/interfaces';
--import { EpgSourceSettingsService, SettingsStore } from '@iptvnator/services';
-+import { SettingsStore } from '@iptvnator/services';
- import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
- import { DashboardLiveEpgPresenter } from './dashboard-live-epg.presenter';
- import { DashboardPortalLiveEpgPresenter } from './dashboard-portal-live-epg.presenter';
-@@ -48,7 +43,6 @@ describe('DashboardLiveEpgPresenter', () => {
-     let presenter: DashboardLiveEpgPresenter;
-     let getCurrentProgramsForChannels: jest.Mock;
-     let epgAvailable: BehaviorSubject<boolean>;
--    let offsetMinutes: number;
-     let playlists: ReturnType<typeof signal<PlaylistMeta[]>>;
-     let recentItems: ReturnType<typeof signal<PortalActivityItem[]>>;
-     let favoriteLiveItems: ReturnType<typeof signal<PortalActivityItem[]>>;
-@@ -76,7 +70,6 @@ describe('DashboardLiveEpgPresenter', () => {
-         jest.setSystemTime(new Date('2026-05-23T10:30:00.000Z'));
-         getCurrentProgramsForChannels = jest.fn(() => of(new Map()));
-         epgAvailable = new BehaviorSubject(false);
--        offsetMinutes = 0;
-         playlists = signal<PlaylistMeta[]>([
-             m3uPlaylist('a', [guideA]),
-             m3uPlaylist('a2', [guideA]),
-@@ -123,7 +116,7 @@ describe('DashboardLiveEpgPresenter', () => {
-                 {
-                     provide: SettingsStore,
-                     useValue: {
--                        resolvedEpgOffsetMinutes: () => offsetMinutes,
-+                        resolvedEpgOffsetMinutes: () => 0,
-                         dashboardRails,
-                     },
-                 },
-@@ -428,105 +421,6 @@ describe('DashboardLiveEpgPresenter', () => {
-         expect(presenter.detailsFor(fromA)?.nowPlayingTitle).toBe('Corrected');
+  * The one-minute "currently airing" memory behind every lookup in `EpgService`,
+  * plus the in-flight requests sharing one answer.
+@@ -74,18 +70,13 @@ export class EpgProgramCache {
+ 
+     /** Cache and in-flight identity of a single-channel lookup. */
+     keyFor(channelId: string, sourceUrls: string[] = []): string {
+-        return this.keysFor(sourceUrls)(channelId);
+-    }
+-
+-    /** The same for any channel of a scope, read once: a list has thousands. */
+-    private keysFor(sourceUrls: string[]): (channelId: string) => string {
+         const normalizedSourceUrls = normalizeEpgUrls(sourceUrls);
+-        const scope = JSON.stringify(normalizedSourceUrls);
++        const key =
++            normalizedSourceUrls.length === 0
++                ? channelId
++                : `source:${channelId}:${JSON.stringify(normalizedSourceUrls)}`;
+         const offsetMinutes = this.offsetMinutes();
+-        const offset = offsetMinutes === 0 ? '' : `|offset:${offsetMinutes}`;
+-        return normalizedSourceUrls.length === 0
+-            ? (channelId) => `${channelId}${offset}`
+-            : (channelId) => `source:${channelId}:${scope}${offset}`;
++        return offsetMinutes === 0 ? key : `${key}|offset:${offsetMinutes}`;
+     }
+ 
+     /** Identity of a batch request; order-insensitive in the channel ids. */
+@@ -102,44 +93,22 @@ export class EpgProgramCache {
+         });
+     }
+ 
+-    /**
+-     * A live entry, or `undefined` once it expired or the offset moved. An
+-     * expired one stays for `lastOnAir`, until the next answer replaces it.
+-     */
++    /** A live entry, or `undefined` once it expired or the offset moved. */
+     get(cacheKey: string): CachedProgram | undefined {
+-        const cached = this.getFresh(cacheKey, Date.now());
+-        return cached?.offsetMinutes === this.offsetMinutes()
+-            ? cached
+-            : undefined;
+-    }
++        const cached = this.programs.get(cacheKey);
++        if (!cached) {
++            return undefined;
++        }
+ 
+-    /**
+-     * What was said last of a scope's channels, however long ago, where that
+-     * programme is still on: what a page shows while it asks, never an answer.
+-     */
+-    lastOnAir(
+-        channelIds: string[],
+-        sourceUrls: string[],
+-        clockMs: number
+-    ): Map<string, EpgProgram | null> {
+-        // Without a scope, a batch is remembered under the ids alone.
+-        const keyOf =
+-            sourceUrls.length > 0
+-                ? this.keysFor(sourceUrls)
+-                : (channelId: string) => channelId;
+-        const offsetMinutes = this.offsetMinutes();
+-        const programs = new Map<string, EpgProgram | null>();
+-        for (const channelId of channelIds) {
+-            const last = this.programs.get(keyOf(channelId));
+-            if (
+-                last?.program &&
+-                last.offsetMinutes === offsetMinutes &&
+-                isOnAt(last.program, clockMs)
+-            ) {
+-                programs.set(channelId, last.program);
+-            }
++        if (
++            !isSameMinute(cached.askedAtMs, Date.now()) ||
++            cached.offsetMinutes !== this.offsetMinutes()
++        ) {
++            this.programs.delete(cacheKey);
++            return undefined;
+         }
+-        return programs;
++
++        return cached;
+     }
+ 
+     /** Call it before the request leaves, never when its answer lands. */
+diff --git a/libs/epg/data-access/src/lib/epg.service.spec.ts b/libs/epg/data-access/src/lib/epg.service.spec.ts
+index 47755282..a824f9af 100644
+--- a/libs/epg/data-access/src/lib/epg.service.spec.ts
++++ b/libs/epg/data-access/src/lib/epg.service.spec.ts
+@@ -927,27 +927,16 @@ describe('EpgService', () => {
      });
  
--    // The lock of the cause (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4): the
--    // page opened again showed no programme, then the guide's.
--    describe('opened again', () => {
--        const channel = card({
--            id: 'a',
--            epgLookupKey: 'ard.de',
--            epgPlaylistId: 'a',
--        });
--        const answer = (title: string) => new Map([['ard.de', program(title)]]);
--        /** The page's next visit: what it provides itself is new. */
--        const openAgain = (cards = signal([channel])) => {
--            presenter = createEnvironmentInjector(
--                [DashboardLiveEpgClock, DashboardLiveEpgPresenter],
--                TestBed.inject(EnvironmentInjector)
--            ).get(DashboardLiveEpgPresenter);
--            presenter.connect(cards);
--        };
--        const title = () => presenter.detailsFor(channel)?.nowPlayingTitle;
--
--        beforeEach(() => {
--            getCurrentProgramsForChannels.mockImplementation(() =>
--                of(answer('Tagesschau'))
--            );
--            setup([channel]);
--        });
--
--        it('has the programme in its first picture, and asks for it all the same', () => {
--            const asked = new Subject<Map<string, EpgProgram | null>>();
--            getCurrentProgramsForChannels.mockReturnValue(asked);
--            openAgain();
--            expect(title()).toBe('Tagesschau');
--            TestBed.tick();
--            expect(title()).toBe('Tagesschau');
--            expect(getCurrentProgramsForChannels).toHaveBeenCalledTimes(2);
--
--            // The same answer: nothing is drawn again.
--            const details = TestBed.runInInjectionContext(() =>
--                computed(() => presenter.detailsFor(channel))
--            );
--            const before = details();
--            asked.next(answer('Tagesschau'));
--            asked.complete();
--            TestBed.tick();
--            expect(details()).toBe(before);
--
--            // Another one keeps the last word.
--            getCurrentProgramsForChannels.mockReturnValue(
--                of(answer('Corrected'))
--            );
--            epgAvailable.next(true);
--            TestBed.tick();
--            expect(title()).toBe('Corrected');
--        });
--
--        it('has it too when its channels are read after it opened', () => {
--            getCurrentProgramsForChannels.mockReturnValue(new Subject());
--            const cards = signal<DashboardRailCard[]>([]);
--            openAgain(cards);
--            TestBed.tick();
--            cards.set([channel]);
--            TestBed.tick();
--            expect(title()).toBe('Tagesschau');
--        });
--
--        it.each([
--            { offset: 0, shown: undefined },
--            // The guide runs an hour ahead: it is still on.
--            { offset: 60, shown: 'Tagesschau' },
--        ])(
--            'shows no programme that ended meanwhile, at the provider clock ($offset min)',
--            ({ offset, shown }) => {
--                getCurrentProgramsForChannels.mockReturnValue(new Subject());
--                jest.setSystemTime(new Date('2026-05-23T11:00:00.000Z'));
--                offsetMinutes = offset;
--                openAgain();
--                TestBed.tick();
--                expect(title()).toBe(shown);
--            }
--        );
--
--        it.each(['changed$', 'edited$'] as const)(
--            'forgets it once a guide has changed (%s), what was asked before included',
--            (change) => {
--                const asked = new Subject<Map<string, EpgProgram | null>>();
--                getCurrentProgramsForChannels.mockReturnValue(asked);
--                tick(10);
--                expect(getCurrentProgramsForChannels).toHaveBeenCalledTimes(2);
--
--                TestBed.inject(EpgSourceSettingsService)[change].next();
--                asked.next(answer('Of the guide before'));
--                asked.complete();
--                getCurrentProgramsForChannels.mockReturnValue(new Subject());
--                openAgain();
--                TestBed.tick();
--                expect(presenter.detailsFor(channel)).toBeNull();
--            }
--        );
--    });
--
-     it('moves progress on every clock tick while the programme is unchanged', () => {
-         const fromA = card({
-             id: 'a',
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
-index 3631d955..57056cc7 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
-@@ -4,13 +4,11 @@ import {
-     Injectable,
-     signal,
-     type Signal,
--    untracked,
- } from '@angular/core';
- import { toObservable, toSignal } from '@angular/core/rxjs-interop';
- import {
-     catchError,
-     combineLatest,
--    concat,
-     defaultIfEmpty,
-     distinctUntilChanged,
-     filter,
-@@ -19,7 +17,6 @@ import {
-     merge,
-     of,
-     skip,
--    startWith,
-     switchMap,
-     tap,
- } from 'rxjs';
-@@ -35,7 +32,6 @@ import { EpgPreferencesService, SettingsStore } from '@iptvnator/services';
- import { normalizeEpgUrls } from '@iptvnator/shared/m3u-utils';
- import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
- import type { DashboardRailCard } from './dashboard-rail.component';
--import { DashboardKeptGuideService } from './dashboard-kept-guide.service';
- import { DashboardLiveEpgClock } from './dashboard-live-epg-clock';
- import { DashboardPortalLiveEpgPresenter } from './dashboard-portal-live-epg.presenter';
- import {
-@@ -94,7 +90,6 @@ export class DashboardLiveEpgPresenter {
-     /** Xtream/Stalker cards are answered by their portal, not by XMLTV. */
-     private readonly portal = inject(DashboardPortalLiveEpgPresenter);
-     private readonly clock = inject(DashboardLiveEpgClock);
--    private readonly keptGuide = inject(DashboardKeptGuideService);
+     // 5-EMISSION-SUIVANTE-A-L-HEURE-F8: kept for 60 s, it hid what followed.
+-    // 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: then thrown away, a
+-    // page opened again had nothing to show while it asked.
+     it.each([
+         [
+             'one guide',
+             { sourceUrls: ['https://playlist.example.com/a.xml'] },
+             { sourceUrls: [' https://playlist.example.com/a.xml '] },
+-            [],
+-            0,
+         ],
+-        ['the Settings', undefined, undefined, ['https://a.example/b.xml'], 0],
+-        ['every guide', undefined, undefined, [], 60],
++        ['every guide', undefined, undefined],
+     ])(
+-        'asks %s again as the clock minute turns, and says the last answer while it is on',
+-        async (_guide, options, sameGuide, epgUrl, offset) => {
+-            settingsStore.getSettings.mockReturnValue({ epgUrl });
+-            settingsStore.resolvedEpgOffsetMinutes.mockReturnValue(offset);
+-            const said = () =>
+-                service
+-                    .lastProgramsForChannels(['guide-news'], sameGuide)
+-                    .get('guide-news')?.title;
++        'asks %s again as the clock minute turns, never within it',
++        async (_guide, options, sameGuide) => {
+             const at = (time: string) => Date.parse(`2026-05-23T${time}Z`);
+             const bulletin = (title: string) => ({
+                 'guide-news': {
+@@ -977,16 +966,10 @@ describe('EpgService', () => {
+                 .mockResolvedValueOnce(bulletin('Third'));
+             jest.useFakeTimers();
+             try {
+-                expect(said()).toBeUndefined();
+                 expect(await titleAt('10:59:00.040')).toBe('First');
+                 expect(await titleAt('10:59:59.900', sameGuide)).toBe('First');
+                 expect(await titleAt('11:00:00.000')).toBe('Second');
+                 expect(await titleAt('11:01:00.020')).toBe('Third');
+-                const over = at('12:00:00.000') + offset * 60_000;
+-                jest.setSystemTime(over - 1);
+-                expect(said()).toBe('Third');
+-                jest.setSystemTime(over);
+-                expect(said()).toBeUndefined();
+             } finally {
+                 jest.useRealTimers();
+             }
+diff --git a/libs/epg/data-access/src/lib/epg.service.ts b/libs/epg/data-access/src/lib/epg.service.ts
+index c785a1ec..fa828258 100644
+--- a/libs/epg/data-access/src/lib/epg.service.ts
++++ b/libs/epg/data-access/src/lib/epg.service.ts
+@@ -224,24 +224,6 @@ export class EpgService {
+         );
+     }
  
-     private readonly cards = signal<Signal<
-         readonly DashboardRailCard[]
-@@ -150,8 +145,6 @@ export class DashboardLiveEpgPresenter {
-     // programme ended, a key is still without one, or the answer is older
-     // than LIVE_EPG_MAX_ANSWER_AGE_MS. An unchanged answer is not
-     // re-emitted, so the rails rebuild on a tick only for the progress bars.
--    // The page opens on what the guide said at its last visit and is still on
--    // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
-     private readonly programs = toSignal(
-         combineLatest([
-             toObservable(this.lookupGroups),
-@@ -164,7 +157,7 @@ export class DashboardLiveEpgPresenter {
-                 let answers: ReadonlyMap<string, EpgProgram | null> | null =
-                     null;
-                 let answeredAt = 0;
--                const asked = merge(
-+                return merge(
-                     this.now$,
-                     this.guideChanged$.pipe(tap(() => (answers = null)))
-                 ).pipe(
-@@ -177,26 +170,20 @@ export class DashboardLiveEpgPresenter {
-                                 epgProviderClockMs(nowMs, offsetMinutes)
-                             )
-                     ),
--                    switchMap(() => {
--                        const keep = this.keptGuide.keeper();
--                        return forkJoin(
-+                    switchMap(() =>
-+                        forkJoin(
-                             groups.map((group) => this.askScope(group))
--                        ).pipe(
--                            map((scopes) => mergeAnswers(scopes)),
--                            tap(keep)
--                        );
--                    }),
-+                        ).pipe(map((scopes) => mergeAnswers(scopes)))
-+                    ),
-                     tap((merged) => {
-                         answers = merged;
-                         answeredAt = Date.now();
--                    })
-+                    }),
-+                    distinctUntilChanged(sameLiveEpgAnswers)
-                 );
--                return concat(of(this.keptAnswers()), asked);
--            }),
--            startWith(this.keptAnswers()),
--            distinctUntilChanged(sameLiveEpgAnswers)
-+            })
+-    /**
+-     * What the guide said last of these channels and is still on, at once: a
+-     * page opened again shows it in its first picture, and asks
+-     * `getCurrentProgramsForChannels` all the same
+-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+-     */
+-    lastProgramsForChannels(
+-        channelIds: string[],
+-        options?: EpgLookupOptions
+-    ): Map<string, EpgProgram | null> {
+-        const sourceUrls = normalizeLookupSourceUrls(options);
+-        return this.programCache.lastOnAir(
+-            channelIds,
+-            sourceUrls.length > 0 ? sourceUrls : this.getGlobalEpgSourceUrls(),
+-            this.epgClockMs()
+-        );
+-    }
+-
+     getChannelMetadataForChannels(
+         channelIds: string[],
+         options?: EpgLookupOptions
+diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
+index 9aa1dfc5..7af9b5ff 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
+@@ -88,7 +88,6 @@ describe('M3uLiveTilesComponent', () => {
+         getChannelMetadataForChannels: jest.fn(() =>
+             of(new Map([['tf1.fr', { iconUrl: 'http://logo.test/tf1' }]]))
          ),
--        { requireSync: true }
-+        { initialValue: new Map<string, EpgProgram | null>() }
-     );
+-        lastProgramsForChannels: jest.fn(),
+     };
+     const dispatch = jest.fn();
  
-     // The Xtream/Stalker live rows behind the two live rails. Their
-@@ -293,13 +280,6 @@ export class DashboardLiveEpgPresenter {
+@@ -109,7 +108,6 @@ describe('M3uLiveTilesComponent', () => {
+         epg.getCurrentProgramsForChannels.mockImplementation(() =>
+             of(new Map([['tf1.fr', program]]))
          );
-     }
- 
--    /** What the guide said last and is still on, at the provider's clock. */
--    private keptAnswers(): ReadonlyMap<string, EpgProgram | null> {
--        return this.keptGuide.onAir(
--            epgProviderClockMs(Date.now(), untracked(this.offsetMinutes))
--        );
--    }
--
-     /** The XMLTV scope a live card's programme must be resolved in. */
-     private sourceUrlsForCard(card: DashboardRailCard): string[] {
-         const byPlaylistId = this.sourceUrlsByPlaylist();
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
-index 6197254d..864ef9a5 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.spec.ts
-@@ -6,7 +6,6 @@ import {
-     liveEpgProgramKey,
-     calcEpgProgress,
-     formatEpgTimeRange,
--    isLiveEpgProgramOnAir,
-     sameLiveEpgAnswers,
- } from './dashboard-live-epg.utils';
- 
-@@ -166,23 +165,6 @@ describe('dashboard-live-epg.utils', () => {
-         });
+-        epg.lastProgramsForChannels.mockReturnValue(new Map());
+         TestBed.configureTestingModule({
+             imports: [M3uLiveTilesComponent],
+             providers: [
+@@ -279,34 +277,6 @@ describe('M3uLiveTilesComponent', () => {
+         expect(page().tileOf()).toBe(known);
      });
  
--    describe('isLiveEpgProgramOnAir', () => {
--        it.each([
--            ['before it starts', START.getTime() - 1, false],
--            ['as it starts', START.getTime(), true],
--            ['just before it ends', STOP.getTime() - 1, true],
--            ['as it ends', STOP.getTime(), false],
--        ])('%s', (_, clockMs, onAir) => {
--            expect(isLiveEpgProgramOnAir(program(), clockMs)).toBe(onAir);
--        });
+-    // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the page
+-    // opened again came without a programme, then filled.
+-    it('opens on what the guide said last, its answer having the last word', () => {
+-        const answer = new Subject<Map<string, EpgProgram | null>>();
+-        epg.getCurrentProgramsForChannels.mockReturnValue(answer);
+-        epg.lastProgramsForChannels.mockReturnValue(
+-            new Map([['tf1.fr', { ...program, title: 'Dit avant' }]])
+-        );
+-        const shown = () => {
+-            fixture.detectChanges();
+-            const tile = page().tilePrograms()?.get(tf1.url);
+-            return tile && [tile.program.title, tile.progress];
+-        };
+-        guides.set(['http://guide.test/xmltv']);
+-        fixture.detectChanges();
 -
--        it.each(['start', 'stop'])('never without its %s', (side) => {
--            expect(
--                isLiveEpgProgramOnAir(program({ [side]: '' }), MIDPOINT_MS)
--            ).toBe(false);
--        });
+-        page().visibleRowsChange.emit([tf1, arte]);
+-        expect(shown()).toEqual(['Dit avant', 25]);
+-        expect(epg.lastProgramsForChannels).toHaveBeenLastCalledWith(
+-            expect.arrayContaining(['tf1.fr']),
+-            undefined
+-        );
+-        answer.next(new Map([['tf1.fr', program]]));
+-        expect(shown()).toEqual(['Le journal', 25]);
+-        answer.next(new Map([['tf1.fr', null]]));
+-        expect(shown()).toBeUndefined();
 -    });
 -
-     describe('sameLiveEpgAnswers', () => {
-         const answers = (row: EpgProgram | null) =>
-             new Map<string, EpgProgram | null>([['key', row]]);
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
-index acf18d82..865d01a1 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.utils.ts
-@@ -37,20 +37,6 @@ function epgTimestampMs(
-     return Number.isFinite(ms) ? ms : null;
+     // The lock of 5-M3U-TUILES-PROGRAMME-300-MS-F2: a tile a scroll passed over
+     // never had its programme, it waited for the grid to stand still.
+     it('gives the tiles a scroll passes over their programme, one read at a time', () => {
+diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
+index ea49c860..5d4672c1 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
+@@ -291,43 +291,26 @@ export class M3uLiveTilesComponent {
+         ),
+         { initialValue: NO_METADATA }
+     );
+-    /**
+-     * What the guide said last of the tiles on screen, under its answer: the
+-     * page opened again came without a programme, then filled
+-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+-     */
+-    private readonly known = computed(() => {
+-        const channels = this.visible();
+-        const programs = this.epg.lastProgramsForChannels(
+-            lookupKeys(channels),
+-            this.reading().scope
+-        );
+-        return { channels, programs };
+-    });
+     /** By address, as the tiles; a progress is in the guide's own clock. */
+     readonly tilePrograms = computed<ReadonlyMap<
+         string,
+         GridTileProgram
+     > | null>(() => {
+         if (!this.guide()) return null;
++        const { channels, programs } = this.answers();
+         const now = epgProviderClockMs(
+             Date.now(),
+             this.settings.resolvedEpgOffsetMinutes()
+         );
+         const tiles = new Map<string, GridTileProgram>();
+-        for (const { channels, programs } of [this.known(), this.answers()]) {
+-            for (const channel of channels) {
+-                const key = resolveChannelEpgLookupKey(channel);
+-                const program = programs.get(key);
+-                if (program) {
+-                    tiles.set(channel.url, {
+-                        program,
+-                        progress: calculateEpgProgress(program, now),
+-                    });
+-                } else if (program === null) {
+-                    // Nothing on, says the answer: it has the last word.
+-                    tiles.delete(channel.url);
+-                }
++        for (const channel of channels) {
++            const key = resolveChannelEpgLookupKey(channel);
++            const program = key ? programs.get(key) : null;
++            if (program) {
++                tiles.set(channel.url, {
++                    program,
++                    progress: calculateEpgProgress(program, now),
++                });
+             }
+         }
+         return tiles;
+diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
+index c433104d..e1247901 100644
+--- a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
++++ b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
+@@ -67,15 +67,6 @@ function createTrackedUrlChannel(
+     return channel;
  }
  
--export function isLiveEpgProgramOnAir(
--    program: EpgProgram,
--    providerClockMs: number
--): boolean {
--    const start = epgTimestampMs(program, 'start');
--    const stop = epgTimestampMs(program, 'stop');
--    return (
--        start !== null &&
--        stop !== null &&
--        start <= providerClockMs &&
--        providerClockMs < stop
--    );
--}
--
- function formatEpgTime(ms: number): string {
-     const d = new Date(ms);
-     return `${d.getHours().toString().padStart(2, '0')}:${d
-diff --git a/tools/aurora-speed/card-titles-ceilings-f5.json b/tools/aurora-speed/card-titles-ceilings-f5.json
-index 3e54ba2c..5e626642 100644
---- a/tools/aurora-speed/card-titles-ceilings-f5.json
-+++ b/tools/aurora-speed/card-titles-ceilings-f5.json
-@@ -2,7 +2,6 @@
-     "_lire": "Le plafond des noms des cartes, lus en premier à chaque lancement (5-NOMS-DES-CARTES-PLAFOND-25-F1 ; card-titles-speed.sh le juge, la fenêtre 5 seule écrit ce fichier). Il est celui de Hugo, 22 déc. 2026 à 17:54 : « nous des cartes au lancement, on est entre 13 à 20, faudrait pas monter au-dessus de 25 par exemple » ; la règle des plafonds serrés (le temps mesuré, plus un sixième, 20 ms au moins) donne le même. Au-dessus, la lecture « tombe » si le témoin est sous le sien, sinon la machine est chargée (relancer). Sa cause a son verrou : tmdb-card-titles.operations.sqlite.spec.ts (la demande passe par son index).",
-     "noms": {
-         "nom": "Les noms des cartes lus au lancement (12 076 noms dans une table de 153 862 lignes, la taille de la sienne)",
--        "commit": "5-LANCEMENT-F4 (tmdb-card-titles.operations.ts, l'index)",
-         "maxMs": 25,
-         "mesure_du": "23 déc. 2026 à 16:19, trois séries de 15 tours : médianes de 5,5 à 5,6 ms"
-     },
-diff --git a/tools/aurora-speed/run-speed-locks.sh b/tools/aurora-speed/run-speed-locks.sh
-index 4cbe8e60..7ddb4b45 100644
---- a/tools/aurora-speed/run-speed-locks.sh
-+++ b/tools/aurora-speed/run-speed-locks.sh
-@@ -13,7 +13,7 @@
- # 23 Dec), then the guide refresh (epg-refresh-speed.sh, window 4's 4-17). About 8 min (a full pass: 59 s, with the reopened sheet and
- # Nouveautés at its end). One heavy command at a time.
- # --parties=<a,b,…> (window 2, 22 Dec 2026, C605 A: after an exe, only the locks of what its commits touched): only those parts, out of
--# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, pages, fiches, direct, chaine, defile, noms, moteur, ouverture; a part not asked for counts as held. Without it: all of them, as before.
-+# ecrans, series, son, lecteur, cadre, colonne, liste, import, m3u, telephone, fond, actualiser, guide, gestes, gestes-2, gestes-3, gestes-4, pages, direct, chaine, defile, noms, moteur, ouverture; a part not asked for counts as held. Without it: all of them, as before.
- # Test: node --test tools/aurora-speed/run-speed-locks.test.cjs
- # Usage: bash tools/aurora-speed/run-speed-locks.sh [--parties=<a,b,…>] [exe dir] [name]   → out in <main>/.aurora/speed-locks/<YYYYMMDD-HHMM>-<name>/
- # Exit: check-speed-locks.mjs's (0 pass, 1 a lock fell, 3 machine loaded or the window changed between passes: run again), on the screens then on Series first, else the sound's when the screens held (1 a
-@@ -23,7 +23,7 @@
- # in-place update's when the backdrop fill held too (the same codes), else the guide refresh's when the in-place update held too
- # (the same codes), or 4 when a pass failed; 64: an unknown or empty part, nothing run.
- set -u
--ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,pages,fiches,direct,chaine,defile,noms,moteur,ouverture
-+ALL_PARTS=ecrans,series,son,lecteur,cadre,colonne,liste,import,m3u,telephone,fond,actualiser,guide,gestes,gestes-2,gestes-3,gestes-4,pages,direct,chaine,defile,noms,moteur,ouverture
- PARTS=$ALL_PARTS
- case "${1:-}" in
-     --parties=*)
-@@ -51,7 +51,7 @@ mkdir -p "$OUT"
- export PASS_MALGRE=1
- echo "exe : $EXE ; sortie : $OUT ; parties : $PARTS"
- failed=0
--code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 pages=0 fiches=0 direct=0 chaine=0 defile=0 noms=0 moteur=0 ouverture=0
-+code=0 premiere=0 son=0 lecteur=0 cadre=0 colonne=0 liste=0 import=0 m3u=0 telephone=0 fond=0 actualiser=0 guide=0 gestes=0 gestes2=0 gestes3=0 gestes4=0 pages=0 direct=0 chaine=0 defile=0 noms=0 moteur=0 ouverture=0
- if wanted ecrans; then
-     for n in 1 2 3; do
-         bash "$HERE/pass.sh" $n "$OUT/normal" "$EXE" || failed=1
-@@ -242,12 +242,6 @@ if wanted pages; then
-     probe_part pages measure-pages.cjs pages-ceilings-f2.json
-     pages=$?
- fi
--# A sheet's gestures (window 4's 5-FICHES-F4, 22 Dec 2026): a season, an actor, a saga, the versions — opened, searched, left. Hugo's provider answers
--# its sheets only: no stream, his one place is not taken.
--if wanted fiches; then
--    FICHES_SUITE=cases probe_part fiches gestures-f4/gestes-fiche/measure-fiches.cjs fiches-ceilings-f4.json
--    fiches=$?
--fi
- # Direct's and the TV guide's gestures (window 5's 5-DIRECT-F5 and 5-GUIDE-F5, 22 Dec 2026): sort, fold, open the guide, search it. A
- # channel is chosen, its stream stopped before it leaves (direct-guide-flux.cjs): the provider has one place, it is Hugo's.
- # Without its ceilings (set on the first measure) the part says so and measures nothing, like the gestures above.
-@@ -327,7 +321,6 @@ fi
- [ "$code" = 0 ] && code=$gestes3
- [ "$code" = 0 ] && code=$gestes4
- [ "$code" = 0 ] && code=$pages
--[ "$code" = 0 ] && code=$fiches
- [ "$code" = 0 ] && code=$direct
- [ "$code" = 0 ] && code=$chaine
- [ "$code" = 0 ] && code=$defile
-diff --git a/tools/aurora-speed/run-speed-locks.test.cjs b/tools/aurora-speed/run-speed-locks.test.cjs
-index 081efbfc..6e1fee96 100644
---- a/tools/aurora-speed/run-speed-locks.test.cjs
-+++ b/tools/aurora-speed/run-speed-locks.test.cjs
-@@ -104,7 +104,6 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-                     `[ "\${SPEED_PROBE:-}" = measure-gestes.cjs ] && nom=$nom-gestes\n` +
-                     `[ -n "\${GESTES_SUITE:-}" ] && nom=$nom-suite-$GESTES_SUITE\${SPEED_BEFORE_EXE:+-seme}-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}" = measure-pages.cjs ] && nom=$nom-pages-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
--                    `[ "\${SPEED_PROBE:-}" = gestures-f4/gestes-fiche/measure-fiches.cjs ] && nom=$nom-fiche-$FICHES_SUITE-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
-                     `[ "\${SPEED_PROBE:-}" = measure-direct-guide.cjs ] && nom=$nom-direct\n` +
-                     `echo "$nom" >> "$TRACE"\nexit ${codes[name] || 0}\n`
-             );
-@@ -112,7 +111,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
-         fs.writeFileSync(
-             path.join(speed, 'check-speed-locks.mjs'),
-             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
--                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : /(gestes-.|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-.|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-+                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : /(gestes-.|pages)-ceilings/.test(p) ? 'juge-' + /(gestes-.|pages)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
-                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
-                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
-         );
-@@ -308,13 +307,12 @@ test('« fond » : the click made during the background work is judged once the
-     );
- });
- 
--test("the other suites of window 1's gestures, the pages and window 4's sheets: each its own suite and ceilings; without them, nothing measured", () => {
-+test("the other suites of window 1's gestures, and the pages: each its own suite and ceilings; without them, nothing measured", () => {
-     const parts = {
-         'gestes-2': ['gestes-2-ceilings-f1.json', 'gestes-suite-2'],
-         'gestes-3': ['gestes-3-ceilings-f1.json', 'gestes-suite-3-seme'],
-         'gestes-4': ['gestes-4-ceilings-f1.json', 'gestes-suite-4-f1'],
-         pages: ['pages-ceilings-f2.json', 'pages'],
--        fiches: ['fiches-ceilings-f4.json', 'fiche-cases'],
-     };
-     for (const [part, [file, probe]] of Object.entries(parts)) {
-         const r = run([`--parties=${part}`], {}, [file]);
-@@ -338,7 +336,7 @@ test("the other suites of window 1's gestures, the pages and window 4's sheets:
-         const all = run([], fell, [file]);
-         assert.equal(
-             all.ran.filter((x) => x.startsWith('juge-gestes')).length,
--            part.startsWith('gestes') ? 1 : 0,
-+            part === 'pages' ? 0 : 1,
-             all.out
-         );
-         assert.equal(all.code, 1);
-@@ -432,54 +430,6 @@ test("the pages' probe refuses a content already there before the click: it woul
-     assert.equal(clicks, 0);
- });
- 
--test("a sheet's gestures (window 4): every one has its ceiling or the reason it has none, and no profile but the bench's own is opened", (t) => {
--    const probe = path.join(
--        __dirname,
--        'gestures-f4',
--        'gestes-fiche',
--        'measure-fiches.cjs'
--    );
--    const played = (args, env) =>
--        spawnSync(process.execPath, [probe, ...args], {
--            encoding: 'utf8',
--            windowsHide: true,
--            env: { ...process.env, FICHES_SUITE: 'cases', ...env },
--        });
--    const list = played(['--liste']);
--    assert.equal(list.status, 0, list.stderr);
--    const gestures = list.stdout
--        .trim()
--        .split('\n')
--        .map((line) => line.trim().split(/\s+/)[1]);
--    const { temoin, verrous, sansPlafond } = JSON.parse(
--        fs.readFileSync(path.join(__dirname, 'fiches-ceilings-f4.json'), 'utf8')
--    );
--    const held = new Set(verrous.map((lock) => lock.ecran));
--    assert.ok(gestures.includes(temoin.ecran), list.stdout);
--    for (const screen of held) assert.ok(gestures.includes(screen), screen);
--    for (const { ecran, raison } of sansPlafond) {
--        assert.ok(gestures.includes(ecran), ecran);
--        assert.ok(raison.length > 40, `${ecran}: no reason`);
--        held.add(ecran);
--    }
--    held.add(temoin.ecran);
--    assert.deepEqual([...held].sort(), [...gestures].sort());
--    assert.equal(played(['--liste'], { FICHES_SUITE: 'case' }).status, 2);
--
--    // A missing copy of the profile, then one still tied to the online backup: refused before any page is touched.
--    const main = fs.mkdtempSync(path.join(os.tmpdir(), 'fiches-f4-'));
--    t.after(() => fs.rmSync(main, { recursive: true, force: true }));
--    const env = { AURORA_MAIN: main, SPEED_WINDOW: 'essai' };
--    const measure = () => played(['1', path.join(main, 'out.json')], env);
--    assert.equal(measure().status, 4);
--    const profile = path.join(main, '.aurora', 'profil-mesure-speed-essai');
--    fs.mkdirSync(profile, { recursive: true });
--    fs.writeFileSync(path.join(profile, 'firebase-backup.json'), '{}');
--    const tied = measure();
--    assert.equal(tied.status, 4, tied.stderr);
--    assert.match(tied.stderr, /REFUS/);
+-const createProgram = (title: string): EpgProgram => ({
+-    start: '2026-04-11T10:00:00.000Z',
+-    stop: '2026-04-11T11:00:00.000Z',
+-    channel: 'guide-news',
+-    title,
+-    desc: null,
+-    category: null,
 -});
 -
- test('an unknown or an empty part runs nothing', () => {
-     for (const args of [
-         ['--parties=import,gide'],
+ describe('ChannelListContainerComponent', () => {
+     let fixture: ComponentFixture<ChannelListContainerComponent>;
+     let dispatch: jest.Mock;
+@@ -84,7 +75,6 @@ describe('ChannelListContainerComponent', () => {
+         epgAvailable$: BehaviorSubject<boolean>;
+         getChannelMetadataForChannels: jest.Mock;
+         getCurrentProgramsForChannels: jest.Mock;
+-        lastProgramsForChannels: jest.Mock;
+     };
+     let favoriteChannelIds$: BehaviorSubject<string[]>;
+     let runtimeCapabilities: { supportsEpg: boolean };
+@@ -109,7 +99,6 @@ describe('ChannelListContainerComponent', () => {
+             getCurrentProgramsForChannels: jest
+                 .fn()
+                 .mockReturnValue(of(new Map())),
+-            lastProgramsForChannels: jest.fn().mockReturnValue(new Map()),
+         };
+         activePlaylistSignal = signal<PlaylistMeta | null>({
+             _id: 'playlist-1',
+@@ -360,61 +349,22 @@ describe('ChannelListContainerComponent', () => {
+         );
+     });
+ 
+-    // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the rows
+-    // came without their programme, then waited for the logos too.
+-    it('opens on what the guide said last, then takes its answer, before the logos', () => {
+-        const answer = new Subject<Map<string, EpgProgram | null>>();
+-        const logos = new Subject<Map<string, { iconUrl: string }>>();
+-        epgService.getCurrentProgramsForChannels.mockReturnValue(answer);
+-        epgService.getChannelMetadataForChannels.mockReturnValue(logos);
+-        const last = (title: string) =>
+-            epgService.lastProgramsForChannels.mockReturnValue(
+-                new Map([['guide-news', createProgram(title)]])
+-            );
+-        const component = fixture.componentInstance;
+-        const title = () => component.channelEpgMap().get('guide-news')?.title;
+-        fixture.detectChanges();
+-
+-        last('Said before');
+-        component.channelList = [
+-            createChannel('guide-news', 'https://example.com/news.m3u8'),
+-        ];
+-        expect(title()).toBe('Said before');
+-        answer.next(new Map([['guide-news', createProgram('On air')]]));
+-        expect(title()).toBe('On air');
+-        logos.next(new Map([['guide-news', { iconUrl: ' logo.png ' }]]));
+-        expect(component.channelIconMap().get('guide-news')).toBe('logo.png');
+-
+-        // The list read again: nothing it shows goes while it asks.
+-        epgService.lastProgramsForChannels.mockReturnValue(new Map());
+-        component.channelList = [...component.channelList];
+-        expect(title()).toBe('On air');
+-        // The guide found nothing on: it has the last word.
+-        answer.next(new Map([['guide-news', null]]));
+-        expect(title()).toBeUndefined();
+-
+-        // The playlist's own guide, known after the channels.
+-        last('Said by its own guide');
+-        activePlaylistSignal.update((playlist) => ({
+-            ...(playlist as PlaylistMeta),
+-            epgUrls: ['https://playlist.example.com/guide.xml'],
+-        }));
+-        fixture.detectChanges();
+-        expect(epgService.lastProgramsForChannels).toHaveBeenLastCalledWith(
+-            ['guide-news'],
+-            { sourceUrls: ['https://playlist.example.com/guide.xml'] }
+-        );
+-        expect(title()).toBe('Said by its own guide');
+-    });
+-
+     it('drops a superseded EPG refresh that completes after the newer one', () => {
+         runtimeCapabilities.supportsEpg = true;
+         globalEpgUrls.set(['https://example.test/epg.xml']);
+         const first = new Subject<Map<string, EpgProgram | null>>();
++        const program = (title: string): EpgProgram => ({
++            start: '2026-04-11T10:00:00.000Z',
++            stop: '2026-04-11T11:00:00.000Z',
++            channel: 'guide-news',
++            title,
++            desc: null,
++            category: null,
++        });
+         epgService.getCurrentProgramsForChannels
+             .mockReturnValueOnce(first.asObservable())
+             .mockReturnValueOnce(
+-                of(new Map([['guide-news', createProgram('Fresh')]]))
++                of(new Map([['guide-news', program('Fresh')]]))
+             );
+ 
+         fixture.detectChanges();
+@@ -429,7 +379,7 @@ describe('ChannelListContainerComponent', () => {
+         ).toBe('Fresh');
+ 
+         // The stale first fetch lands last and must not overwrite the map.
+-        first.next(new Map([['guide-news', createProgram('Stale')]]));
++        first.next(new Map([['guide-news', program('Stale')]]));
+         first.complete();
+ 
+         expect(
+@@ -487,7 +437,6 @@ describe('ChannelListContainerComponent', () => {
+                 createChannel('guide-news', 'https://example.com/news.m3u8'),
+             ];
+             epgService.getCurrentProgramsForChannels.mockClear();
+-            epgService.lastProgramsForChannels.mockClear();
+ 
+             epgService.epgAvailable$.next(true);
+             epgService.epgAvailable$.next(true);
+@@ -507,8 +456,6 @@ describe('ChannelListContainerComponent', () => {
+             ).toHaveBeenCalledWith(['guide-news'], {
+                 sourceUrls: ['https://playlist.example.com/guide.xml'],
+             });
+-            // Its rows already show it: only an opening list looks back.
+-            expect(epgService.lastProgramsForChannels).not.toHaveBeenCalled();
+         } finally {
+             fixture.destroy();
+             jest.useRealTimers();
+diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
+index 809d36cb..ccb04d1c 100644
+--- a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
++++ b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
+@@ -34,6 +34,7 @@ import {
+     combineLatest,
+     debounceTime,
+     filter,
++    forkJoin,
+     firstValueFrom,
+     map,
+     Subscription,
+@@ -254,7 +255,7 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+         }
+ 
+         untracked(() => {
+-            this.fetchEpgForChannels(this._channelList, true);
++            this.fetchEpgForChannels(this._channelList);
+         });
+     });
+     private appliedEpgOffsetMinutes: number | null = null;
+@@ -290,7 +291,7 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+         this._channelList = safeValue;
+         this.channelListSignal.set(safeValue);
+         this.channelList$.next(safeValue);
+-        this.fetchEpgForChannels(safeValue, true);
++        this.fetchEpgForChannels(safeValue);
+     }
+ 
+     readonly hiddenGroupTitles = computed(() => {
+@@ -444,12 +445,9 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+     }
+ 
+     /**
+-     * Fetches EPG data for all channels. A list just opened, or read in
+-     * another guide, shows meanwhile what that guide said last: its rows came
+-     * without their programme, then filled
+-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
++     * Fetches EPG data for all channels
+      */
+-    private fetchEpgForChannels(channels: Channel[], opening = false): void {
++    private fetchEpgForChannels(channels: Channel[]): void {
+         // A fetch started for a previous channel list, EPG scope or display
+         // offset must not install its map after this one: cancel it first.
+         this.epgFetchSubscription?.unsubscribe();
+@@ -469,35 +467,29 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+ 
+         const epgLookupOptions = this.getPlaylistEpgLookupOptions();
+ 
+-        if (opening) {
+-            const last = this.epgService.lastProgramsForChannels(
++        this.epgFetchSubscription = forkJoin({
++            epgMap: this.epgService.getCurrentProgramsForChannels(
+                 channelIds,
+                 epgLookupOptions
+-            );
+-            this.channelEpgMap.update((shown) => new Map([...shown, ...last]));
+-        }
+-
+-        // Each as it comes: the programmes never wait for the logos.
+-        this.epgFetchSubscription = this.epgService
+-            .getCurrentProgramsForChannels(channelIds, epgLookupOptions)
+-            .subscribe((epgMap) => this.channelEpgMap.set(epgMap));
+-        this.epgFetchSubscription.add(
+-            this.epgService
+-                .getChannelMetadataForChannels(channelIds, epgLookupOptions)
+-                .subscribe((metadataMap) =>
+-                    this.channelIconMap.set(
+-                        new Map(
+-                            Array.from(
+-                                metadataMap.entries(),
+-                                ([channelId, metadata]) => [
+-                                    channelId,
+-                                    metadata?.iconUrl?.trim() || '',
+-                                ]
+-                            )
+-                        )
++            ),
++            metadataMap: this.epgService.getChannelMetadataForChannels(
++                channelIds,
++                epgLookupOptions
++            ),
++        }).subscribe(({ epgMap, metadataMap }) => {
++            this.channelEpgMap.set(epgMap);
++            this.channelIconMap.set(
++                new Map(
++                    Array.from(
++                        metadataMap.entries(),
++                        ([channelId, metadata]) => [
++                            channelId,
++                            metadata?.iconUrl?.trim() || '',
++                        ]
+                     )
+                 )
+-        );
++            );
++        });
+     }
+ 
+     private getPlaylistEpgLookupOptions():

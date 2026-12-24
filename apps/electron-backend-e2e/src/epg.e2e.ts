@@ -23,6 +23,7 @@ import {
     waitForM3uCatalog,
 } from './electron-test-fixtures';
 import { guideImports, watchGuideImports } from './guide-imports.helpers';
+import { letTimePass, watchPaintedText } from './painted-text.helpers';
 
 const fallbackLogoSvg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#16436b"/><text x="48" y="58" text-anchor="middle" font-size="28" font-family="Arial" fill="#f5f7fb">GN</text></svg>`
@@ -1006,6 +1007,36 @@ test.describe('Electron EPG', () => {
             await expect(
                 channelItem.locator('.epg-title, .channel-tile-now-title')
             ).toContainText('Playlist Scoped Bulletin', { timeout: 30000 });
+
+            // The page opened again six minutes later, then the list its
+            // channel brings as it plays: each says it from its first
+            // picture. They came without, then filled
+            // (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+            await goToDashboard(app.mainWindow);
+            await expect(channelItem).toHaveCount(0);
+            await letTimePass(app.mainWindow, 6 * 60_000);
+            const tile = await watchPaintedText(app.mainWindow, {
+                items: 'app-m3u-live-tiles mat-card.grid-card--tile',
+                named: 'Playlist Guide News',
+                text: '.channel-tile-now-title',
+            });
+            const row = await watchPaintedText(app.mainWindow, {
+                items: '[data-test-id="channel-item"]',
+                named: 'Playlist Guide News',
+                text: '.epg-title',
+            });
+            await openWorkspaceSection(app.mainWindow, 'Live TV');
+            await expect(channelItem).toBeVisible({ timeout: 20000 });
+            await app.mainWindow.screenshot({
+                path: test.info().outputPath('direct-m3u-revenu.png'),
+            });
+            await expect.poll(tile).toEqual(['Playlist Scoped Bulletin']);
+            await channelItem.click();
+            await expect.poll(row).toEqual(['Playlist Scoped Bulletin']);
+            await app.mainWindow.screenshot({
+                path: test.info().outputPath('direct-m3u-liste.png'),
+            });
+
             await openSettings(app.mainWindow);
             await openSettingsSection(app.mainWindow, 'epg');
             await app.mainWindow
@@ -1156,38 +1187,17 @@ test.describe('Electron EPG', () => {
             // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
             await openWorkspaceSection(app.mainWindow, 'Live TV');
             await expect(card).toHaveCount(0);
-            await app.mainWindow.evaluate(() => {
-                const seen: string[] = [];
-                new MutationObserver(() => {
-                    const now = Array.from(
-                        document.querySelectorAll(
-                            '[data-test-id="dashboard-live-favorites-rail-card"]'
-                        )
-                    )
-                        .find((each) =>
-                            each.textContent?.includes('Mirror News')
-                        )
-                        ?.querySelector('.rail__channel-now')
-                        ?.textContent?.trim();
-                    if (now !== undefined && seen[seen.length - 1] !== now)
-                        seen.push(now);
-                }).observe(document.body, {
-                    characterData: true,
-                    childList: true,
-                    subtree: true,
-                });
-                Object.assign(window, { homeCardNow: seen });
+            const said = await watchPaintedText(app.mainWindow, {
+                items: '[data-test-id="dashboard-live-favorites-rail-card"]',
+                named: 'Mirror News',
+                text: '.rail__channel-now',
             });
             await goToDashboard(app.mainWindow);
             await expect(card).toBeVisible({ timeout: 20000 });
             await app.mainWindow.screenshot({
                 path: test.info().outputPath('accueil-chaine-emission.png'),
             });
-            const said = await app.mainWindow.evaluate(
-                () =>
-                    (window as unknown as { homeCardNow: string[] }).homeCardNow
-            );
-            expect(said).toEqual(['Other Playlist Bulletin']);
+            await expect.poll(said).toEqual(['Other Playlist Bulletin']);
         } finally {
             await closeElectronApp(app);
             await guidelessServer.close();
