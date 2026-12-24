@@ -1,121 +1,141 @@
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
-index 0cfb8f1e..071b1730 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
-@@ -7,7 +7,6 @@ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
- import { injectTranslationTick } from '@iptvnator/services';
- import { GLOBAL_SEARCH_MIN_LENGTH } from '@iptvnator/shared/interfaces';
- import {
--    isWorkspaceActorPage,
-     WorkspacePortalContext,
-     WorkspaceSearchCapability,
- } from '@iptvnator/workspace/shell/util';
-@@ -99,16 +98,6 @@ export class WorkspaceShellSearchService {
-         pageField: boolean;
-     } | null>(() => {
-         const route = this.routeState.currentRoute();
--        // An actor's page (DEFAUT-ACTEUR-LOUPE): the magnifier was off there,
--        // alone of the account's pages. No list to filter, as « Nouveautés »
--        // below; a Stalker portal's too, whose bar does the same (C217 a).
--        if (
--            route.context &&
--            route.section === null &&
--            isWorkspaceActorPage(this.routeState.currentUrl())
--        ) {
--            return { context: route.context, from: null, pageField: false };
--        }
-         if (route.kind === 'portal' && route.context?.provider === 'xtreams') {
-             if (
-                 route.section === 'vod' ||
-@@ -307,9 +296,7 @@ export class WorkspaceShellSearchService {
-         const wholeAccount = this.wholeAccount();
-         if (wholeAccount) {
-             this.accountQuery.set({ path: '', value: '' });
--            if (wholeAccount.context.provider === 'xtreams') {
--                this.xtreamStore.setSearchTerm(trimmedValue);
+diff --git a/apps/electron-backend-e2e/src/search-card-language.e2e.ts b/apps/electron-backend-e2e/src/search-card-language.e2e.ts
+index d940483a..125c222c 100644
+--- a/apps/electron-backend-e2e/src/search-card-language.e2e.ts
++++ b/apps/electron-backend-e2e/src/search-card-language.e2e.ts
+@@ -25,13 +25,6 @@ async function openAccountSearch(page: Page): Promise<void> {
+ // several accounts to search, the closing country stays as written (D798).
+ // ---------------------------------------------------------------------------
+ 
+-/** A wide logo, as « M6 MUSIC »: three times wider than high. */
+-const WIDE_LOGO =
+-    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100">' +
+-    '<rect width="300" height="100" fill="#c8102e"/>' +
+-    '<text x="150" y="68" font-size="52" font-family="sans-serif" ' +
+-    'text-anchor="middle" fill="#fff">M6 MUSIC</text></svg>';
+-
+ test.describe('Aurora: a search result is named as Films names it', () => {
+     test('writes the name without « FR - » and frames « FR » on the poster', async ({
+         dataDir,
+@@ -46,14 +39,6 @@ test.describe('Aurora: a search result is named as Films names it', () => {
+         );
+         try {
+             await page.setViewportSize({ width: 1600, height: 900 });
+-            await page.route(
+-                (url) => /\/seed\/live-/u.test(url.pathname),
+-                (route) =>
+-                    route.fulfill({
+-                        contentType: 'image/svg+xml',
+-                        body: WIDE_LOGO,
+-                    })
+-            );
+             await addXtreamPortal(page, { username: 'pays', password: 'pays' });
+             await waitForXtreamWorkspaceReady(page);
+             // The global search page left the app (R3, C215 a): the
+@@ -108,40 +93,6 @@ test.describe('Aurora: a search result is named as Films names it', () => {
+             await page.screenshot({
+                 path: test.info().outputPath('recherche-noms-et-langue.png'),
+             });
+-            await expect(us.locator('img.poster')).toHaveCSS(
+-                'object-fit',
+-                'cover'
+-            );
+-
+-            // DEFAUT-LOGO-CHAINE-RECHERCHE (24 Dec 2026): a channel's logo
+-            // filled the 2/3 poster and was cut (« W9 » without its 9).
+-            await fillWorkspaceSearch(page, 'TF1');
+-            const channel = cards.filter({
+-                has: page.locator('h3', { hasText: /TF1 \(FR\)/u }),
+-            });
+-            const logo = channel.locator('img.poster');
+-            await expect(logo).toHaveCount(1, { timeout: 30_000 });
+-            await expect
+-                .poll(() =>
+-                    logo.evaluate(
+-                        (image: HTMLImageElement) => image.naturalWidth
+-                    )
+-                )
+-                .toBe(300);
+-            // Soft: the picture is taken even when it is cut, to compare.
+-            await expect.soft(logo).toHaveCSS('object-fit', 'contain');
+-            // The card keeps the poster's 2/3 frame, the logo inside it.
+-            const card = await channel
+-                .locator('.thumbnail-wrapper')
+-                .boundingBox();
+-            expect(card).not.toBeNull();
+-            if (card) {
+-                expect(card.height / card.width).toBeCloseTo(1.5, 1);
 -            }
-+            this.xtreamStore.setSearchTerm(trimmedValue);
-             void this.router.navigate(
-                 this.accountSearchTarget(wholeAccount.context),
-                 {
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
-index bbe158ec..ed55931c 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
-@@ -297,49 +297,6 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
-         expect(service.canUseSearch()).toBe(false);
+-            await page.mouse.move(0, 0);
+-            await page.screenshot({
+-                path: test.info().outputPath('recherche-logo-chaine.png'),
+-            });
+         } finally {
+             await closeElectronApp(app);
+         }
+diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
+index 9cda1253..05dc2faf 100644
+--- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
++++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
+@@ -15,11 +15,7 @@
+         (keydown.enter)="onCardKey($event)"
+         (keydown.space)="onCardKey($event)"
+     >
+-        <!-- A channel's logo is shown whole, as on Home; a poster fills. -->
+-        <div
+-            class="thumbnail-wrapper"
+-            [class.thumbnail-wrapper--channel]="type() === 'live' && !!poster()"
+-        >
++        <div class="thumbnail-wrapper">
+             @if (poster(); as src) {
+                 <!-- One <img> per address, as Films' cards: a broken one is
+                      hidden, the next one is drawn by its own. -->
+diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
+index 1f3d0d0e..3632c90f 100644
+--- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
++++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
+@@ -41,18 +41,6 @@
+         .content-card__language {
+             @include language.frame;
+         }
+-
+-        // A channel's logo, whole on the card's own ground, as on Home
+-        // (`.rail__art--live`): filling the 2/3 poster cut « W9 » to « W ».
+-        &.thumbnail-wrapper--channel {
+-            background: var(--app-widget-bg, #1e2330);
+-
+-            .poster {
+-                box-sizing: border-box;
+-                padding: 26% 18%;
+-                object-fit: contain;
+-            }
+-        }
+     }
+ 
+     .card-info {
+diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
+index d2b48b0e..3653d5a9 100644
+--- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
+@@ -104,22 +104,6 @@ describe('ContentCardComponent', () => {
+         expect(overlay()).toBeNull();
      });
  
--    // DEFAUT-ACTEUR-LOUPE: the magnifier was off on an actor's page, reached
--    // from the search or a sheet. It searches the account the page is in, not
--    // the active one; the page has no list to filter.
--    it.each([
--        ['/workspace/xtreams/pl-1/actor/976', 'xtreams', 1],
--        ['/workspace/xtreams/pl-1/actor/976?from=movie-5', 'xtreams', 1],
--        ['/workspace/stalker/st-1/actor/976', 'stalker', 0],
--    ] as const)(
--        'on an actor page (%s) the bar opens that account search',
--        (path, provider, xtreamTerms) => {
--            goTo(path);
+-    it('shows a channel’s logo whole, a poster still fills its card', () => {
+-        const wrapper = () =>
+-            fixture.nativeElement.querySelector('.thumbnail-wrapper');
+-        fixture.detectChanges();
+-        expect(wrapper().classList).not.toContain('thumbnail-wrapper--channel');
 -
--            expect(service.canUseSearch()).toBe(true);
--            expect(service.searchesWholeAccount()).toBe(true);
--            expect(service.listSearch.pageField?.()).toBe(false);
+-        fixture.componentRef.setInput('type', 'live');
+-        fixture.detectChanges();
+-        expect(wrapper().classList).toContain('thumbnail-wrapper--channel');
 -
--            service.onSearchEnter(' dune ');
--
--            expect(navigate).toHaveBeenCalledWith(
--                [
--                    '/workspace',
--                    provider,
--                    provider === 'xtreams' ? 'pl-1' : 'st-1',
--                    'search',
--                ],
--                { queryParams: { q: 'dune' } }
--            );
--            // The Xtream store's term is the Xtream search's alone.
--            expect(setSearchTerm).toHaveBeenCalledTimes(xtreamTerms);
--        }
--    );
--
--    it.each([
--        '/workspace/xtreams/pl-1/actor',
--        '/workspace/playlists/pl-1/actor/976',
--        '/workspace/stalker/st-1/radio',
--    ])('keeps the bar off on %s, no page of the app', (path) => {
--        goTo(path);
--
--        expect(service.searchesWholeAccount()).toBe(false);
--        expect(service.canUseSearch()).toBe(false);
+-        // Without a logo, the icon keeps its own ground.
+-        fixture.componentRef.setInput('posterUrl', undefined);
+-        fixture.detectChanges();
+-        expect(wrapper().classList).not.toContain('thumbnail-wrapper--channel');
 -    });
 -
-     // C203 (Hugo, 29 Nov 2026 at 18:13: « Quand on est réglage, on cherche
-     // que dans réglage »): Settings keeps its own search.
-     it.each(['/workspace/settings', '/workspace/settings/playback'])(
-diff --git a/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts b/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
-index 16baee64..3fac1b7a 100644
---- a/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
-+++ b/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
-@@ -115,22 +115,6 @@ function asPortalRailSection(value?: string): PortalRailSection | null {
-         : null;
- }
- 
--/**
-- * An actor's page inside a portal (`<portal>/<id>/actor/<person>`,
-- * xtream-feature.routes.ts and stalker-feature.routes.ts): none of the
-- * account's sections, so its route has a null `section`.
-- */
--export function isWorkspaceActorPage(url: string): boolean {
--    const { segments } = normalizePath(url);
--    const provider = asPortalProvider(segments[1]);
--    return (
--        segments[0] === 'workspace' &&
--        (provider === 'xtreams' || provider === 'stalker') &&
--        segments.length === 5 &&
--        segments[3] === 'actor'
--    );
--}
--
- export function usesWorkspaceRouteQuerySearch(
-     context: WorkspacePortalContext | null,
-     section: PortalRailSection | null
+     it('has no radio card any more — Aurora has no radio', () => {
+         // Aurora has no radio (Hugo, 17 Nov 2026 at 03:28): 'radio' is no
+         // longer a channel-like type, so it gets no label rule nor icon.
