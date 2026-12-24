@@ -1,430 +1,206 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/seen-favorites.ts b/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
-index 02160f91..6d69b5d0 100644
---- a/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
-+++ b/libs/portal/xtream/data-access/src/lib/seen-favorites.ts
-@@ -1,67 +1,19 @@
- import { DestroyRef, inject, Injectable } from '@angular/core';
- import { collectionWriteStamp } from '@iptvnator/portal/shared/util/tokens';
--import { isCatalogUnavailable } from '@iptvnator/shared/interfaces';
--import type { FavoriteItem } from './services/favorite-item.interface';
- 
- /** An account's favourites of one type, by provider id. */
- export interface XtreamFavoriteIds {
-     readonly playlistId: string;
-     readonly type: 'live' | 'movie' | 'series';
-     readonly ids: ReadonlySet<string>;
--    /** Those the catalogue no longer has: Direct's header leaves them out. */
--    readonly gone: ReadonlySet<string>;
--}
--
--const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
--    a.size === b.size && [...a].every((id) => b.has(id));
--
--/** A signal's `equal`: the same favourites read again wake nothing. */
--export const sameXtreamFavorites = (
--    a: XtreamFavoriteIds | null,
--    b: XtreamFavoriteIds | null
--): boolean =>
--    a === b ||
--    (!!a &&
--        !!b &&
--        a.playlistId === b.playlistId &&
--        a.type === b.type &&
--        sameSet(a.ids, b.ids) &&
--        sameSet(a.gone, b.gone));
--
--/** How many of them the catalogue still has. */
--export const xtreamFavoritesInCatalog = (read: XtreamFavoriteIds): number =>
--    [...read.ids].filter((id) => !read.gone.has(id)).length;
--
--function favoritesOfType(
--    playlistId: string,
--    type: XtreamFavoriteIds['type'],
--    items: readonly FavoriteItem[]
--): XtreamFavoriteIds {
--    const ids = new Set<string>();
--    const there = new Set<string>();
--    for (const item of items) {
--        if (item.type !== type || item.xtream_id == null) continue;
--        const id = String(item.xtream_id);
--        ids.add(id);
--        // The same title twice: one copy left is enough.
--        if (
--            item.content_id != null &&
--            !isCatalogUnavailable({ catalogStatus: item.catalog_status })
--        )
--            there.add(id);
--    }
--    const gone = new Set([...ids].filter((id) => !there.has(id)));
--    return { playlistId, type, ids, gone };
- }
- 
- /**
-- * The favourites read last, by account and type. A page is built again at
-- * each visit, and no star was drawn until the base had answered, even back
-- * from a sheet a second later (5-ETOILES-RETOUR-VIDES-F3 for the grids,
-- * 5-DIRECT-ETOILES-RETOUR-VIDES-F3 for the channels and Direct's header).
-- * Given back only while no favourite was written since, a star of ours
-- * aside; each page reads the base behind them all the same, and shows what
-- * it says.
-+ * The favourites a grid showed last, by account and type. Its page is built
-+ * again at each visit, and no card had its star until the base had answered,
-+ * even back from a sheet a second later (5-ETOILES-RETOUR-VIDES-F3). Given
-+ * back only while no favourite was written since, a star of ours aside; the
-+ * grid reads the base behind them all the same, and shows what it says.
-  */
- @Injectable({ providedIn: 'root' })
- export class XtreamSeenFavorites {
-@@ -101,22 +53,6 @@ export class XtreamSeenFavorites {
-         this.seen.set(`${read.playlistId}:${read.type}`, { stamp, read });
-     }
- 
--    /**
--     * A whole reading of the account: Films' gives Series and Direct their
--     * stars too. `stamp` is the one taken before it.
--     */
--    keepRead(
--        playlistId: string,
--        items: readonly FavoriteItem[],
--        stamp: string
--    ): Record<XtreamFavoriteIds['type'], XtreamFavoriteIds> {
--        const live = favoritesOfType(playlistId, 'live', items);
--        const movie = favoritesOfType(playlistId, 'movie', items);
--        const series = favoritesOfType(playlistId, 'series', items);
--        for (const read of [live, movie, series]) this.keep(read, stamp);
--        return { live, movie, series };
--    }
--
-     /**
-      * One star turned, a sheet's or a grid's: as clicked at once, then, by
-      * what this gives back, as the base holds it (null: nothing was written).
-diff --git a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-index 45c176e8..bf2e27b5 100644
---- a/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/with-favorites.feature.spec.ts
-@@ -322,7 +322,6 @@ describe('withFavorites', () => {
-                 playlistId: 'p1',
-                 type: 'movie',
-                 ids: new Set(ids),
--                gone: new Set(),
-             });
- 
-         beforeEach(() => {
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.spec.ts
-index d0fc8358..3265154d 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.spec.ts
-@@ -1,12 +1,9 @@
- import { Component, signal } from '@angular/core';
- import { ComponentFixture, TestBed } from '@angular/core/testing';
- import { By } from '@angular/platform-browser';
--import { NEVER, type Observable, of } from 'rxjs';
-+import { of } from 'rxjs';
- import { LivePageHeaderComponent } from '@iptvnator/portal/shared/ui';
--import {
--    FavoritesService,
--    XtreamSeenFavorites,
--} from '@iptvnator/portal/xtream/data-access';
-+import { FavoritesService } from '@iptvnator/portal/xtream/data-access';
- import { LiveStreamLayoutComponent } from './live-stream-layout.component';
- import { setupLiveStreamLayoutNativeFixture } from './live-stream-layout-native.test-fixture';
- import { injectXtreamLiveFavoriteCount } from './xtream-guide-favorites';
-@@ -25,7 +22,7 @@ class HostComponent {
- describe('injectXtreamLiveFavoriteCount', () => {
-     let fixture: ComponentFixture<HostComponent>;
-     let favorites: unknown[];
--    const getFavorites = jest.fn((): Observable<unknown[]> => of(favorites));
-+    const getFavorites = jest.fn(() => of(favorites));
- 
-     const settle = async () => {
-         fixture.detectChanges();
-@@ -67,37 +64,6 @@ describe('injectXtreamLiveFavoriteCount', () => {
-         expect(count()).toBe(2);
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+index 34deb927..3b196e3e 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+@@ -124,11 +124,9 @@ describe('withPlaybackPositions', () => {
+                 );
+             } else {
+                 expect(store.positionsPlaylistId()).toBe('a');
+-                // Dated, or it would rank as the oldest of its series.
+-                expect(store.playbackPositions().get('episode_11')).toEqual({
+-                    ...row,
+-                    updatedAt: expect.any(String),
+-                });
++                expect(store.playbackPositions().get('episode_11')).toEqual(
++                    row
++                );
+             }
+         }
+     );
+@@ -200,7 +198,7 @@ describe('withPlaybackPositions', () => {
+         await store.savePosition('a', saved);
+         resolveBatch([{ ...saved, positionSeconds: 30 }]);
+         await batch;
+-        expect(store.playbackPositions().get('vod_11')).toMatchObject(saved);
++        expect(store.playbackPositions().get('vod_11')).toEqual(saved);
      });
  
--    // 5-DIRECT-ETOILES-RETOUR-VIDES-F3: Direct is built again at each visit,
--    // and its header said nothing of them until the base had answered.
--    it('has the count of the last visit in its first image, a star turned since included', async () => {
--        favorites = [
--            { type: 'live', content_id: 1, xtream_id: 11, category_id: 1 },
--            { type: 'live', content_id: null, xtream_id: 12, category_id: 1 },
--        ];
--        await settle();
--        expect(count()).toBe(1);
+     it('ignores late writes and errors from the previous owner', async () => {
+@@ -306,24 +304,6 @@ describe('withPlaybackPositions', () => {
+         expect(store.positionsPlaylistId()).toBe('playlist-a');
+     });
+ 
+-    it('shows an episode as the player leaves it, on its own playlist, dated as the newest (5-FICHE-SERIE-JOUE-ICI-REPRENDRE-TARD-F3)', async () => {
+-        const read = position(11, 'a');
+-        getAllPlaybackPositions.mockResolvedValue([read]);
+-        const store = createStore();
+-        await store.loadAllPositions('a');
 -
--        const visit = () => {
--            fixture.destroy();
--            getFavorites.mockReturnValueOnce(NEVER);
--            fixture = TestBed.createComponent(HostComponent);
--            fixture.detectChanges();
--            return count();
--        };
--        expect(visit()).toBe(1);
--        TestBed.inject(XtreamSeenFavorites).turn(
--            'account-1',
--            'live',
--            '13',
--            true
--        );
--        expect(visit()).toBe(2);
+-        store.showEpisodePosition(position(12, 'b'));
+-        store.showEpisodePosition({ ...position(12, 'a'), contentType: 'vod' });
+-        expect(store.playbackPositions().size).toBe(1);
 -
--        // Changed elsewhere, it waits for the base.
--        window.dispatchEvent(new Event('iptvnator-favorites-changed'));
--        expect(visit()).toBe(0);
+-        store.showEpisodePosition(position(12, 'a'));
+-        expect(store.seriesRowsKnown('a', 7)).toEqual([
+-            read,
+-            { ...position(12, 'a'), updatedAt: expect.any(String) },
+-        ]);
+-        expect(savePlaybackPosition).not.toHaveBeenCalled();
 -    });
 -
-     it('reads the favourites again when one changes', async () => {
-         await settle();
-         expect(count()).toBe(0);
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.ts
-index ae6cb56e..777ce2b0 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-favorites.ts
-@@ -4,8 +4,6 @@ import {
-     type FavoriteItem,
-     type TypedXtreamCollectionRef,
-     FavoritesService,
--    xtreamFavoritesInCatalog,
--    XtreamSeenFavorites,
- } from '@iptvnator/portal/xtream/data-access';
- import { firstValueFrom } from 'rxjs';
- import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
-@@ -93,15 +91,12 @@ async function loadXtreamGuideFavorites(
-  * « · 12 dans tes favoris » after the Direct page's counts (T12 D2,
-  * `notes/ecrans-ancien/direct.md` § 1, `LivePage.tsx:52-66`): the guide's own
-  * rule (live, still in the catalogue), read again whenever a favourite
-- * changes. Until read, the count of the last reading that still holds
-- * (5-DIRECT-ETOILES-RETOUR-VIDES-F3); zero on the first, and without an
-- * account.
-+ * changes. Zero until read, and without an account.
-  */
- export function injectXtreamLiveFavoriteCount(
-     playlistId: () => string | undefined
- ): Signal<number> {
-     const service = inject(FavoritesService);
--    const seen = inject(XtreamSeenFavorites);
-     const count = signal(0);
-     const revision = signal(0);
-     effect((onCleanup) => {
-@@ -120,14 +115,10 @@ export function injectXtreamLiveFavoriteCount(
-             { signal: aborted }
+     it("shows a film's row at the click on its card, on its own playlist, until the next read (5-VU-AU-CLIC-F4)", async () => {
+         const film = { ...position(11, 'a'), contentType: 'vod' as const };
+         getAllPlaybackPositions.mockResolvedValue([position(12, 'a')]);
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+index 2444b4b1..c74f8df6 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+@@ -10,7 +10,6 @@ import { PlaybackPositionRuntimeBridgeService } from '@iptvnator/services';
+ import {
+     getPortalPlaybackProgressPercent,
+     PORTAL_WATCHED_PROGRESS_PERCENT,
+-    stampPlaybackPositionNow,
+ } from '@iptvnator/portal/shared/util/tokens';
+ import { createLogger } from '@iptvnator/portal/shared/util/logger';
+ import {
+@@ -201,28 +200,14 @@ export function withPlaybackPositions() {
+                     // No episode changes: the series keep their rows.
+                     patchState(store, { playbackPositions: positions });
+                 },
+-                /**
+-                 * An episode's row as the player leaves it, on its own
+-                 * playlist: the next sheet of its series opens on it, not on
+-                 * the episode before (5-FICHE-SERIE-JOUE-ICI-REPRENDRE-TARD-F3).
+-                 * Dated, or it would rank as the oldest. Nothing is written
+-                 * here: the next read has the last word.
+-                 */
+-                showEpisodePosition(row: PlaybackPositionData): void {
+-                    if (
+-                        row.contentType === 'episode' &&
+-                        store.positionsPlaylistId() === row.playlistId
+-                    )
+-                        publishPosition(stampPlaybackPositionNow(row));
+-                },
+                 hasSeriesProgress(id: number): boolean {
+                     return (store.seriesPositions().get(id)?.length ?? 0) > 0;
+                 },
+                 /**
+                  * A series' rows held in memory, for its sheet's first image
+                  * (5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4); undefined
+-                 * while this playlist's are not read. The sheet's own read
+-                 * has the last word.
++                 * while this playlist's are not read. The player writes to
++                 * storage alone: the sheet's own read has the last word.
+                  */
+                 seriesRowsKnown(
+                     playlistId: string,
+@@ -265,11 +250,9 @@ export function withPlaybackPositions() {
+                     const owner = captureOwner(playlistId);
+                     await dataSource.savePlaybackPosition(playlistId, data);
+                     if (owns(playlistId, owner)) {
+-                        // Dated as the storage does: the newest, not the oldest.
+-                        const row = stampPlaybackPositionNow(data);
+                         // Only confirmed storage writes may overlay a batch read.
+-                        pendingWrites?.set(positionKey(row), row);
+-                        publishPosition(row);
++                        pendingWrites?.set(positionKey(data), data);
++                        publishPosition(data);
+                     }
+                 },
+             };
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
+index 5d925c89..93860b23 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
+@@ -53,8 +53,6 @@ function seriesView(seriesId: number): XtreamSerieDetailsView {
+ /** The series on screen; the component feeds it from the store. */
+ const selectedItem = signal<XtreamSerieDetailsView | null>(null);
+ const savePlaybackPosition = jest.fn();
+-/** What the page tells the catalog of the episode played. */
+-const showEpisodePosition = jest.fn();
+ /** « Compte plein »: `true` — this app reads from the account, no question. */
+ const beforeStart = jest.fn();
+ /** MPV or VLC playing, as the page sees it. */
+@@ -98,7 +96,6 @@ function createPage(
+             {
+                 provide: XtreamStore,
+                 useValue: {
+-                    showEpisodePosition,
+                     currentPlaylist: signal(playlist),
+                     constructEpisodeStreamUrl: (item: XtreamSerieEpisode) =>
+                         `http://xtream.example/series/${item.id}.mp4`,
+@@ -587,14 +584,6 @@ describe('SerialDetailsPlaybackService autoplay setting', () => {
+                 durationSeconds: 1500,
+             })
          );
-         untracked(() => {
--            const known = seen.of(id, 'live');
--            if (known) count.set(xtreamFavoritesInCatalog(known));
--            const stamp = seen.stamp();
-             void firstValueFrom(service.getFavorites(id, false)).then(
-                 (items) => {
--                    if (aborted.aborted) return;
--                    const { live } = seen.keepRead(id, items, stamp);
--                    count.set(xtreamFavoritesInCatalog(live));
-+                    if (!aborted.aborted)
-+                        count.set(xtreamGuideFavoriteRows(items, true).size);
-                 },
-                 () => undefined
-             );
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-index 6a5097ff..c5074ef1 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-@@ -12,7 +12,7 @@ import { By } from '@angular/platform-browser';
- import { NoopAnimationsModule } from '@angular/platform-browser/animations';
- import { ActivatedRoute } from '@angular/router';
- import { TranslateService } from '@ngx-translate/core';
--import { NEVER, of, Subject } from 'rxjs';
-+import { of, Subject } from 'rxjs';
+-        // The catalog is told too: the next sheet of the series opens on it.
+-        expect(showEpisodePosition).toHaveBeenLastCalledWith(
+-            expect.objectContaining({
+-                contentXtreamId: 1001,
+-                playlistId: 'xtream-1',
+-                positionSeconds: 1499,
+-            })
+-        );
+ 
+         // 3R-RECOMMENCER-PAS-A-ZERO-F1 (Hugo, 22 Dec 2026 at 09:31: « Et me
+         // dit recommencer à X heures alors que il doit recommencer à 0 »):
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+index 9f2820a8..b7748eca 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+@@ -11,7 +11,6 @@ import {
+ } from '@angular/core';
+ import { ActivatedRoute, Router } from '@angular/router';
  import {
-     FavoriteItem,
-     EpgQueueService,
-@@ -1066,7 +1066,7 @@ describe('PortalChannelsListComponent', () => {
-         expect(component.epgPrograms.get(50)?.title).toBe('PWA Current Show');
+-    type InlinePlaybackTime,
+     PORTAL_EXTERNAL_PLAYBACK,
+     PORTAL_PLAYBACK_POSITIONS,
+     clearPlayOnArrival,
+@@ -152,12 +151,9 @@ export class SerialDetailsPlaybackService {
+      */
+     private readonly positionWriter = createInlinePlaybackPositionWriter({
+         playback: this.inlinePlayback,
+-        save: this.savePosition,
+-        onSaved: (position) => {
+-            this.playbackPositionState.update(position);
+-            // The next sheet of this series opens on it.
+-            this.xtreamStore.showEpisodePosition(position);
+-        },
++        save: (playlistId, position) =>
++            void this.savePosition(playlistId, position),
++        onSaved: (position) => this.playbackPositionState.update(position),
      });
+     readonly inlinePlaybackSessionEpisodeState =
+         signal<SeriesPlaybackEpisodeState<XtreamSerieEpisode> | null>(null);
+@@ -459,7 +455,10 @@ export class SerialDetailsPlaybackService {
+         this.positionWriter.reset();
+     }
  
--    it('refreshes live hearts on synchronization, discards superseded loads, and has them in its first image when opened again', () => {
-+    it('refreshes live hearts on synchronization and discards superseded loads', () => {
-         const old: FavoriteItem = {
-             content_id: 50,
-             playlist_id: 'synthetic-playlist',
-@@ -1103,20 +1103,10 @@ describe('PortalChannelsListComponent', () => {
-         expect(
-             fixture.componentInstance.favorites.get('live:50')
-         ).toBeUndefined();
--        // 5-DIRECT-ETOILES-RETOUR-VIDES-F3: its stars came after its rows.
--        favoritesService.getFavorites.mockReturnValue(NEVER);
--        const openAgain = () => {
--            fixture.destroy();
--            fixture = TestBed.createComponent(PortalChannelsListComponent);
--            fixture.detectChanges();
--            return [...fixture.componentInstance.favorites.keys()];
--        };
--        expect(openAgain()).toEqual(['live:51']);
-         const calls = favoritesService.getFavorites.mock.calls.length;
-         fixture.destroy();
-         window.dispatchEvent(new Event('iptvnator-favorites-changed'));
-         expect(favoritesService.getFavorites).toHaveBeenCalledTimes(calls);
--        expect(openAgain()).toEqual([]);
-     });
+-    handleInlineTimeUpdate(event: InlinePlaybackTime): void {
++    handleInlineTimeUpdate(event: {
++        currentTime: number;
++        duration: number;
++    }): void {
+         this.positionWriter.handleTimeUpdate(event);
+     }
  
-     it('does not mark a live item as favorite when only a colliding movie ID is favorited', () => {
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-index 5f4a6cd7..467389e4 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-@@ -29,13 +29,7 @@ import { MatIcon } from '@angular/material/icon';
- import { ActivatedRoute } from '@angular/router';
- import { TranslatePipe } from '@ngx-translate/core';
- import { EMPTY, fromEvent, merge, of, Subscription } from 'rxjs';
--import {
--    catchError,
--    debounceTime,
--    filter,
--    switchMap,
--    tap,
--} from 'rxjs/operators';
-+import { catchError, debounceTime, filter, switchMap } from 'rxjs/operators';
- import {
-     buildXtreamEpgMappingKey,
-     EpgItem,
-@@ -58,10 +52,7 @@ import {
-     sortPortalChannelItems,
- } from '@iptvnator/portal/shared/util';
- import { EpgQueueService } from '@iptvnator/portal/xtream/data-access';
--import {
--    FavoritesService,
--    XtreamSeenFavorites,
--} from '@iptvnator/portal/xtream/data-access';
-+import { FavoritesService } from '@iptvnator/portal/xtream/data-access';
- import {
-     liveChannelShownName,
-     sinkStreamingPlatformChannels,
-@@ -154,7 +145,6 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
-     protected readonly seenQualityText = injectSeenQualityText();
-     private readonly favoritesService = inject(FavoritesService);
-     private readonly favoriteMarks = inject(XtreamFavoriteMarksService);
--    private readonly seenFavorites = inject(XtreamSeenFavorites);
-     private readonly epgQueueService = inject(EpgQueueService);
-     private readonly route = inject(ActivatedRoute);
-     private readonly runtime = inject(RuntimeCapabilitiesService);
-@@ -399,11 +389,6 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
- 
-         const playlist = this.xtreamStore.currentPlaylist();
-         if (playlist) {
--            // The stars known already, in the list's first image
--            // (5-DIRECT-ETOILES-RETOUR-VIDES-F3); the base is read behind.
--            this.seenFavorites
--                .of(playlist.id, 'live')
--                ?.ids.forEach((id) => this.favorites.set(`live:${id}`, true));
-             this.subscriptions.add(
-                 merge(
-                     of(null),
-@@ -413,21 +398,11 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
-                     )
-                 )
-                     .pipe(
--                        switchMap(() => {
--                            const stamp = this.seenFavorites.stamp();
--                            return this.favoritesService
--                                .getFavorites(playlist.id, false)
--                                .pipe(
--                                    tap((items) =>
--                                        this.seenFavorites.keepRead(
--                                            playlist.id,
--                                            items,
--                                            stamp
--                                        )
--                                    ),
--                                    catchError(() => EMPTY)
--                                );
--                        })
-+                        switchMap(() =>
-+                            this.favoritesService
-+                                .getFavorites(playlist.id)
-+                                .pipe(catchError(() => EMPTY))
-+                        )
-                     )
-                     .subscribe((favorites) => {
-                         this.favorites.clear();
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
-index 2df0835d..f1246edf 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.spec.ts
-@@ -123,12 +123,11 @@ describe('injectXtreamGridFavorites', () => {
-         expect(getFavorites.mock.calls.length).toBeGreaterThan(1);
-         expect(grid.ids()).toBe(shown);
- 
--        // Another type has its own, known since that same reading; back on
--        // this one, before any other.
--        getFavorites.mockClear();
-+        // Another type has its own; back on this one, before any reading.
-         type.set('series');
--        TestBed.flushEffects();
-+        await settle();
-         expect([...(grid.ids() ?? [])]).toEqual(['11']);
-+        getFavorites.mockClear();
-         type.set('movie');
-         TestBed.flushEffects();
-         expect([...(grid.ids() ?? [])]).toEqual(['11', '12']);
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
-index 2307a1d4..ca71e6e8 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-grid-favorites.ts
-@@ -13,7 +13,6 @@ import {
- } from '@iptvnator/portal/shared/util';
- import {
-     FavoritesService,
--    sameXtreamFavorites,
-     type XtreamFavoriteIds,
-     XtreamSeenFavorites,
-     XtreamStore,
-@@ -32,6 +31,9 @@ export function xtreamGridFavoriteType(
-     return null;
- }
- 
-+const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
-+    a.size === b.size && [...a].every((id) => b.has(id));
-+
- /**
-  * The old Aurora's star on each card (C68 A, Hugo, 18 Nov 2026 at 14:00:
-  * « pour chaque vignette la mettre en favori […] en bas à gauche de chaque
-@@ -56,9 +58,7 @@ export function injectXtreamGridFavorites(
-     const destroyRef = inject(DestroyRef);
-     const seen = inject(XtreamSeenFavorites);
-     const read = signal<XtreamFavoriteIds | null>(
--        untracked(() => seen.of(store.currentPlaylist()?.id, type())),
--        // The same ones wake no card.
--        { equal: sameXtreamFavorites }
-+        untracked(() => seen.of(store.currentPlaylist()?.id, type()))
-     );
-     const revision = signal(0);
-     const clicked = new ClickedStars();
-@@ -96,7 +96,7 @@ export function injectXtreamGridFavorites(
-         const ids = new Set(current.ids);
-         if (isFavorite) ids.add(id);
-         else ids.delete(id);
--        read.set({ ...current, ids });
-+        read.set({ playlistId, type: kind, ids });
-         return true;
-     };
- 
-@@ -129,7 +129,20 @@ export function injectXtreamGridFavorites(
-             firstValueFrom(service.getFavorites(playlistId, false)).then(
-                 (items) => {
-                     if (!current) return;
--                    read.set(seen.keepRead(playlistId, items, stamp)[kind]);
-+                    const ids = new Set<string>();
-+                    for (const item of items)
-+                        if (item.type === kind && item.xtream_id != null)
-+                            ids.add(String(item.xtream_id));
-+                    const had = untracked(read);
-+                    // The same ones wake no card.
-+                    const now =
-+                        had?.playlistId === playlistId &&
-+                        had.type === kind &&
-+                        sameIds(had.ids, ids)
-+                            ? had
-+                            : { playlistId, type: kind, ids };
-+                    read.set(now);
-+                    seen.keep(now, stamp);
-                 },
-                 // Unread, the grid keeps what it had (or no star at all).
-                 () => undefined
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
+index f1d9789c..3b1bd4c2 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
+@@ -118,7 +118,6 @@ export function createSerialDetailsStubs() {
+         savePlaybackPositionsBatch: jest.fn(),
+         clearPlaybackPositionsBatch: jest.fn(),
+         loadAllPositions: jest.fn(),
+-        showEpisodePosition: jest.fn(),
+         getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
+         /** The catalog's rows of a series: none read unless a test says so. */
+         seriesRowsKnown: jest.fn(),
+@@ -220,7 +219,6 @@ export async function configureSerialDetailsTestBed(
+                     toggleFavorite: jest.fn(),
+                     constructEpisodeStreamUrl: stubs.constructEpisodeStreamUrl,
+                     addRecentItem: stubs.addRecentItem,
+-                    showEpisodePosition: stubs.showEpisodePosition,
+                     backfillContentMetadata: jest.fn(),
+                     loadAllPositions: stubs.loadAllPositions,
+                     seriesRowsKnown: stubs.seriesRowsKnown,
