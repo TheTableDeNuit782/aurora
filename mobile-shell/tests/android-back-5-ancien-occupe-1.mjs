@@ -3,7 +3,7 @@
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-back.mjs emulator-5554
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _android } from '@playwright/test';
@@ -82,6 +82,7 @@ async function until(read, right, message) {
 
 const before = navigation();
 let device;
+let load;
 try {
     // Once per phone, Android explains the full screen in a window of its own,
     // which takes the keys and does nothing of Back: said to be read already.
@@ -117,17 +118,6 @@ try {
         { timeout: 60000 }
     );
     await page.evaluate(() => {
-        // A finger that lost its moves is a tap, or a long one: it must open nothing over what
-        // follows, neither a keyboard nor a menu.
-        for (const kind of ['mousedown', 'click', 'contextmenu'])
-            window.addEventListener(
-                kind,
-                (event) => {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                },
-                true
-            );
         window.syntheticBacks = 0;
         window.addEventListener('aurora:app', (event) => {
             if (event.detail.order !== 'takeBack' || !window.syntheticSheet)
@@ -136,6 +126,12 @@ try {
             window.syntheticBacks++;
         });
     });
+    load = spawn(join(process.env.ANDROID_HOME, 'platform-tools/adb'), [
+        '-s',
+        serial,
+        'shell',
+        'for i in 1 2 3 4 5 6; do (while :; do :; done) & done; wait',
+    ]);
     const back = () => adb('shell', 'input', 'keyevent', '4');
     /** Something opens over the page, or closes (`takePhoneBack`). */
     const sheet = async (on) => {
@@ -171,47 +167,11 @@ try {
         height: innerHeight,
         dots: devicePixelRatio,
     }));
-    /**
-     * One finger across the screen, and what Android kept of it, among the last ten events it
-     * remembers: its moves, and the longest silence between two. A busy phone can lose them all
-     * (what is left is a tap), or hand them out late.
-     */
-    const finger = (...path) => {
-        adb(
-            'shell',
-            'input',
-            'swipe',
-            ...path.map((at) => String(Math.round(at)))
-        );
-        const events = (
-            adb('shell', 'dumpsys', 'input').split('RecentQueue:')[1] ?? ''
-        )
-            .split('\n')
-            .slice(1, 11)
-            .filter((line) => line.includes('MotionEvent('))
-            .map((line) => ({
-                action: /action=(\w+)/.exec(line)?.[1],
-                time: Number(/eventTime=(\d+)/.exec(line)?.[1]) / 1e6,
-            }));
-        const down = events.findLastIndex(({ action }) => action === 'DOWN');
-        const own = events.slice(Math.max(0, down));
-        assert.equal(
-            own.at(-1)?.action,
-            'UP',
-            'Android must say what the finger did.'
-        );
-        return {
-            moves: own.filter(({ action }) => action === 'MOVE').length,
-            silence: Math.max(
-                ...own.slice(1).map(({ time }, at) => time - own[at].time)
-            ),
-        };
-    };
-    /** From the left edge to the middle, at this height of the page: a tap is no such finger. */
+    /** From the left edge to the middle, at this height of the page. */
     const swipe = (y) => {
-        const at = high - (height - y) * dots;
-        for (let lost = 0; finger(1, at, wide / 2, at, 250).moves === 0; lost++)
-            assert.ok(lost < 4, 'Android lost the moves of five fingers.');
+        const at = String(Math.round(high - (height - y) * dots));
+        const half = String(Math.round(wide / 2));
+        adb('shell', 'input', 'swipe', '1', at, half, at, '250');
     };
     const keep = async (...heights) => {
         await page.evaluate(
@@ -268,27 +228,12 @@ try {
         );
     const lock = (on) => tell('lock', on);
     const home = () => adb('shell', 'input', 'keyevent', '3');
-    /**
-     * The finger that goes home: from the very bottom to the middle. After 40 ms without a move,
-     * Android takes it for a still one (VelocityTracker.cpp) and leaves the app there, locked or not:
-     * that finger proves nothing, it is made again. A whole one is never made twice.
-     */
+    /** The finger that goes home: from the very bottom to the middle. */
     const slip = async () => {
-        for (let lost = 0; ; lost++) {
-            const { moves, silence } = finger(
-                wide / 2,
-                high - 5,
-                wide / 2,
-                high / 2,
-                300
-            );
-            await delay(2000);
-            if ((moves >= 5 && silence < 40) || !inFront()) return;
-            assert.ok(
-                lost < 4,
-                `Android handed out no whole finger in five: ${moves} moves, ${Math.round(silence)} ms of silence.`
-            );
-        }
+        const half = String(Math.round(wide / 2));
+        const middle = String(Math.round(high / 2));
+        adb('shell', 'input', 'swipe', half, String(high - 5), half, middle);
+        await delay(2000);
     };
     const size = () =>
         page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -358,11 +303,7 @@ try {
     );
     await delay(1000);
     await slip();
-    await until(
-        inFront,
-        (on) => !on,
-        'Unlocked, the same finger must go home.'
-    );
+    assert.ok(!inFront(), 'Unlocked, the same finger must go home.');
     await reopen('The app must come back after « no ».');
     console.log('PASS locked, « no » to Android: a slip leaves nothing');
 
@@ -415,6 +356,12 @@ try {
     await tell('player', false);
     console.log('PASS an app the user pinned stays pinned after the lock');
 } finally {
+    load?.kill();
+    try {
+        adb('shell', 'pkill -f "[w]hile :" || true');
+    } catch {
+        // it was not there
+    }
     await device?.close();
     adb('shell', 'am task lock stop || true');
     turn(0);

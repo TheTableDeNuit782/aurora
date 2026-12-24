@@ -3,7 +3,7 @@
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-back.mjs emulator-5554
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _android } from '@playwright/test';
@@ -82,6 +82,8 @@ async function until(read, right, message) {
 
 const before = navigation();
 let device;
+let load;
+const seenFingers = [];
 try {
     // Once per phone, Android explains the full screen in a window of its own,
     // which takes the keys and does nothing of Back: said to be read already.
@@ -136,6 +138,12 @@ try {
             window.syntheticBacks++;
         });
     });
+    load = spawn(join(process.env.ANDROID_HOME, 'platform-tools/adb'), [
+        '-s',
+        serial,
+        'shell',
+        'for i in 1 2 3 4 5 6; do (while :; do :; done) & done; wait',
+    ]);
     const back = () => adb('shell', 'input', 'keyevent', '4');
     /** Something opens over the page, or closes (`takePhoneBack`). */
     const sheet = async (on) => {
@@ -200,6 +208,7 @@ try {
             'UP',
             'Android must say what the finger did.'
         );
+        seenFingers.push(`${own.length - 2}M ${Math.round(Math.max(...own.slice(1).map(({ time }, at) => time - own[at].time)))}ms`);
         return {
             moves: own.filter(({ action }) => action === 'MOVE').length,
             silence: Math.max(
@@ -414,7 +423,14 @@ try {
     adb('shell', 'am', 'task', 'lock', 'stop');
     await tell('player', false);
     console.log('PASS an app the user pinned stays pinned after the lock');
+    console.log(`SEEN the fingers: ${seenFingers.join(' ; ')}`);
 } finally {
+    load?.kill();
+    try {
+        adb('shell', 'pkill -f "[w]hile :" || true');
+    } catch {
+        // it was not there
+    }
     await device?.close();
     adb('shell', 'am task lock stop || true');
     turn(0);
