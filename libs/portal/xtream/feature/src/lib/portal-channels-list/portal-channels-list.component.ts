@@ -651,13 +651,13 @@ export class PortalChannelsListComponent implements OnDestroy {
      * re-entered.
      *
      * A programme that is still on air only has its progress bar moved: no
-     * cache read, no request. Once it ends the row is re-picked from the
-     * queue's cache, and a cache holding nothing on air or upcoming is
-     * dropped so the next fetch can refill it. A finished programme is never
-     * re-applied — it would keep presenting itself as current, and the
-     * earliest-item fallback used for a first paint could even move the row
-     * backwards. What is on screen stays there until a replacement arrives,
-     * so a refreshing row never blanks out.
+     * cache read, no request. Once it ends the row is re-picked from what
+     * the queue heard last, however old, and a cache holding nothing on air
+     * or upcoming is dropped so the next fetch can refill it. A finished
+     * programme is never re-applied — it would keep presenting itself as
+     * current, and the earliest-item fallback used for a first paint could
+     * even move the row backwards. What is on screen stays there until a
+     * replacement arrives, so a refreshing row never blanks out.
      *
      * Deciding all this costs nothing but local state, so every mounted list
      * does it for itself; what it cannot do alone is ASK, which is why the
@@ -685,16 +685,16 @@ export class PortalChannelsListComponent implements OnDestroy {
             }
 
             const cached = this.epgQueueService.getCached(streamId);
+            const replacement = pickAiringOrUpcomingEpgItem(
+                cached ?? this.epgQueueService.recall(streamId) ?? [],
+                now
+            );
+            if (replacement) this.applyProgram(streamId, replacement);
             if (cached === null) {
                 staleChannels.push(channel);
                 continue;
             }
-
-            const replacement = pickAiringOrUpcomingEpgItem(cached, now);
-            if (replacement) {
-                this.applyProgram(streamId, replacement);
-                continue;
-            }
+            if (replacement) continue;
 
             if (cached.length === 0) {
                 // The provider has nothing for this channel and said so; that

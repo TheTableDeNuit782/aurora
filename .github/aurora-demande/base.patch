@@ -1,0 +1,2738 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts b/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
+index 5b6c6143..588cabed 100644
+--- a/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
+@@ -3,6 +3,7 @@ import {
+     addXtreamPortal,
+     closeElectronApp,
+     expect,
++    launchElectronApp,
+     openSettings,
+     openSettingsSection,
+     openWorkspaceSection,
+@@ -12,10 +13,6 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+ import {
+     expectRendererReloadedOnRoute,
+     reloadFromMainProcess,
+@@ -39,7 +36,6 @@ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
+ 
+ const DUTCH_FILMS = 'VOD - DOCUMENTAIRE [NL]';
+ const DRAMA_SERIES = 'SERIES - DRAME';
+-const EVERY_CATEGORY = 'DB_GET_ALL_CATEGORIES';
+ 
+ interface StoredCategory {
+     id: number;
+@@ -102,9 +98,7 @@ test.describe('Aurora: switching "Show French content only" shows the hidden cat
+     }) => {
+         test.setTimeout(240_000);
+         await resetMockServers(request, ['xtream']);
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            EVERY_CATEGORY,
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         const page = app.mainWindow;
+         const snackBar = (text: string) =>
+             page.locator('mat-snack-bar-container').filter({ hasText: text });
+@@ -195,45 +189,6 @@ test.describe('Aurora: switching "Show French content only" shows the hidden cat
+             await expect
+                 .poll(() => columnNames(page), { timeout: 30_000 })
+                 .toContain(DRAMA_SERIES);
+-
+-            // Under « All », the column says the German one is kept off it.
+-            // Left and opened again, it says so before the base answers, and
+-            // the categories under it do not move once it has; the next
+-            // launch too (5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3).
+-            const kept = page
+-                .locator('app-workspace-context-panel')
+-                .getByTestId('context-foreign-hidden-chip');
+-            const drama = page
+-                .locator(
+-                    'app-workspace-context-panel .category-item[data-category-id]'
+-                )
+-                .filter({ hasText: DRAMA_SERIES });
+-            const line = '1 in another language';
+-            await expect(kept).toContainText(line, { timeout: 15_000 });
+-            const place = await drama.boundingBox();
+-            expect(place).not.toBeNull();
+-            await openWorkspaceSection(page, 'Movies');
+-            await expect(page).toHaveURL(/\/vod/, { timeout: 30_000 });
+-            await expect(drama).toHaveCount(0, { timeout: 30_000 });
+-            let every = await holdIpcChannel(app, EVERY_CATEGORY);
+-            await openWorkspaceSection(page, 'Series');
+-            await expect(drama).toBeVisible({ timeout: 30_000 });
+-            await every.waitUntilHeld();
+-            await page.screenshot({
+-                path: test.info().outputPath('series-ligne-avant-la-base.png'),
+-            });
+-            expect(await drama.boundingBox()).toEqual(place);
+-            await expect(kept).toContainText(line);
+-            await every.release();
+-
+-            every = await holdIpcChannel(app, EVERY_CATEGORY);
+-            await reloadFromMainProcess(app);
+-            await expectRendererReloadedOnRoute(page, /\/series/);
+-            await openWorkspaceSection(page, 'Series');
+-            await expect(drama).toBeVisible({ timeout: 30_000 });
+-            await expect(kept).toContainText(line);
+-            await every.release();
+-            await expect(kept).toContainText(line);
+         } finally {
+             await closeElectronApp(app);
+         }
+diff --git a/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts b/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
+index 93ba5f14..19b7b537 100644
+--- a/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-new-titles-page.e2e.ts
+@@ -4,6 +4,7 @@ import {
+     closeElectronApp,
+     expect,
+     goToDashboard,
++    launchElectronApp,
+     openSettings,
+     openSettingsSection,
+     openWorkspaceSection,
+@@ -13,16 +14,8 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    delayIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+-import { watchPaintedText } from './painted-text.helpers';
+ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
+ 
+-/** What the page asks the database. */
+-const TITLES_QUESTION = 'DB_GET_CONTENT_BY_XTREAM_IDS';
+-
+ /** Settings → General → « Français seul », saved. */
+ async function setFrenchContentOnly(page: Page, on: boolean): Promise<void> {
+     await openSettings(page);
+@@ -69,9 +62,7 @@ test.describe('Aurora « Nouveautés »: the last update’s new titles', () =>
+     }) => {
+         test.setTimeout(240_000);
+         await resetMockServers(request, ['xtream']);
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            TITLES_QUESTION,
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         const page = app.mainWindow;
+         try {
+             await addXtreamPortal(page, {
+@@ -165,24 +156,9 @@ test.describe('Aurora « Nouveautés »: the last update’s new titles', () =>
+                     `/xtreams/${films.playlistId}/vod/[^/]+/(${movieIds.join('|')})$`
+                 )
+             );
+-            // Its titles are in the first picture: it came empty, and waited
+-            // for the database (5-NOUVEAUTES-REVENUE-DES-LA-1RE-IMAGE-F4). Two
+-            // seconds away here: a test's small one answers before the first
+-            // picture is painted.
+-            await delayIpcChannel(app, TITLES_QUESTION, 2_000);
+-            const counted = await watchPaintedText(page, {
+-                items: '[data-test-id="new-titles-page"]',
+-                named: 'New titles',
+-                text: '[data-test-id="new-titles-chip-all"] b',
+-            });
+             await page.goBack();
+             await expect(page).toHaveURL(/\/workspace\/new-titles$/);
+             await expect(grids).toHaveCount(2);
+-            await page.screenshot({
+-                path: test.info().outputPath('nouveautes-revenue.png'),
+-            });
+-            await expect.poll(counted).toEqual(['3']);
+-            await delayIpcChannel(app, TITLES_QUESTION, 0);
+ 
+             // One « Retour », the header's (both showed in the exe at 21:48),
+             // back to where we came from.
+diff --git a/apps/electron-backend-e2e/src/electron-test-fixtures.ts b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
+index e4ee4661..4e8fa038 100644
+--- a/apps/electron-backend-e2e/src/electron-test-fixtures.ts
++++ b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
+@@ -1,7 +1,6 @@
+ import {
+     _electron as electron,
+     APIRequestContext,
+-    ConsoleMessage,
+     ElectronApplication,
+     expect,
+     Locator,
+@@ -2009,32 +2008,11 @@ export async function saveSourceDialog(
+     page: Page,
+     dialog: Locator
+ ): Promise<void> {
+-    // Refused, the app keeps the dialog and says why in its console only: a
+-    // plain wait ended on « still there after 30 s », its reason lost.
+-    const refusals: string[] = [];
+-    const hear = (message: ConsoleMessage) => {
+-        if (message.type() === 'error')
+-            refusals.push(message.text().slice(0, 300));
+-    };
+-    page.on('console', hear);
+-    try {
+-        await dialog
+-            .locator('mat-dialog-actions')
+-            .getByRole('button', { name: 'Save', exact: true })
+-            .click();
+-        await expect
+-            .poll(
+-                async () =>
+-                    (await page.locator('mat-dialog-container').count()) === 0
+-                        ? 'closed'
+-                        : `still open: ${refusals.join(' | ')}`,
+-                // The success message read next stays 3 s only.
+-                { timeout: 30_000, intervals: [100] }
+-            )
+-            .toBe('closed');
+-    } finally {
+-        page.off('console', hear);
+-    }
++    await dialog
++        .locator('mat-dialog-actions')
++        .getByRole('button', { name: 'Save', exact: true })
++        .click();
++    await page.waitForSelector('mat-dialog-container', { state: 'detached' });
+     await expectPlaylistUpdatedToast(page);
+ }
+ 
+diff --git a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
+index 937ed2df..3671a2d4 100644
+--- a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
++++ b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
+@@ -19,17 +19,9 @@ import {
+     xtreamMockServer,
+ } from './electron-test-fixtures';
+ import { guideImports, watchGuideImports } from './guide-imports.helpers';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
+ 
+ const term = 'Orbite';
+-/** The programmes of the M3U favourites, asked of the guide's base. */
+-const PROGRAMMES = 'EPG_GET_PROGRAMS_FOR_CHANNELS';
+-/** « À la télé »: a word typed, looked for in the guide's base. */
+-const ON_TV = 'DB_SEARCH_PROGRAMMES';
+ /** The bar's loupe: the only search field left (R3, C215 a). */
+ const barSearchFieldSelector =
+     'app-workspace-shell-header .search-field input[type="search"]';
+@@ -342,10 +334,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+             resourcePath: '/ce-soir.m3u',
+         }
+     );
+-    const app = await launchElectronWithChannelHolds(dataDir, [
+-        PROGRAMMES,
+-        ON_TV,
+-    ]);
++    const app = await launchElectronApp(dataDir);
+     const page = app.mainWindow;
+     try {
+         await page.route('https://example.com/**', (route) => route.abort());
+@@ -505,42 +494,10 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+         await programmes.click();
+         await expect(page.getByTestId('xtream-epg-guide')).toBeEnabled();
+         await expect(guidePage).toHaveCount(0);
+-        // There before the guide is read again, never « Aucun résultat »
+-        // meanwhile (5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3).
+-        const onTvRead = await holdIpcChannel(app, ON_TV);
+         await page.goBack();
+-        await onTvRead.waitUntilHeld();
+-        await page.screenshot({
+-            path: test.info().outputPath('recherche-tele-revenue.png'),
+-            animations: 'disabled',
+-        });
+         await expect(programmes).toHaveText(['Déjà commencé']);
+-        await onTvRead.release();
+-        await expect(programmes).toHaveText(['Déjà commencé']);
+-
+-        // The page opened again seven minutes later: the evening is there
+-        // before the guide answers (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
+-        // Another page in between: the evening is asked as the search opens,
+-        // a word typed or not.
+-        await page.getByTestId('bar-tab-movies').click();
+-        await expect(page).toHaveURL(/\/vod/);
+-        await page.clock.setFixedTime(tomorrowAt(19, 12));
+-        const programmesRead = await holdIpcChannel(app, PROGRAMMES);
+-        await fillWorkspaceSearch(page, '', { submit: true });
+-        await expect(before).toBeVisible();
+-        await programmesRead.waitUntilHeld();
+-        await page.locator(barSearchFieldSelector).blur();
+-        await page.screenshot({
+-            path: test.info().outputPath('recherche-ce-soir-revenue.png'),
+-            animations: 'disabled',
+-        });
++        await fillWorkspaceSearch(page, '');
+         await expect(rows).toHaveCount(3);
+-        await programmesRead.release();
+-        await expect(rows.locator('.soir__quand .meta')).toHaveText([
+-            'in 1 h 53',
+-            'in 3 h 28',
+-            'in 4 h 03',
+-        ]);
+ 
+         // A line opens its channel, as the home page's favourite card does.
+         await rows.nth(0).click();
+diff --git a/apps/electron-backend-e2e/src/search-groups.e2e.ts b/apps/electron-backend-e2e/src/search-groups.e2e.ts
+index d411dcb6..7000bd04 100644
+--- a/apps/electron-backend-e2e/src/search-groups.e2e.ts
++++ b/apps/electron-backend-e2e/src/search-groups.e2e.ts
+@@ -6,17 +6,12 @@ import {
+     closeElectronApp,
+     createMutableTextServer,
+     expect,
+-    fillWorkspaceSearch,
+-    openGlobalFavorites,
++    launchElectronApp,
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+ import { startDownload } from './downloads.e2e-support';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+ import { openDownloads } from './workspace-bar.helpers';
+ 
+ // ---------------------------------------------------------------------------
+@@ -28,9 +23,6 @@ import { openDownloads } from './workspace-bar.helpers';
+ // Historique or Comptes (`?depuis=`), that page's matches first.
+ // ---------------------------------------------------------------------------
+ 
+-/** Every account's favorites, asked of the base. */
+-const ALL_FAVORITES = 'DB_GET_ALL_GLOBAL_FAVORITES';
+-
+ /** Opens an address of the app with its query, as the router would. */
+ async function openInApp(page: Page, address: string): Promise<void> {
+     await page.evaluate((target) => {
+@@ -89,9 +81,7 @@ test.describe('C200 — the account search, with the page it came from', () => {
+             contentType: 'video/mp4',
+             resourcePath: '/media/loupe-item.mp4',
+         });
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            ALL_FAVORITES,
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         const page = app.mainWindow;
+         try {
+             await page.setViewportSize({ width: 1600, height: 900 });
+@@ -203,29 +193,11 @@ test.describe('C200 — the account search, with the page it came from', () => {
+                     .outputPath('loupe-depuis-telechargements.png'),
+             });
+ 
+-            // From Favoris, its loupe: every account's favorites first. The
+-            // page has just shown them: they are there before the base
+-            // answers (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
+-            await openGlobalFavorites(page);
+-            await expect(
+-                page
+-                    .locator('app-content-card:visible')
+-                    .filter({ hasText: filmTitle })
+-                    .first()
+-            ).toBeVisible({ timeout: 20_000 });
+-            const favorites = await holdIpcChannel(app, ALL_FAVORITES);
+-            await fillWorkspaceSearch(page, filmTitle, { submit: true });
+-            await page.waitForURL(/\/search\?.*depuis=global-favorites/);
+-            await expect
+-                .poll(() => screenOrder(page), { timeout: 30_000 })
+-                .toContain('catalog');
+-            await favorites.waitUntilHeld();
+-            await page.screenshot({
+-                path: test.info().outputPath('loupe-avant-la-base.png'),
+-                animations: 'disabled',
+-            });
+-            expect((await screenOrder(page))[0]).toBe('search-group-favorites');
+-            await favorites.release();
++            // From Favoris: every account's favorites first.
++            await openInApp(
++                page,
++                `${search}?q=${term}&depuis=global-favorites`
++            );
+             await expect
+                 .poll(() => screenOrder(page), { timeout: 30_000 })
+                 .toEqual([
+diff --git a/apps/electron-backend/src/app/events/audio-relay.events.spec.ts b/apps/electron-backend/src/app/events/audio-relay.events.spec.ts
+index 6369822d..43e58a44 100644
+--- a/apps/electron-backend/src/app/events/audio-relay.events.spec.ts
++++ b/apps/electron-backend/src/app/events/audio-relay.events.spec.ts
+@@ -46,7 +46,6 @@ function fakeRelay(
+         }),
+         open: jest.fn().mockResolvedValue(opened),
+         close: jest.fn(),
+-        forget: jest.fn(),
+         closeOwner: jest.fn(),
+         shutdown: jest.fn(),
+         readSubtitles: jest.fn().mockReturnValue({
+@@ -143,7 +142,7 @@ describe('openAudioRelay', () => {
+     });
+ 
+     it.each(['no-audio', 'unsupported-video'])(
+-        'opens nothing when the tracks say %s: the film plays as it is, nothing of it kept',
++        'opens nothing when the tracks say %s: the film plays as it is',
+         async (verdict) => {
+             const relay = fakeRelay(undefined, verdict);
+ 
+@@ -162,10 +161,6 @@ describe('openAudioRelay', () => {
+                 })
+             );
+             expect(relay.open).not.toHaveBeenCalled();
+-            // Opened again, its provider gone: the listing must hear of it.
+-            expect(relay.forget).toHaveBeenCalledWith(
+-                relay.inspectDetails.mock.calls[0][0]
+-            );
+         }
+     );
+ 
+@@ -180,8 +175,6 @@ describe('openAudioRelay', () => {
+             )
+         ).resolves.toMatchObject({ ok: true, token: 'tok' });
+         expect(relay.open).toHaveBeenCalledTimes(1);
+-        // Relayed: what its listing kept is for its start.
+-        expect(relay.forget).not.toHaveBeenCalled();
+         // Its subtitle tracks unread: the relay's first request lists them.
+         expect(relay.open).toHaveBeenCalledWith(
+             expect.objectContaining({ url: 'http://10.0.0.2/movie.mkv' }),
+diff --git a/apps/electron-backend/src/app/events/audio-relay.events.ts b/apps/electron-backend/src/app/events/audio-relay.events.ts
+index 4486b6b9..cb2fc32a 100644
+--- a/apps/electron-backend/src/app/events/audio-relay.events.ts
++++ b/apps/electron-backend/src/app/events/audio-relay.events.ts
+@@ -149,13 +149,8 @@ export async function openAudioRelay(
+         (inspection.video ?? 'h264') === 'h264';
+     const pictureToGive = convertVideo || rewrapVideo;
+     if (verdict === 'no-audio' || verdict === 'unsupported-video') {
+-        if (!pictureToGive || (verdict === 'no-audio' && !inspection.video)) {
+-            // Opened again, it is asked of its provider: listed from what was
+-            // kept, one that lets nobody in since then went unseen, and the
+-            // player said « cut » for « your provider is not answering ».
+-            relay.forget(source);
++        if (!pictureToGive || (verdict === 'no-audio' && !inspection.video))
+             return { ok: false, reason: verdict };
+-        }
+     }
+     // Its subtitle tracks; null when unread: the first request lists them.
+     const subtitles = listedSubtitleTracks(inspection);
+diff --git a/apps/electron-backend/src/app/services/audio-relay/audio-relay-source.spec.ts b/apps/electron-backend/src/app/services/audio-relay/audio-relay-source.spec.ts
+index 27eab71e..4080f4d5 100644
+--- a/apps/electron-backend/src/app/services/audio-relay/audio-relay-source.spec.ts
++++ b/apps/electron-backend/src/app/services/audio-relay/audio-relay-source.spec.ts
+@@ -455,26 +455,6 @@ describe('what a relayed film keeps of its two ends', () => {
+             }
+         }, 60000);
+ 
+-        it('asks the provider again for a film it was told to forget', async () => {
+-            provider.film = film;
+-            const relay = new AudioRelayServer({
+-                binary: () => FFMPEG,
+-                sources: new RelaySources(undefined, 3000),
+-            });
+-            const listed = async () =>
+-                (await relay.inspectDetails({ url: filmUrl })).verdict;
+-            try {
+-                expect(await listed()).toBe('relay');
+-                provider.instead = (req) => !!req.socket.destroy();
+-                // Its head is kept: the listing hears nothing of the provider.
+-                expect(await listed()).toBe('relay');
+-                relay.forget({ url: filmUrl });
+-                expect(await listed()).toBe('unknown');
+-            } finally {
+-                relay.shutdown();
+-            }
+-        }, 60000);
+-
+         // A panel whose film address leads to an HLS list elsewhere: the list's
+         // own addresses start from there, not from this server.
+         it('plays a film whose address leads to a list, as without it', async () => {
+diff --git a/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-convert.spec.ts b/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-convert.spec.ts
+index 9bea0d78..3114aa48 100644
+--- a/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-convert.spec.ts
++++ b/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-convert.spec.ts
+@@ -162,7 +162,6 @@ function fakeRelay(
+             token: 'tok',
+             url: 'http://127.0.0.1:5000/audio-relay/tok',
+         }),
+-        forget: jest.fn(),
+     };
+     return {
+         relay,
+diff --git a/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-rewrap.spec.ts b/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-rewrap.spec.ts
+index b8c540d2..47202432 100644
+--- a/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-rewrap.spec.ts
++++ b/apps/electron-backend/src/app/services/audio-relay/audio-relay-video-rewrap.spec.ts
+@@ -154,7 +154,6 @@ function fakeRelay(
+             token: 'tok',
+             url: 'http://127.0.0.1:5000/audio-relay/tok',
+         }),
+-        forget: jest.fn(),
+     };
+     return {
+         relay,
+diff --git a/apps/electron-backend/src/app/services/audio-relay/audio-relay.server.ts b/apps/electron-backend/src/app/services/audio-relay/audio-relay.server.ts
+index eaa63157..05613e2d 100644
+--- a/apps/electron-backend/src/app/services/audio-relay/audio-relay.server.ts
++++ b/apps/electron-backend/src/app/services/audio-relay/audio-relay.server.ts
+@@ -340,11 +340,6 @@ export class AudioRelayServer {
+         this.hls.close(token);
+     }
+ 
+-    /** Listed, then not relayed: nothing of the film stays kept. */
+-    forget(source: AudioRelaySource): void {
+-        this.deps.sources?.forget(source.url);
+-    }
+-
+     /** Every session a closed page left behind. */
+     closeOwner(owner: number): void {
+         for (const [token, session] of [...this.sessions]) {
+diff --git a/apps/web-e2e/src/aurora-telephone-films-liste-neuve.e2e.ts b/apps/web-e2e/src/aurora-telephone-films-liste-neuve.e2e.ts
+index 90345cb6..eba3b524 100644
+--- a/apps/web-e2e/src/aurora-telephone-films-liste-neuve.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-films-liste-neuve.e2e.ts
+@@ -493,11 +493,7 @@ test.describe('@telephone Films : la liste, une neuve sous les filtres (4-11), u
+             expect(descente.titres, vu).toBeGreaterThanOrEqual(300);
+             expect(descente.cartesAuPlus, vu).toBeLessThan(45);
+             expect(descente.vides, vu).toBeLessThanOrEqual(2);
+-            // Une relecture descend toute la liste, cinquante pas de deux
+-            // images : les 5 s d'une attente n'en finissaient aucune.
+-            await expect
+-                .poll(() => placesDesCartes(page), { timeout: 30_000 })
+-                .toEqual(avant);
++            await expect.poll(() => placesDesCartes(page)).toEqual(avant);
+         });
+ 
+         await test.step('une fiche ouverte au milieu, puis Retour : le même titre au même endroit', async () => {
+diff --git a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
+index 6035d22f..cd93acd4 100644
+--- a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
+@@ -342,13 +342,7 @@ async function erreurSousLaBarre(
+                 r.x + r.width / 2,
+                 r.y + r.height / 2
+             );
+-            if (d && e.contains(d)) return 'oui';
+-            // Ce qui le couvre, et où : le nom seul dit d'où ça vient.
+-            const nom = d
+-                ? [d.tagName.toLowerCase(), ...d.classList].join('.')
+-                : 'rien';
+-            const lieu = [r.x, r.y, r.width, r.height].map(Math.round);
+-            return `${s} (${lieu.join(' ')}) couvert par ${nom}`;
++            return d && e.contains(d) ? 'oui' : `${s} couvert`;
+         }, selecteur);
+     for (const selecteur of [
+         '[data-testid="inline-player-phone-back"]',
+diff --git a/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts b/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
+index 678f7645..c4ae8fec 100644
+--- a/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
++++ b/apps/web/src/app/search-before-typing/search-before-typing-phone.spec.ts
+@@ -187,7 +187,6 @@ describe('SearchBeforeTypingComponent on a phone held upright', () => {
+                 {
+                     provide: TonightOnFavoritesService,
+                     useValue: {
+-                        known: () => [],
+                         load: jest.fn().mockResolvedValue([]),
+                         offsetMinutes: () => 0,
+                     },
+diff --git a/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts b/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
+index b7f120ee..191d7910 100644
+--- a/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
++++ b/apps/web/src/app/search-before-typing/search-before-typing.component.spec.ts
+@@ -108,7 +108,6 @@ describe('SearchBeforeTypingComponent', () => {
+     /** The bar's loupe, lent by the shell. */
+     const barSearch = { query: signal(''), input: jest.fn() };
+     const tonightGuides = {
+-        known: jest.fn<TonightChannel[], [unknown]>(),
+         load: jest.fn<Promise<TonightChannel[]>, [unknown]>(),
+         offsetMinutes: () => 0,
+     };
+@@ -172,7 +171,6 @@ describe('SearchBeforeTypingComponent', () => {
+         dataSource.searchContent.mockResolvedValue([]);
+         positions.clear();
+         favouriteChannels.set([]);
+-        tonightGuides.known.mockReturnValue([]);
+         tonightGuides.load.mockResolvedValue([]);
+         countriesApart.mockReturnValue(null);
+         categoryNames.mockReturnValue(null);
+@@ -364,23 +362,6 @@ describe('SearchBeforeTypingComponent', () => {
+             expect(texts(host, '.logo-chaine')[1]).toBe('ON7');
+         });
+ 
+-        it('shows what was last read from the first picture, the guides asked again behind (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3)', async () => {
+-            tonightGuides.known.mockReturnValue(guides.slice(1));
+-            const host = render();
+-            const titles = () => texts(host, '.colonne--soir .ligne__titre');
+-
+-            expect(tonightGuides.known).toHaveBeenCalledWith([rivage, onde]);
+-            expect(titles()).toEqual(['Les Cartographes']);
+-
+-            await settle();
+-            fixture.detectChanges();
+-            expect(titles()).toEqual([
+-                'Trois Lunes',
+-                'Les Cartographes',
+-                'Le Bal des Lucioles',
+-            ]);
+-        });
+-
+         it('stands alone when nothing was begun', async () => {
+             const host = render();
+             await settle();
+diff --git a/apps/web/src/app/search-before-typing/search-before-typing.component.ts b/apps/web/src/app/search-before-typing/search-before-typing.component.ts
+index 61b0bd96..3fcf35c8 100644
+--- a/apps/web/src/app/search-before-typing/search-before-typing.component.ts
++++ b/apps/web/src/app/search-before-typing/search-before-typing.component.ts
+@@ -326,20 +326,13 @@ export class SearchBeforeTypingComponent {
+         });
+ 
+         // The favourite channels, as the Accueil's « En direct » reads them;
+-        // each change reads their guides again (kept five minutes). What was
+-        // last read of the evening is there meanwhile, from the first picture
+-        // (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
++        // each change reads their guides again (kept five minutes).
+         void this.data.reloadGlobalFavorites();
+         let reading = 0;
+         effect(() => {
+             const favourites = this.data.globalFavoriteLiveItems();
+             const ticket = ++reading;
+             untracked(() => {
+-                if (this.tonightChannels().length === 0) {
+-                    this.tonightChannels.set(
+-                        this.tonightGuides.known(favourites)
+-                    );
+-                }
+                 void this.tonightGuides.load(favourites).then((channels) => {
+                     if (ticket === reading) {
+                         this.tonightChannels.set(channels);
+diff --git a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
+index 3d0373c2..79e30c88 100644
+--- a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
++++ b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.spec.ts
+@@ -190,44 +190,6 @@ describe('TonightOnFavoritesService', () => {
+         expect(loadEpgItems).toHaveBeenCalledTimes(3);
+     });
+ 
+-    // 5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3 (24 Dec 2026): opened again five
+-    // minutes later, the page was empty until every guide was read again.
+-    it('knows at once what it last read of the evening, that evening only', async () => {
+-        const [onde, rivage] = [xtream('Onde', 1), m3u('Rivage', 'rivage')];
+-        loadEpgItems.mockResolvedValue([epgItem('Le Bal', at(23, 15))]);
+-        getProgramsForChannels.mockResolvedValue({
+-            rivage: [epgItem('Trois Lunes', at(21, 5))],
+-        });
+-        expect(service.known([onde, rivage], at(19, 5))).toEqual([]);
+-        const read = await service.load([onde, rivage], at(19, 5));
+-
+-        // Another favourite, not read yet, is not there.
+-        const favourites = [xtream('Autre', 2), onde, rivage];
+-        expect(service.known(favourites, at(19, 15))).toEqual(read);
+-        expect(read.map(({ programmes }) => programmes[0].title)).toEqual([
+-            'Le Bal',
+-            'Trois Lunes',
+-        ]);
+-
+-        // A guide that fails now keeps what it said; one that answers wins.
+-        loadEpgItems.mockRejectedValue(new Error('portal down'));
+-        getProgramsForChannels.mockRejectedValue(new Error('no database'));
+-        expect(await service.load([onde, rivage], at(19, 15))).toEqual(read);
+-        loadEpgItems.mockResolvedValue([]);
+-        getProgramsForChannels.mockResolvedValue({});
+-        const emptied = await service.load([onde, rivage], at(19, 25));
+-        expect(emptied.map(({ programmes }) => programmes)).toEqual([[], []]);
+-        expect(service.known([onde, rivage], at(19, 26))).toEqual(emptied);
+-
+-        // Another offset, another evening: nothing is known.
+-        offset = 60;
+-        expect(service.known([onde], at(19, 26))).toEqual([]);
+-        offset = 0;
+-        await service.load([onde], at(19, 40));
+-        expect(service.known([onde], at(19, 40))).toHaveLength(1);
+-        expect(service.known([onde], at(19, 5, 21))).toEqual([]);
+-    });
+-
+     it('asks nothing without a favourite channel', async () => {
+         expect(await service.load([], at(19, 5))).toEqual([]);
+         expect(loadEpgItems).not.toHaveBeenCalled();
+diff --git a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
+index c4f68acb..e701ccbc 100644
+--- a/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
++++ b/apps/web/src/app/search-before-typing/tonight-on-favorites.service.ts
+@@ -50,40 +50,21 @@ export class TonightOnFavoritesService {
+         readonly at: number;
+         readonly channels: Promise<TonightChannel[]>;
+     } | null = null;
+-    /** The last guide read of each channel, for one evening and one offset. */
+-    private lastRead: {
+-        readonly evening: string;
+-        readonly programmes: Map<string, TonightProgramme[]>;
+-    } = { evening: '', programmes: new Map() };
+ 
+     /** The Réglages offset the guide is shown with (minutes). */
+     offsetMinutes(): number {
+         return this.settings.resolvedEpgOffsetMinutes();
+     }
+ 
+-    /**
+-     * What was last read of this evening on these channels, at once: the page
+-     * opened again shows it while `load` asks their guides again
+-     * (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
+-     */
+-    known(
+-        favourites: readonly PortalActivityItem[],
+-        nowMs = Date.now()
+-    ): TonightChannel[] {
+-        const programmes = this.readOf(
+-            tonightWindow(nowMs),
+-            this.offsetMinutes()
+-        );
+-        return tonightChannels(favourites)
+-            .filter((item) => programmes.has(tonightChannelId(item)))
+-            .map((item) => tonightChannel(item, programmes));
+-    }
+-
+     load(
+         favourites: readonly PortalActivityItem[],
+         nowMs = Date.now()
+     ): Promise<TonightChannel[]> {
+-        const channels = tonightChannels(favourites);
++        const channels = favourites
++            .filter(
++                (item) => item.type === 'live' && !isCatalogUnavailable(item)
++            )
++            .slice(0, TONIGHT_CHANNEL_LIMIT);
+         if (channels.length === 0) {
+             return Promise.resolve([]);
+         }
+@@ -102,49 +83,32 @@ export class TonightOnFavoritesService {
+         return read;
+     }
+ 
+-    /** The programmes read so far, forgotten with the evening they are of. */
+-    private readOf(
+-        window: TonightWindow,
+-        offset: number
+-    ): Map<string, TonightProgramme[]> {
+-        const evening = `${window.toMs}#${offset}`;
+-        if (this.lastRead.evening !== evening) {
+-            this.lastRead = { evening, programmes: new Map() };
+-        }
+-        return this.lastRead.programmes;
+-    }
+-
+     private async read(
+         channels: readonly PortalActivityItem[],
+         window: TonightWindow,
+         offset: number
+     ): Promise<TonightChannel[]> {
+-        const programmes = this.readOf(window, offset);
+         const [m3u, portals] = await Promise.all([
+             this.readM3u(channels, window, offset),
+             this.readPortals(channels),
+         ]);
+-        channels.forEach((item, index) => {
+-            const answer = buildDashboardPortalLiveEpgEntry(item)
+-                ? portals[index]
+-                : m3u && (m3u.get(item.epg_lookup_key?.trim() ?? '') ?? []);
+-            // A guide that fails keeps what it last said of this evening.
+-            if (answer) {
+-                programmes.set(tonightChannelId(item), answer);
+-            }
+-        });
+-        return channels.map((item) => tonightChannel(item, programmes));
++        return channels.map((item, index) => ({
++            id: tonightChannelId(item),
++            name: item.title,
++            logo: item.poster_url?.trim() || null,
++            programmes:
++                portals[index] ??
++                m3u.get(item.epg_lookup_key?.trim() ?? '') ??
++                [],
++        }));
+     }
+ 
+-    /**
+-     * Every M3U favourite's XMLTV at once, over tonight at the provider clock;
+-     * `null` when the guide does not answer.
+-     */
++    /** Every M3U favourite's XMLTV at once, over tonight at the provider clock. */
+     private async readM3u(
+         channels: readonly PortalActivityItem[],
+         window: TonightWindow,
+         offset: number
+-    ): Promise<Map<string, TonightProgramme[]> | null> {
++    ): Promise<Map<string, TonightProgramme[]>> {
+         const keys = [
+             ...new Set(
+                 channels
+@@ -164,10 +128,7 @@ export class TonightOnFavoritesService {
+                 toMs: epgProviderClockMs(window.toMs, offset),
+             })
+             .catch(() => null);
+-        if (!answer) {
+-            return null;
+-        }
+-        for (const [key, programmes] of Object.entries(answer)) {
++        for (const [key, programmes] of Object.entries(answer ?? {})) {
+             found.set(key, toProgrammes(programmes));
+         }
+         return found;
+@@ -175,7 +136,7 @@ export class TonightOnFavoritesService {
+ 
+     /**
+      * One guide per Xtream or Stalker favourite, a few at a time; `null` at
+-     * the index of a channel that is not a portal's, or whose portal fails.
++     * the index of a channel that is not a portal's.
+      */
+     private async readPortals(
+         channels: readonly PortalActivityItem[]
+@@ -192,8 +153,8 @@ export class TonightOnFavoritesService {
+                 }
+                 const rows = await this.resolver
+                     .loadEpgItems(entry.item)
+-                    .catch(() => null);
+-                found[index] = rows && toProgrammes(rows);
++                    .catch(() => []);
++                found[index] = toProgrammes(rows);
+             }
+         };
+         await Promise.all(
+@@ -203,28 +164,6 @@ export class TonightOnFavoritesService {
+     }
+ }
+ 
+-/** The first favourite channels: those whose guides are read. */
+-function tonightChannels(
+-    favourites: readonly PortalActivityItem[]
+-): PortalActivityItem[] {
+-    return favourites
+-        .filter((item) => item.type === 'live' && !isCatalogUnavailable(item))
+-        .slice(0, TONIGHT_CHANNEL_LIMIT);
+-}
+-
+-function tonightChannel(
+-    item: PortalActivityItem,
+-    programmes: ReadonlyMap<string, TonightProgramme[]>
+-): TonightChannel {
+-    const id = tonightChannelId(item);
+-    return {
+-        id,
+-        name: item.title,
+-        logo: item.poster_url?.trim() || null,
+-        programmes: programmes.get(id) ?? [],
+-    };
+-}
+-
+ function toProgrammes(
+     rows: readonly (
+         EpgProgram | { title: string; start: string; start_timestamp?: string }
+diff --git a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+index db822191..3e640eb9 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+@@ -35,7 +35,6 @@ export interface CollectionVisit {
+ @Injectable({ providedIn: 'root' })
+ export class CollectionLastVisitService {
+     private readonly visits = new Map<string, CollectionVisit>();
+-    private readonly latest = new Map<CollectionWriteKind, CollectionVisit>();
+     private told = 0;
+ 
+     constructor() {
+@@ -56,46 +55,16 @@ export class CollectionLastVisitService {
+     }
+ 
+     read(key: CollectionVisitKey, stamp: string): CollectionVisit | null {
+-        return stillTrue(this.visits.get(visitId(key)), stamp);
+-    }
+-
+-    /**
+-     * What the page showed last, for the search opened from it: every
+-     * account's rows when they are known, else the list it was on. With an
+-     * account open, the page opens on that account's alone
+-     * (global-collection-route.component.ts).
+-     */
+-    lastShown(
+-        mode: CollectionWriteKind,
+-        stamp: string
+-    ): CollectionVisit | null {
+-        return (
+-            this.read({ mode, scope: 'all' }, stamp) ??
+-            stillTrue(this.latest.get(mode), stamp)
+-        );
++        const visit = this.visits.get(visitId(key));
++        // An empty list proves nothing: a source may just have been unreadable.
++        return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
+     }
+ 
+     keep(key: CollectionVisitKey, visit: CollectionVisit): void {
+         this.visits.set(visitId(key), visit);
+-        this.latest.set(key.mode, visit);
+     }
+ }
+ 
+-/** An empty list proves nothing: a source may just have been unreadable. */
+-function stillTrue(
+-    visit: CollectionVisit | undefined,
+-    stamp: string
+-): CollectionVisit | null {
+-    return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
+-}
+-
+-/**
+- * Every account's list is the same one whichever account is open: the page
+- * names that account all the same, and the search reads the list without it
+- * (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
+- */
+ function visitId(key: CollectionVisitKey): string {
+-    return key.scope === 'all'
+-        ? `${key.mode}|all`
+-        : [key.mode, key.scope, key.playlistId, key.portalType].join('|');
++    return [key.mode, key.scope, key.playlistId, key.portalType].join('|');
+ }
+diff --git a/libs/portal/shared/data-access/src/lib/collection/index.ts b/libs/portal/shared/data-access/src/lib/collection/index.ts
+index eb93ed05..53364c48 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/index.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/index.ts
+@@ -1,6 +1,5 @@
+ export * from './collection-last-visit.service';
+ export * from './collection-reload-indicator';
+-export * from './collection-sources';
+ export * from './kept-live-programs.service';
+ export * from './unified-collection-data.service';
+ export * from './unified-favorites-data.service';
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
+index d889bbc9..50b1c322 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-load.ts
+@@ -17,6 +17,35 @@ import {
+ } from '@iptvnator/portal/shared/data-access';
+ import { CollectionScope } from '@iptvnator/portal/shared/util';
+ 
++/**
++ * What the sources hold, for the rows kept from the last visit: M3U and
++ * Stalker sources carry their own favorites and history, a refresh renumbers
++ * a catalog, a renamed source renames its rows. `null` until they are read.
++ * Must run in an injection context.
++ */
++export function createCollectionSources(
++    mode: Signal<CollectionMode>
++): Signal<string | null> {
++    const store = inject(Store);
++    const playlists = store.selectSignal(selectAllPlaylistsMeta);
++    const playlistsLoaded = store.selectSignal(selectPlaylistsLoadingFlag);
++    return computed(() =>
++        playlistsLoaded()
++            ? JSON.stringify(
++                  playlists().map((playlist) => [
++                      playlist._id,
++                      playlist.title,
++                      playlist.importDate,
++                      playlist.updateDate,
++                      playlist.xtreamContentTypes,
++                      playlist.favorites,
++                      mode() === 'recent' ? playlist.recentlyViewed : null,
++                  ])
++              )
++            : null
++    );
++}
++
+ /**
+  * Re-load the collection whenever what it should contain changes: its mode,
+  * the playlist or scope it is bound to, and — for favorites — the playlist
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+index 768c398a..905ac67b 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+@@ -44,7 +44,6 @@ import {
+ import {
+     CollectionLoadRequest,
+     CollectionMode,
+-    createCollectionSources,
+     UnifiedCollectionDataService,
+ } from '@iptvnator/portal/shared/data-access';
+ import { EmptyStateComponent } from '@iptvnator/playlist/shared/ui';
+@@ -68,7 +67,10 @@ import {
+     setupCollectionViewStateSync,
+ } from './unified-collection-history';
+ import { createCollectionModeLabels } from './unified-collection-labels';
+-import { setupCollectionLoad } from './unified-collection-load';
++import {
++    createCollectionSources,
++    setupCollectionLoad,
++} from './unified-collection-load';
+ import { setupHistoryClearPhoneAction } from './unified-collection-phone-bar';
+ import { createCollectionRowActions } from './unified-collection-row-actions';
+ import { createCollectionScopeState } from './unified-collection-scope';
+diff --git a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
+index d047681d..8b62325d 100644
+--- a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.spec.ts
+@@ -7,7 +7,7 @@ import {
+ } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { NavigationStart, Router } from '@angular/router';
+-import { MockStore, provideMockStore } from '@ngrx/store/testing';
++import { provideMockStore } from '@ngrx/store/testing';
+ import { provideTranslateService, TranslatePipe } from '@ngx-translate/core';
+ import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
+ import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
+@@ -78,11 +78,9 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+     let getContentByXtreamIds: jest.Mock;
+     /** The language rule per account (C372); null: every title. */
+     let rule: jest.Mock;
+-    let follows: string;
+ 
+     beforeEach(() => {
+         rule = jest.fn().mockResolvedValue(null);
+-        follows = 'off';
+         routerEvents = new Subject();
+         trigger = 'imperative';
+     });
+@@ -145,10 +143,7 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+                     useValue: { back, register },
+                 },
+                 // « Français seul » off unless a test says otherwise (C372).
+-                {
+-                    provide: XtreamNewTitlesLanguage,
+-                    useValue: { rule, follows: () => follows },
+-                },
++                { provide: XtreamNewTitlesLanguage, useValue: { rule } },
+             ],
+         });
+         TestBed.overrideComponent(XtreamNewTitlesPageComponent, {
+@@ -577,14 +572,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+             trigger = back ? 'popstate' : 'imperative';
+             return helped(await visit());
+         }
+-        /** The same titles, of another update. */
+-        function updatedAt(at: number): void {
+-            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
+-            localStorage.setItem(
+-                XTREAM_NEW_TITLES_LIST_KEY,
+-                JSON.stringify({ ...JSON.parse(list), at })
+-            );
+-        }
+         const scrollTop = (page: Page): number =>
+             page.fixture.nativeElement.scrollTop;
+         const chosen = (page: Page) =>
+@@ -663,7 +650,11 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+             expect([scrollTop(again), chosen(again)]).toEqual([0, ['all']]);
+ 
+             again.press('movies');
+-            updatedAt(5);
++            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
++            localStorage.setItem(
++                XTREAM_NEW_TITLES_LIST_KEY,
++                JSON.stringify({ ...JSON.parse(list), at: 5 })
++            );
+             const newer = await leave(again, down);
+             expect([scrollTop(newer), chosen(newer)]).toEqual([0, ['all']]);
+ 
+@@ -673,69 +664,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+             expect([scrollTop(tv), chosen(tv)]).toEqual([0, ['all']]);
+         });
+ 
+-        // The lock of 5-NOUVEAUTES-REVENUE-DES-LA-1RE-IMAGE-F4: a Back came
+-        // to an empty page, which waited for the database.
+-        it('a Back draws the titles it had, before the database, which has the last word', async () => {
+-            const down = 160 + 2 * 300;
+-            const page = await whole(60, 40);
+-            page.press('series');
+-            await finished(page);
+-            const read = getContentByXtreamIds.getMockImplementation();
+-            /** The database answers only once asked to. */
+-            const held = () => {
+-                let answer: () => void = () => undefined;
+-                const gate = new Promise<void>((done) => (answer = done));
+-                getContentByXtreamIds.mockImplementation(
+-                    async (...asked: unknown[]) => {
+-                        await gate;
+-                        return read?.(...asked);
+-                    }
+-                );
+-                return async (page: Page) => {
+-                    answer();
+-                    await new Promise((done) => setTimeout(done, 0));
+-                    page.fixture.detectChanges();
+-                };
+-            };
+-
+-            let answers = held();
+-            const back = await leave(page, down);
+-            expect(chosen(back)).toEqual(['series']);
+-            expect(back.built()).toEqual([['series', 8 + 4 * 4]]);
+-            expect(scrollTop(back)).toBe(down);
+-            // The same titles: nothing is drawn again.
+-            const drawn = back.grids()[0].items();
+-            await answers(back);
+-            expect(back.grids()[0].items()).toBe(drawn);
+-
+-            // The series gone since: their chip goes, the films are shown.
+-            answers = held();
+-            rule.mockResolvedValue((type: string) => type === 'movie');
+-            const gone = await leave(back, 0);
+-            expect(chosen(gone)).toEqual(['series']);
+-            await answers(gone);
+-            expect(chosen(gone)).toEqual([]);
+-            expect(gone.built().map(([type]) => type)).toEqual(['vod']);
+-
+-            // « Français seul » or a category changed, another update, then its
+-            // account deleted: nothing it had is shown.
+-            let last = gone;
+-            const store = TestBed.inject(MockStore);
+-            for (const change of [
+-                () => (follows = 'on'),
+-                () => updatedAt(5),
+-                () => store.overrideSelector(selectAllPlaylistsMeta, []),
+-            ]) {
+-                change();
+-                store.refreshState();
+-                answers = held();
+-                last = await leave(last, 0);
+-                expect(last.grids()).toEqual([]);
+-                await answers(last);
+-                expect(last.built().map(([type]) => type)).toEqual(['vod']);
+-            }
+-        });
+-
+         it('a second Back pressed while the titles load leaves the place as it was', async () => {
+             const down = 160 + 5 * 300;
+             const page = await whole(60, 40);
+@@ -743,8 +671,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
+             routerEvents.next(new NavigationStart(2, '/sheet'));
+             page.fixture.destroy();
+             trigger = 'popstate';
+-            // Nothing of it is kept: « Français seul » changed.
+-            follows = 'on';
+             const loading = TestBed.createComponent(
+                 XtreamNewTitlesPageComponent
+             );
+diff --git a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
+index 6e63f916..f97c4721 100644
+--- a/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
++++ b/libs/portal/xtream/feature/src/lib/new-titles/xtream-new-titles-page.component.ts
+@@ -38,7 +38,6 @@ import {
+ } from '@iptvnator/shared/interfaces';
+ import { XTREAM_CATALOG_SORT_STATE } from '../xtream-catalog-facade.service';
+ import { newTitlesFirstCards } from './new-titles-first-cards';
+-import { NewTitlesKept } from './new-titles-kept';
+ import { createNewTitlesReturn, type NewTitlesKind } from './new-titles-place';
+ import {
+     loadXtreamNewTitles,
+@@ -167,46 +166,20 @@ export class XtreamNewTitlesPageComponent {
+             run: () => this.backNavigation.back(() => '/workspace/dashboard'),
+         });
+         const language = inject(XtreamNewTitlesLanguage);
+-        const kept = inject(NewTitlesKept);
+-        // The list still names an account deleted since.
+-        const there = new Set(this.playlists().map(({ _id }) => _id));
+-        const accounts = this.list?.accounts.filter(({ playlistId }) =>
+-            there.has(playlistId)
+-        ).length;
+-        const list = `${this.list?.at}|${language.follows()}|${accounts}`;
+-        const last = kept.last(list);
+-        if (last) this.show(last);
+         void loadXtreamNewTitles(this.db, this.list, (playlistId, titles) =>
+             language.rule(playlistId, titles)
+         ).then(
+-            (answer) => {
+-                const shown = kept.keep(list, answer);
+-                if (!last) this.show(shown);
+-                else {
+-                    this.shown.set(shown);
+-                    // One kind left: no chip to leave the other one's.
+-                    if (!this.both()) this.kind.set('all');
+-                }
++            (shown) => {
++                this.shown.set(shown);
++                const { place } = this.left;
++                if (place && this.both()) this.kind.set(place.kind);
++                this.left.giveBack();
+             },
+-            () => {
+-                if (!last)
+-                    this.shown.set({
+-                        movies: [],
+-                        series: [],
+-                        categoryNames: null,
+-                    });
+-            }
++            () =>
++                this.shown.set({ movies: [], series: [], categoryNames: null })
+         );
+     }
+ 
+-    /** The page's first titles; back from a sheet, at the place it was left. */
+-    private show(titles: XtreamNewTitlesShown): void {
+-        this.shown.set(titles);
+-        const { place } = this.left;
+-        if (place && this.both()) this.kind.set(place.kind);
+-        this.left.giveBack();
+-    }
+-
+     protected open(item: GridListItem): void {
+         const card = item as XtreamNewTitleCard;
+         const navigation = buildXtreamNavigationTarget({
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
+index e8fa81d3..06a3a179 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
+@@ -3,7 +3,6 @@ import {
+     computed,
+     effect,
+     inject,
+-    Injectable,
+     Injector,
+     type Signal,
+     signal,
+@@ -54,20 +53,12 @@ export interface SearchOnTv {
+     readonly rows: readonly SearchListRow[];
+ }
+ 
+-/** What the guide found, and what it was asked. */
++/** What the guide found, for the account it was asked for. */
+ interface Found {
+     readonly playlistId: string;
+-    readonly term: string;
+-    readonly excludeHidden: boolean;
+     readonly hits: readonly ProgrammeSearchHit[];
+ }
+ 
+-/** The last answer, for the page opened again on its term. */
+-@Injectable({ providedIn: 'root' })
+-class OnTvLastFound {
+-    found: Found | null = null;
+-}
+-
+ /**
+  * The channel a programme opens on: the account's first, but not in HEVC when
+  * another shows it too — not every player decodes that one.
+@@ -108,28 +99,9 @@ export function injectSearchOnTv(
+         injector.get(SettingsStore).resolvedEpgOffsetMinutes();
+     const isSearched = () => page.live() && page.term().length >= MIN_LETTERS;
+ 
+-    /**
+-     * 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: until the guide is read
+-     * again, what it said for the same search the last time, under the titles
+-     * found then. A term only the guide answers opened on « Aucun résultat ».
+-     */
+-    const memory = inject(OnTvLastFound);
+-    const before = memory.found;
+-    const found = computed(() => {
+-        const answered = answer();
+-        if (answered || !before) return answered;
+-        const term = page.term();
+-        return before.term === term &&
+-            page.answeredTerm() === term &&
+-            before.excludeHidden === page.excludeHidden() &&
+-            injector.get(EpgPreferencesService).enabled()
+-            ? before
+-            : null;
+-    });
+-
+-    // Back from the channel: the page opens on titles found before, and the
+-    // guide is read at once. Never a term being typed: read at its third
+-    // letter, the guide was read twice.
++    // Back from the channel: the page opens on titles found before, and finds
++    // the group where it was at once. Never a term being typed: read at its
++    // third letter, the guide was read twice.
+     let foundBefore: string | null | undefined;
+     effect((onCleanup) => {
+         languageChanges();
+@@ -152,9 +124,7 @@ export function injectSearchOnTv(
+                     nowMs: epgProviderClockMs(Date.now(), offsetMinutes()),
+                     excludeHidden,
+                 });
+-                if (!current) return;
+-                memory.found = { playlistId, term, excludeHidden, hits };
+-                answer.set(memory.found);
++                if (current) answer.set({ playlistId, hits });
+             } catch {
+                 /* The titles found are there without them. */
+             }
+@@ -237,13 +207,13 @@ export function injectSearchOnTv(
+ 
+     return computed(() => {
+         languageTick();
+-        const said = found();
+-        if (!said || !isSearched() || said.playlistId !== page.playlistId())
++        const found = answer();
++        if (!found || !isSearched() || found.playlistId !== page.playlistId())
+             return null;
+         const term = page.term();
+         const offset = offsetMinutes();
+         const rows: SearchListRow[] = [];
+-        for (const hit of said.hits) {
++        for (const hit of found.hits) {
+             const stopMs = epgDisplayTimeMs(Date.parse(hit.stop), offset);
+             // A letter more is typed: what still holds it stays meanwhile.
+             if (stopMs <= Date.now() || !titleMatchesTerm(hit.title, term))
+@@ -254,7 +224,7 @@ export function injectSearchOnTv(
+                 id: `${channel.xtreamId}@${hit.start}`,
+                 title: hit.title,
+                 subtitle: whenAndWhere(channel, startMs, stopMs),
+-                open: () => open(said.playlistId, channel, hit),
++                open: () => open(found.playlistId, channel, hit),
+             });
+         }
+         return rows.length > 0
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
+index ad407897..5c7e5112 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
+@@ -2,7 +2,6 @@ import {
+     computed,
+     effect,
+     inject,
+-    Injectable,
+     Injector,
+     linkedSignal,
+     signal,
+@@ -55,15 +54,6 @@ interface Judged {
+     readonly people: readonly TmdbPersonSearchResult[];
+ }
+ 
+-/** The last answer, for the page opened again on its term. */
+-@Injectable({ providedIn: 'root' })
+-class PeopleLastFound {
+-    found: {
+-        readonly term: string;
+-        readonly people: readonly TmdbPersonSearchResult[];
+-    } | null = null;
+-}
+-
+ function asMember(person: TmdbPersonSearchResult): TmdbEnrichedCastMember {
+     return {
+         name: person.name,
+@@ -82,7 +72,7 @@ function asMember(person: TmdbPersonSearchResult): TmdbEnrichedCastMember {
+  */
+ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+     const injector = inject(Injector);
+-    const answer = signal<readonly TmdbPersonSearchResult[] | null>(null);
++    const answer = signal<readonly TmdbPersonSearchResult[]>([]);
+     /** Films and series both left out: nobody plays in a channel. */
+     const term = computed(() => {
+         const { movie, series } = page.filters();
+@@ -104,21 +94,6 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+         }
+     };
+ 
+-    /**
+-     * 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: until TMDB answers this
+-     * page, whom it found for the same name the last time. Come after the
+-     * list, the photo pushed it down.
+-     */
+-    const memory = inject(PeopleLastFound);
+-    const before = memory.found;
+-    const people = computed(
+-        () =>
+-            answer() ??
+-            (before && before.term === term() && isTmdbReady()
+-                ? before.people
+-                : [])
+-    );
+-
+     // The page's first name is asked at once: Back from a person's page
+     // finds them where they were.
+     let pause = 0;
+@@ -129,13 +104,11 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+         const timer = setTimeout(async () => {
+             pause = SEARCH_PAUSE_MS;
+             try {
+-                const found = await injector
++                const people = await injector
+                     .get(TmdbEnrichmentService)
+                     .findPeople(wanted);
+-                if (!current) return;
+-                memory.found = { term: wanted, people: found };
+                 // Above a list already read, they would push it.
+-                if (!page.isScrolled()) answer.set(found);
++                if (current && !page.isScrolled()) answer.set(people);
+             } catch {
+                 /* The titles found are there without them. */
+             }
+@@ -151,7 +124,7 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
+             term: term(),
+             answered: page.answeredTerm(),
+             found: page.found(),
+-            people: people(),
++            people: answer(),
+         }),
+         computation: (search, previous) => {
+             if (!search.term) return NOBODY;
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+index 6607156e..19634f47 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
+@@ -163,14 +163,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+         return fixture.nativeElement as HTMLElement;
+     }
+ 
+-    /** The page left, then opened again on its term: Back. */
+-    function reopen(): HTMLElement {
+-        fixture.destroy();
+-        fixture = TestBed.createComponent(SearchResultsComponent);
+-        fixture.detectChanges();
+-        return fixture.nativeElement as HTMLElement;
+-    }
+-
+     it('draws « Me prévenir quand il arrive » under « Aucun résultat », not among the filters', () => {
+         const page = render();
+         const block = page.querySelector('[data-test-id="search-wait"]');
+@@ -404,35 +396,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                 expect(tmdb.findPeople.mock.calls).toEqual([[TERM]]);
+             });
+ 
+-            // 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: come after the list,
+-            // the photo pushed it down.
+-            it('has them from the first image when the page opens again on their name, TMDB’s next answer the last word', async () => {
+-                const KNOWN = { ...STATHAM, name: 'Zorglub Introuvable' };
+-                const THEM = `Zorglub Introuvable (Snatch) + 1 cards for « ${TERM} »`;
+-                tmdb.findPeople.mockResolvedValue([KNOWN]);
+-                const page = render();
+-                answer(page, ['Le film']);
+-                expect(await pause(page, 0)).toBe(THEM);
+-
+-                tmdb.findPeople.mockResolvedValue([]);
+-                const back = reopen();
+-                expect(shown(back)).toBe(THEM);
+-                // Another name is asked before anyone is shown.
+-                type(back, 'zorglub introuv');
+-                expect(answer(back, ['Le film'])).toBe(
+-                    '1 cards for « zorglub introuv »'
+-                );
+-                type(back, TERM);
+-                expect(answer(back, ['Le film'])).toBe(THEM);
+-                expect(await pause(back)).toBe(`1 cards for « ${TERM} »`);
+-
+-                // TMDB turned off since: nobody.
+-                tmdb.findPeople.mockResolvedValue([KNOWN]);
+-                await pause(reopen(), 0);
+-                tmdb.isEnabled.set(false);
+-                expect(shown(reopen())).toBe(`1 cards for « ${TERM} »`);
+-            });
+-
+             it('never pushes a list already scrolled', async () => {
+                 const page = await search('jason statham', ['A', 'B']);
+                 Object.defineProperty(
+@@ -642,65 +605,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
+                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(2);
+             });
+ 
+-            // 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: « Aucun résultat »
+-            // showed first, until the guide was read again.
+-            it('is there from the first image when the page opens again on its term, the guide’s next answer the last word', async () => {
+-                const SAID = ['Zorglub introuvable: TF1, jusqu’à 22:05'];
+-                const hit = programme(
+-                    'Zorglub introuvable',
+-                    at(23, 20),
+-                    at(23, 22, 5),
+-                    'TF1'
+-                );
+-                dbSearchProgrammes.mockResolvedValue([hit]);
+-                const page = open(TERM);
+-                expect(await pause(page, 0)).toEqual(SAID);
+-
+-                dbSearchProgrammes.mockRejectedValue(new Error('locked'));
+-                const back = reopen();
+-                expect(onTv(back)).toEqual(SAID);
+-                expect(shown(back)).toBe(`alert + 0 cards for « ${TERM} »`);
+-                expect(await pause(back, 0)).toEqual(SAID);
+-
+-                // Never for another search: a term, an account, what he hid.
+-                type(back, 'zorglub');
+-                answer(back, []);
+-                expect(onTv(back)).toEqual([]);
+-                type(back, TERM);
+-                expect(onTv(back)).toEqual([]);
+-                answer(back, []);
+-                expect(onTv(back)).toEqual(SAID);
+-                fixture.componentInstance.excludeHidden.set(true);
+-                fixture.detectChanges();
+-                expect(onTv(back)).toEqual([]);
+-                const store = TestBed.inject(
+-                    XtreamStore
+-                ) as unknown as MockXtreamStore;
+-                store.playlistId.set('p2');
+-                expect(onTv(reopen())).toEqual([]);
+-                store.playlistId.set('p1');
+-                expect(onTv(reopen())).toEqual(SAID);
+-
+-                // Over since, gone from the guide, or no guide any more.
+-                jest.setSystemTime(Date.parse(at(23, 22, 6)));
+-                expect(onTv(reopen())).toEqual([]);
+-                jest.setSystemTime(NOW);
+-                TestBed.inject(EpgPreferencesService).beginLoad();
+-                expect(onTv(reopen())).toEqual([]);
+-            });
+-
+-            it('goes at the next answer of the guide that no longer has it', async () => {
+-                dbSearchProgrammes.mockResolvedValue([
+-                    programme(TERM, at(23, 20), at(23, 22, 5), 'TF1'),
+-                ]);
+-                await pause(open(TERM), 0);
+-                dbSearchProgrammes.mockResolvedValue([]);
+-                const back = reopen();
+-                expect(onTv(back)).toHaveLength(1);
+-                expect(await pause(back, 0)).toEqual([]);
+-                expect(onTv(reopen())).toEqual([]);
+-            });
+-
+             it('keeps from letter to letter what still holds the term, and asks again without what he hid', async () => {
+                 const page = open();
+                 type(page, 'koh');
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+index 9fa3e6dd..76264430 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
+@@ -36,7 +36,11 @@ import {
+     ContentCardComponent,
+ } from '@iptvnator/portal/shared/ui';
+ import { SearchLayoutComponent } from '@iptvnator/portal/shared/ui';
+-import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
++import {
++    UnifiedFavoritesDataService,
++    UnifiedRecentDataService,
++    WorkspaceBackNavigationService,
++} from '@iptvnator/portal/shared/data-access';
+ import {
+     buildXtreamNavigationTarget,
+     injectAccountSearchStart,
+@@ -65,7 +69,6 @@ import { type SearchCard, type SearchExtraCard } from './search-card';
+ import { injectHeldAnswer, withoutUntickedTypes } from './search-held-answer';
+ import { orderedForPhone, searchPhoneGroups } from './search-phone';
+ import { injectSearchOnTv } from './search-on-tv';
+-import { injectSearchOriginRows } from './search-origin-rows';
+ import { injectSearchPeople } from './search-people';
+ import { SearchWaitComponent } from './search-wait.component';
+ 
+@@ -235,8 +238,12 @@ export class SearchResultsComponent implements AfterViewInit {
+         'depuis',
+         parseSearchOrigin
+     );
+-    /** The favorites (or history) rows, when opened from their page. */
+-    private readonly collectionRows = injectSearchOriginRows(this.searchOrigin);
++    /** The favorites (or history) rows, read when opened from their page. */
++    private readonly collectionRows = signal<{
++        readonly origin: SearchOrigin;
++        readonly items: readonly UnifiedCollectionItem[];
++    } | null>(null);
++    private collectionRowsVersion = 0;
+ 
+     /**
+      * C200 (Hugo, 29 Nov 2026 at 18:05: « ça recherche dans les 4 écrans.
+@@ -615,6 +622,13 @@ export class SearchResultsComponent implements AfterViewInit {
+                 this.executeSearch();
+             }
+         });
++
++        // C200: opened from Favoris (or Historique once Hugo says yes to
++        // Q1), its rows are read once; the term filters them on screen.
++        effect(() => {
++            const origin = this.searchOrigin();
++            untracked(() => void this.loadCollectionRows(origin));
++        });
+     }
+ 
+     /**
+@@ -647,6 +661,39 @@ export class SearchResultsComponent implements AfterViewInit {
+         );
+     }
+ 
++    private async loadCollectionRows(
++        origin: SearchOrigin | null
++    ): Promise<void> {
++        const version = ++this.collectionRowsVersion;
++        const reader =
++            origin === 'global-favorites'
++                ? () =>
++                      this.injector
++                          .get(UnifiedFavoritesDataService)
++                          .getFavorites('all')
++                : origin === 'global-recent'
++                  ? () =>
++                        this.injector
++                            .get(UnifiedRecentDataService)
++                            .getRecentItems('all')
++                  : null;
++        if (!origin || !reader) {
++            this.collectionRows.set(null);
++            return;
++        }
++        try {
++            const items = await reader();
++            if (version === this.collectionRowsVersion) {
++                this.collectionRows.set({ origin, items });
++            }
++        } catch (error) {
++            this.logger.error('Error reading the search origin rows', error);
++            if (version === this.collectionRowsVersion) {
++                this.collectionRows.set(null);
++            }
++        }
++    }
++
+     /** A finished file opens as on the Downloads page (its offline sheet). */
+     private downloadCard(
+         item: SettledDownload,
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+index 1d86e3a4..0746f72f 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+@@ -4,8 +4,6 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+ import { Store } from '@ngrx/store';
+ import { of } from 'rxjs';
+ import {
+-    createCollectionSources,
+-    UnifiedCollectionDataService,
+     UnifiedFavoritesDataService,
+     UnifiedRecentDataService,
+ } from '@iptvnator/portal/shared/data-access';
+@@ -13,10 +11,7 @@ import {
+     buildCollectionDetailNavigation,
+     buildCollectionPortalNavigation,
+ } from '@iptvnator/portal/shared/ui';
+-import {
+-    noteCollectionWrite,
+-    type UnifiedCollectionItem,
+-} from '@iptvnator/portal/shared/util';
++import type { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
+ import {
+     SearchFilters,
+     XtreamContentItem,
+@@ -181,11 +176,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
+                 },
+                 {
+                     provide: UnifiedFavoritesDataService,
+-                    useValue: {
+-                        getFavorites,
+-                        membershipUid: (row: UnifiedCollectionItem) => row.uid,
+-                        isXtreamFavorite: async () => true,
+-                    },
++                    useValue: { getFavorites },
+                 },
+                 {
+                     provide: UnifiedRecentDataService,
+@@ -194,10 +185,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
+                 ...(extraProviders as never[]),
+             ],
+         });
+-        return openSearch();
+-    }
+-
+-    function openSearch(): SearchResultsComponent {
+         const component = TestBed.runInInjectionContext(
+             () => new SearchResultsComponent()
+         );
+@@ -205,26 +192,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
+         return component;
+     }
+ 
+-    /** Favoris (or Historique) shows its rows, then is left for the search. */
+-    async function visitPage(
+-        mode: 'favorites' | 'recent',
+-        scope: 'all' | 'playlist' = 'all'
+-    ): Promise<void> {
+-        const [page, sources] = TestBed.runInInjectionContext(() => [
+-            new UnifiedCollectionDataService(),
+-            createCollectionSources(signal(mode))(),
+-        ]);
+-        // The route names the open account whatever the scope.
+-        await page.load({
+-            mode,
+-            scope,
+-            playlistId: 'p1',
+-            portalType: 'xtream',
+-            sources,
+-        });
+-        await page.heartsRead();
+-    }
+-
+     async function settle(): Promise<void> {
+         await new Promise((resolve) => setTimeout(resolve, 0));
+         TestBed.flushEffects();
+@@ -315,79 +282,6 @@ describe('SearchResultsComponent — C200 account groups', () => {
+         ]);
+     });
+ 
+-    // 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3 (24 Dec 2026): read at
+-    // each opening, the group came after the results and pushed them down.
+-    describe.each([
+-        ['global-favorites', 'favorites'],
+-        ['global-recent', 'recent'],
+-    ] as const)('from %s, just shown', (depuis, mode) => {
+-        const reader = () =>
+-            mode === 'favorites' ? getFavorites : getRecentItems;
+-        const ids = (component: SearchResultsComponent) =>
+-            shape(component)
+-                .filter(({ kind }) => kind === mode)
+-                .flatMap((group) => group.ids);
+-        const film = `${depuis}:xtream::p1::7`;
+-        const channel = `${depuis}:m3u::m1::x`;
+-
+-        beforeEach(() => {
+-            setUp({ q: 'dune', depuis }, FAVORITES);
+-        });
+-
+-        it('has its group at once; the base, read behind, has the last word', async () => {
+-            await visitPage(mode);
+-            let answer: (rows: UnifiedCollectionItem[]) => void = () =>
+-                undefined;
+-            reader().mockReturnValueOnce(
+-                new Promise((resolve) => (answer = resolve))
+-            );
+-            const component = openSearch();
+-            const groups = component.extraGroups();
+-            expect(ids(component)).toEqual([film, channel]);
+-            answer(FAVORITES.map((row) => ({ ...row })));
+-            await settle();
+-            // The same rows: the cards on screen are not made again.
+-            expect(component.extraGroups()).toBe(groups);
+-
+-            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+-            const next = openSearch();
+-            expect(ids(next)).toEqual([film, channel]);
+-            await settle();
+-            expect(ids(next)).toEqual([film]);
+-
+-            // Nothing read: what the page showed stays.
+-            reader().mockRejectedValueOnce(new Error('busy'));
+-            const unread = openSearch();
+-            await settle();
+-            expect(ids(unread)).toEqual([film, channel]);
+-        });
+-
+-        // With an account open, the page opens on that account's list.
+-        it('has the open account’s rows at once, the others’ behind', async () => {
+-            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+-            await visitPage(mode, 'playlist');
+-            const component = openSearch();
+-            expect(ids(component)).toEqual([film]);
+-            await settle();
+-            expect(ids(component)).toEqual([film, channel]);
+-
+-            // Every account's list, once shown, is the fuller one.
+-            await visitPage(mode);
+-            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+-            await visitPage(mode, 'playlist');
+-            expect(ids(openSearch())).toEqual([film, channel]);
+-        });
+-
+-        it('waits for the base once a favorite changed since', async () => {
+-            await visitPage(mode);
+-            noteCollectionWrite('favorites');
+-            const component = openSearch();
+-            expect(ids(component)).toEqual([]);
+-            await settle();
+-            expect(ids(component)).toEqual([film, channel]);
+-        });
+-    });
+-
+     it('opens a favorite as the Favoris page does, or on that page', async () => {
+         const component = setUp({ q: 'dune', depuis: 'global-favorites' });
+         await settle();
+diff --git a/libs/services/src/lib/database-electron.service.ts b/libs/services/src/lib/database-electron.service.ts
+index f8d3501b..ef460bf2 100644
+--- a/libs/services/src/lib/database-electron.service.ts
++++ b/libs/services/src/lib/database-electron.service.ts
+@@ -486,9 +486,6 @@ export class DatabaseService {
+         return await window.electron.dbGetAllCategories(playlistId, type);
+     }
+ 
+-    /** Raised once categories were hidden or shown: what was read before is old. */
+-    visibilityWrites = 0;
+-
+     /**
+      * Update category visibility (show/hide categories)
+      */
+@@ -510,8 +507,6 @@ export class DatabaseService {
+         } catch (error) {
+             console.error('Error updating category visibility:', error);
+             return false;
+-        } finally {
+-            this.visibilityWrites += 1;
+         }
+     }
+ 
+diff --git a/libs/services/src/lib/database-electron.visibility.spec.ts b/libs/services/src/lib/database-electron.visibility.spec.ts
+index e0e7ef0d..f66a0a64 100644
+--- a/libs/services/src/lib/database-electron.visibility.spec.ts
++++ b/libs/services/src/lib/database-electron.visibility.spec.ts
+@@ -44,6 +44,5 @@ it.each([
+         expect(write.mock.calls).toEqual([
+             explicit ? [[22], false, true] : [[22], false, undefined],
+         ]);
+-        expect(service.visibilityWrites).toBe(1);
+     }
+ );
+diff --git a/libs/services/src/lib/xtream-new-titles-language.spec.ts b/libs/services/src/lib/xtream-new-titles-language.spec.ts
+index d54c2dd2..1740bd8f 100644
+--- a/libs/services/src/lib/xtream-new-titles-language.spec.ts
++++ b/libs/services/src/lib/xtream-new-titles-language.spec.ts
+@@ -301,16 +301,6 @@ describe('XtreamNewTitlesLanguage (C372)', () => {
+         expect(db.getXtreamCategories).not.toHaveBeenCalled();
+     });
+ 
+-    it('says another thing once « Français seul » or a category changed', () => {
+-        const service = language();
+-        const said = [service.follows()];
+-        frenchOnly.set(false);
+-        said.push(service.follows());
+-        Object.assign(db, { visibilityWrites: 1 });
+-        said.push(service.follows());
+-        expect(new Set(said).size).toBe(3);
+-    });
+-
+     it('an update without the titles ids counts as before, nothing read', async () => {
+         const service = language();
+         const old = outcome([]);
+diff --git a/libs/services/src/lib/xtream-new-titles-language.ts b/libs/services/src/lib/xtream-new-titles-language.ts
+index 57c848fc..fe42815a 100644
+--- a/libs/services/src/lib/xtream-new-titles-language.ts
++++ b/libs/services/src/lib/xtream-new-titles-language.ts
+@@ -220,11 +220,6 @@ export class XtreamNewTitlesLanguage {
+     private readonly db = inject(DatabaseService);
+     private readonly settings = inject(SettingsStore);
+ 
+-    /** What the rule follows now: another answer, and it may leave out other titles. */
+-    follows(): string {
+-        return `${this.frenchOnly()}|${this.db.visibilityWrites}`;
+-    }
+-
+     /** Null when every new title shows: « Français seul » off, nothing hidden. */
+     async rule(
+         playlistId: string,
+@@ -233,7 +228,7 @@ export class XtreamNewTitlesLanguage {
+         return xtreamNewTitlesLanguageRule(
+             this.db,
+             playlistId,
+-            this.frenchOnly(),
++            this.settings.showFrenchContentOnly?.() !== false,
+             among
+         );
+     }
+@@ -271,8 +266,4 @@ export class XtreamNewTitlesLanguage {
+         ]);
+         return { movies, series };
+     }
+-
+-    private frenchOnly(): boolean {
+-        return this.settings.showFrenchContentOnly?.() !== false;
+-    }
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
+index 7e19193a..013b064a 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
+@@ -15,9 +15,7 @@ import {
+     SettingsStore,
+ } from '@iptvnator/services';
+ import { PC_CATALOG_FRENCH } from '@iptvnator/shared/interfaces';
+-import { FOREIGN_HIDDEN_KEY } from '../every-xtream-category.service';
+ import { ContextForeignHiddenChipComponent } from './context-foreign-hidden-chip.component';
+-import { ContextFrenchHiddenNoticeComponent } from './context-french-hidden-notice.component';
+ 
+ type Store = InstanceType<typeof XtreamStore>;
+ type Settings = InstanceType<typeof SettingsStore>;
+@@ -99,8 +97,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
+             readonly saved?: string | null;
+             readonly pcList?: readonly XtreamPcCategory[] | null;
+             readonly loading?: boolean;
+-            /** The base answers nothing yet. */
+-            readonly held?: boolean;
+         } = {}
+     ): Promise<void> {
+         stored = base();
+@@ -108,7 +104,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
+             Promise<XtreamCategoryFromDb[]>,
+             Parameters<IXtreamDataSource['getAllCategories']>
+         >(async () => stored.map((category) => ({ ...category })));
+-        if (options.held) holdBase();
+         getAppState = jest.fn<Promise<string | null>, [string]>(async () =>
+             options.saved === undefined
+                 ? shownByHand({ categoryType: 'live', xtreamId: 203 })
+@@ -174,40 +169,17 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
+             ],
+         }).compileComponents();
+ 
+-        open(options);
+-        await settle();
+-    }
+-
+-    function open({
+-        provider = 'xtreams',
+-        playlistId = 'p1',
+-        section = 'live',
+-    }: {
+-        readonly provider?: string;
+-        readonly playlistId?: string;
+-        readonly section?: string;
+-    } = {}): void {
+         fixture = TestBed.createComponent(ContextForeignHiddenChipComponent);
+-        fixture.componentRef.setInput('provider', provider);
+-        fixture.componentRef.setInput('playlistId', playlistId);
+-        fixture.componentRef.setInput('section', section);
+-    }
+-
+-    const holdBase = () =>
+-        getAllCategories.mockReturnValue(new Promise(() => undefined));
+-
+-    /** Left, then opened again: what its first image says. */
+-    function reopen(options?: Parameters<typeof open>[0]): string {
+-        fixture.destroy();
+-        open(options);
+-        fixture.detectChanges();
+-        return chipText();
++        fixture.componentRef.setInput(
++            'provider',
++            options.provider ?? 'xtreams'
++        );
++        fixture.componentRef.setInput('playlistId', 'p1');
++        fixture.componentRef.setInput('section', options.section ?? 'live');
++        await settle();
+     }
+ 
+-    afterEach(() => {
+-        TestBed.resetTestingModule();
+-        localStorage.clear();
+-    });
++    afterEach(() => TestBed.resetTestingModule());
+ 
+     it('says how many of another language the option keeps off the Direct', async () => {
+         await setup();
+@@ -299,77 +271,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
+         expect(chosen).toHaveBeenCalledTimes(1);
+     });
+ 
+-    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: the line came after the list
+-    // at every visit, and pushed the categories down under the pointer.
+-    describe('there from the first image', () => {
+-        it('says its last count when the page opens again, the base unheard', async () => {
+-            await setup();
+-            holdBase();
+-            expect(reopen()).toBe(`${CHIP}:{"count":2}`);
+-            // Its own list only: never the count of another one.
+-            expect(reopen({ section: 'vod' })).toBe('');
+-            expect(reopen({ playlistId: 'p2' })).toBe('');
+-        });
+-
+-        it('says it from the start of the next launch too', async () => {
+-            await setup();
+-            TestBed.resetTestingModule();
+-            await setup({ held: true });
+-            expect(getAllCategories).toHaveBeenCalledTimes(1);
+-            expect(chipText()).toBe(`${CHIP}:{"count":2}`);
+-        });
+-
+-        it('leaves the last word to the base, none included', async () => {
+-            await setup();
+-            stored = stored.slice(0, 2);
+-            expect(reopen()).toBe(`${CHIP}:{"count":2}`);
+-            await settle();
+-            expect(chipText()).toBe(`${CHIP}:{"count":1}`);
+-
+-            stored = stored.slice(0, 1);
+-            reopen();
+-            await settle();
+-            expect(chip()).toBeNull();
+-            TestBed.resetTestingModule();
+-            await setup({ held: true });
+-            expect(chip()).toBeNull();
+-        });
+-
+-        it.each([
+-            '{',
+-            'null',
+-            '[]',
+-            '{"p1\\nlive":"12"}',
+-            '{"p1\\nlive":-3}',
+-            '{"p1\\nlive":1.5}',
+-        ])(
+-            'is as on a first launch when what is kept reads %s',
+-            async (kept) => {
+-                localStorage.setItem(FOREIGN_HIDDEN_KEY, kept);
+-                await setup({ held: true });
+-                expect(chip()).toBeNull();
+-            }
+-        );
+-
+-        it('reads the base once with the notice above it', async () => {
+-            await setup({ section: 'vod' });
+-            fixture.destroy();
+-            getAllCategories.mockClear();
+-            // The real base takes longer than the turn between the two.
+-            holdBase();
+-            const notice = TestBed.createComponent(
+-                ContextFrenchHiddenNoticeComponent
+-            );
+-            notice.componentRef.setInput('provider', 'xtreams');
+-            notice.componentRef.setInput('playlistId', 'p1');
+-            notice.componentRef.setInput('section', 'vod');
+-            notice.detectChanges();
+-            open({ section: 'vod' });
+-            await settle();
+-            expect(getAllCategories.mock.calls).toEqual([['p1', 'movies']]);
+-        });
+-    });
+-
+     describe('on a phone its PC feeds', () => {
+         const pcList: XtreamPcCategory[] = [
+             { xtreamId: 201, name: 'FR | Info', hidden: false },
+@@ -401,13 +302,5 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
+             expect(pcRead).toHaveBeenCalled();
+             expect(chip()).toBeNull();
+         });
+-
+-        it('forgets the PC’s count once the provider feeds it', async () => {
+-            await setup({ sqlite: false, pcList });
+-            pcRead.mockResolvedValue(null);
+-            expect(reopen()).toBe(`${CHIP}:{"count":1}`);
+-            await settle();
+-            expect(chip()).toBeNull();
+-        });
+     });
+ });
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
+index f2738167..04e232c1 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
+@@ -6,10 +6,12 @@ import {
+     inject,
+     input,
+     output,
++    signal,
+ } from '@angular/core';
+ import { MatIcon } from '@angular/material/icon';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import {
++    DbCategoryType,
+     XTREAM_DATA_SOURCE,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+@@ -22,11 +24,6 @@ import {
+     parseXtreamCategoryLanguageExceptions,
+     xtreamCategoryLanguageExceptionsKey,
+ } from '@iptvnator/shared/interfaces/xtream-category-language-exceptions';
+-import {
+-    type CategoryListRequest,
+-    categoryListRequest,
+-    EveryXtreamCategoryService,
+-} from '../every-xtream-category.service';
+ import {
+     foreignHiddenInBase,
+     foreignHiddenInPcList,
+@@ -34,6 +31,12 @@ import {
+ 
+ const KEYS = 'WORKSPACE.CONTEXT.FOREIGN_HIDDEN';
+ 
++interface ChipRequest {
++    readonly key: string;
++    readonly playlistId: string;
++    readonly type: DbCategoryType;
++}
++
+ /**
+  * 4-3 (C119 4; Hugo, 24 Nov 2026: « oui »): under « Tout », the column of
+  * Direct, Films and Séries says how many categories "Show French content
+@@ -77,7 +80,6 @@ export class ContextForeignHiddenChipComponent {
+     private readonly dbService = inject(DatabaseService);
+     private readonly runtime = inject(RuntimeCapabilitiesService);
+     private readonly settingsStore = inject(SettingsStore);
+-    private readonly every = inject(EveryXtreamCategoryService);
+     protected readonly KEYS = KEYS;
+ 
+     readonly provider = input.required<string>();
+@@ -87,18 +89,37 @@ export class ContextForeignHiddenChipComponent {
+     readonly choose = output<void>();
+ 
+     /** Direct's, Films' or Séries' list of an Xtream account, option on. */
+-    private readonly request = computed(() =>
+-        this.provider() !== 'xtreams' ||
+-        !this.dataSource ||
+-        this.settingsStore.showFrenchContentOnly?.() === false
+-            ? null
+-            : categoryListRequest(this.playlistId(), this.section())
+-    );
++    private readonly request = computed((): ChipRequest | null => {
++        const section = this.section();
++        const type: DbCategoryType | null =
++            section === 'vod'
++                ? 'movies'
++                : section === 'series'
++                  ? 'series'
++                  : section === 'live'
++                    ? 'live'
++                    : null;
++        if (
++            !type ||
++            this.provider() !== 'xtreams' ||
++            !this.dataSource ||
++            this.settingsStore.showFrenchContentOnly?.() === false
++        ) {
++            return null;
++        }
++        const playlistId = this.playlistId();
++        return { key: `${playlistId}\n${type}`, playlistId, type };
++    });
++
++    private readonly read = signal<{
++        readonly key: string;
++        readonly count: number;
++    } | null>(null);
+ 
+-    /** What the last read said, from the first image; see the service. */
+     readonly count = computed(() => {
+         const request = this.request();
+-        return request ? this.every.foreignHidden(request.key) : 0;
++        const read = this.read();
++        return request && read?.key === request.key ? read.count : 0;
+     });
+ 
+     constructor() {
+@@ -107,14 +128,14 @@ export class ContextForeignHiddenChipComponent {
+         // loaded, a turn after the column (as its own count does).
+         effect((onCleanup) => {
+             const request = this.request();
+-            const shown = this.xtreamStore.getCategoriesBySelectedType();
++            this.xtreamStore.getCategoriesBySelectedType();
+             if (!request || this.xtreamStore.isLoadingCategories()) return;
+             let current = true;
+             const later = setTimeout(() =>
+-                this.countHidden(request, shown).then(
++                this.countHidden(request).then(
+                     (count) => {
+-                        if (current) {
+-                            this.every.keepForeignHidden(request.key, count);
++                        if (current && count !== null) {
++                            this.read.set({ key: request.key, count });
+                         }
+                     },
+                     // Unread, the column stays as it is, without a word.
+@@ -128,14 +149,13 @@ export class ContextForeignHiddenChipComponent {
+         });
+     }
+ 
+-    /** The count, 0 where no list of hidden ones can be read. */
+-    private async countHidden(
+-        request: CategoryListRequest,
+-        shown: object
+-    ): Promise<number> {
++    /** The count, or null where no list of hidden ones can be read. */
++    private async countHidden(request: ChipRequest): Promise<number | null> {
++        const dataSource = this.dataSource;
++        if (!dataSource) return null;
+         if (this.runtime.supportsXtreamSqliteDataSource) {
+             const [rows, saved] = await Promise.all([
+-                this.every.read(request, shown),
++                dataSource.getAllCategories(request.playlistId, request.type),
+                 this.dbService.getAppState(
+                     xtreamCategoryLanguageExceptionsKey(request.playlistId)
+                 ),
+@@ -147,8 +167,8 @@ export class ContextForeignHiddenChipComponent {
+             );
+             return foreignHiddenInBase(rows, shownByHand);
+         }
+-        const lists = await this.dataSource?.pcCategoryLists?.();
++        const lists = await dataSource.pcCategoryLists?.();
+         const list = await lists?.read(request.playlistId, request.type);
+-        return list ? foreignHiddenInPcList(list) : 0;
++        return list ? foreignHiddenInPcList(list) : null;
+     }
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
+index 56807c8d..e8e227f0 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
+@@ -186,18 +186,14 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
+             ],
+         }).compileComponents();
+ 
+-        openPage(options);
+-        await settle();
+-    }
+-
+-    function openPage({
+-        provider = 'xtreams',
+-        section = 'vod',
+-    }: { readonly provider?: string; readonly section?: string } = {}): void {
+         fixture = TestBed.createComponent(ContextFrenchHiddenNoticeComponent);
+-        fixture.componentRef.setInput('provider', provider);
++        fixture.componentRef.setInput(
++            'provider',
++            options.provider ?? 'xtreams'
++        );
+         fixture.componentRef.setInput('playlistId', 'p1');
+-        fixture.componentRef.setInput('section', section);
++        fixture.componentRef.setInput('section', options.section ?? 'vod');
++        await settle();
+     }
+ 
+     afterEach(() => TestBed.resetTestingModule());
+@@ -381,18 +377,6 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
+         expect(notice()).toBeNull();
+     });
+ 
+-    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: it came after the list.
+-    it('is there from the first image when the page opens again, then the base has the last word', async () => {
+-        await setup();
+-        stored['p1'] = films(false);
+-        fixture.destroy();
+-        openPage();
+-        fixture.detectChanges();
+-        expect(notice()).not.toBeNull();
+-        await settle();
+-        expect(notice()).toBeNull();
+-    });
+-
+     it('works it out again for another account, never showing the last one', async () => {
+         await setup();
+         stored['p2'] = [category(41, 'FR| Action', false, 'p2')];
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
+index 87630f15..f7bc4693 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
+@@ -11,7 +11,9 @@ import {
+ import { MatSnackBar } from '@angular/material/snack-bar';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import {
++    DbCategoryType,
+     XTREAM_DATA_SOURCE,
++    XtreamCategoryFromDb,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+@@ -19,11 +21,6 @@ import {
+     RuntimeCapabilitiesService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import {
+-    type CategoryListRequest,
+-    categoryListRequest,
+-    EveryXtreamCategoryService,
+-} from '../every-xtream-category.service';
+ import { hiddenFrenchCategories } from './french-hidden-categories';
+ 
+ const KEYS = 'WORKSPACE.CONTEXT.FRENCH_HIDDEN';
+@@ -32,6 +29,12 @@ const UNDO_MS = 8000;
+ /** As the categories dialog's failure (`showSaveFailure`). */
+ const FAILURE_MS = 3000;
+ 
++interface NoticeRequest {
++    readonly key: string;
++    readonly playlistId: string;
++    readonly type: DbCategoryType;
++}
++
+ /**
+  * 3R-CATEGORIES-FR-CACHEES C (C406 C, Hugo, 8 Dec 2026 at 08:18): with
+  * "Show French content only" on and every French category of Films or Séries
+@@ -57,7 +60,6 @@ export class ContextFrenchHiddenNoticeComponent {
+     private readonly settingsStore = inject(SettingsStore);
+     private readonly snackBar = inject(MatSnackBar);
+     private readonly translate = inject(TranslateService);
+-    private readonly every = inject(EveryXtreamCategoryService);
+     private destroyed = false;
+ 
+     readonly provider = input.required<string>();
+@@ -72,22 +74,38 @@ export class ContextFrenchHiddenNoticeComponent {
+     );
+ 
+     /** Films' or Séries' list of an Xtream account, French only on. */
+-    private readonly request = computed(() =>
+-        this.section() === 'live' ||
+-        this.provider() !== 'xtreams' ||
+-        !this.dataSource ||
+-        !this.frenchOnly()
+-            ? null
+-            : categoryListRequest(this.playlistId(), this.section())
+-    );
++    private readonly request = computed((): NoticeRequest | null => {
++        const section = this.section();
++        const type: DbCategoryType | null =
++            section === 'vod'
++                ? 'movies'
++                : section === 'series'
++                  ? 'series'
++                  : null;
++        if (
++            !type ||
++            this.provider() !== 'xtreams' ||
++            !this.dataSource ||
++            !this.frenchOnly()
++        ) {
++            return null;
++        }
++        const playlistId = this.playlistId();
++        return { key: `${playlistId}\n${type}`, playlistId, type };
++    });
++
++    /** The stored categories, the hidden ones too, of the request read. */
++    private readonly read = signal<{
++        readonly key: string;
++        readonly rows: readonly XtreamCategoryFromDb[];
++    } | null>(null);
+ 
+     /** Every French category of the list, when all of them are hidden. */
+     readonly hidden = computed(() => {
+         const request = this.request();
+-        const every = request && this.every.known(request.key);
+-        return every
+-            ? hiddenFrenchCategories(every.categories, this.frenchOnly())
+-            : [];
++        const read = this.read();
++        if (!request || read?.key !== request.key) return [];
++        return hiddenFrenchCategories(read.rows, this.frenchOnly());
+     });
+     readonly count = computed(() => this.hidden().length);
+     readonly noticeKey = computed(() =>
+@@ -105,14 +123,28 @@ export class ContextFrenchHiddenNoticeComponent {
+         // account), once it has loaded — as the column's own count does.
+         effect((onCleanup) => {
+             const request = this.request();
+-            if (!request) return;
+-            const shown = this.xtreamStore.getCategoriesBySelectedType();
++            const dataSource = this.dataSource;
++            if (!request || !dataSource) return;
++            this.xtreamStore.getCategoriesBySelectedType();
+             if (this.xtreamStore.isLoadingCategories()) return;
++            let current = true;
+             const later = setTimeout(() =>
+-                // Unread, the column stays as it is, without a word.
+-                this.every.read(request, shown).catch(() => undefined)
++                dataSource
++                    .getAllCategories(request.playlistId, request.type)
++                    .then(
++                        (rows) => {
++                            if (current) {
++                                this.read.set({ key: request.key, rows });
++                            }
++                        },
++                        // Unread, the column stays as it is, without a word.
++                        () => undefined
++                    )
+             );
+-            onCleanup(() => clearTimeout(later));
++            onCleanup(() => {
++                current = false;
++                clearTimeout(later);
++            });
+         });
+     }
+ 
+@@ -141,7 +173,7 @@ export class ContextFrenchHiddenNoticeComponent {
+      * shows the account it started on. Failed, nothing moves.
+      */
+     private async write(
+-        request: CategoryListRequest,
++        request: NoticeRequest,
+         ids: readonly number[],
+         hidden: boolean
+     ): Promise<boolean> {
+@@ -167,10 +199,26 @@ export class ContextFrenchHiddenNoticeComponent {
+             );
+             return false;
+         }
+-        this.every.markHidden(request.key, ids, hidden);
++        this.markHidden(request.key, ids, hidden);
+         if (!this.destroyed && this.playlistId() === request.playlistId) {
+             void this.xtreamStore.reloadCategories();
+         }
+         return true;
+     }
++
++    private markHidden(
++        key: string,
++        ids: readonly number[],
++        hidden: boolean
++    ): void {
++        const read = this.read();
++        if (read?.key !== key) return;
++        const changed = new Set(ids);
++        this.read.set({
++            key,
++            rows: read.rows.map((row) =>
++                changed.has(row.id) ? { ...row, hidden } : row
++            ),
++        });
++    }
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+index 3b8e2bd4..264561cd 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+@@ -31,11 +31,13 @@ import {
+     sortPortalCategoryItems,
+ } from '@iptvnator/portal/shared/util';
+ import {
++    DbCategoryType,
+     XTREAM_DATA_SOURCE,
+     XtreamStore,
+     isSunkLiveCategoryName,
+     mostlySunkLiveCategoryIds,
+     sinkStreamingPlatforms,
++    type XtreamCategoryFromDb,
+ } from '@iptvnator/portal/xtream/data-access';
+ import { injectTranslationTick } from '@iptvnator/services';
+ import {
+@@ -47,10 +49,6 @@ import { ContextForeignHiddenChipComponent } from './components/context-foreign-
+ import { ContextFrenchHiddenNoticeComponent } from './components/context-french-hidden-notice.component';
+ import { WorkspaceContextCategoryViewComponent } from './components/workspace-context-category-view.component';
+ import { WorkspaceContextErrorViewComponent } from './components/workspace-context-error-view.component';
+-import {
+-    categoryListRequest,
+-    EveryXtreamCategoryService,
+-} from './every-xtream-category.service';
+ import { WORKSPACE_CATEGORY_SORT_OPTIONS } from './workspace-context-category-sort-options';
+ import {
+     clearCategoryScope,
+@@ -237,24 +235,35 @@ export class WorkspaceContextPanelComponent {
+     private readonly xtreamDataSource = inject(XTREAM_DATA_SOURCE, {
+         optional: true,
+     });
+-    private readonly everyXtreamCategory = inject(EveryXtreamCategoryService);
+     /** The showcase's read of every category, the masked ones too. */
+-    private readonly xtreamCategoryTotalRequest = computed(() =>
+-        this.showcase() && this.isXtreamCategories() && this.xtreamDataSource
+-            ? categoryListRequest(this.context().playlistId, this.section())
+-            : null
+-    );
++    private readonly xtreamCategoryTotalRequest = computed(() => {
++        if (
++            !this.showcase() ||
++            !this.isXtreamCategories() ||
++            !this.xtreamDataSource
++        ) {
++            return null;
++        }
++        const playlistId = this.context().playlistId;
++        const section = this.section();
++        const type: DbCategoryType =
++            section === 'vod'
++                ? 'movies'
++                : section === 'live'
++                  ? 'live'
++                  : 'series';
++        return { key: `${playlistId}\n${type}`, playlistId, type };
++    });
+     /**
+-     * What it gave last: the button counts them, and the manage dialog opens
+-     * on them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
++     * What it gave: the button counts them, and the manage dialog opens on
++     * them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
+      * still shows the list they were read with, `shown`.
+      */
+-    private readonly xtreamEveryCategory = computed(() => {
+-        const request = this.xtreamCategoryTotalRequest();
+-        return request && this.everyXtreamCategory.known(request.key);
+-    });
+-    /** The list this column has read itself: its total stays meanwhile. */
+-    private readonly xtreamListRead = signal<string | null>(null);
++    private readonly xtreamEveryCategory = signal<{
++        readonly key: string;
++        readonly categories: readonly XtreamCategoryFromDb[];
++        readonly shown: readonly XtreamCategoryLike[] | null;
++    } | null>(null);
+     /**
+      * The old « Catégories (N) » (C69 A, Hugo 18 Nov 2026 at 14:00;
+      * films.md § 2.2, item 4): the categories shown while some are masked —
+@@ -262,18 +271,12 @@ export class WorkspaceContextPanelComponent {
+      * only" is on — and `null` while none is, or before the total is known.
+      */
+     readonly xtreamShownCategoryCount = computed(() => {
++        const request = this.xtreamCategoryTotalRequest();
+         const every = this.xtreamEveryCategory();
+-        const list = this.xtreamCategories();
+-        // Kept from another visit: only beside the list it was read with.
+-        if (
+-            !every ||
+-            (every.shown !== list &&
+-                this.xtreamListRead() !==
+-                    this.xtreamCategoryTotalRequest()?.key)
+-        ) {
++        if (!request || every?.key !== request.key) {
+             return null;
+         }
+-        const shown = list.filter(
++        const shown = this.xtreamCategories().filter(
+             (category) => !this.isAllCategory(category)
+         ).length;
+         return every.categories.length > shown ? shown : null;
+@@ -559,8 +562,10 @@ export class WorkspaceContextPanelComponent {
+         effect((onCleanup) => {
+             const request = this.xtreamCategoryTotalRequest();
+             const shown = this.xtreamCategories();
++            const dataSource = this.xtreamDataSource;
+             if (
+                 !request ||
++                !dataSource ||
+                 this.xtreamStore.isLoadingCategories() ||
+                 !this.xtreamSelectedTypeContentReady()
+             ) {
+@@ -568,13 +573,21 @@ export class WorkspaceContextPanelComponent {
+             }
+             let current = true;
+             const later = setTimeout(() =>
+-                this.everyXtreamCategory.read(request, shown).then(
+-                    () => {
+-                        if (current) this.xtreamListRead.set(request.key);
+-                    },
+-                    // Unread, the button stays as it was, unlit.
+-                    () => undefined
+-                )
++                dataSource
++                    .getAllCategories(request.playlistId, request.type)
++                    .then(
++                        (categories) => {
++                            if (current) {
++                                this.xtreamEveryCategory.set({
++                                    key: request.key,
++                                    categories,
++                                    shown,
++                                });
++                            }
++                        },
++                        // Unread, the button stays as it was, unlit.
++                        () => undefined
++                    )
+             );
+             onCleanup(() => {
+                 current = false;
+@@ -640,7 +653,13 @@ export class WorkspaceContextPanelComponent {
+     private knownXtreamCategories() {
+         const every = this.xtreamEveryCategory();
+         const shown = this.xtreamCategories();
+-        if (!every || every.shown !== shown) return null;
++        if (
++            !every ||
++            every.shown !== shown ||
++            every.key !== this.xtreamCategoryTotalRequest()?.key
++        ) {
++            return null;
++        }
+         return {
+             categories: every.categories,
+             shown: new Set(
+@@ -660,7 +679,6 @@ export class WorkspaceContextPanelComponent {
+         // opened for, which must still be the one on screen.
+         const context = this.context();
+         const section = this.section();
+-        const list = this.xtreamCategoryTotalRequest();
+         const unchanged = (): boolean =>
+             this.context().playlistId === context.playlistId &&
+             this.context().provider === context.provider &&
+@@ -696,7 +714,9 @@ export class WorkspaceContextPanelComponent {
+             .subscribe((result) => {
+                 if (result) {
+                     // Saved: the list kept is the one before.
+-                    if (list) this.everyXtreamCategory.changed(list.key);
++                    this.xtreamEveryCategory.update(
++                        (every) => every && { ...every, shown: null }
++                    );
+                     this.xtreamStore.reloadCategories();
+                 }
+             });
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+index 7b257bda..1a17fd09 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+@@ -12,11 +12,6 @@ import {
+ } from '@iptvnator/portal/xtream/data-access';
+ import { WorkspaceShellContextDrawerService } from '@iptvnator/workspace/shell/util';
+ 
+-import {
+-    type CategoryListRequest,
+-    categoryListRequest,
+-    EveryXtreamCategoryService,
+-} from './every-xtream-category.service';
+ import { WorkspaceContextPanelComponent } from './workspace-context-panel.component';
+ import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
+ 
+@@ -112,17 +107,13 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
+             ],
+         }).compileComponents();
+ 
+-        open();
+-    });
+-
+-    function open(): void {
+         fixture = TestBed.createComponent(WorkspaceContextPanelComponent);
+         fixture.componentRef.setInput('context', {
+             provider: 'xtreams',
+             playlistId: 'playlist-1',
+         });
+         fixture.componentRef.setInput('section', 'vod');
+-    }
++    });
+ 
+     it('gives the 3 shown when 5 exist, reading every film category of the account', async () => {
+         fixture.componentRef.setInput('showcase', true);
+@@ -229,60 +220,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
+         expect(await known()).toBeNull();
+     });
+ 
+-    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: at each visit the button came
+-    // without its number, and the dialog read its list, until the base spoke.
+-    it('has its number, and the dialog its list, from the first image of another visit', async () => {
+-        const reopen = () => {
+-            fixture.destroy();
+-            open();
+-            fixture.componentRef.setInput('showcase', true);
+-            fixture.detectChanges();
+-            return fixture.componentInstance;
+-        };
+-        reopen();
+-        await settle();
+-        everyCategory.mockReturnValue(new Promise(() => undefined));
+-
+-        const panel = reopen();
+-        expect(panel.xtreamShownCategoryCount()).toBe(3);
+-        panel.loadXtreamCategoryDialog = async () => class DialogStub {};
+-        const dialog = TestBed.inject(MatDialog).open as jest.Mock;
+-        dialog.mockReturnValueOnce({ afterClosed: () => of(false) });
+-        await panel.openManageCategories();
+-        expect(dialog.mock.lastCall?.[1].data.known.categories).toHaveLength(5);
+-
+-        // Another list on screen: kept beside it, the total may be wrong.
+-        shown.update((list) => [...list]);
+-        expect(reopen().xtreamShownCategoryCount()).toBeNull();
+-    });
+-
+-    it('shares its read with the line and the notice; the last one asked has the last word', async () => {
+-        const every = TestBed.inject(EveryXtreamCategoryService);
+-        const films = categoryListRequest(
+-            'playlist-1',
+-            'vod'
+-        ) as CategoryListRequest;
+-        let answerFirst: (rows: object[]) => void = () => undefined;
+-        everyCategory.mockReturnValueOnce(
+-            new Promise((resolve) => {
+-                answerFirst = resolve;
+-            })
+-        );
+-        void every.read(films, shown());
+-        fixture.componentRef.setInput('showcase', true);
+-        fixture.detectChanges();
+-        await settle();
+-        expect(everyCategory).toHaveBeenCalledTimes(1);
+-
+-        shown.update((list) => [...list]);
+-        await settle();
+-        expect(everyCategory).toHaveBeenCalledTimes(2);
+-        answerFirst(new Array(9).fill({}));
+-        await settle();
+-        expect(every.known(films.key)?.categories).toHaveLength(5);
+-        expect(every.known(films.key)?.shown).toBe(shown());
+-    });
+-
+     it('reads the series of the account on Series, the channels on Direct', async () => {
+         fixture.componentRef.setInput('showcase', true);
+         fixture.componentRef.setInput('section', 'series');
+diff --git a/tools/aurora-speed/gestes-semer.cjs b/tools/aurora-speed/gestes-semer.cjs
+index 693ae3dd..8a10dd1d 100644
+--- a/tools/aurora-speed/gestes-semer.cjs
++++ b/tools/aurora-speed/gestes-semer.cjs
+@@ -307,18 +307,6 @@ async function preparer(page, profil, quoi) {
+             localStorage.setItem('aurora-hidden-titles', JSON.stringify(noms));
+             dispatchEvent(new Event('aurora-lists-taken'));
+         });
+-    // (la 3, 24 déc.) Un mot du 1er favori montré, écrit dans la loupe sans Entrée : son groupe a donc toujours une carte.
+-    else if (quoi === 'mot-d-un-favori')
+-        await page.evaluate(() => {
+-            const nom = document
+-                .querySelector('app-content-card .content-card__activation')
+-                .getAttribute('aria-label');
+-            const loupe = document.querySelector(
+-                '#workspace-shell-search-input'
+-            );
+-            loupe.value = (nom.match(/\p{L}{4,}/u) ?? [nom])[0];
+-            loupe.dispatchEvent(new Event('input', { bubbles: true }));
+-        });
+     // (la 1, 23 déc., 14:20) Le tri de Films, choisi dans sa liste comme à la souris ; il se garde dans la copie seulement.
+     else if (quoi === 'films-par-nom' || quoi === 'films-par-date') {
+         await page
+diff --git a/tools/aurora-speed/gestes-suite-4.cjs b/tools/aurora-speed/gestes-suite-4.cjs
+index 20f661a4..8f1ae011 100644
+--- a/tools/aurora-speed/gestes-suite-4.cjs
++++ b/tools/aurora-speed/gestes-suite-4.cjs
+@@ -70,18 +70,6 @@ module.exports = [
+     },
+     { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
+     { prepare: 'films-par-date' },
+-    // 62 (la 3, 24 déc. 2026, 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3) : de Favoris, la loupe et Entrée, jusqu'au groupe « Favoris », en
+-    // tête. Avant elle, il attendait la base et poussait les résultats. Le film mis en étoile plus haut y est.
+-    { va: onglet('favorites'), jusqua: '.fav-pill' },
+-    { va: '.fav-pill[data-pill="movie"]', jusqua: 'app-content-card' },
+-    { prepare: 'mot-d-un-favori' },
+-    {
+-        geste: 'recherche-ouvrir-favoris',
+-        ligne: 62,
+-        sur: '#workspace-shell-search-input',
+-        par: 'Entree',
+-        vu: T('search-group-favorites'),
+-    },
+     // 69 (la 3, 24 déc. 2026, 5-DIRECT-ETOILES-RETOUR-VIDES-F3) : revenir sur Direct jusqu'à « · 4 dans tes favoris » : avant elle, il arrivait après
+     // le reste de la ligne, comme les étoiles de la liste des chaînes. La copie du profil a des chaînes en favori.
+     { va: onglet('live'), jusqua: T('live-page-favorites') },
+@@ -95,19 +83,6 @@ module.exports = [
+         sur: onglet('live'),
+         vu: T('live-page-favorites'),
+     },
+-    // 28 encore (la 3, 24 déc. 2026, 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3) : revenir de l'Accueil à Films, jusqu'à la ligne « ⊘ 122 d'une autre
+-    // langue ». Avant elle, la base relisait les catégories d'abord, et la ligne poussait la liste vers le bas. Direct a la sienne : de l'Accueil.
+-    {
+-        va: onglet('movies'),
+-        jusqua: `body:has(app-grid-list mat-card[data-poster-flight]) ${T('context-foreign-hidden-chip')}`,
+-    },
+-    { va: T('bar-brand'), jusqua: '.rails-page img' },
+-    {
+-        geste: 'films-retour-autre-langue',
+-        ligne: 28,
+-        sur: onglet('movies'),
+-        vu: T('context-foreign-hidden-chip'),
+-    },
+ 
+     // 63 (la 3, 24 déc. 2026, 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3) : d'un mot tapé au bouton « À la télé », sous des titres trouvés. La copie n'a
+     // aucun guide : une émission de ce nom y est posée. Avant elle, 300 ms sans rien faire après les titres ; la photo de l'acteur attend pareil.
+@@ -127,18 +102,6 @@ module.exports = [
+         vu: T('search-on-tv'),
+         reseau: true,
+     },
+-    // 63 encore (la 3, 24 déc. 2026, 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3) : revenir de la fiche d'un film trouvé, jusqu'au même bouton. Avant
+-    // elle, le guide du PC était relu d'abord. Un film seulement, jamais une chaîne : elle prendrait la place du compte.
+-    {
+-        va: 'app-search-layout app-content-card:has(.type-badge.movie)',
+-        jusqua: 'app-content-hero .details__title',
+-    },
+-    {
+-        geste: 'recherche-retour-a-la-tele',
+-        ligne: 63,
+-        sur: T('workspace-header-back'),
+-        vu: T('search-on-tv'),
+-    },
+ 
+     { va: onglet('m3u'), jusqua: 'app-source-row' },
+     { geste: 'sources-tri-ouvrir', ligne: 129, sur: '.sort-trigger', vu: MENU },
+diff --git a/tools/aurora-speed/measure-gestes.cjs b/tools/aurora-speed/measure-gestes.cjs
+index c6016e18..716119ae 100644
+--- a/tools/aurora-speed/measure-gestes.cjs
++++ b/tools/aurora-speed/measure-gestes.cjs
+@@ -580,16 +580,6 @@ function gesteDansLaPage({
+             element.focus();
+             element.value = texte;
+             element.dispatchEvent(new Event('input', { bubbles: true }));
+-        } else if (par === 'Entree') {
+-            element.dispatchEvent(
+-                new KeyboardEvent('keydown', {
+-                    key: 'Enter',
+-                    code: 'Enter',
+-                    keyCode: 13,
+-                    bubbles: true,
+-                    cancelable: true,
+-                })
+-            );
+         } else element.click();
+         requestAnimationFrame(tour);
+     });

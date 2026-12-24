@@ -114,6 +114,8 @@ it('reads, per type, the titles of one account that a closing country tells apar
 
 // 5-ACCUEIL-PAYS-DES-TITRES-TOUT-LE-CATALOGUE-F6: every category was read, the
 // filter dropping the titles of the others one by one (412 ms at the launch).
+// The titles heard are found by their number: beside a bare type or account,
+// SQLite reads every film of theirs again (5-VERROUS-CHEMIN-DES-ENTENDUS-F1).
 it('with French content only, reads the categories shown and the titles heard in French, never the other categories', () => {
     const results = runInElectron(`${SETUP}
         const filter = await import(${JSON.stringify(moduleUrl('apps/electron-backend/src/app/database/content-language-filter.ts'))});
@@ -137,16 +139,24 @@ it('with French content only, reads the categories shown and the titles heard in
         ]).run();
         filter.setFrenchContentOnlyFilter(true);
         filter.noteHeardFrenchWrite('aurora:heard-french:synthetic-fr', JSON.stringify(
-            Object.fromEntries(heard.map((n, i) => ['movie:' + (30 + i), { f: true, v: 'french', n, t: 1 }]))
+            Object.fromEntries([
+                ...heard.map((n, i) => ['movie:' + (30 + i), { f: true, v: 'french', n, t: 1 }]),
+                // Heard, then gone from the account: SQLite weighs its way by how many numbers it is given.
+                ...Array.from({ length: 20 }, (_, i) => ['movie:' + (900 + i), { f: true, v: 'french', n: 'Synthetic Gone', t: 1 }]),
+            ])
         ));
         sent.length = 0;
         const { movie, series } = await titlesToldApartByCountryInPlaylist(db, 'synthetic-fr');
-        const params = sent.filter(([query]) => query.includes('"title"')).flatMap(([, given]) => given);
+        const reads = sent.filter(([query]) => query.includes('"title"'));
+        const params = reads.flatMap(([, given]) => given);
+        const ways = reads.map(([query, given]) => sqlite.prepare('EXPLAIN QUERY PLAN ' + query).all(...given)
+            .map((step) => step.detail).find((detail) => /^(SEARCH|SCAN) content\\b/.test(detail)));
         console.log(JSON.stringify({
             movie: [...movie].sort(),
             series: [...series],
             expected: [...titlesToldApartByCountry([...shown, ...heard])].sort(),
             categoriesRead: params.filter((id) => [101, 102, 103].includes(id)),
+            ways,
         }));
         sqlite.close();
     `);
@@ -155,4 +165,8 @@ it('with French content only, reads the categories shown and the titles heard in
     expect(results.movie).toEqual(results.expected);
     expect(results.series).toEqual([]);
     expect(results.categoriesRead).toEqual([101]);
+    expect(results.ways).toEqual([
+        expect.stringContaining('(category_id=?'),
+        'SEARCH content USING INDEX idx_content_xtream (xtream_id=?)',
+    ]);
 });
