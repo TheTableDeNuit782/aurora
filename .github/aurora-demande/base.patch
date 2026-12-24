@@ -1,128 +1,930 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-index c345cdce..56750144 100644
---- a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-@@ -863,16 +863,6 @@ test('@electron @aurora @tmdb with TMDB, a movie sheet shows the other films of
-                 path: test.info().outputPath('saga-row.png'),
-             });
- 
--            // 5-FICHE-DEPUIS-UNE-FICHE-AU-MILIEU-F4: one shell for both films,
--            // so the next one opened where the last one had been scrolled.
--            const shell = page.locator('app-portal-detail-shell');
--            const scrolled = () => shell.evaluate((el) => el.scrollTop);
--            const scrollDown = async () => {
--                await shell.evaluate((el) => el.scrollTo(0, el.scrollHeight));
--                expect(await scrolled()).toBeGreaterThan(0);
--            };
--            await scrollDown();
--
-             // A card opens its film, whose own saga row comes from the cache.
-             await saga
-                 .locator('.similar-card')
-@@ -886,21 +876,13 @@ test('@electron @aurora @tmdb with TMDB, a movie sheet shows the other films of
-                 .poll(() => cardTitles(saga), { timeout: 20_000 })
-                 .toEqual(['House of Tides', 'Black Harbor', 'Copper Rain']);
-             expect(collectionRequests()).toBe(1);
--            expect(await scrolled()).toBe(0);
- 
-             // A film in no saga: no row, and nothing left of the last one.
--            // Back to a film already seen: its page is as tall at once, the
--            // very case that opened in its middle.
--            await scrollDown();
-             await page.goBack();
-             await expect(page.locator('.details__title')).toContainText(
-                 'Black Harbor',
-                 { timeout: 20_000 }
-             );
--            await expect
--                .poll(() => cardTitles(saga), { timeout: 20_000 })
--                .toEqual(['House of Tides', 'White Room Six', 'Copper Rain']);
--            expect(await scrolled()).toBe(0);
-             await similar
-                 .locator('.similar-card')
-                 .filter({ hasText: 'Signal Nine' })
-diff --git a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
-index a2e87476..fed6e85e 100644
---- a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
-+++ b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.spec.ts
-@@ -739,18 +739,13 @@ describe('PortalDetailShellComponent, from waiting to loaded', () => {
-     standalone: true,
-     imports: [PortalDetailShellComponent],
-     template: `
--        <app-portal-detail-shell
--            [title]="'Show Title'"
--            [contentKey]="contentKey()"
--            [pending]="pending()"
--        >
-+        <app-portal-detail-shell [title]="'Show Title'" [pending]="pending()">
-             <div detail-episodes>episodes</div>
-         </app-portal-detail-shell>
-     `,
- })
- class PendingHostComponent {
-     readonly pending = signal(true);
--    readonly contentKey = signal<string | null>('series:1');
+diff --git a/apps/electron-backend-e2e/src/season-watched-toggle.e2e.ts b/apps/electron-backend-e2e/src/season-watched-toggle.e2e.ts
+index c213c719..ab7eb844 100644
+--- a/apps/electron-backend-e2e/src/season-watched-toggle.e2e.ts
++++ b/apps/electron-backend-e2e/src/season-watched-toggle.e2e.ts
+@@ -105,37 +105,6 @@ async function openSeriesDetail(
+     return clickedTitle;
  }
  
- // C141 a: the shell stays when the detail lands, but the head under the reader
-@@ -825,36 +820,4 @@ describe('PortalDetailShellComponent, from a pending head to its detail', () =>
-         await fixture.whenStable();
-         expect(shell().scrollTop).toBe(250);
-     });
--
--    // 5-FICHE-DEPUIS-UNE-FICHE-AU-MILIEU-F4: a saga's film, its answer already
--    // there, opened in the middle of its page.
--    it('opens another title at the top, whether its detail is there or on its way', async () => {
--        const host = fixture.componentInstance;
--        const kept = shell();
--        const open = async (key: string | null, pending: boolean) => {
--            host.contentKey.set(key);
--            host.pending.set(pending);
--            fixture.detectChanges();
--            await fixture.whenStable();
--        };
--
--        // From a title still waiting: its place is not given to the next one.
--        scrollTo(kept, 400);
--        await open('series:2', false);
--        expect(kept.scrollTop).toBe(0);
--
--        scrollTo(kept, 900);
--        await open('series:3', true);
--        expect(kept.scrollTop).toBe(0);
--        await open('series:3', false);
--        expect(kept.scrollTop).toBe(0);
--
--        // A host between two titles has no key: the next one is another title.
--        scrollTo(kept, 700);
--        await open(null, false);
--        expect(kept.scrollTop).toBe(700);
--        await open('series:4', false);
--        expect(kept.scrollTop).toBe(0);
--        expect(shell()).toBe(kept);
--    });
- });
-diff --git a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
-index 8ba08d09..9595cea9 100644
---- a/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
-+++ b/libs/ui/components/src/lib/portal-detail-shell/portal-detail-shell.component.ts
-@@ -380,19 +380,7 @@ export class PortalDetailShellComponent {
-         // browser moves the scroll (400 → 117): once drawn, the reader is put
-         // back where they stood, as a waiting shell's successor is (#32).
-         let wasPending = false;
--        let shownKey: string | null = null;
-         effect(() => {
--            // A sheet opened from another one (its saga, its creator, a
--            // similar title) keeps the shell, so its scroll: the page as tall
--            // as before, the answer already there, it opened in its middle.
--            // Another title starts at the top, and forgets where the last one
--            // stood; the same title, its detail landing, moves nothing.
--            const key = this.contentKey();
--            if (key !== null && shownKey !== null && key !== shownKey) {
--                stood = null;
--                this.scrollToTop();
+-/** The seasons selected one after the other from now on, however briefly. */
+-async function watchSelectedSeasons(
+-    page: Page
+-): Promise<() => Promise<number[]>> {
+-    await page.evaluate(() => {
+-        const seen: number[] = [];
+-        new MutationObserver(() => {
+-            const season =
+-                Array.from(
+-                    document.querySelectorAll('.season-tabs__pill')
+-                ).findIndex(
+-                    (pill) => pill.getAttribute('aria-selected') === 'true'
+-                ) + 1;
+-            if (season > 0 && seen[seen.length - 1] !== season) {
+-                seen.push(season);
 -            }
--            shownKey = key ?? shownKey;
-             const pending = this.pending();
-             const top = stood?.top ?? 0;
-             if (wasPending && !pending && top > 0) {
+-        }).observe(document.body, {
+-            attributes: true,
+-            childList: true,
+-            subtree: true,
+-        });
+-        Object.assign(window, { seasonsSelected: seen });
+-    });
+-    return () =>
+-        page.evaluate(
+-            () =>
+-                (window as unknown as { seasonsSelected: number[] })
+-                    .seasonsSelected
+-        );
+-}
+-
+ /** Opens the series "…" menu and returns the row with the given test id. */
+ async function seriesMenuRow(page: Page, rowTestId: string) {
+     const trigger = page.locator('[data-testid="series-more-menu"]');
+@@ -273,7 +242,6 @@ test.describe('Electron Season Watched Toggle', () => {
+             app.mainWindow = restarted.mainWindow;
+ 
+             await openAccountByTitle(app.mainWindow, portalName);
+-            const seasonsSelected = await watchSelectedSeasons(app.mainWindow);
+             await openSeriesDetail(
+                 app.mainWindow,
+                 seriesFixture.categoryName,
+@@ -299,9 +267,6 @@ test.describe('Electron Season Watched Toggle', () => {
+             await expect(
+                 restartedSeasonTabs.first().locator('.season-tabs__done')
+             ).toBeVisible();
+-            // 5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4: at once. It
+-            // opened on season 1, as never watched, then jumped to its own.
+-            expect(await seasonsSelected()).toEqual([2]);
+ 
+             // Season 1 itself was re-read from SQLite fully watched.
+             await restartedSeasonTabs.first().click();
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+index ec74110f..4d3c2263 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+@@ -249,24 +249,13 @@ describe('withPlaybackPositions', () => {
+         expect(store.hasSeriesProgress(7)).toBe(true);
+     });
+ 
+-    it("gives a series' rows from memory, at once when they are read, else by one read of its playlist, else none (5-FICHES-SAISON-OUVERTE-AVANT-F4)", async () => {
++    it("gives a series' rows from memory, else by one read of its playlist, else none (5-FICHES-SAISON-OUVERTE-AVANT-F4)", async () => {
+         const own = position(11, 'playlist-a');
+         const other = position(22, 'playlist-b');
+         getAllPlaybackPositions.mockResolvedValue([own]);
+         getSeriesPlaybackPositions.mockResolvedValueOnce([other]);
+         const store = createStore();
+-        expect(store.seriesRowsKnown('playlist-a', 7)).toBeUndefined();
+-        const reading = store.loadAllPositions('playlist-a');
+-        expect(store.seriesRowsKnown('playlist-a', 7)).toBeUndefined();
+-        await reading;
+-
+-        expect(store.seriesRowsKnown('playlist-a', 7)).toEqual([own]);
+-        expect(store.seriesRowsKnown('playlist-a', 8)).toEqual([]);
+-        expect(store.seriesRowsKnown('playlist-b', 7)).toBeUndefined();
+-        // Read again, as each time the catalog shows: still there meanwhile.
+-        const again = store.loadAllPositions('playlist-a');
+-        expect(store.seriesRowsKnown('playlist-a', 7)).toEqual([own]);
+-        await again;
++        await store.loadAllPositions('playlist-a');
+ 
+         expect(await store.seriesRowsAhead('playlist-a', 7)).toEqual([own]);
+         expect(await store.seriesRowsAhead('playlist-a', 8)).toEqual([]);
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+index 91e7bb1f..a0e97ac2 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+@@ -180,21 +180,6 @@ export function withPlaybackPositions() {
+                 hasSeriesProgress(id: number): boolean {
+                     return (store.seriesPositions().get(id)?.length ?? 0) > 0;
+                 },
+-                /**
+-                 * A series' rows held in memory, for its sheet's first image
+-                 * (5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4); undefined
+-                 * while this playlist's are not read. The player writes to
+-                 * storage alone: the sheet's own read has the last word.
+-                 */
+-                seriesRowsKnown(
+-                    playlistId: string,
+-                    seriesId: number
+-                ): readonly PlaybackPositionData[] | undefined {
+-                    return store.positionsPlaylistId() === playlistId &&
+-                        positionsKnown(store.positionsLoadState())
+-                        ? (store.seriesPositions().get(seriesId) ?? [])
+-                        : undefined;
+-                },
+                 /**
+                  * A series' stored positions, for what is asked ahead of its
+                  * sheet (5-FICHES-SAISON-OUVERTE-AVANT-F4): those in memory
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.spec.ts
+index ab770f2d..fe1662df 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.spec.ts
+@@ -24,13 +24,6 @@ describe('XtreamPositionsAhead (H26 4-R9)', () => {
+         expect(ahead.peek('p', 43, 1_000)).toBeNull();
+         expect(ahead.peek('p', 44, 1_000)).toBeUndefined();
+         expect(ahead.peek('q', 42, 1_000)).toBeUndefined();
+-        // A series may have a film's number: each keeps its own.
+-        ahead.keepSeries('p', 42, [], 1_000);
+-        ahead.keepSeries('p', 7, [row(11), row(12)], 1_000);
+-        expect(ahead.peek('p', 42, 1_000)).toEqual(row(42));
+-        expect(ahead.peekSeries('p', 42, 1_000)).toEqual([]);
+-        expect(ahead.peekSeries('p', 7, 1_000)).toEqual([row(11), row(12)]);
+-        expect(ahead.peekSeries('p', 43, 1_000)).toBeUndefined();
+     });
+ 
+     it('trusts a row as long as a sheet answer read ahead, no longer', () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.ts
+index 76b1fcd0..4ab44a5d 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-positions-ahead.ts
+@@ -2,34 +2,9 @@ import { Injectable } from '@angular/core';
+ import type { PlaybackPositionData } from '@iptvnator/shared/interfaces';
+ import { XTREAM_SHEET_AHEAD_FRESH_MS } from './xtream-kept-sheets';
+ 
+-/** How many titles' rows read ahead are kept (as `SHEETS_FOUND_NOTHING_KEPT`). */
++/** How many films' rows read ahead are kept (as `SHEETS_FOUND_NOTHING_KEPT`). */
+ export const POSITIONS_AHEAD_KEPT = 200;
+ 
+-/** What a hover read, the newest titles', while a sheet answer is trusted ahead. */
+-class RowsAhead<T> {
+-    private readonly rows = new Map<
+-        string,
+-        { readonly row: T; readonly at: number }
+-    >();
+-
+-    keep(playlistId: string, id: number, row: T, now: number): void {
+-        const key = `${playlistId}|${id}`;
+-        this.rows.delete(key);
+-        this.rows.set(key, { row, at: now });
+-        if (this.rows.size > POSITIONS_AHEAD_KEPT) {
+-            const oldest = this.rows.keys().next().value;
+-            if (oldest !== undefined) this.rows.delete(oldest);
+-        }
+-    }
+-
+-    peek(playlistId: string, id: number, now: number): T | undefined {
+-        const kept = this.rows.get(`${playlistId}|${id}`);
+-        if (!kept || now - kept.at > XTREAM_SHEET_AHEAD_FRESH_MS)
+-            return undefined;
+-        return kept.row;
+-    }
+-}
+-
+ /**
+  * H26 4-R9 (window 1, 27 Nov 2026 at 11:47; Hugo, 00:28: « s'il reste des
+  * trucs à faire, tu les termines »): a film's stored playback position, read
+@@ -39,14 +14,14 @@ class RowsAhead<T> {
+  * later and pushed its text column up about 26 px (« Un bon avocat », the
+  * exe of 11:08). The sheet shows this row in its first frame; its own read
+  * still has the last word. Nothing here but what was read: no dependency, so
+- * any page may ask it. A series' rows too, read by its card's hover
+- * (5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4): without them its sheet
+- * opened as never watched, on its first season, then jumped to its own.
++ * any page may ask it.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class XtreamPositionsAhead {
+-    private readonly films = new RowsAhead<PlaybackPositionData | null>();
+-    private readonly series = new RowsAhead<readonly PlaybackPositionData[]>();
++    private readonly rows = new Map<
++        string,
++        { readonly row: PlaybackPositionData | null; readonly at: number }
++    >();
+ 
+     /** The row read ahead for a film (null: it has none). */
+     keep(
+@@ -55,7 +30,13 @@ export class XtreamPositionsAhead {
+         row: PlaybackPositionData | null,
+         now = Date.now()
+     ): void {
+-        this.films.keep(playlistId, vodId, row, now);
++        const key = `${playlistId}|${vodId}`;
++        this.rows.delete(key);
++        this.rows.set(key, { row, at: now });
++        if (this.rows.size > POSITIONS_AHEAD_KEPT) {
++            const oldest = this.rows.keys().next().value;
++            if (oldest !== undefined) this.rows.delete(oldest);
++        }
+     }
+ 
+     /**
+@@ -67,45 +48,9 @@ export class XtreamPositionsAhead {
+         vodId: number,
+         now = Date.now()
+     ): PlaybackPositionData | null | undefined {
+-        return this.films.peek(playlistId, vodId, now);
+-    }
+-
+-    /** The rows read ahead for a series, its episodes' (empty: it has none). */
+-    keepSeries(
+-        playlistId: string,
+-        seriesId: number,
+-        rows: readonly PlaybackPositionData[],
+-        now = Date.now()
+-    ): void {
+-        this.series.keep(playlistId, seriesId, rows, now);
+-    }
+-
+-    /**
+-     * Reads them at a hover, every one as for a film, for the sheet's first
+-     * image and for the season it opens on. Never rejects (`seriesRowsAhead`).
+-     */
+-    async readSeries(
+-        store: {
+-            seriesRowsAhead(
+-                playlistId: string,
+-                seriesId: number
+-            ): Promise<readonly PlaybackPositionData[]>;
+-        },
+-        { playlistId }: { readonly playlistId: string },
+-        seriesId: string
+-    ): Promise<readonly PlaybackPositionData[]> {
+-        const id = Number(seriesId);
+-        const rows = await store.seriesRowsAhead(playlistId, id);
+-        this.keepSeries(playlistId, id, rows);
+-        return rows;
+-    }
+-
+-    /** Those rows; undefined as for a film. */
+-    peekSeries(
+-        playlistId: string,
+-        seriesId: number,
+-        now = Date.now()
+-    ): readonly PlaybackPositionData[] | undefined {
+-        return this.series.peek(playlistId, seriesId, now);
++        const kept = this.rows.get(`${playlistId}|${vodId}`);
++        if (!kept || now - kept.at > XTREAM_SHEET_AHEAD_FRESH_MS)
++            return undefined;
++        return kept.row;
+     }
+ }
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
+index b4ab3d13..7c9bc9e5 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
+@@ -272,8 +272,8 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
+         expect(kept.vodHelpers()).toBeDefined();
+     });
+ 
+-    it("H26 4-R9: reads a hovered film's stored position at every hover, its sheet whole or not; a series' hover reads its episodes'", async () => {
+-        const { prefetch, dataSource, store } = setUp();
++    it("H26 4-R9: reads a hovered film's stored position at every hover, its sheet whole or not; a series' hover reads none", async () => {
++        const { prefetch, dataSource } = setUp();
+         const ahead = TestBed.inject(XtreamPositionsAhead);
+         const row = {
+             contentXtreamId: 42,
+@@ -300,20 +300,9 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
+         expect(dataSource.getPlaybackPosition).toHaveBeenCalledTimes(2);
+         expect(ahead.peek('p', 42)).toBeNull();
+ 
+-        expect(ahead.peekSeries('p', 7)).toBeUndefined();
+-        store.seriesRowsAhead.mockResolvedValueOnce([row]);
+         prefetch.prefetch({ kind: 'series', id: 7 }, false);
+         await settle();
+         expect(dataSource.getPlaybackPosition).toHaveBeenCalledTimes(2);
+-        expect(ahead.peekSeries('p', 7)).toEqual([row]);
+-        prefetch.prefetch({ kind: 'series', id: 7 }, true);
+-        await settle();
+-        expect(ahead.peekSeries('p', 7)).toEqual([]);
+-        // Once a hover, the season its sheet opens on included.
+-        expect(store.seriesRowsAhead.mock.calls).toEqual([
+-            ['p', 7],
+-            ['p', 7],
+-        ]);
+     });
+ 
+     it('asks nobody ahead for a phone hot or short of battery, pressed or not: only what is read on the spot', async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
+index a3d93599..f4fd4483 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
+@@ -373,12 +373,11 @@ export class XtreamSheetPrefetch {
+             lineAsked = true;
+             this.askAiring(key, source, id);
+         };
+-        const rows = this.positionsAhead.readSeries(this.store, source, id);
+         await this.ask<XtreamSerieDetails>(
+             key,
+             source,
+             () => this.api.getSeriesInfo(source.credentials, id),
+-            (answer) => this.seriesPass(key, source, id, answer, rows, askLine)
++            (answer) => this.seriesPass(key, source, id, answer, askLine)
+         );
+         if (!lineAsked) this.askAiring(key, source, id);
+     }
+@@ -449,13 +448,12 @@ export class XtreamSheetPrefetch {
+         source: SheetAheadSource,
+         id: string,
+         answer: XtreamSerieDetails,
+-        rows: ReturnType<XtreamPositionsAhead['readSeries']>,
+         askLine: () => void
+     ): Promise<TmdbPass> {
+         // Both local, and once the provider answered: it never waits for them.
+         const [helpers, positions] = await Promise.all([
+             import('./xtream-tmdb-enrichment'),
+-            rows,
++            this.store.seriesRowsAhead(source.playlistId, Number(id)),
+         ]);
+         const { item, sheet } = this.seriesSheet(source.playlistId, id, answer);
+         const drawn = sheet.drawSeries(item);
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.spec.ts
+index 85c1af8f..edc6bb77 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.spec.ts
+@@ -131,57 +131,6 @@ describe('SerialDetailsPlaybackPositionState', () => {
+             expect(state.positions().get(2001)?.positionSeconds).toBe(84);
+             expect(state.positions().has(1001)).toBe(false);
+         });
+-
+-        // 5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4: a series begun
+-        // opened as never watched, then again on its own season.
+-        it('shows at once the rows already known, as the series opens only; the read keeps the last word', async () => {
+-            const known = [position(1001), position(1002)];
+-            state = new SerialDetailsPlaybackPositionState(
+-                undefined,
+-                (playlistId, seriesId) =>
+-                    playlistId === 'xtream-1' && seriesId === 103
+-                        ? known
+-                        : undefined
+-            );
+-            const reading = (rows: Promise<PlaybackPositionData[]>) =>
+-                state.load('xtream-1', 103, () => rows);
+-
+-            const first = reading(Promise.resolve([{ ...known[0] }]));
+-            expect([...state.positions().values()]).toEqual(known);
+-            // A start asked for waits for the read.
+-            expect(state.answered()).toBe(false);
+-            expect(state.isLoaded('xtream-1', 103)).toBe(false);
+-            await first;
+-            expect([...state.positions().keys()]).toEqual([1001]);
+-            expect(state.answered()).toBe(true);
+-            expect(state.isLoaded('xtream-1', 103)).toBe(true);
+-
+-            // Read again while open: what was known is older than the page,
+-            // and the very same rows wake nothing.
+-            const shown = state.positions();
+-            const second = reading(Promise.resolve([{ ...known[0] }]));
+-            expect(state.positions()).toBe(shown);
+-            expect(state.answered()).toBe(true);
+-            await second;
+-            expect(state.positions()).toBe(shown);
+-            await reading(
+-                Promise.resolve([{ ...known[0], positionSeconds: 61 }])
+-            );
+-            expect(state.positions().get(1001)?.positionSeconds).toBe(61);
+-
+-            // The next series starts from its own; a failed read leaves them.
+-            state.reset();
+-            expect(state.positions().size).toBe(0);
+-            expect(state.answered()).toBe(false);
+-            const warnSpy = jest
+-                .spyOn(console, 'warn')
+-                .mockImplementation(() => undefined);
+-            await reading(Promise.reject(new Error('storage unavailable')));
+-            warnSpy.mockRestore();
+-            expect([...state.positions().values()]).toEqual(known);
+-            expect(state.answered()).toBe(true);
+-            expect(state.isLoaded('xtream-1', 103)).toBe(false);
+-        });
+     });
+ 
+     describe('bulk mutators', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.ts
+index 5a4c2b8e..b7be64e6 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback-position-state.ts
+@@ -7,7 +7,6 @@ import type {
+     PlaybackPositionData,
+     XtreamSerieEpisode,
+ } from '@iptvnator/shared/interfaces';
+-import type { KnownSeriesRows } from './serial-details-known-rows';
+ import type { XtreamSerieDetailsView } from './serial-details-playback.service';
+ import {
+     positionsOnEpisodes,
+@@ -20,9 +19,6 @@ interface ResumeEpisodeRequest {
+     target: SeriesResumeTarget;
+ }
+ 
+-const rowsById = (rows: readonly PlaybackPositionData[]) =>
+-    new Map(rows.map((row) => [row.contentXtreamId, row]));
+-
+ /** What a click on « vu » shows for an episode until it is written. */
+ interface ClickedRow {
+     readonly row: PlaybackPositionData | null;
+@@ -54,34 +50,20 @@ export class SerialDetailsPlaybackPositionState {
+         return shown;
+     });
+ 
+-    /**
+-     * Whether storage answered once for the series shown. What was known
+-     * before may be late by an episode; reading again never takes it back.
+-     */
+-    readonly answered = signal(false);
+-
+     /** The series shown: a click of an earlier one ends without effect. */
+     private visit = 0;
+-    /** Nothing asked yet for the series shown. */
+-    private opening = true;
+     private loadRequestId = 0;
+     private readonly loadedKey = signal<string | null>(null);
+     private readonly consumedResumeKey = signal<string | null>(null);
+ 
+-    /**
+-     * The series on screen, for its episodes' numbers; and what is known of
+-     * a series' rows before they are read.
+-     */
++    /** The series on screen, for its episodes' numbers. */
+     constructor(
+-        private readonly series: () => SeriesEpisodes | null = () => null,
+-        private readonly known: KnownSeriesRows = () => undefined
++        private readonly series: () => SeriesEpisodes | null = () => null
+     ) {}
+ 
+     reset(): void {
+         this.loadRequestId++;
+         this.visit++;
+-        this.opening = true;
+-        this.answered.set(false);
+         this.saved.set(new Map());
+         this.clicked.set(new Map());
+         this.loadedKey.set(null);
+@@ -122,15 +104,6 @@ export class SerialDetailsPlaybackPositionState {
+         };
+     }
+ 
+-    /**
+-     * Reads the series' rows. 5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4:
+-     * `known`, those the catalog or its card's hover hold already, show at
+-     * once as the sheet opens — a series begun drew as never watched, its
+-     * first season and « Lire S01E01 », then again on its own season. The
+-     * read keeps the last word, and a start asked for waits for it
+-     * (`isLoaded`). The very rows shown change nothing; a failed read
+-     * leaves them.
+-     */
+     async load(
+         playlistId: string,
+         seriesXtreamId: number,
+@@ -138,11 +111,6 @@ export class SerialDetailsPlaybackPositionState {
+     ): Promise<void> {
+         const requestId = ++this.loadRequestId;
+         this.loadedKey.set(null);
+-        if (this.opening) {
+-            const known = this.known(playlistId, seriesXtreamId);
+-            if (known?.length) this.saved.set(rowsById(known));
+-            this.opening = false;
+-        }
+         let positions: PlaybackPositionData[] = [];
+         let loadSucceeded = true;
+ 
+@@ -160,10 +128,14 @@ export class SerialDetailsPlaybackPositionState {
+             return;
+         }
+ 
+-        if (loadSucceeded && !this.shows(positions)) {
+-            this.saved.set(rowsById(positions));
+-        }
+-        this.answered.set(true);
++        this.saved.set(
++            new Map(
++                positions.map((position) => [
++                    position.contentXtreamId,
++                    position,
++                ])
++            )
++        );
+         // A failed load must not mark the series resume-ready: without the
+         // persisted offsets a dashboard handoff would start the target
+         // episode from the beginning instead of its saved position.
+@@ -172,19 +144,6 @@ export class SerialDetailsPlaybackPositionState {
+         }
+     }
+ 
+-    /** Whether these are the very rows saved here. */
+-    private shows(rows: readonly PlaybackPositionData[]): boolean {
+-        const saved = this.saved();
+-        return (
+-            rows.length === saved.size &&
+-            rows.every(
+-                (row) =>
+-                    JSON.stringify(saved.get(row.contentXtreamId)) ===
+-                    JSON.stringify(row)
+-            )
+-        );
+-    }
+-
+     /** Whether this series' positions were read (a failed read is not). */
+     isLoaded(playlistId: string, seriesXtreamId: number): boolean {
+         return this.loadedKey() === this.createKey(playlistId, seriesXtreamId);
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+index b7748eca..ac4677d8 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+@@ -48,7 +48,6 @@ import {
+ } from '../xtream-recent-history';
+ import { SerialDetailsLocalEpisodes } from './serial-details-local-episodes';
+ import { XTREAM_SERIES_RESUME_TARGET } from './serial-details-resume-target.token';
+-import { injectKnownSeriesRows } from './serial-details-known-rows';
+ import { SerialDetailsPlaybackPositionState } from './serial-details-playback-position-state';
+ import {
+     SerialDetailsSeasonWatchService,
+@@ -130,10 +129,7 @@ export class SerialDetailsPlaybackService {
+         () => this.xtreamStore.currentPlaylist()?.id ?? ''
+     );
+     private readonly playbackPositionState =
+-        new SerialDetailsPlaybackPositionState(
+-            () => this.selectedItem(),
+-            injectKnownSeriesRows()
+-        );
++        new SerialDetailsPlaybackPositionState(() => this.selectedItem());
+     private readonly watchToggles = new SerialDetailsWatchToggles({
+         playbackPositions: this.playbackPositions,
+         seasonWatch: this.seasonWatch,
+@@ -171,7 +167,6 @@ export class SerialDetailsPlaybackService {
+     /** Its playback, once « Compte plein » let it through: its first picture ends the mark. */
+     private startingPlayback: ResolvedPortalPlayback | null = null;
+     readonly episodePlaybackPositions = this.playbackPositionState.positions;
+-    readonly episodePositionsRead = this.playbackPositionState.answered;
+     readonly seasonWatchBatchRunning = this.seasonWatch.batchRunning;
+ 
+     readonly quickStartAction = computed(() => {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
+index 572a4a38..27204e08 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
+@@ -174,7 +174,6 @@
+                     [seriesPosterUrl]="info.cover"
+                     [metadataLoading]="seasonMetadataLoading()"
+                     [playbackPositions]="episodePlaybackPositions()"
+-                    [positionsRead]="episodePositionsRead()"
+                     [downloadAdapter]="episodeDownloadAdapter()"
+                     [downloadsEnabled]="!providerOnly()"
+                     [playingEpisodeId]="
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
+index 55eb6d22..3d2c4e13 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.spec.ts
+@@ -29,10 +29,7 @@ import { SerialDetailsSeasonsService } from './serial-details-seasons.service';
+ import { SerialDetailsTvCastService } from './serial-details-tv-cast.service';
+ import { createPlaybackSessionKey } from '@iptvnator/playback/util';
+ import { OpenedSheetsService } from '@iptvnator/portal/shared/util';
+-import {
+-    XtreamPositionsAhead,
+-    XtreamStore,
+-} from '@iptvnator/portal/xtream/data-access';
++import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import {
+     configureSerialDetailsTestBed,
+     createSerialDetailsStubs,
+@@ -684,62 +681,6 @@ describe('SerialDetailsComponent', () => {
+         );
+     });
+ 
+-    // 5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4: it opened as never
+-    // watched, on « Lire S01E01 », then changed once storage answered.
+-    it.each(['the catalog', 'its card’s hover'])(
+-        'opens a series begun on its « Reprendre » and its rows at once, from what %s knows, and storage keeps the last word',
+-        async (source) => {
+-            const row = (id: number, season: number) =>
+-                ({
+-                    contentXtreamId: id,
+-                    contentType: 'episode',
+-                    seriesXtreamId: 103,
+-                    seasonNumber: season,
+-                    episodeNumber: 1,
+-                    positionSeconds: 42,
+-                    durationSeconds: 120,
+-                    playlistId: 'xtream-1',
+-                    updatedAt: `2026-05-1${season}T12:00:00.000Z`,
+-                }) as PlaybackPositionData;
+-            if (source === 'the catalog')
+-                stubs.seriesRowsKnown.mockReturnValue([row(1001, 1)]);
+-            else
+-                TestBed.inject(XtreamPositionsAhead).keepSeries(
+-                    'xtream-1',
+-                    103,
+-                    [row(1001, 1)]
+-                );
+-            let answer!: (rows: PlaybackPositionData[]) => void;
+-            getSeriesPlaybackPositions.mockReturnValue(
+-                new Promise((resolve) => (answer = resolve))
+-            );
+-            const container = () =>
+-                fixture.debugElement.query(
+-                    By.directive(StubSeasonContainerComponent)
+-                ).componentInstance as StubSeasonContainerComponent;
+-            const shown = () => [
+-                quickStartTooltip(fixture)?.slice(0, 6),
+-                [...(container().playbackPositions() as Map<number, unknown>)]
+-                    .length,
+-                container().positionsRead(),
+-            ];
+-
+-            fixture.detectChanges();
+-            expect(
+-                fixture.nativeElement.querySelector(
+-                    '[data-testid="series-quick-start"]'
+-                )?.textContent
+-            ).toContain('PORTALS.DETAIL.RESUME_EPISODE_CODE');
+-            expect(shown()).toEqual(['S01E01', 1, false]);
+-
+-            // The player writes to storage alone: an episode later there.
+-            answer([row(1001, 1), row(2001, 2)]);
+-            await fixture.whenStable();
+-            fixture.detectChanges();
+-            expect(shown()).toEqual(['S02E01', 2, true]);
+-        }
+-    );
+-
+     it('plays an episode from the beginning despite a stored position', async () => {
+         getSeriesPlaybackPositions.mockResolvedValue([
+             {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
+index 677f782f..aff0b544 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
+@@ -199,7 +199,6 @@ export class SerialDetailsComponent implements OnDestroy {
+     /** 3R-EPISODE-ROND-DEMARRAGE-F4: the episode whose start waits, spinning on its row. */
+     readonly startingEpisodeId = this.playback.startingEpisodeId;
+     readonly episodePlaybackPositions = this.playback.episodePlaybackPositions;
+-    readonly episodePositionsRead = this.playback.episodePositionsRead;
+     readonly seasonWatchBatchRunning = this.playback.seasonWatchBatchRunning;
+     readonly quickStartAction = this.playback.quickStartAction;
+     readonly inlineEpisodeMetadata = this.playback.inlineEpisodeMetadata;
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
+index 3b1bd4c2..26a2d353 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
+@@ -119,8 +119,6 @@ export function createSerialDetailsStubs() {
+         clearPlaybackPositionsBatch: jest.fn(),
+         loadAllPositions: jest.fn(),
+         getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
+-        /** The catalog's rows of a series: none read unless a test says so. */
+-        seriesRowsKnown: jest.fn(),
+         seriesResumeTarget: signal<SeriesResumeTarget | null>(null),
+         routeParams: new BehaviorSubject({
+             categoryId: '3',
+@@ -170,7 +168,6 @@ export function resetSerialDetailsStubs(stubs: SerialDetailsStubs): void {
+     stubs.positionUpdates.callback = null;
+     stubs.getSeriesPlaybackPositions.mockClear();
+     stubs.getSeriesPlaybackPositions.mockResolvedValue([]);
+-    stubs.seriesRowsKnown.mockReset();
+     stubs.seriesResumeTarget.set(null);
+     stubs.routeParams.next({ categoryId: '3', serialId: '103' });
+ }
+@@ -221,7 +218,6 @@ export async function configureSerialDetailsTestBed(
+                     addRecentItem: stubs.addRecentItem,
+                     backfillContentMetadata: jest.fn(),
+                     loadAllPositions: stubs.loadAllPositions,
+-                    seriesRowsKnown: stubs.seriesRowsKnown,
+                     recentItems: signal([]),
+                     // The account's series the sheet's title is compared
+                     // with (D798): none read here, the name as written.
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
+index 8916e7ff..95508e73 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
+@@ -23,7 +23,6 @@ export class StubSeasonContainerComponent {
+     readonly playlistId = input('');
+     readonly seriesTitle = input<string | undefined>(undefined);
+     readonly playbackPositions = input<unknown>(null);
+-    readonly positionsRead = input(true);
+     readonly downloadAdapter = input<SeasonEpisodeDownloadAdapter | null>(null);
+     readonly downloadsEnabled = input(true);
+     readonly playingEpisodeId = input<number | null>(null);
+diff --git a/libs/ui/components/src/lib/season-container/season-auto-select.state.ts b/libs/ui/components/src/lib/season-container/season-auto-select.state.ts
+index 9661605c..48645d52 100644
+--- a/libs/ui/components/src/lib/season-container/season-auto-select.state.ts
++++ b/libs/ui/components/src/lib/season-container/season-auto-select.state.ts
+@@ -11,15 +11,13 @@ import {
+     XtreamSerieEpisode,
+ } from '@iptvnator/shared/interfaces';
+ 
+-/** What the auto-selection reads from `SeasonContainerComponent`. */
+ export interface SeasonAutoSelectSources {
+     /**
+      * The container's selection (see `SeasonContainerComponent.selectedSeason`).
+      * Auto-select writes to it; user tab clicks write to it too and stick
+-     * until the series or its season set changes.
++     * until the auto-select key changes.
+      */
+     readonly selectedSeason: WritableSignal<string | undefined>;
+-    readonly seriesId: Signal<number>;
+     readonly seasons: Signal<Record<string, XtreamSerieEpisode[]>>;
+     /** Season keys in display order. */
+     readonly sortedSeasonKeys: Signal<readonly string[]>;
+@@ -28,18 +26,16 @@ export interface SeasonAutoSelectSources {
+     readonly playbackPositions: Signal<
+         ReadonlyMap<number, PlaybackPositionData>
+     >;
+-    /** False while the positions are those known before storage answered. */
+-    readonly positionsRead: Signal<boolean>;
+-    getEpisodePosition(
++    readonly positionOf: (
+         episode: XtreamSerieEpisode
+-    ): PlaybackPositionData | undefined;
++    ) => PlaybackPositionData | undefined;
+     /** Stalker lazy-VOD: some seasons' episode lists are not loaded yet. */
+     readonly hasUnloadedSeasons: Signal<boolean>;
+     /** Stalker lazy-VOD: the seasons whose lists are not loaded yet. */
+     readonly unloadedSeasonKeys: Signal<readonly string[]>;
+     readonly episodeCounts: Signal<Record<string, number>>;
+     readonly watchedCounts: Signal<Record<string, number>>;
+-    readonly seasonSelected: { emit(seasonKey: string): void };
++    readonly emitSeasonSelected: (seasonKey: string) => void;
+ }
+ 
+ export interface SeasonAutoSelectState {
+@@ -68,12 +64,8 @@ export function findSeasonOfEpisode(
+  * `SeasonContainerComponent`. The selection re-resolves when the season key
+  * set changes or when playback positions first arrive; ongoing position
+  * saves do not reset it — only the empty→loaded transition of the positions
+- * map does, and storage's answer after rows known before it
+- * (5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4: they may be late by an
+- * episode); even those are ignored once this session toggled watched state
+- * itself, or chose a season. All of it belongs to its series, as the episode
+- * search: the component is reused across detail navigations, and another
+- * series with the very same seasons starts anew.
++ * map does, and even that is ignored once this session toggled watched state
++ * itself.
+  *
+  * Registers two effects, so it must be called in an injection context (the
+  * container's constructor).
+@@ -83,15 +75,12 @@ export function createSeasonAutoSelectState(
+ ): SeasonAutoSelectState {
+     const autoSelectKey = computed(
+         () =>
+-            `${sources.seriesId()}::${sources.sortedSeasonKeys().join('|')}::${
++            `${sources.sortedSeasonKeys().join('|')}::${
+                 sources.playbackPositions().size > 0 ? '1' : '0'
+-            }::${sources.positionsRead() ? '1' : '0'}`
++            }`
+     );
+     let lastAutoSelectKey: string | null = null;
+     let lastAutoSelectSeasonSet: string | null = null;
+-    let lastSeries: number | null = null;
+-    /** The season put here last: another one shown is the viewer's choice. */
+-    let autoSelected: string | undefined;
+     /**
+      * True once this session toggled watched state itself. From then on an
+      * empty↔loaded flip of the positions map is the echo of that action, not
+@@ -107,7 +96,7 @@ export function createSeasonAutoSelectState(
+             keys: sources.sortedSeasonKeys(),
+             playingSeasonKey: sources.playingSeasonKey(),
+             seasons: sources.seasons(),
+-            positionOf: (episode) => sources.getEpisodePosition(episode),
++            positionOf: sources.positionOf,
+             hasUnloadedSeasons:
+                 sources.hasUnloadedSeasons() ||
+                 sources.unloadedSeasonKeys().length > 0,
+@@ -121,26 +110,17 @@ export function createSeasonAutoSelectState(
+         if (key === lastAutoSelectKey) {
+             return;
+         }
+-        const series = untracked(sources.seriesId);
+-        if (series !== lastSeries) {
+-            lastSeries = series;
+-            lastAutoSelectSeasonSet = null;
+-            hasLocalWatchedMutation = false;
+-        }
+         const seasonSet = untracked(() => sources.sortedSeasonKeys().join('|'));
+         const seasonSetUnchanged = seasonSet === lastAutoSelectSeasonSet;
+         lastAutoSelectKey = key;
+         lastAutoSelectSeasonSet = seasonSet;
+         // A positions-emptiness flip after a local watched toggle keeps
+         // the current selection; only the async initial positions load
+-        // (or a season-set change) re-resolves the season — never over the
+-        // one the viewer clicked meanwhile.
+-        const chosen = untracked(sources.selectedSeason) !== autoSelected;
+-        if (seasonSetUnchanged && (hasLocalWatchedMutation || chosen)) {
++        // (or a season-set change) re-resolves the season.
++        if (seasonSetUnchanged && hasLocalWatchedMutation) {
+             return;
+         }
+-        autoSelected = untracked(() => resolveAutoSeason());
+-        sources.selectedSeason.set(autoSelected);
++        sources.selectedSeason.set(untracked(() => resolveAutoSeason()));
+     });
+ 
+     // Fire the lazy-load/enrichment hooks for auto-selected seasons too —
+@@ -149,7 +129,7 @@ export function createSeasonAutoSelectState(
+         const selected = sources.selectedSeason();
+         if (selected && selected !== lastEmittedSeason) {
+             lastEmittedSeason = selected;
+-            sources.seasonSelected.emit(selected);
++            sources.emitSeasonSelected(selected);
+         }
+     });
+ 
+diff --git a/libs/ui/components/src/lib/season-container/season-container.auto-season.spec.ts b/libs/ui/components/src/lib/season-container/season-container.auto-season.spec.ts
+index 62383904..627b1287 100644
+--- a/libs/ui/components/src/lib/season-container/season-container.auto-season.spec.ts
++++ b/libs/ui/components/src/lib/season-container/season-container.auto-season.spec.ts
+@@ -172,57 +172,6 @@ describe('SeasonContainerComponent default-season fallback', () => {
+         expect(component.selectedSeason()).toBe('1');
+     });
+ 
+-    // 5-FICHE-SERIE-PROGRESSION-DES-LA-1RE-IMAGE-F4: the sheet opens on
+-    // what is known, which may be late by the episode just played.
+-    it('opens on the positions known and moves once when storage says more, never off the season the viewer clicked; the next series starts anew', () => {
+-        const emitted: string[] = [];
+-        component.seasonSelected.subscribe((key) => emitted.push(key));
+-        const show = (read: boolean, ...watched: number[]) => {
+-            fixture.componentRef.setInput('positionsRead', read);
+-            fixture.componentRef.setInput(
+-                'playbackPositions',
+-                new Map(watched.map((id) => [id, watchedPosition(id)]))
+-            );
+-            fixture.detectChanges();
+-            return component.selectedSeason();
+-        };
+-        const episode = createEpisode();
+-        const open = (seriesId: number) => {
+-            setRequiredInputs({
+-                '1': [episode],
+-                '2': [createEpisode({ id: '201', season: 2 })],
+-                '3': [createEpisode({ id: '301', season: 3 })],
+-            });
+-            fixture.componentRef.setInput('seriesId', seriesId);
+-        };
+-        open(20);
+-        expect(show(false, 101)).toBe('2');
+-        expect(show(true, 101, 201)).toBe('3');
+-        // One season asked at each: never the first, drawn for nothing.
+-        expect(emitted).toEqual(['2', '3']);
+-        // Saved while it is open: the season stays.
+-        expect(show(true, 101)).toBe('3');
+-
+-        // Another series, the very same seasons, in the list left in place.
+-        // Clicked between the two: the answer leaves it.
+-        open(21);
+-        expect(show(false, 101)).toBe('2');
+-        component.selectSeason('1');
+-        expect(show(true, 101, 201)).toBe('1');
+-
+-        // What was clicked or marked in a series never holds the next one.
+-        component.selectSeason('3');
+-        open(22);
+-        expect(show(true)).toBe('1');
+-        component.selectSeason('3');
+-        open(23);
+-        expect(show(true)).toBe('1');
+-        component.toggleWatched(episode);
+-        expect(show(true, 101)).toBe('1');
+-        open(24);
+-        expect(show(true, 101)).toBe('2');
+-    });
+-
+     it('still prefers an in-progress season over the unwatched fallback', () => {
+         // Season 1 has an in-progress episode; season 2 is unwatched — the
+         // resume rule outranks the fallback.
+diff --git a/libs/ui/components/src/lib/season-container/season-container.component.ts b/libs/ui/components/src/lib/season-container/season-container.component.ts
+index eb2b3db9..5868a8ac 100644
+--- a/libs/ui/components/src/lib/season-container/season-container.component.ts
++++ b/libs/ui/components/src/lib/season-container/season-container.component.ts
+@@ -127,8 +127,6 @@ export class SeasonContainerComponent implements OnInit {
+     readonly playbackPositions = input<Map<number, PlaybackPositionData>>(
+         new Map()
+     );
+-    /** False while those positions are the ones known before storage answered. */
+-    readonly positionsRead = input(true);
+     readonly downloadAdapter = input<SeasonEpisodeDownloadAdapter | null>(null);
+     readonly downloadsEnabled = input(true);
+     // 3R-LECTEURS-P18F-2-3: `openingEpisodeId` and `activeEpisodeId` (an
+@@ -227,11 +225,10 @@ export class SeasonContainerComponent implements OnInit {
+      * season → most recently updated in-progress episode's season → earliest
+      * season with unwatched episodes → latest season, with unhydrated
+      * lazy-VOD seasons pinning the fallback to the first season); user tab
+-     * clicks write to it and stick until the series or its season set
+-     * changes. Ongoing position saves do not reset the selection — only
+-     * the empty→loaded transition of the positions map does, and storage's
+-     * answer after the rows known before it (`positionsRead`); even those
+-     * are ignored once this session toggled watched state itself (the flip is
++     * clicks write to it and stick until the auto-select
++     * key changes. Ongoing position saves do not reset the selection — only
++     * the empty→loaded transition of the positions map does, and even that
++     * is ignored once this session toggled watched state itself (the flip is
+      * then an echo of the local action, not an initial load).
+      */
+     readonly selectedSeason = signal<string | undefined>(undefined);
+@@ -390,7 +387,20 @@ export class SeasonContainerComponent implements OnInit {
+ 
+         // Auto-select rules and the effects driving them live in
+         // season-auto-select.state.ts / season-auto-select.util.ts.
+-        this.autoSelect = createSeasonAutoSelectState(this);
++        this.autoSelect = createSeasonAutoSelectState({
++            selectedSeason: this.selectedSeason,
++            seasons: this.seasons,
++            sortedSeasonKeys: this.sortedSeasonKeys,
++            playingSeasonKey: this.playingSeasonKey,
++            playbackPositions: this.playbackPositions,
++            positionOf: (episode) => this.getEpisodePosition(episode),
++            hasUnloadedSeasons: this.hasUnloadedSeasons,
++            unloadedSeasonKeys: this.unloadedSeasonKeys,
++            episodeCounts: this.episodeCounts,
++            watchedCounts: this.watchedCounts,
++            emitSeasonSelected: (seasonKey) =>
++                this.seasonSelected.emit(seasonKey),
++        });
+ 
+         // 4.4 point 9: the list fades in when the series changes season.
+         createSeasonFadeState(this);
