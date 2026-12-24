@@ -174,7 +174,7 @@ final class PhoneScreen extends PhonePart {
             // The big player keeps the bar at the bottom: without it Android drops the first Back
             // gesture, the one that makes the player small. Locked, no Back is wanted, and without that bar
             // the first gesture towards Home is dropped too.
-            if (fullscreen) bars.hide(Type.navigationBars());
+            if (fullscreen || locked) bars.hide(Type.navigationBars());
             else bars.show(Type.navigationBars());
         }
         frame.requestApplyInsets();
