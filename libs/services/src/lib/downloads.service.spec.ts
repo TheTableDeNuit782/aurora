@@ -22,6 +22,7 @@ import { RuntimeCapabilitiesService } from './runtime-capabilities.service';
 
 type TestDownloadsService = {
     downloads: WritableSignal<DownloadItem[]>;
+    firstList: DownloadsService['firstList'];
     isPaused: DownloadsService['isPaused'];
     downloadFolder: WritableSignal<string>;
     isAvailable: () => boolean;
