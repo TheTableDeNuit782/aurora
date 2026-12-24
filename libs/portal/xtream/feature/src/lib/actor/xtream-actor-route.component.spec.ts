@@ -1,7 +1,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
+import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
+import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
 import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
 import {
     OpenedSheetsService,
@@ -10,6 +12,7 @@ import {
 import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
 import {
     CatalogTitleMatchService,
+    DatabaseService,
     type DownloadItem,
     DownloadsService,
     TmdbCacheService,
@@ -17,6 +20,7 @@ import {
     announceContentLanguageChange,
 } from '@iptvnator/services';
 import type { CatalogTitleMatch } from '@iptvnator/shared/interfaces';
+import { ActorPagePlaces } from '@iptvnator/ui/shared-portals';
 import { ActorPeopleKept } from './actor-people-kept';
 import { XtreamActorRouteComponent } from './xtream-actor-route.component';
 
@@ -79,6 +83,12 @@ describe('XtreamActorRouteComponent', () => {
                     },
                 },
                 { provide: Router, useValue: { navigate: jest.fn() } },
+                { provide: ActorPagePlaces, useValue: { back: null } },
+                provideMockStore({
+                    selectors: [
+                        { selector: selectAllPlaylistsMeta, value: [] },
+                    ],
+                }),
                 { provide: PORTAL_SHEET_PREFETCH, useValue: { prefetch } },
                 {
                     provide: WorkspaceBackNavigationService,
@@ -758,6 +768,53 @@ describe('XtreamActorRouteComponent', () => {
             TestBed.inject(TmdbCacheService).clears.update((n) => n + 1);
             said.push(waits());
             expect(said).toEqual([true, true, true, false, true]);
+        });
+
+        // 5-ACTEUR-RETOUR-EN-HAUT-F4: a Back opened on « Ce compte ».
+        it('opens a Back on « Tous les comptes », on what they had while it is asked again', async () => {
+            const back = { scope: 'global' };
+            Object.assign(TestBed.inject(ActorPagePlaces), { back });
+            const { getPersonDetails } = TestBed.inject(TmdbEnrichmentService);
+            const seen = (page: XtreamActorRouteComponent) => [
+                page.scope(),
+                page.isMatchingGlobal(),
+                page.items()[0].available,
+            ];
+            const first = reopen();
+            expect(seen(first)).toEqual(['global', true, false]);
+            await settle();
+            expect(seen(first)).toEqual(['global', false, true]);
+
+            matchTitles.mockResolvedValue([]);
+            const again = reopen();
+            expect(seen(again)).toEqual(['global', false, true]);
+            await settle();
+            expect(seen(again)).toEqual(['global', false, false]);
+            // The person is not asked again for another scope.
+            const asked = (getPersonDetails as jest.Mock).mock.calls.length;
+            again.onScopeChanged('portal');
+            await settle();
+            expect(getPersonDetails).toHaveBeenCalledTimes(asked);
+
+            const store = TestBed.inject(MockStore);
+            const changes = [
+                () => undefined,
+                () => (TestBed.inject(DatabaseService).visibilityWrites += 1),
+                () => announceContentLanguageChange(),
+                () => {
+                    store.overrideSelector(selectAllPlaylistsMeta, [
+                        { _id: 'pl-new' } as never,
+                    ]);
+                    store.refreshState();
+                },
+            ];
+            const waits: boolean[] = [];
+            for (const change of changes) {
+                change();
+                waits.push(reopen().isMatchingGlobal());
+                await settle();
+            }
+            expect(waits).toEqual([false, true, true, true]);
         });
 
         it('keeps five people, the one shown longest ago leaves', async () => {

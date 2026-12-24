@@ -18,7 +18,7 @@ import {
     delayIpcChannel,
     launchElectronWithChannelHolds,
 } from './ipc-channel-hold';
-import { watchPaintedText } from './painted-text.helpers';
+import { watchPaintedText, watchPaintedTop } from './painted-text.helpers';
 import {
     fetchXtreamSeriesFixture,
     fetchXtreamVodFixture,
@@ -812,6 +812,18 @@ test('@electron @aurora plays from the actor sheet: « Reprendre » and « Lire 
         });
         await expect.poll(named).toEqual(['Mara Delvaux']);
         await delayIpcChannel(app, TMDB_ROW, 0);
+        // Left on « Films », a little down (5-ACTEUR-RETOUR-EN-HAUT-F4).
+        const PILL = '.actor-view__row:last-child .actor-view__kind';
+        const films = view.locator(PILL).nth(1);
+        await films.click();
+        await expect(films).toHaveAttribute('aria-pressed', 'true');
+        const filmsSaid = ((await films.textContent()) ?? '').trim();
+        await view
+            .locator('.actor-view')
+            .evaluate((element) => (element.scrollTop = 150));
+        await expect(
+            card(getXtreamTitle(show)).locator('.actor-card__play')
+        ).toBeInViewport({ ratio: 1 });
         await startAndConfirmPlayback(
             page,
             () =>
@@ -832,9 +844,22 @@ test('@electron @aurora plays from the actor sheet: « Reprendre » and « Lire 
         await expect(
             page.locator('app-portal-inline-player app-web-player-view')
         ).toHaveCount(0);
+        // Its first picture is the place it was left at, not its top.
+        const tops = await watchPaintedTop(page, '.actor-view');
+        const pressed = await watchPaintedText(page, {
+            items: 'app-actor-view',
+            named: '',
+            text: `${PILL}[aria-pressed="true"]`,
+        });
         await page.goBack();
         await expect(page).toHaveURL(new RegExp(`/actor/${PERSON_ID}`));
         await page.mouse.move(1, 1);
+        await expect(films).toBeVisible();
+        await page.screenshot({
+            path: test.info().outputPath('acteur-place.png'),
+        });
+        await expect.poll(tops).toEqual([150]);
+        await expect.poll(pressed).toEqual([filmsSaid]);
         // 30 of 100 seconds: started; 97 of 100: seen (90 % and over).
         await page.evaluate(
             async ({ id, positions }) => {

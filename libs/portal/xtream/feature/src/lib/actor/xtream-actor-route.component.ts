@@ -34,6 +34,7 @@ import {
 } from '@iptvnator/portal/shared/util';
 import {
     ACTOR_ORIGIN_PARAM,
+    ActorPagePlaces,
     ActorViewComponent,
     ActorViewItem,
     ActorViewScope,
@@ -121,7 +122,9 @@ export class XtreamActorRouteComponent {
     readonly isLoading = signal(true);
 
     readonly showScopeToggle = this.titleMatch.isAvailable;
-    readonly scope = signal<ActorViewScope>('portal');
+    readonly scope = signal<ActorViewScope>(
+        inject(ActorPagePlaces).back?.scope ?? 'portal'
+    );
     readonly isMatchingGlobal = signal(false);
     private readonly globalMatches = signal<CatalogTitleMatch[] | null>(null);
     private readonly matchRequest = createLatestRequestGuard();
@@ -433,9 +436,9 @@ export class XtreamActorRouteComponent {
         // followed by its original title.
         const titles = matchQueryTitles(sortByFame(this.filmography()));
         const matchToken = this.matchRequest.start();
-        this.isMatchingGlobal.set(true);
+        this.showFound(requestedPersonId);
         try {
-            const matches = await this.titleMatch.matchTitles(titles);
+            const matches = await this.people.find(requestedPersonId, titles);
             if (
                 this.matchRequest.isLatest(matchToken) &&
                 this.personId() === requestedPersonId
@@ -452,11 +455,21 @@ export class XtreamActorRouteComponent {
         }
     }
 
+    /** The matches shown, or found last, stay until new ones come; else the spinner. */
+    private showFound(personId: number): void {
+        const found = this.globalMatches() ?? this.people.lastFound(personId);
+        this.globalMatches.set(found);
+        this.isMatchingGlobal.set(found === null);
+    }
+
     private async loadPerson(personId: number): Promise<void> {
         const last = this.people.last(personId);
         this.show(last);
         this.isLoading.set(!last);
         this.globalMatches.set(null);
+        untracked(() => {
+            if (last && this.scope() === 'global') this.showFound(personId);
+        });
         const answer = await this.people.read(personId);
         if (personId !== this.personId()) {
             return;
