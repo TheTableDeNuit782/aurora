@@ -515,8 +515,7 @@ async function executeRequest(
             message.operation
         )
     ) {
-        // C144 a: the searches' French names, read once, at rest: no
-        // request waits for them but a search.
+        // C144 a: the searches' French names, read once before any search needs them.
         readFrenchNamesOnce(db);
         // 3B-SUPPR-COMPTE-BLOQUE: the « Imported Playlist » rows IPTVnator's
         // position save made, hidden before any list is read, then deleted.

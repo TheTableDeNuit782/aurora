@@ -14,7 +14,6 @@ import {
     linkedSignal,
     output,
     signal,
-    untracked,
     viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -158,6 +157,7 @@ export class EpgTimelineComponent {
         nowMs: () => this.nowMs(),
         viewDayKey: () => this.viewDayKey(),
         commitDay: (dayKey) => this.commitDay(dayKey),
+        channelKey: () => this.archiveContextKey(),
         hasProgramsForDay: (dayKey) =>
             hasProgramsForDateKey(
                 this.programs(),
@@ -313,14 +313,8 @@ export class EpgTimelineComponent {
 
         // Auto-focus the current programme whenever a channel's EPG (re)loads
         // or the ribbon (re)mounts — this is what makes selecting a channel land
-        // on "now" without the user pressing the Now button. Tracked deps are
-        // only `ribbon` + `programs`; the body runs untracked so 30s "now" ticks
-        // and zoom changes never re-trigger a jump.
-        effect(() => {
-            const scroller = this.ribbon()?.nativeElement;
-            const programs = this.programs();
-            untracked(() => this.scroll.maybeAutoFocus(scroller, programs));
-        });
+        // on "now" without the user pressing the Now button.
+        effect(() => this.scroll.followPrograms(this.programs()));
 
         effect((onCleanup) => {
             const scroller = this.ribbon()?.nativeElement;

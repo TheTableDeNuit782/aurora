@@ -32,10 +32,8 @@ import {
 } from '@iptvnator/portal/shared/util';
 import { SettingsStore, TmdbCardPostersService } from '@iptvnator/services';
 import { LogoLoadedDirective } from '@iptvnator/pipes';
+import { PosterFlight, PosterTwins } from '@iptvnator/ui/components';
 import {
-    keepPictures,
-    PosterFlight,
-    PosterTwins,
     ProgressCapsuleComponent,
     SheetPrefetchDirective,
     WatchedBadgeComponent,
@@ -499,11 +497,6 @@ export class GridListComponent {
     readonly skeletonRows = computed(() =>
         Array.from({ length: 18 }, (_, index) => index)
     );
-
-    constructor() {
-        // Back on this screen, its posters draw in the first frame.
-        keepPictures(() => this.type() || 'cards');
-    }
 
     restoreScrollPosition(top: number): void {
         this.gridWindow.prepare(top);
