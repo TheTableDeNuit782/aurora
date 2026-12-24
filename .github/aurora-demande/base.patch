@@ -1,357 +1,82 @@
-diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.summary.spec.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.summary.spec.ts
-index b72a4b8b..d8b60f35 100644
---- a/libs/shared/tmdb/src/lib/tmdb-api-client.summary.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-api-client.summary.spec.ts
-@@ -86,7 +86,7 @@ describe('TmdbApiClient — the film alone (C161 c)', () => {
-         await new TmdbApiClient().getMovieDetails(12, 'fr-FR', 'key');
-         expect(asked[0].pathname).toBe('/3/movie/12');
-         expect(asked[0].searchParams.get('append_to_response')).toBe(
--            'credits,videos,recommendations,release_dates,images,translations'
-+            'credits,videos,recommendations,release_dates,images'
-         );
-     });
- });
-diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-index 5e5dfde9..c1554b91 100644
---- a/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
-@@ -1,9 +1,5 @@
- import { TMDB_API_BASE_URL } from './tmdb-config';
- import { videoLanguages, withShownVideos } from './tmdb-language-fallback';
--import {
--    type TmdbDetailsWithTranslations,
--    withOriginalOverview,
--} from './tmdb-original-overview';
- import type { TmdbPersonWithBiography } from './tmdb-person';
- import {
-     personAppends,
-@@ -124,10 +120,10 @@ export class TmdbApiClient {
-     }
- 
-     /**
--     * A title's page. In the app's language it brings the trailers and the
--     * overview of the original one too. The `original` page is asked only
--     * when that could not settle them (`detailsFallbackLanguage`): without a
--     * list of languages nor translations, and shown as it comes.
-+     * A title's page. In the app's language it brings the trailers of the
-+     * original one too. The `original` page is asked only when neither had
-+     * one: without a list of languages, or TMDB keeps back the trailers it
-+     * would fall back to, and shown as it comes.
-      */
-     private async detailsPage<T extends TmdbDetails>(
-         path: string,
-@@ -137,15 +133,11 @@ export class TmdbApiClient {
-         original: boolean
-     ): Promise<T> {
-         const details = withTextlessBackdrop(
--            await this.request<
--                TmdbDetailsWithImages<TmdbDetailsWithTranslations<T>>
--            >(
-+            await this.request<TmdbDetailsWithImages<T>>(
-                 path,
-                 {
-                     language,
--                    append_to_response: original
--                        ? append
--                        : `${append},translations`,
-+                    append_to_response: append,
-                     // Only the images with no text on them ("null" language).
-                     include_image_language: 'null',
-                     ...(original
-@@ -155,12 +147,7 @@ export class TmdbApiClient {
-                 apiKey
-             )
-         );
--        return original
--            ? details
--            : withShownVideos(
--                  withOriginalOverview<T>(details, language),
--                  language
--              );
-+        return original ? details : withShownVideos(details, language);
-     }
- 
-     /**
-diff --git a/libs/shared/tmdb/src/lib/tmdb-certification-cache.spec.ts b/libs/shared/tmdb/src/lib/tmdb-certification-cache.spec.ts
-index 55827013..88ceba3d 100644
---- a/libs/shared/tmdb/src/lib/tmdb-certification-cache.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-certification-cache.spec.ts
-@@ -52,8 +52,8 @@ it('adds movie and TV certifications to the existing details calls', async () =>
-     await api.getMovieDetails(1, 'de-DE', 'key');
-     await api.getTvDetails(1, 'de-DE', 'key');
-     expect(append).toEqual([
--        'credits,videos,recommendations,release_dates,images,translations',
--        'credits,aggregate_credits,videos,recommendations,content_ratings,images,translations',
-+        'credits,videos,recommendations,release_dates,images',
-+        'credits,aggregate_credits,videos,recommendations,content_ratings,images',
-     ]);
- });
- 
 diff --git a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
-index bf3cd526..8c41bcee 100644
+index dd80636f..bf3cd526 100644
 --- a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
 +++ b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
-@@ -32,17 +32,6 @@ function client(signal?: AbortSignal) {
-         new TmdbIdResolver(runtime, api, cache)
-     );
- }
--function frenchClient() {
--    const french = { ...runtime, language: () => 'fr-FR' };
--    const api = new TmdbApiClient();
--    const cache = new TmdbMemoryCache();
--    return new TmdbMetadataClient(
--        french,
--        api,
--        cache,
--        new TmdbIdResolver(french, api, cache)
--    );
--}
- afterEach(() => jest.restoreAllMocks());
- 
- it('retries an English provider title in English when localized and original names cannot corroborate it', async () => {
-@@ -126,15 +115,13 @@ it('recovers dead provider IDs, caches confident searches and reuses detail meta
-     ]);
- });
- // 5-TMDB-UNE-SEULE-DEMANDE-F6: the sheet waited for a second page. Now only
--// for a trailer in a language the first could not bring (Croatian), never for
--// one it asked and TMDB has none of (Korean, 5-TMDB-ENCORE-DEUX-DEMANDES-F1).
-+// when no trailer came with the first: the title's own page, asked as ever,
-+// has some TMDB lists under no language of it (here an English one, Korean).
- it.each([
-     ['movie', 'en', ['en'], ['fr-FR']],
-     ['tv', 'en', ['en'], ['fr-FR']],
--    ['movie', 'ko', [], ['fr-FR']],
--    ['tv', 'ko', [], ['fr-FR']],
--    ['movie', 'hr', ['its own page'], ['fr-FR', 'hr']],
--    ['tv', 'hr', ['its own page'], ['fr-FR', 'hr']],
-+    ['movie', 'ko', ['its own page'], ['fr-FR', 'ko']],
-+    ['tv', 'ko', ['its own page'], ['fr-FR', 'ko']],
- ] as const)(
-     'shows a %s made in "%s" without a French trailer: %j, asked in %j',
-     async (kind, original_language, trailers, languages) => {
-@@ -161,7 +148,15 @@ it.each([
-                 },
-             });
-         });
--        const metadata = frenchClient();
-+        const french = { ...runtime, language: () => 'fr-FR' };
-+        const api = new TmdbApiClient();
-+        const cache = new TmdbMemoryCache();
-+        const metadata = new TmdbMetadataClient(
-+            french,
-+            api,
-+            cache,
-+            new TmdbIdResolver(french, api, cache)
-+        );
-         const query = { tmdbId: 603, title: 'The Matrix', year: 1999 };
-         const open = () =>
-             kind === 'movie'
-@@ -183,70 +178,6 @@ it.each([
-         );
+@@ -184,18 +184,13 @@ it.each([
      }
  );
--// 5-TMDB-ENCORE-DEUX-DEMANDES-F1: the overview of its own language came with a
--// second page. Now with the first, where it is sure to be the same text.
--it.each([
--    ['movie', 'en', '', ['en-GB', 'en-US'], 'en-US', ['fr-FR']],
--    ['tv', 'hr', '', ['en-US', 'hr-HR'], 'hr-HR', ['fr-FR']],
--    ['tv', 'en', 'Résumé', ['en-US'], 'Résumé', ['fr-FR']],
--    ['movie', 'fr', '', ['fr-CA', 'en-US'], '', ['fr-FR']],
--    ['movie', 'es', '', ['es-MX', 'es-ES'], 'its own', ['fr-FR', 'es alone']],
--    ['tv', 'en', '', ['en-GB'], 'its own', ['fr-FR', 'en alone']],
--    ['tv', 'ko', '', ['en-US'], 'its own', ['fr-FR', 'ko alone']],
--] as const)(
--    'tells a %s made in "%s" (French: "%s", told in %j): "%s", asked in %j',
--    async (kind, original_language, french, told, overview, languages) => {
--        const asked: string[] = [];
--        jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
--            const { searchParams } = new URL(String(input));
--            const language = searchParams.get('language');
--            const translated = searchParams
--                .get('append_to_response')
--                ?.endsWith(',translations');
--            asked.push(`${language}${translated ? '' : ' alone'}`);
--            return Response.json({
--                ...movie,
--                original_language,
--                name: movie.title,
--                first_air_date: movie.release_date,
--                content_ratings: { results: [] },
--                overview: language === 'fr-FR' ? french : 'its own',
--                videos: {
--                    results: [
--                        {
--                            site: 'YouTube',
--                            type: 'Trailer',
--                            key: 'fr',
--                            iso_639_1: 'fr',
--                        },
--                    ],
--                },
--                ...(translated
--                    ? {
--                          translations: {
--                              translations: told.map((region) => ({
--                                  iso_639_1: region.slice(0, 2),
--                                  iso_3166_1: region.slice(3),
--                                  data: { overview: region },
--                              })),
--                          },
--                      }
--                    : {}),
--            });
--        });
--        const metadata = frenchClient();
--        const query = { tmdbId: 603, title: 'The Matrix', year: 1999 };
--        const open = () =>
--            kind === 'movie'
--                ? metadata.enrichMovie(query)
--                : metadata.enrichTv(query);
--        for (const details of [await open(), await open()]) {
--            expect(details?.overview).toBe(overview);
--            expect(details).not.toHaveProperty('translations');
--        }
--        expect(asked).toEqual(languages);
--    }
--);
- it('does not replace a provider ID after an authentication or rate-limit failure', async () => {
-     const fetch = jest
-         .spyOn(globalThis, 'fetch')
-diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-index c034dfcf..f0b1bd42 100644
---- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
-@@ -75,13 +75,10 @@ describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F
-         };
+ // 5-TMDB-ENCORE-DEUX-DEMANDES-F1: the overview of its own language came with a
+-// second page. Now with the first, where it is sure to be the same text: the
+-// one of the region TMDB answers for (a Spanish series told in Mexico alone has
+-// none on its own page, the provider's shows).
++// second page. Now with the first, where it is sure to be the same text.
+ it.each([
+-    ['movie', 'en', '', ['en-GB', 'es-US', 'en-US'], 'en-US', ['fr-FR']],
+-    ['movie', 'es', '', ['es-MX', 'es-ES'], 'es-ES', ['fr-FR']],
+-    ['tv', 'ko', '', ['en-US', 'ko-KR'], 'ko-KR', ['fr-FR']],
+-    ['tv', 'ja', '', ['ja-JP'], 'ja-JP', ['fr-FR']],
++    ['movie', 'en', '', ['en-GB', 'en-US'], 'en-US', ['fr-FR']],
++    ['tv', 'hr', '', ['en-US', 'hr-HR'], 'hr-HR', ['fr-FR']],
+     ['tv', 'en', 'Résumé', ['en-US'], 'Résumé', ['fr-FR']],
+     ['movie', 'fr', '', ['fr-CA', 'en-US'], '', ['fr-FR']],
+-    ['tv', 'es', '', ['es-MX'], 'its own', ['fr-FR', 'es alone']],
+-    ['tv', 'hr', '', ['hr-HR'], 'its own', ['fr-FR', 'hr alone']],
++    ['movie', 'es', '', ['es-MX', 'es-ES'], 'its own', ['fr-FR', 'es alone']],
+     ['tv', 'en', '', ['en-GB'], 'its own', ['fr-FR', 'en alone']],
+     ['tv', 'ko', '', ['en-US'], 'its own', ['fr-FR', 'ko alone']],
+ ] as const)(
+diff --git a/libs/shared/tmdb/src/lib/tmdb-original-overview.ts b/libs/shared/tmdb/src/lib/tmdb-original-overview.ts
+index 0fdfba92..5bef0e77 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-original-overview.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-original-overview.ts
+@@ -12,24 +12,15 @@ export type TmdbDetailsWithTranslations<T extends TmdbDetails> = T & {
      };
+ };
  
--    // 5-TMDB-ENCORE-DEUX-DEMANDES-F1: TMDB reads five, and drops the others.
--    it.each([
--        ['fr-FR', 'fr,en,ja,ko,es'],
--        ['en-US', 'en,fr,ja,ko,es'],
--        ['de-DE', 'de,en,fr,ja,ko'],
--    ])('asks "%s" for five languages, its own first: %s', (app, asked) => {
--        expect(videoLanguages(app)).toBe(asked);
-+    it('asks for the app language first, each language once', () => {
-+        const asked = videoLanguages('fr-FR').split(',');
-+        expect(asked.slice(0, 2)).toEqual(['fr', 'en']);
-+        expect(new Set(asked).size).toBe(asked.length);
-     });
- 
-     it('keeps the ones in the app language when a trailer is among them', () => {
-@@ -96,10 +93,10 @@ describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F
-         ).toEqual({ keys: ['ko-Trailer'], asksAgain: null });
-     });
- 
--    it('asks no second page for a trailer neither language has', () => {
-+    it("asks the title's own page when neither language has one", () => {
-         expect(shown(page('ko', [video('en'), video('fr', 'Clip')]))).toEqual({
-             keys: ['fr-Clip'],
--            asksAgain: null,
-+            asksAgain: 'ko',
-         });
-     });
- 
-diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-index 31188b39..74aa4a7d 100644
---- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
-@@ -24,38 +24,30 @@ function hasYoutubeTrailer(details: TmdbDetails | null): boolean {
- }
- 
- /**
-- * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in, the
-- * most frequent first. Their videos come with the page asked in the app's
-- * language, so a title without a trailer in it no longer waits for a second
-- * page before it shows.
-+ * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in. Their
-+ * videos come with the page asked in the app's language, so a title without
-+ * a trailer in it no longer waits for a second page before it shows.
-  */
--const ORIGINAL_VIDEO_LANGUAGES = ['en', 'fr', 'ja', 'ko', 'es'];
-+const ORIGINAL_VIDEO_LANGUAGES =
-+    'en,fr,ja,ko,es,it,de,zh,cn,hi,pt,ru,tr,sv,da,no,nl,pl,fi,th,ta,te,ar,hu,hr,he,id';
- 
--/**
-- * 5-TMDB-ENCORE-DEUX-DEMANDES-F1: TMDB reads the first five languages of
-- * `include_video_language` and drops the others without a word (measured on
-- * 24 Dec 2026: 19 titles of 19 got their trailers from places 2 to 5, 8 of 8
-- * lost them further down a list of 27).
-- */
--const VIDEO_LANGUAGES_READ = 5;
+-/** The region TMDB answers for when a page is asked in a language alone. */
+-const OWN_REGIONS = new Map([
+-    ['en', 'US'],
+-    ['es', 'ES'],
+-    ['ja', 'JP'],
+-    ['ko', 'KR'],
+-]);
 -
--export function languageCode(language: string): string {
-+function languageCode(language: string): string {
-     return language.split('-')[0].toLowerCase();
- }
- 
- /** `include_video_language` for a page asked in `language`. */
- export function videoLanguages(language: string): string {
-     const app = languageCode(language);
--    const others = ORIGINAL_VIDEO_LANGUAGES.filter((code) => code !== app);
--    return [app, ...others].slice(0, VIDEO_LANGUAGES_READ).join(',');
-+    const others = ORIGINAL_VIDEO_LANGUAGES.split(',');
-+    return [app, ...others.filter((code) => code !== app)].join(',');
- }
- 
  /**
-  * Of the videos `videoLanguages` brought, the ones the app has always shown:
-  * those in its language or, without a trailer among them, the original
-- * language's. With none in either, the title's own page has none either when
-- * its language was among those asked (51 titles of 51 on 24 Dec 2026): the
-- * page says so, and is not asked again for them. Any other language still is.
-+ * language's. With none in either, the page is still asked in its own
-+ * language (`detailsFallbackLanguage`): TMDB then gives trailers it never
-+ * lists under it (7 titles of 80 on 24 Dec 2026, none made in English).
+  * 5-TMDB-ENCORE-DEUX-DEMANDES-F1: the overview of the title's own language
+  * when the app's has none, so the sheet no longer waits for a second page.
+  * The translations themselves (5 KB in the middle, 16 KB at most) are dropped,
+  * never kept.
+  *
+- * Taken only where it is the very text the title's own page gives: the one of
+- * the region TMDB answers for. Another region alone is not (a Spanish series
+- * told outside Spain has no overview on its own page, and the provider's then
+- * shows): the overview stays empty, and that page is asked as before. A title
++ * Taken only where it is the very text the title's own page gives: English of
++ * the United States, or the one region that tells it. Several regions, or
++ * none: the overview stays empty, and that page is asked as before. A title
+  * of the app's own language has no other page to ask: left as it is.
   */
- export function withShownVideos<T extends TmdbDetails>(
-     details: T,
-@@ -72,12 +64,10 @@ export function withShownVideos<T extends TmdbDetails>(
-     });
-     const own = spoken(app);
-     if (hasYoutubeTrailer(own)) return own;
--    const original = details.original_language?.trim().toLowerCase() ?? '';
--    const theirs = spoken(original);
--    if (hasYoutubeTrailer(theirs)) return theirs;
--    return videoLanguages(language).split(',').includes(original)
--        ? { ...own, aurora_no_trailer: true }
--        : own;
-+    const theirs = spoken(
-+        details.original_language?.trim().toLowerCase() ?? ''
+ export function withOriginalOverview<T extends TmdbDetails>(
+@@ -43,14 +34,14 @@ export function withOriginalOverview<T extends TmdbDetails>(
+     if (!Array.isArray(all) || page.overview?.trim()) return page;
+     const original = page.original_language?.trim().toLowerCase();
+     if (original === languageCode(language)) return page;
+-    const region = OWN_REGIONS.get(original ?? '');
++    const told = all.filter(
++        (entry) => entry.iso_639_1 === original && entry.data?.overview?.trim()
 +    );
-+    return hasYoutubeTrailer(theirs) ? theirs : own;
+     const own =
+-        region &&
+-        all.find(
+-            (entry) =>
+-                entry.iso_639_1 === original &&
+-                entry.iso_3166_1 === region &&
+-                entry.data?.overview?.trim()
+-        );
++        original === 'en'
++            ? told.find((entry) => entry.iso_3166_1 === 'US')
++            : told.length === 1
++              ? told[0]
++              : undefined;
+     return own ? { ...page, overview: own.data?.overview } : page;
  }
- 
- /**
-@@ -93,12 +83,8 @@ export function detailsFallbackLanguage(
-         return null;
-     }
-     // Trailers, like overviews, are language-filtered by TMDB — retry when
--    // either is missing in the app language, unless this page already said
--    // there is no trailer to find (never one kept before it could say so).
--    if (
--        hasText(details?.overview) &&
--        (hasYoutubeTrailer(details) || details?.aurora_no_trailer)
--    ) {
-+    // either is missing in the app language.
-+    if (hasText(details?.overview) && hasYoutubeTrailer(details)) {
-         return null;
-     }
-     return currentLanguage.toLowerCase().startsWith(original.toLowerCase())
-diff --git a/libs/shared/tmdb/src/lib/tmdb.types.ts b/libs/shared/tmdb/src/lib/tmdb.types.ts
-index 1820dfd6..2d6b3a3d 100644
---- a/libs/shared/tmdb/src/lib/tmdb.types.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb.types.ts
-@@ -137,12 +137,6 @@ interface TmdbDetailsBase {
-      * than two. Absent on payloads cached before it existed.
-      */
-     textless_backdrop_path_2?: string | null;
--    /**
--     * Ours, never TMDB's: the page brought the trailers of the app's language
--     * and of the original one, and there were none (`withShownVideos`).
--     * Absent on payloads cached before it existed: those are asked again.
--     */
--    aurora_no_trailer?: true;
-     credits?: TmdbCredits;
-     videos?: { results?: TmdbVideo[] };
-     recommendations?: { results?: TmdbSearchResult[] };

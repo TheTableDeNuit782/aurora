@@ -12,15 +12,24 @@ export type TmdbDetailsWithTranslations<T extends TmdbDetails> = T & {
     };
 };
 
+/** The region TMDB answers for when a page is asked in a language alone. */
+const OWN_REGIONS = new Map([
+    ['en', 'US'],
+    ['es', 'ES'],
+    ['ja', 'JP'],
+    ['ko', 'KR'],
+]);
+
 /**
  * 5-TMDB-ENCORE-DEUX-DEMANDES-F1: the overview of the title's own language
  * when the app's has none, so the sheet no longer waits for a second page.
  * The translations themselves (5 KB in the middle, 16 KB at most) are dropped,
  * never kept.
  *
- * Taken only where it is the very text the title's own page gives: English of
- * the United States, or the one region that tells it. Several regions, or
- * none: the overview stays empty, and that page is asked as before. A title
+ * Taken only where it is the very text the title's own page gives: the one of
+ * the region TMDB answers for. Another region alone is not (a Spanish series
+ * told outside Spain has no overview on its own page, and the provider's then
+ * shows): the overview stays empty, and that page is asked as before. A title
  * of the app's own language has no other page to ask: left as it is.
  */
 export function withOriginalOverview<T extends TmdbDetails>(
@@ -34,14 +43,14 @@ export function withOriginalOverview<T extends TmdbDetails>(
     if (!Array.isArray(all) || page.overview?.trim()) return page;
     const original = page.original_language?.trim().toLowerCase();
     if (original === languageCode(language)) return page;
-    const told = all.filter(
-        (entry) => entry.iso_639_1 === original && entry.data?.overview?.trim()
-    );
+    const region = OWN_REGIONS.get(original ?? '');
     const own =
-        original === 'en'
-            ? told.find((entry) => entry.iso_3166_1 === 'US')
-            : told.length === 1
-              ? told[0]
-              : undefined;
+        region &&
+        all.find(
+            (entry) =>
+                entry.iso_639_1 === original &&
+                entry.iso_3166_1 === region &&
+                entry.data?.overview?.trim()
+        );
     return own ? { ...page, overview: own.data?.overview } : page;
 }

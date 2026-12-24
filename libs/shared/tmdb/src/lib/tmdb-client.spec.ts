@@ -184,13 +184,18 @@ it.each([
     }
 );
 // 5-TMDB-ENCORE-DEUX-DEMANDES-F1: the overview of its own language came with a
-// second page. Now with the first, where it is sure to be the same text.
+// second page. Now with the first, where it is sure to be the same text: the
+// one of the region TMDB answers for (a Spanish series told in Mexico alone has
+// none on its own page, the provider's shows).
 it.each([
-    ['movie', 'en', '', ['en-GB', 'en-US'], 'en-US', ['fr-FR']],
-    ['tv', 'hr', '', ['en-US', 'hr-HR'], 'hr-HR', ['fr-FR']],
+    ['movie', 'en', '', ['en-GB', 'es-US', 'en-US'], 'en-US', ['fr-FR']],
+    ['movie', 'es', '', ['es-MX', 'es-ES'], 'es-ES', ['fr-FR']],
+    ['tv', 'ko', '', ['en-US', 'ko-KR'], 'ko-KR', ['fr-FR']],
+    ['tv', 'ja', '', ['ja-JP'], 'ja-JP', ['fr-FR']],
     ['tv', 'en', 'Résumé', ['en-US'], 'Résumé', ['fr-FR']],
     ['movie', 'fr', '', ['fr-CA', 'en-US'], '', ['fr-FR']],
-    ['movie', 'es', '', ['es-MX', 'es-ES'], 'its own', ['fr-FR', 'es alone']],
+    ['tv', 'es', '', ['es-MX'], 'its own', ['fr-FR', 'es alone']],
+    ['tv', 'hr', '', ['hr-HR'], 'its own', ['fr-FR', 'hr alone']],
     ['tv', 'en', '', ['en-GB'], 'its own', ['fr-FR', 'en alone']],
     ['tv', 'ko', '', ['en-US'], 'its own', ['fr-FR', 'ko alone']],
 ] as const)(
