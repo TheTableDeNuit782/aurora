@@ -324,7 +324,7 @@ export class DashboardRecommendationsService {
                     // each visit for that user — bounded work, since the
                     // enrichment misses are cached and the catalog match is
                     // one batched `matchTitles` call (worker requests of
-                    // ten titles, other reads in between).
+                    // five titles, other reads in between).
                     this.loadedKey = perSeed.every((seed) => seed.resolved)
                         ? loadKey
                         : null;

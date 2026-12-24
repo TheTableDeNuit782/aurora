@@ -3,7 +3,6 @@ import {
     computed,
     effect,
     inject,
-    Injectable,
     Injector,
     type Signal,
     signal,
@@ -27,8 +26,9 @@ import {
 } from '@iptvnator/shared/interfaces';
 import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
 import { type SearchListRow, titleMatchesTerm } from './search-extra-groups';
-import { SEARCH_PAUSE_MS } from './search-held-answer';
 
+/** The typing pauses this long before the guide is read, never each letter. */
+export const ON_TV_PAUSE_MS = 300;
 /** Two letters are a channel's (« M6 »), never a programme's. */
 const MIN_LETTERS = 3;
 
@@ -54,18 +54,10 @@ export interface SearchOnTv {
     readonly rows: readonly SearchListRow[];
 }
 
-/** What the guide found, and what it was asked. */
+/** What the guide found, for the account it was asked for. */
 interface Found {
     readonly playlistId: string;
-    readonly term: string;
-    readonly excludeHidden: boolean;
     readonly hits: readonly ProgrammeSearchHit[];
-}
-
-/** The last answer, for the page opened again on its term. */
-@Injectable({ providedIn: 'root' })
-class OnTvLastFound {
-    found: Found | null = null;
 }
 
 /**
@@ -108,28 +100,9 @@ export function injectSearchOnTv(
         injector.get(SettingsStore).resolvedEpgOffsetMinutes();
     const isSearched = () => page.live() && page.term().length >= MIN_LETTERS;
 
-    /**
-     * 5-RECHERCHE-REVENUE-TELE-ET-PHOTO-TARD-F3: until the guide is read
-     * again, what it said for the same search the last time, under the titles
-     * found then. A term only the guide answers opened on « Aucun résultat ».
-     */
-    const memory = inject(OnTvLastFound);
-    const before = memory.found;
-    const found = computed(() => {
-        const answered = answer();
-        if (answered || !before) return answered;
-        const term = page.term();
-        return before.term === term &&
-            page.answeredTerm() === term &&
-            before.excludeHidden === page.excludeHidden() &&
-            injector.get(EpgPreferencesService).enabled()
-            ? before
-            : null;
-    });
-
-    // Back from the channel: the page opens on titles found before, and the
-    // guide is read at once. Never a term being typed: read at its third
-    // letter, the guide was read twice.
+    // Back from the channel: the page opens on titles found before, and finds
+    // the group where it was at once. Never a term being typed: read at its
+    // third letter, the guide was read twice.
     let foundBefore: string | null | undefined;
     effect((onCleanup) => {
         languageChanges();
@@ -142,7 +115,7 @@ export function injectSearchOnTv(
         if (page.answeredTerm() !== term) return;
         if (!injector.get(EpgPreferencesService).enabled()) return;
         let current = true;
-        const pause = term === foundBefore ? 0 : SEARCH_PAUSE_MS;
+        const pause = term === foundBefore ? 0 : ON_TV_PAUSE_MS;
         const timer = setTimeout(async () => {
             foundBefore = null;
             try {
@@ -152,9 +125,7 @@ export function injectSearchOnTv(
                     nowMs: epgProviderClockMs(Date.now(), offsetMinutes()),
                     excludeHidden,
                 });
-                if (!current) return;
-                memory.found = { playlistId, term, excludeHidden, hits };
-                answer.set(memory.found);
+                if (current) answer.set({ playlistId, hits });
             } catch {
                 /* The titles found are there without them. */
             }
@@ -237,13 +208,13 @@ export function injectSearchOnTv(
 
     return computed(() => {
         languageTick();
-        const said = found();
-        if (!said || !isSearched() || said.playlistId !== page.playlistId())
+        const found = answer();
+        if (!found || !isSearched() || found.playlistId !== page.playlistId())
             return null;
         const term = page.term();
         const offset = offsetMinutes();
         const rows: SearchListRow[] = [];
-        for (const hit of said.hits) {
+        for (const hit of found.hits) {
             const stopMs = epgDisplayTimeMs(Date.parse(hit.stop), offset);
             // A letter more is typed: what still holds it stays meanwhile.
             if (stopMs <= Date.now() || !titleMatchesTerm(hit.title, term))
@@ -254,7 +225,7 @@ export function injectSearchOnTv(
                 id: `${channel.xtreamId}@${hit.start}`,
                 title: hit.title,
                 subtitle: whenAndWhere(channel, startMs, stopMs),
-                open: () => open(said.playlistId, channel, hit),
+                open: () => open(found.playlistId, channel, hit),
             });
         }
         return rows.length > 0

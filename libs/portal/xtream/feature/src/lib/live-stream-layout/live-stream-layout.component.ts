@@ -103,7 +103,6 @@ import {
     WebPlayerViewComponent,
 } from '@iptvnator/ui/playback';
 import { LiveEpgPanelSummary } from '@iptvnator/ui/shared-portals';
-import { onWallClock } from '@iptvnator/shared/epg';
 import {
     channelNameWithoutFrames,
     EpgItem,
@@ -798,9 +797,11 @@ export class LiveStreamLayoutComponent
             }
         });
         effect((onCleanup) => {
-            onCleanup(
-                onWallClock(30_000, () => this.currentTimeMs.set(Date.now()))
-            );
+            const intervalId = window.setInterval(() => {
+                this.currentTimeMs.set(Date.now());
+            }, 30_000);
+
+            onCleanup(() => clearInterval(intervalId));
         });
         // 3R-LIVE-RECLIC-RECHARGE-GUIDE-F2: the guide of the channel playing
         // follows its sources — an XMLTV added or removed in the settings

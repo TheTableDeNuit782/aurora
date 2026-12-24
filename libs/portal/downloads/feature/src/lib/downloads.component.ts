@@ -38,7 +38,6 @@ import {
     queryParamSignal,
     withPlayOnArrival,
 } from '@iptvnator/portal/shared/util';
-import { provideWorkspaceSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
 import {
     playsOnItsSheet,
     type XtreamCategory,
@@ -90,7 +89,6 @@ const FILTER_KEYS = {
         DownloadLibraryNavigationService,
         DownloadManagerActionsService,
         DownloadRelocationActionsService,
-        provideWorkspaceSheetPrefetch(),
     ],
     imports: [
         DownloadDiskTabComponent,
@@ -112,7 +110,7 @@ export class DownloadsComponent {
     private readonly store = inject(Store);
     private readonly collectionCtx = inject(PortalCollectionContextService);
     private readonly dialog = inject(MatDialog);
-    protected readonly navigation = inject(DownloadLibraryNavigationService);
+    private readonly navigation = inject(DownloadLibraryNavigationService);
     private readonly actions = inject(DownloadManagerActionsService);
     /** « Déplacer vers… » and « Retrouver… » (idea 145). */
     readonly relocation = inject(DownloadRelocationActionsService);

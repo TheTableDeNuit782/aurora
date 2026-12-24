@@ -4,12 +4,9 @@ import {
     type AudioRelaySource,
     type AudioRelaySounds,
     buildAudioRelayArgs,
-    entersBetweenKeyframes,
-    keyframeSeek,
 } from './audio-relay-args';
-import { KeptRelayRun, RELAY_KEPT_LIMITS } from './audio-relay-kept';
+import { KeptRelayRun } from './audio-relay-kept';
 import type { RelayReach } from './audio-relay-reach';
-import type { RelayWay } from './audio-relay-source';
 import type { AudioRelaySessionSubtitles } from './audio-relay-subtitles';
 import type { RelayProcess, SpawnRelayProcess } from './audio-relay.server';
 
@@ -30,11 +27,6 @@ export interface RelayElementRunner {
     readonly keepConverted?: boolean;
     /** `AudioRelayServerDeps.endsWhenCut`. */
     readonly endsWhenCut?: boolean;
-    /** `AudioRelayServerDeps.sources`; null: straight to the film. */
-    readonly through?: (
-        source: AudioRelaySource,
-        lost: () => void
-    ) => RelayWay | null;
 }
 
 /** The film the player reads, and its one ffmpeg at a time. */
@@ -51,8 +43,6 @@ export interface RelayElementSession {
  * `…/audio-relay/<token>?start=<s>`, for the <video> element: one ffmpeg
  * from `start`; a newer request replaces it (the server stops the older) —
  * unless its second is in what this one converted (`session.kept`).
- * `near` (`&near=1`, C658 B): from the keyframe before `start`, told by the
- * stream itself; without `keepConverted`, which moves its 0 there, exact.
  */
 export function serveRelayElement(
     runner: RelayElementRunner,
@@ -60,30 +50,16 @@ export function serveRelayElement(
     start: number,
     sounds: AudioRelaySounds,
     binary: string,
-    response: ServerResponse,
-    near = false
+    response: ServerResponse
 ): void {
     const tracks = session.subtitles?.tracks ?? [];
     const { source } = session;
-    const fromKeyframe =
-        near &&
-        start > 0 &&
-        runner.keepConverted === true &&
-        !entersBetweenKeyframes(source.url);
-    const readFrom = fromKeyframe ? keyframeSeek(start) : start;
-    // A place refused past the film's head: as if ffmpeg had not opened it.
-    const lost = () => {
-        child.kill();
-        fail();
-    };
-    const way = runner.through?.(source, lost) ?? null;
     const args = buildAudioRelayArgs(
-        way?.source ?? source,
+        source,
         start,
         sounds,
         tracks,
-        runner.endsWhenCut && playsOnAccount(source.url),
-        fromKeyframe
+        runner.endsWhenCut && playsOnAccount(source.url)
     );
     // Without subtitles, the call of before: two pipes, no more.
     const child =
@@ -91,16 +67,10 @@ export function serveRelayElement(
             ? runner.spawnProcess(binary, args, tracks.length)
             : runner.spawnProcess(binary, args);
     session.process = child;
-    session.subtitles?.readPipes(child, readFrom);
+    session.subtitles?.readPipes(child, start);
     const kept = runner.keepConverted
-        ? new KeptRelayRun(
-              child,
-              readFrom,
-              sounds,
-              MP4_HEADERS,
-              () => child.kill(),
-              RELAY_KEPT_LIMITS,
-              fromKeyframe ? start : null
+        ? new KeptRelayRun(child, start, sounds, MP4_HEADERS, () =>
+              child.kill()
           )
         : null;
     session.kept = kept;
@@ -121,12 +91,10 @@ export function serveRelayElement(
         response.end();
     };
     child.once('error', (error) => {
-        way?.close();
         runner.warn?.(`Audio relay could not start ffmpeg: ${error.message}`);
         fail();
     });
     child.once('close', (code) => {
-        way?.close();
         if (session.process === child) session.process = null;
         if (code && asking()?.destroyed === false) {
             runner.warn?.(

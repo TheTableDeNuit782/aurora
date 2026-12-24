@@ -206,11 +206,6 @@ export class VodDetailsHeroPresenter {
         );
     });
 
-    /** Kinopoisk's own, written as the « ★ » is: never « 7.455 ». */
-    readonly kinopoiskRating = computed(() =>
-        ratingChipLabel(this.info()?.rating_kinopoisk)
-    );
-
     /**
      * Idea 5: the file's real quality, from the provider's scan — « 4K »,
      * « H.265 », « 8.2 Mb/s », « 23.98 i/s » — or null when it scanned
@@ -427,12 +422,13 @@ export class VodDetailsHeroPresenter {
             : null
     );
 
-    openTrailer(): void {
-        const embedUrl = this.trailerEmbedUrl();
-        const title = this.info()?.name;
-        if (embedUrl) {
-            this.trailerDialog.open({ embedUrl, title: title ?? '' });
-        }
+    /** The trailer, or YouTube's search for it, by the sheet's own heading. */
+    openTrailer(title?: string | null, year?: string | null): void {
+        this.trailerDialog.show({
+            embedUrl: this.trailerEmbedUrl(),
+            title: title ?? this.info()?.name ?? '',
+            year,
+        });
     }
 
     openSimilarRailItem(item: SimilarRailItem): void {

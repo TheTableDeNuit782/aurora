@@ -260,6 +260,7 @@ export class WebPlayerViewComponent implements OnDestroy {
     readonly askEnginePlace = () => this.liveReturn.engineAsks();
     readonly channelDown = this.cuts.channelDown;
     readonly channelAwaited = this.cuts.channelAwaited;
+    readonly channelOffline = this.cuts.channelOffline;
     readonly reconnecting = this.cuts.reconnecting;
     readonly accountFull = this.cuts.accountFull;
     readonly cutFacts = this.cutRestart.facts;

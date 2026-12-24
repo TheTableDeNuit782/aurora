@@ -22,10 +22,9 @@ import {
     EpgGuideDayAxis,
     EpgGuideDensity,
     guideBlocksCutRight,
-    guideBlocksNear,
     guideTrackWidthPx,
 } from './epg-guide-layout.util';
-import type { EpgGuideRowStatus } from './epg-guide-rows';
+import { EpgGuideRowStatus } from './epg-guide-programs.service';
 import { EpgGuideCatchUp, EpgGuideChannel } from './epg-guide-source';
 
 /**
@@ -72,8 +71,6 @@ export class EpgGuideRowComponent {
      * programmes crosses the edge (`rightCut`).
      */
     readonly visibleEnd = input<Signal<number>>();
-    /** Where it starts, the signal too: the row draws what is near (`drawn`). */
-    readonly visibleStart = input<Signal<number>>();
     /**
      * True when this row owns the grid's single `tabindex="0"` — the shell
      * hands it to the focused row, else the playing one, else the first, so
@@ -120,21 +117,6 @@ export class EpgGuideRowComponent {
                 ((program) => catchUp.canWatch(this.channel(), program)),
         });
     });
-    /** The programmes near the visible lane: a scroll draws the next ones. */
-    readonly drawn = computed(
-        () =>
-            guideBlocksNear(
-                this.blocks(),
-                this.visibleStart()?.() ?? 0,
-                this.visibleEnd()?.() ?? 0,
-                this.focusedBlock()
-            ),
-        {
-            equal: (a, b) =>
-                a.length === b.length &&
-                a.every(({ item }, i) => item === b[i].item),
-        }
-    );
     readonly trackWidthPx = computed(() =>
         guideTrackWidthPx(this.axis(), this.hourWidthPx())
     );

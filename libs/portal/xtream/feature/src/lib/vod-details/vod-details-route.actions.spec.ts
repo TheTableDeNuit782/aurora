@@ -501,7 +501,8 @@ describe('VodDetailsRouteComponent fallback actions', () => {
     // The old sheet's row (fiche-film.md « La rangée des boutons »): Lire ·
     // Télécharger · ☆ · ⋯ — IPTVnator's « watched » toggle kept before ⋯.
     // « Télécharger » is a text button; the favourite is the old star.
-    it('orders the row as the old sheet: Play, Download, star, watched, more', () => {
+    // 3.57: « Bande-annonce » after Play, whether the film has one or not.
+    it('orders the row as the old sheet: Play, trailer, Download, star, watched, more', () => {
         selectedItem.set(sparseItem());
         downloadsAvailable.set(true);
         fixture.detectChanges();
@@ -511,6 +512,7 @@ describe('VodDetailsRouteComponent fallback actions', () => {
         ).map((element) => element.dataset['testid']);
         expect(order).toEqual([
             'vod-primary-action',
+            'vod-trailer',
             'vod-download-start',
             'vod-favorite-toggle',
             'vod-watched-toggle',
@@ -644,9 +646,6 @@ describe('VodDetailsRouteComponent fallback actions', () => {
     it('binds the detail heart to the displayed metadata identity', async () => {
         const item = richItem();
         if (item.info && !Array.isArray(item.info)) item.info.tmdb_id = 200;
-        // DEFAUT-ETOILE-ANNEE: the list's name, never the detail's own.
-        const listTitle = 'FR - Metadata movie (2025)';
-        if (item.movie_data) item.movie_data.name = listTitle;
         selectedItem.set(item);
         fixture.detectChanges();
         await fixture.whenStable();
@@ -659,16 +658,7 @@ describe('VodDetailsRouteComponent fallback actions', () => {
             'playlist-1',
             'movie',
             undefined,
-            { tmdbId: 200, releaseYear: 2025, listTitle }
-        );
-        const store = TestBed.inject(XtreamStore) as unknown as {
-            checkFavoriteStatus: jest.Mock;
-        };
-        expect(store.checkFavoriteStatus).toHaveBeenLastCalledWith(
-            650020,
-            'playlist-1',
-            'movie',
-            { tmdbId: 200, releaseYear: 2025, listTitle }
+            expect.objectContaining({ tmdbId: 200, releaseYear: 2025 })
         );
     });
 

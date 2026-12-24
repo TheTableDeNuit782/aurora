@@ -1,19 +1,17 @@
 import {
     Component,
     CUSTOM_ELEMENTS_SCHEMA,
-    type ExistingProvider,
     input,
     output,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationStart, Router } from '@angular/router';
-import { MockStore, provideMockStore } from '@ngrx/store/testing';
+import { provideMockStore } from '@ngrx/store/testing';
 import { provideTranslateService, TranslatePipe } from '@ngx-translate/core';
 import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
 import { WorkspaceBackNavigationService } from '@iptvnator/portal/shared/data-access';
 import type { GridListItem } from '@iptvnator/portal/shared/ui';
 import type { WorkspaceBackTarget } from '@iptvnator/portal/shared/util';
-import { provideWorkspaceSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
 import {
     DatabaseService,
     XTREAM_NEW_TITLES_LIST_KEY,
@@ -44,7 +42,6 @@ class GridStub {
     readonly auroraCards = input(false);
     readonly categoryNames = input<ReadonlyMap<string, string> | null>(null);
     readonly itemClicked = output<GridListItem>();
-    readonly itemPrefetch = output<{ item: GridListItem; urgent: boolean }>();
 }
 
 function row(xtreamId: number, categoryId: number) {
@@ -68,7 +65,6 @@ const ACCOUNT = {
 
 describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
     let navigate: jest.Mock;
-    let prefetch: jest.Mock;
     let back: jest.Mock;
     let register: jest.Mock;
     let registered: WorkspaceBackTarget[];
@@ -78,11 +74,9 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
     let getContentByXtreamIds: jest.Mock;
     /** The language rule per account (C372); null: every title. */
     let rule: jest.Mock;
-    let follows: string;
 
     beforeEach(() => {
         rule = jest.fn().mockResolvedValue(null);
-        follows = 'off';
         routerEvents = new Subject();
         trigger = 'imperative';
     });
@@ -108,13 +102,8 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
         getContentByXtreamIds = jest.fn(async (ids: readonly number[]) =>
             ids.map((id) => rows[id] ?? null)
         );
-        prefetch = jest.fn();
-        // The page keeps its own provider: only the service behind it is fake.
-        const { useExisting } =
-            provideWorkspaceSheetPrefetch() as ExistingProvider;
         TestBed.configureTestingModule({
             providers: [
-                { provide: useExisting, useValue: { prefetch } },
                 provideTranslateService(),
                 provideMockStore({
                     selectors: [
@@ -145,10 +134,7 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
                     useValue: { back, register },
                 },
                 // « Français seul » off unless a test says otherwise (C372).
-                {
-                    provide: XtreamNewTitlesLanguage,
-                    useValue: { rule, follows: () => follows },
-                },
+                { provide: XtreamNewTitlesLanguage, useValue: { rule } },
             ],
         });
         TestBed.overrideComponent(XtreamNewTitlesPageComponent, {
@@ -278,17 +264,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             { 3: row(3, 40), 21: row(21, 50) }
         );
         const [movies, series] = grids();
-        // Rested on, then pressed: the sheet its click opens, asked ahead.
-        movies.itemPrefetch.emit({ item: movies.items()[0], urgent: false });
-        series.itemPrefetch.emit({ item: series.items()[0], urgent: true });
-        expect(prefetch.mock.calls).toEqual([
-            [{ kind: 'vod', id: 3, categoryId: 40, playlistId: 'acc' }, false],
-            [
-                { kind: 'series', id: 21, categoryId: 50, playlistId: 'acc' },
-                true,
-            ],
-        ]);
-        expect(navigate).not.toHaveBeenCalled();
         movies.itemClicked.emit(movies.items()[0]);
         series.itemClicked.emit(series.items()[0]);
 
@@ -577,14 +552,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             trigger = back ? 'popstate' : 'imperative';
             return helped(await visit());
         }
-        /** The same titles, of another update. */
-        function updatedAt(at: number): void {
-            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
-            localStorage.setItem(
-                XTREAM_NEW_TITLES_LIST_KEY,
-                JSON.stringify({ ...JSON.parse(list), at })
-            );
-        }
         const scrollTop = (page: Page): number =>
             page.fixture.nativeElement.scrollTop;
         const chosen = (page: Page) =>
@@ -663,7 +630,11 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             expect([scrollTop(again), chosen(again)]).toEqual([0, ['all']]);
 
             again.press('movies');
-            updatedAt(5);
+            const list = localStorage.getItem(XTREAM_NEW_TITLES_LIST_KEY) ?? '';
+            localStorage.setItem(
+                XTREAM_NEW_TITLES_LIST_KEY,
+                JSON.stringify({ ...JSON.parse(list), at: 5 })
+            );
             const newer = await leave(again, down);
             expect([scrollTop(newer), chosen(newer)]).toEqual([0, ['all']]);
 
@@ -673,69 +644,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             expect([scrollTop(tv), chosen(tv)]).toEqual([0, ['all']]);
         });
 
-        // The lock of 5-NOUVEAUTES-REVENUE-DES-LA-1RE-IMAGE-F4: a Back came
-        // to an empty page, which waited for the database.
-        it('a Back draws the titles it had, before the database, which has the last word', async () => {
-            const down = 160 + 2 * 300;
-            const page = await whole(60, 40);
-            page.press('series');
-            await finished(page);
-            const read = getContentByXtreamIds.getMockImplementation();
-            /** The database answers only once asked to. */
-            const held = () => {
-                let answer: () => void = () => undefined;
-                const gate = new Promise<void>((done) => (answer = done));
-                getContentByXtreamIds.mockImplementation(
-                    async (...asked: unknown[]) => {
-                        await gate;
-                        return read?.(...asked);
-                    }
-                );
-                return async (page: Page) => {
-                    answer();
-                    await new Promise((done) => setTimeout(done, 0));
-                    page.fixture.detectChanges();
-                };
-            };
-
-            let answers = held();
-            const back = await leave(page, down);
-            expect(chosen(back)).toEqual(['series']);
-            expect(back.built()).toEqual([['series', 8 + 4 * 4]]);
-            expect(scrollTop(back)).toBe(down);
-            // The same titles: nothing is drawn again.
-            const drawn = back.grids()[0].items();
-            await answers(back);
-            expect(back.grids()[0].items()).toBe(drawn);
-
-            // The series gone since: their chip goes, the films are shown.
-            answers = held();
-            rule.mockResolvedValue((type: string) => type === 'movie');
-            const gone = await leave(back, 0);
-            expect(chosen(gone)).toEqual(['series']);
-            await answers(gone);
-            expect(chosen(gone)).toEqual([]);
-            expect(gone.built().map(([type]) => type)).toEqual(['vod']);
-
-            // « Français seul » or a category changed, another update, then its
-            // account deleted: nothing it had is shown.
-            let last = gone;
-            const store = TestBed.inject(MockStore);
-            for (const change of [
-                () => (follows = 'on'),
-                () => updatedAt(5),
-                () => store.overrideSelector(selectAllPlaylistsMeta, []),
-            ]) {
-                change();
-                store.refreshState();
-                answers = held();
-                last = await leave(last, 0);
-                expect(last.grids()).toEqual([]);
-                await answers(last);
-                expect(last.built().map(([type]) => type)).toEqual(['vod']);
-            }
-        });
-
         it('a second Back pressed while the titles load leaves the place as it was', async () => {
             const down = 160 + 5 * 300;
             const page = await whole(60, 40);
@@ -743,8 +651,6 @@ describe('XtreamNewTitlesPageComponent (3R-NOUVEAUTES-ECRAN)', () => {
             routerEvents.next(new NavigationStart(2, '/sheet'));
             page.fixture.destroy();
             trigger = 'popstate';
-            // Nothing of it is kept: « Français seul » changed.
-            follows = 'on';
             const loading = TestBed.createComponent(
                 XtreamNewTitlesPageComponent
             );

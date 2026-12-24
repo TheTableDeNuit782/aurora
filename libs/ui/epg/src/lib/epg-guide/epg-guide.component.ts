@@ -41,8 +41,10 @@ import {
     EpgGuideDensity,
     EpgGuideSpan,
 } from './epg-guide-layout.util';
-import { EpgGuideProgramsService } from './epg-guide-programs.service';
-import type { EpgGuideRowStatus } from './epg-guide-rows';
+import {
+    EpgGuideProgramsService,
+    EpgGuideRowStatus,
+} from './epg-guide-programs.service';
 import { EpgGuideRowComponent } from './epg-guide-row.component';
 import { EpgGuideCountPipe } from './epg-guide-count.pipe';
 import { createEpgGuideRowActivation } from './epg-guide-row-activation';
@@ -204,7 +206,6 @@ export class EpgGuideComponent implements OnDestroy {
         channelColumnPx: () => this.channelColumnPx,
         blocksFor: (row) => this.blocksFor(row),
         activeRow: () => this.activeRowIndex(),
-        nowLeftPx: () => this.view.nowLeftPx(),
         ensureLoaded: (channels) => this.programsService.ensureLoaded(channels),
         setScrollLeft: (left) => this.view.scrollLeft.set(left),
         setLaneWidth: (px) =>

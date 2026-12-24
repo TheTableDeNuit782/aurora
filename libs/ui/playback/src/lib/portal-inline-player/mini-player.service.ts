@@ -3,12 +3,10 @@ import {
     DestroyRef,
     Injectable,
     Injector,
-    computed,
     inject,
     signal,
 } from '@angular/core';
 import { NavigationEnd, RouteReuseStrategy, Router } from '@angular/router';
-import { OpenPlayerService } from '@iptvnator/services';
 import { MiniPlayerObstacles } from '@iptvnator/ui/components/mini-player-keep-clear';
 import type { Subscription } from 'rxjs';
 import { MiniPlayerBackHold } from './mini-player-back-hold';
@@ -163,10 +161,6 @@ export class MiniPlayerService {
             optional: true,
         }) as Partial<MiniPlayerHost> | null;
         host?.connectMiniPlayer?.(this);
-        // The shell's loading screen never covers it.
-        inject(OpenPlayerService).follow(
-            computed(() => this.state() !== 'off')
-        );
         tellPhoneApp(() => this.state() === 'full' && this.page === null);
         inject(DestroyRef).onDestroy(() => {
             if (runningKeeps === ownKeeps) {
@@ -300,11 +294,7 @@ export class MiniPlayerService {
         if (this.desktop) {
             this.pc.open();
         } else {
-            const viewport = readMiniViewport(this.document);
-            const kept = readMiniBox(this.storage());
-            this.boxSignal.set(
-                clampMiniBox(kept ?? defaultMiniBox(viewport), viewport)
-            );
+            this.placeOnPhone();
         }
         this.stateSignal.set('mini');
         this.park();
@@ -538,11 +528,29 @@ export class MiniPlayerService {
         if (this.pc.refit()) {
             return;
         }
-        const box = this.boxSignal();
-        if (box && !this.desktop) {
-            this.moveTo(box);
+        if (this.boxSignal() && !this.desktop) {
+            this.placeOnPhone();
+            // The bottom bar comes back just after an upright turn: the
+            // frame that shows it places the mini above it.
+            this.document.defaultView?.requestAnimationFrame(() => {
+                if (this.boxSignal() && !this.desktop) {
+                    this.placeOnPhone();
+                }
+            });
         }
     };
+
+    /**
+     * The phone's mini where it belongs on this screen: its kept place, else
+     * bottom right. Worked out again at every turn: left from the full
+     * screen, it opens on a phone still turned, and that place (240 px,
+     * halfway up once upright) must not stay.
+     */
+    private placeOnPhone(): void {
+        const viewport = readMiniViewport(this.document);
+        const box = readMiniBox(this.storage()) ?? defaultMiniBox(viewport);
+        this.boxSignal.set(clampMiniBox(box, viewport));
+    }
 
     /** Another film, episode or channel starts: it replaces the mini. */
     private readonly onPlay = (event: Event): void => {

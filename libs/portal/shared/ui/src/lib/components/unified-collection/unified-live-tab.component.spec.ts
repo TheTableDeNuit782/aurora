@@ -305,8 +305,6 @@ describe('UnifiedLiveTabComponent', () => {
 
         expect(list.mode()).toBe('recent');
         expect(list.favoriteUids()).toBe(favoriteUids);
-        fixture.detectChanges();
-        expect(list.epgMap()).toBe(component.epgMap());
 
         list.favoriteToggled.emit(list.channels()[0]);
 

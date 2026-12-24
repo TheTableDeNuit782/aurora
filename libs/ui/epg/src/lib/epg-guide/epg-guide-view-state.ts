@@ -3,7 +3,6 @@ import {
     createFoldedTextFilter,
     EpgProgram,
 } from '@iptvnator/shared/interfaces';
-import { onWallClock } from '@iptvnator/shared/epg';
 import {
     EpgDateNavigationDirection,
     getTodayEpgDateKey,
@@ -146,8 +145,9 @@ export class EpgGuideViewState {
         () => EPG_GUIDE_ROW_HEIGHT_PX[this.density()]
     );
 
-    private readonly stopClock = onWallClock(CLOCK_TICK_MS, () =>
-        this.nowMs.set(Date.now())
+    private readonly clock = window.setInterval(
+        () => this.nowMs.set(Date.now()),
+        CLOCK_TICK_MS
     );
 
     constructor(rememberCoverageFilter = true) {
@@ -236,6 +236,6 @@ export class EpgGuideViewState {
     }
 
     destroy(): void {
-        this.stopClock();
+        window.clearInterval(this.clock);
     }
 }
