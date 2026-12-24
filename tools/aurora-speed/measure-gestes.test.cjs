@@ -13,10 +13,17 @@ async function play(top, { hidden = false, ...gesture } = {}) {
         '<body><button id="films">Films</button></body>',
         { runScripts: 'outside-only', pretendToBeVisual: true }
     );
+    // Node's own: a port left open keeps the run alive after its last test.
+    const channels = [];
     try {
         window.innerHeight = 681;
         window.innerWidth = 1264;
-        window.MessageChannel = MessageChannel;
+        window.MessageChannel = class extends MessageChannel {
+            constructor() {
+                super();
+                channels.push(this);
+            }
+        };
         // jsdom has no layout, and says '' of an opacity where Chromium says 1.
         window.Element.prototype.getBoundingClientRect = function () {
             const at = this.className === 'card' ? top : 10;
@@ -51,6 +58,7 @@ async function play(top, { hidden = false, ...gesture } = {}) {
         });
         return await window.eval(`(${gesteDansLaPage})(${asked})`);
     } finally {
+        for (const { port1 } of channels) port1.close();
         window.close();
     }
 }
