@@ -44,7 +44,11 @@ export function registerShowcaseStripCases({
             ).componentInstance as MockGridListComponent;
             const lead = () =>
                 query('[data-test-id="catalog-showcase-lead"]') !== null;
-            let title: object | null = { key: '1' };
+            let title: ReturnType<typeof topTitle.anchor> = {
+                key: '1',
+                layout: '6x190',
+                fromLine: 0,
+            };
             const steps: unknown[] = [];
             jest.spyOn(topTitle, 'anchor').mockImplementation(() => {
                 steps.push({ read: title, lead: lead() });
