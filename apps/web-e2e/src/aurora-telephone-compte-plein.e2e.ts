@@ -704,12 +704,8 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                 const demande = route.request().postDataJSON();
                 lePc.demandes.push(demande);
                 lePc.enRoute =
-                    demande.action === 'pause'
-                        ? lePc.enRoute.map((un) => ({
-                              ...un,
-                              status: 'paused',
-                          }))
-                        : [
+                    demande.action === 'start'
+                        ? [
                               {
                                   id: 18,
                                   playlistId: PORTAIL.id,
@@ -718,7 +714,14 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                                   status: 'downloading',
                                   percent: 43,
                               },
-                          ];
+                          ]
+                        : lePc.enRoute.map((un) => ({
+                              ...un,
+                              status:
+                                  demande.action === 'pause'
+                                      ? 'paused'
+                                      : 'downloading',
+                          }));
                 return route.fulfill({ json: { success: true } });
             }
         );
@@ -756,9 +759,8 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                 await nomEntier(bouton);
                 await image('telecharger-sur-le-pc.png');
                 await bouton.tap();
-                await expect(
-                    page.locator('[data-test-id="detail-to-pc"]')
-                ).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
+                const puce = page.locator('[data-test-id="detail-to-pc"]');
+                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
                 expect(lePc.demandes).toEqual([
                     {
                         action: 'start',
@@ -777,15 +779,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                 await nomEntier(enRoute);
                 await image('vers-ton-pc-fiche.png');
                 await enRoute.tap();
-                await expect(
-                    page.locator('[data-test-id="detail-to-pc"]')
-                ).toHaveText('En pause sur ton PC');
-                expect(lePc.demandes.slice(1)).toEqual([
-                    { action: 'pause', id: 18 },
-                ]);
+                await expect(puce).toHaveText('En pause sur ton PC');
                 // Jamais « Reprendre » : le grand bouton le dit déjà d'un film commencé.
                 await expect(enRoute).toHaveText(/^\s*Vers le PC\s*$/);
                 await image('vers-ton-pc-pause.png');
+                await enRoute.tap();
+                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
+                expect(lePc.demandes.slice(1)).toEqual([
+                    { action: 'pause', id: 18 },
+                    { action: 'resume', id: 18 },
+                ]);
                 lePc.films = [leFilm];
                 lePc.enRoute = [];
                 await expect(surLePc).toHaveText('Sur ton PC', {

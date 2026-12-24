@@ -1,5 +1,5 @@
 diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-index a9b3af06..9698854c 100644
+index 57f95045..9698854c 100644
 --- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
 @@ -4,7 +4,6 @@ import type {
@@ -10,17 +10,13 @@ index a9b3af06..9698854c 100644
      Page,
  } from '@playwright/test';
  import { expect, test } from './fixtures';
-@@ -703,22 +702,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -703,25 +702,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                      return route.fulfill({ json: lePc.enRoute });
                  const demande = route.request().postDataJSON();
                  lePc.demandes.push(demande);
 -                lePc.enRoute =
--                    demande.action === 'pause'
--                        ? lePc.enRoute.map((un) => ({
--                              ...un,
--                              status: 'paused',
--                          }))
--                        : [
+-                    demande.action === 'start'
+-                        ? [
 -                              {
 -                                  id: 18,
 -                                  playlistId: PORTAIL.id,
@@ -29,7 +25,14 @@ index a9b3af06..9698854c 100644
 -                                  status: 'downloading',
 -                                  percent: 43,
 -                              },
--                          ];
+-                          ]
+-                        : lePc.enRoute.map((un) => ({
+-                              ...un,
+-                              status:
+-                                  demande.action === 'pause'
+-                                      ? 'paused'
+-                                      : 'downloading',
+-                          }));
 +                lePc.enRoute = [
 +                    {
 +                        id: 18,
@@ -43,7 +46,7 @@ index a9b3af06..9698854c 100644
                  return route.fulfill({ json: { success: true } });
              }
          );
-@@ -728,15 +721,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -731,15 +721,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                  animations: 'disabled',
                  path: testInfo.outputPath(nom),
              });
@@ -59,7 +62,7 @@ index a9b3af06..9698854c 100644
          await page.route(`${AURORA_STORAGE_BACKEND_URL}${duPc}/17`, (route) =>
              route.fulfill({ json: { path: film } })
          );
-@@ -745,15 +729,14 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -748,19 +729,19 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
          );
          try {
              await joindreLePc(page);
@@ -76,8 +79,15 @@ index a9b3af06..9698854c 100644
 -                await nomEntier(bouton);
                  await image('telecharger-sur-le-pc.png');
                  await bouton.tap();
-                 await expect(
-@@ -770,29 +753,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+-                const puce = page.locator('[data-test-id="detail-to-pc"]');
+-                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
++                await expect(
++                    page.locator('[data-test-id="detail-to-pc"]')
++                ).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
+                 expect(lePc.demandes).toEqual([
+                     {
+                         action: 'start',
+@@ -772,30 +753,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                          }),
                      },
                  ]);
@@ -88,15 +98,16 @@ index a9b3af06..9698854c 100644
 -                await nomEntier(enRoute);
                  await image('vers-ton-pc-fiche.png');
 -                await enRoute.tap();
--                await expect(
--                    page.locator('[data-test-id="detail-to-pc"]')
--                ).toHaveText('En pause sur ton PC');
--                expect(lePc.demandes.slice(1)).toEqual([
--                    { action: 'pause', id: 18 },
--                ]);
+-                await expect(puce).toHaveText('En pause sur ton PC');
 -                // Jamais « Reprendre » : le grand bouton le dit déjà d'un film commencé.
 -                await expect(enRoute).toHaveText(/^\s*Vers le PC\s*$/);
 -                await image('vers-ton-pc-pause.png');
+-                await enRoute.tap();
+-                await expect(puce).toHaveText(/^\s*Vers ton PC\s: 43\s%\s*$/);
+-                expect(lePc.demandes.slice(1)).toEqual([
+-                    { action: 'pause', id: 18 },
+-                    { action: 'resume', id: 18 },
+-                ]);
                  lePc.films = [leFilm];
                  lePc.enRoute = [];
                  await expect(surLePc).toHaveText('Sur ton PC', {
@@ -313,3 +324,105 @@ index 2f5e7733..873ded46 100644
      });
  
      available(): boolean {
+diff --git a/libs/services/src/lib/pc-downloads.service.ts b/libs/services/src/lib/pc-downloads.service.ts
+index 00011503..679d63fb 100644
+--- a/libs/services/src/lib/pc-downloads.service.ts
++++ b/libs/services/src/lib/pc-downloads.service.ts
+@@ -167,10 +167,10 @@ export class PcDownloadsService {
+             return;
+         }
+         // Finished: it is among the PC's films before it leaves this list, so
+-        // that « Télécharger sur le PC » does not come back in between. Last
+-        // seen paused too: the PC may have finished it between two reads.
++        // that « Télécharger sur le PC » does not come back in between.
+         const left = this.list().some(
+-            (download) => !now.some(({ id }) => id === download.id)
++            (download) =>
++                isMoving(download) && !now.some(({ id }) => id === download.id)
+         );
+         if (left) await this.pcFilms.refresh();
+         this.list.set(now);
+diff --git a/libs/services/src/lib/pc-films.service.spec.ts b/libs/services/src/lib/pc-films.service.spec.ts
+index 7338912e..e89e1b2d 100644
+--- a/libs/services/src/lib/pc-films.service.spec.ts
++++ b/libs/services/src/lib/pc-films.service.spec.ts
+@@ -246,32 +246,24 @@ describe('PcDownloadsService (idea 143)', () => {
+         expect(asked()).toBe(9);
+     });
+ 
+-    it.each([
+-        ['coming down', COMING, 1],
+-        // Started again and finished by the PC between two reads.
+-        ['paused', { ...COMING, status: 'paused' as const }, 5],
+-    ])(
+-        'has the finished film, last seen %s, among the PC’s before it leaves what comes down',
+-        async (_said, last, reads) => {
+-            const { downloads, films, pc } = setUpDownloads();
+-            pc.downloads = [last];
+-            const leave = downloads.watch();
+-            await later(0);
+-            const list = new Subject<unknown>();
+-            pc.films = list;
+-            pc.downloads = [];
+-
+-            await later(reads);
+-            expect(downloads.find('vod', 12, 'remote-1')).toEqual(last);
+-            list.next([{ ...FILM, xtreamId: 12 }]);
+-            list.complete();
+-            await later(0);
+-
+-            expect(films.find('vod', 12, 'remote-1')).toBeDefined();
+-            expect(downloads.find('vod', 12, 'remote-1')).toBeUndefined();
+-            leave();
+-        }
+-    );
++    it('has the finished film among the PC’s before it leaves what comes down', async () => {
++        const { downloads, films, pc } = setUpDownloads();
++        const leave = downloads.watch();
++        await later(0);
++        const list = new Subject<unknown>();
++        pc.films = list;
++        pc.downloads = [];
++
++        await later(1);
++        expect(downloads.find('vod', 12, 'remote-1')).toEqual(COMING);
++        list.next([{ ...FILM, xtreamId: 12 }]);
++        list.complete();
++        await later(0);
++
++        expect(films.find('vod', 12, 'remote-1')).toBeDefined();
++        expect(downloads.find('vod', 12, 'remote-1')).toBeUndefined();
++        leave();
++    });
+ 
+     it('sends the PC what its own button would, then each press; the list is new once it answered', async () => {
+         const { downloads, http } = setUpDownloads();
+diff --git a/libs/ui/components/src/lib/season-container/episode-phone.spec.ts b/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
+index d94917e4..f3714b02 100644
+--- a/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
++++ b/libs/ui/components/src/lib/season-container/episode-phone.spec.ts
+@@ -301,8 +301,7 @@ describe('a series’ episodes on a phone held upright', () => {
+         expect(pause.mock.calls).toEqual([[18]]);
+         comes('paused');
+         expect(written()).toEqual(['DOWNLOADS.PC_PAUSED']);
+-        // Never « Resume », which would read as the episode's own.
+-        expect(await press()).toBe('DOWNLOADS.TO_PC');
++        expect(await press()).toBe('DOWNLOADS.RESUME');
+         comes('failed');
+         expect(await press()).toBe('DOWNLOADS.RETRY');
+         expect(resume.mock.calls).toEqual([[18], [18]]);
+diff --git a/libs/ui/components/src/lib/season-container/season-pc-downloads.ts b/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
+index 27525ae2..6f551054 100644
+--- a/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
++++ b/libs/ui/components/src/lib/season-container/season-pc-downloads.ts
+@@ -37,9 +37,7 @@ const ACTIONS: Readonly<
+     none: { key: 'DOWNLOADS.TO_PC', icon: 'download' },
+     queued: { key: 'DOWNLOADS.PAUSE', icon: 'pause' },
+     downloading: { key: 'DOWNLOADS.PAUSE', icon: 'pause' },
+-    // Never « Resume »: next to « Play from the beginning », it reads as the
+-    // episode's own.
+-    paused: { key: 'DOWNLOADS.TO_PC', icon: 'download' },
++    paused: { key: 'DOWNLOADS.RESUME', icon: 'play_arrow' },
+     failed: { key: 'DOWNLOADS.RETRY', icon: 'replay' },
+ };
+ 
