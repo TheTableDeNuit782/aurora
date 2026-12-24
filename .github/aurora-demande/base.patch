@@ -1,590 +1,598 @@
-diff --git a/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts b/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
-index 9b47e453..8bce4efe 100644
---- a/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
-+++ b/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
-@@ -169,7 +169,7 @@ export function createTestMainCapture(): MainCaptureMetrics {
-                                 12,
-                                 'db-request-2',
-                                 {
--                                    itemCount: 0,
-+                                    itemCount: TEST_M3U_CHANNEL_COUNT,
-                                 }
-                             ),
-                         ],
-diff --git a/apps/electron-backend-e2e/src/performance/m3u-import-report.ts b/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
-index 678bd2ac..9fb2fe9a 100644
---- a/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
-+++ b/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
-@@ -183,7 +183,11 @@ function deriveM3uImportPhaseMetricsStrict(
-             request.playlistId === playlistId &&
-             request.success
-     );
--    if (gets.length !== 1 || !gets[0] || databaseWorker.requests.length !== 2) {
-+    if (
-+        gets.length !== 1 ||
-+        !gets[0] ||
-+        databaseWorker.requests.length !== 2
-+    ) {
-         throw new Error('database-get-correlation');
-     }
-     const get = gets[0];
-@@ -231,11 +235,10 @@ function deriveM3uImportPhaseMetricsStrict(
-         APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST
-     );
-     requireMetadataCount(sqliteRead, 'itemCount', 1, 'sqlite-read-row-count');
--    // The page decodes the channels (5-M3U-OUVRIR-LISTE-RECOPIEE-F1).
-     requireMetadataCount(
-         deserializePlaylist,
-         'itemCount',
--        0,
-+        input.channelCount,
-         'deserialization-items'
-     );
- 
-diff --git a/apps/electron-backend/src/app/api/main.preload.spec-data.ts b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
-index 474bfabc..a3f71ef0 100644
---- a/apps/electron-backend/src/app/api/main.preload.spec-data.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
-@@ -131,12 +131,6 @@ export const dbPreloadCases: PreloadInvokeCase[] = [
-         channel: 'DB_GET_APP_PLAYLIST',
-         forwardedArgs: [playlistId],
-     },
--    {
--        method: 'dbGetAppPlaylist',
--        args: [playlistId, undefined, true],
--        channel: 'DB_GET_APP_PLAYLIST',
--        forwardedArgs: [playlistId, true],
--    },
-     {
-         method: 'dbGetAppPlaylistFavoriteChannels',
-         args: [playlistId],
-diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
-index 371909f0..d1de1b3b 100644
---- a/apps/electron-backend/src/app/api/main.preload.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.ts
-@@ -809,14 +809,8 @@ const electronApi: ElectronBridgeApi = {
-     dbGetAppPlaylists: () => ipcRenderer.invoke('DB_GET_APP_PLAYLISTS'),
-     dbGetAppPlaylistMetas: () =>
-         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_METAS'),
--    dbGetAppPlaylist: (
--        playlistId: string,
--        _operationId?: string,
--        asStored?: boolean
--    ) =>
--        asStored
--            ? ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId, true)
--            : ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
-+    dbGetAppPlaylist: (playlistId: string, _operationId?: string) =>
-+        ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
-     dbGetAppPlaylistFavoriteChannels: (playlistId: string) =>
-         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS', playlistId),
-     dbUpdatePlaylist: (
-diff --git a/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts b/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
-index 6b1fad6d..d4b6d49b 100644
---- a/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
-+++ b/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
-@@ -2,14 +2,12 @@ import type {
-     AppPlaylistGetPerformancePhase,
-     PerformancePhaseMetadata,
- } from '@iptvnator/shared/interfaces';
--import { APP_PLAYLIST_GET_PERFORMANCE_PHASE } from '@iptvnator/shared/interfaces';
-+import {
-+    APP_PLAYLIST_GET_PERFORMANCE_PHASE,
-+} from '@iptvnator/shared/interfaces';
- 
- import type { AppDatabase } from '../database.types';
--import {
--    getAppPlaylist,
--    getStoredAppPlaylist,
--    parseAppPlaylist,
--} from './playlist.operations';
-+import { getAppPlaylist } from './playlist.operations';
- 
- type TestGetPhaseCapture = {
-     captureAsync: <TResult>(
-@@ -54,31 +52,13 @@ const playlistRow = {
-     recentlyViewed: null,
- } as never;
- 
--function recordingCapture() {
--    const phases: Array<{
--        metadata: PerformancePhaseMetadata | undefined;
--        phase: AppPlaylistGetPerformancePhase;
--    }> = [];
--    const capture: TestGetPhaseCapture = {
--        async captureAsync(phase, execute, metadata) {
--            const result = await execute();
--            phases.push({ metadata: metadata?.(result), phase });
--            return result;
--        },
--        captureSync(phase, execute, metadata) {
--            const result = execute();
--            phases.push({ metadata: metadata?.(result), phase });
--            return result;
--        },
--    };
--    return { capture, phases };
--}
--
- describe('app playlist GET performance boundaries', () => {
-     it('keeps the default read and parse path unchanged', async () => {
-         const { db, limit, select } = createDatabaseMock([playlistRow]);
- 
--        await expect(getAppPlaylist(db, 'synthetic-playlist')).resolves.toEqual(
-+        await expect(
-+            getAppPlaylist(db, 'synthetic-playlist')
-+        ).resolves.toEqual(
-             expect.objectContaining({
-                 _id: 'synthetic-playlist',
-                 playlist: {
-@@ -92,10 +72,36 @@ describe('app playlist GET performance boundaries', () => {
- 
-     it('separates the awaited SQLite read from playlist deserialization', async () => {
-         const { db, limit } = createDatabaseMock([playlistRow]);
--        const { capture, phases } = recordingCapture();
-+        const phases: Array<{
-+            metadata: PerformancePhaseMetadata | undefined;
-+            phase: AppPlaylistGetPerformancePhase;
-+        }> = [];
-+        const capture: TestGetPhaseCapture = {
-+            async captureAsync(phase, execute, metadata) {
-+                const result = await execute();
-+                phases.push({
-+                    metadata: metadata?.(result),
-+                    phase,
-+                });
-+                return result;
-+            },
-+            captureSync(phase, execute, metadata) {
-+                const result = execute();
-+                phases.push({
-+                    metadata: metadata?.(result),
-+                    phase,
-+                });
-+                return result;
-+            },
-+        };
-+        const getWithCapture = getAppPlaylist as unknown as (
-+            database: AppDatabase,
-+            playlistId: string,
-+            phaseCapture: TestGetPhaseCapture
-+        ) => Promise<Record<string, unknown> | null>;
- 
-         await expect(
--            getAppPlaylist(db, 'synthetic-playlist', capture)
-+            getWithCapture(db, 'synthetic-playlist', capture)
-         ).resolves.toEqual(
-             expect.objectContaining({
-                 _id: 'synthetic-playlist',
-@@ -114,44 +120,4 @@ describe('app playlist GET performance boundaries', () => {
-         ]);
-         expect(limit).toHaveBeenCalledTimes(1);
-     });
--
--    it('hands the row as stored: its channels stay one text, and decode to the same playlist (5-M3U-OUVRIR-LISTE-RECOPIEE-F1)', async () => {
--        const { db } = createDatabaseMock([playlistRow]);
--        const { capture, phases } = recordingCapture();
--
--        for (const phaseCapture of [undefined, capture]) {
--            const row = await getStoredAppPlaylist(
--                db,
--                'synthetic-playlist',
--                phaseCapture
--            );
--            // Decoded here, the 10,000 channels of a list would be copied
--            // object by object to the main process, then to the page.
--            expect(typeof row?.payload).toBe('string');
--            expect(row).not.toHaveProperty('playlist');
--            const { importDate, lastUsage, ...decoded } = parseAppPlaylist(
--                row as NonNullable<typeof row>
--            );
--            expect([typeof importDate, typeof lastUsage]).toEqual([
--                'string',
--                'string',
--            ]);
--            expect(await getAppPlaylist(db, 'synthetic-playlist')).toEqual(
--                expect.objectContaining(decoded)
--            );
--        }
--        expect(phases).toEqual([
--            {
--                metadata: { itemCount: 1 },
--                phase: APP_PLAYLIST_GET_PERFORMANCE_PHASE.SQLITE_READ,
--            },
--            {
--                metadata: { itemCount: 0 },
--                phase: APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST,
--            },
--        ]);
--        await expect(
--            getStoredAppPlaylist(createDatabaseMock([]).db, 'gone')
--        ).resolves.toBeNull();
--    });
- });
-diff --git a/apps/electron-backend/src/app/database/operations/playlist.operations.ts b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-index acceca4e..f0dc37d7 100644
---- a/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-+++ b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-@@ -304,11 +304,11 @@ function readBackupServerUrls(json: string | null): string[] {
-         : [];
- }
- 
--async function readAppPlaylistRow(
-+export async function getAppPlaylist(
-     db: AppDatabase,
-     playlistId: string,
-     capturePhase?: AppPlaylistGetPhaseCapture
--): Promise<schema.Playlist | null> {
-+) {
-     const read = () =>
-         db
-             .select()
-@@ -322,16 +322,7 @@ async function readAppPlaylistRow(
-               (value) => ({ itemCount: value.length })
-           )
-         : await read();
--    return rows[0] ?? null;
--}
--
--export async function getAppPlaylist(
--    db: AppDatabase,
--    playlistId: string,
--    capturePhase?: AppPlaylistGetPhaseCapture
--) {
--    const row = await readAppPlaylistRow(db, playlistId, capturePhase);
--    const deserialize = () => (row ? parseAppPlaylist(row) : null);
-+    const deserialize = () => (rows[0] ? parseAppPlaylist(rows[0]) : null);
- 
-     return capturePhase
-         ? capturePhase.captureSync(
-@@ -344,27 +335,6 @@ export async function getAppPlaylist(
-         : deserialize();
- }
- 
--/**
-- * The same row, not decoded: the page decodes it (`parseAppPlaylist` too), so
-- * the channels of an M3U list leave here as one text and are never copied
-- * object by object on their way (5-M3U-OUVRIR-LISTE-RECOPIEE-F1).
-- */
--export async function getStoredAppPlaylist(
--    db: AppDatabase,
--    playlistId: string,
--    capturePhase?: AppPlaylistGetPhaseCapture
--): Promise<schema.Playlist | null> {
--    const row = await readAppPlaylistRow(db, playlistId, capturePhase);
--    // Both phases of this request are always told: 0 items decoded here.
--    return capturePhase
--        ? capturePhase.captureSync(
--              APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST,
--              () => row,
--              () => ({ itemCount: 0 })
--          )
--        : row;
--}
--
- export async function getAppPlaylistFavoriteChannels(
-     db: AppDatabase,
-     playlistId: string
-diff --git a/apps/electron-backend/src/app/events/database/playlist.events.ts b/apps/electron-backend/src/app/events/database/playlist.events.ts
-index 2b78542e..8e888d19 100644
---- a/apps/electron-backend/src/app/events/database/playlist.events.ts
-+++ b/apps/electron-backend/src/app/events/database/playlist.events.ts
-@@ -43,13 +43,9 @@ handleWorkerRequest(
- );
- handleWorkerRequest('DB_GET_APP_PLAYLISTS', () => ({}));
- handleWorkerRequest('DB_GET_APP_PLAYLIST_METAS', () => ({}));
--handleWorkerRequest(
--    'DB_GET_APP_PLAYLIST',
--    (playlistId: string, asStored?: boolean) => ({
--        playlistId,
--        ...(asStored === true ? { asStored } : {}),
--    })
--);
-+handleWorkerRequest('DB_GET_APP_PLAYLIST', (playlistId: string) => ({
-+    playlistId,
-+}));
- handleWorkerRequest(
-     'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS',
-     (playlistId: string) => ({
-diff --git a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
-index f3336207..3775cb7f 100644
---- a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
-+++ b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
-@@ -115,11 +115,6 @@ export const workerIpcContractCases: WorkerIpcContractCase[] = [
-         args: [playlistId],
-         payload: { playlistId },
-     },
--    {
--        operation: 'DB_GET_APP_PLAYLIST',
--        args: [playlistId, true],
--        payload: { playlistId, asStored: true },
--    },
-     {
-         operation: 'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS',
-         args: [playlistId],
-diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
-index 5c072bd6..776219d5 100644
---- a/apps/electron-backend/src/app/workers/database.worker.ts
-+++ b/apps/electron-backend/src/app/workers/database.worker.ts
-@@ -104,7 +104,6 @@ import {
-     getAppPlaylistFavoriteChannels,
-     getAppPlaylistMetas,
-     getAppPlaylists,
--    getStoredAppPlaylist,
-     getAppState,
-     getPlaylist,
-     setAppState,
-@@ -931,10 +930,7 @@ async function executeRequest(
-             return placeholderPlaylists.visible(await getAppPlaylistMetas(db));
- 
-         case 'DB_GET_APP_PLAYLIST': {
--            const payload = message.payload as {
--                playlistId: string;
--                asStored?: boolean;
--            };
-+            const payload = message.payload as { playlistId: string };
-             const capturePhase: AppPlaylistGetPhaseCapture | undefined =
-                 performanceCapture
-                     ? {
-@@ -954,9 +950,7 @@ async function executeRequest(
-                               ),
-                       }
-                     : undefined;
--            return payload.asStored
--                ? getStoredAppPlaylist(db, payload.playlistId, capturePhase)
--                : getAppPlaylist(db, payload.playlistId, capturePhase);
-+            return getAppPlaylist(db, payload.playlistId, capturePhase);
-         }
- 
-         case 'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS': {
-diff --git a/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts b/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
-index 9bdb5f0a..84981304 100644
---- a/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
-+++ b/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
-@@ -89,10 +89,6 @@ describe('worker performance integration order', () => {
-         expect(getCase).toContain('captureWorkerPerformancePhase');
-         expect(getCase).toContain('performanceCapture');
-         expect(getCase).toContain('getAppPlaylist');
--        // Asked for the row as stored, the worker decodes nothing.
--        expect(getCase).toMatch(
--            /payload\.asStored\s*\?\s*getStoredAppPlaylist\(/
--        );
-     });
- 
-     it('preserves success and business errors when the finish seam throws once', async () => {
-diff --git a/libs/services/src/lib/playlists.service.spec.ts b/libs/services/src/lib/playlists.service.spec.ts
-index e4f2c012..ccad0634 100644
---- a/libs/services/src/lib/playlists.service.spec.ts
-+++ b/libs/services/src/lib/playlists.service.spec.ts
-@@ -1,8 +1,4 @@
- import { EMPTY, firstValueFrom, from, of } from 'rxjs';
--import {
--    buildPlaylistRow,
--    parseAppPlaylist,
--} from '@iptvnator/shared/database/app-playlist-codec';
- import { DbStores, Playlist, PlaylistMeta } from '@iptvnator/shared/interfaces';
- import { reservePlaylistAuthority } from './playlist-cross-context-lock';
- import { PlaylistWriteConflict } from './playlist-storage-backend';
-@@ -388,63 +384,6 @@ describe('PlaylistsService', () => {
+diff --git a/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts b/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
+index 38f800dd..c8d9d397 100644
+--- a/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
++++ b/libs/services/src/lib/tmdb/tmdb-pc-relay.service.spec.ts
+@@ -101,7 +101,7 @@ describe('the phone follows its PC TMDB (3R-TEL-ACTEUR-TMDB-F5)', () => {
+         expect(url.startsWith(connection.apiUrl)).toBe(true);
+         expect(url).not.toContain('api_key');
+         expect(url).toBe(
+-            `${connection.apiUrl}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations`
++            `${connection.apiUrl}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits`
          );
+         expect(calls[1].headers).toEqual({
+             accept: 'application/json',
+@@ -143,7 +143,7 @@ describe('the phone follows its PC TMDB (3R-TEL-ACTEUR-TMDB-F5)', () => {
+             runtime.apiKey()
+         );
+         expect(calls[calls.length - 1].url).toBe(
+-            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=own-key'
++            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=own-key'
+         );
+         // Its own switch still rules it: off is off.
+         tmdb.set({ enabled: false, apiKey: 'own-key' });
+diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
+index 9fdb727d..a55a0dd3 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-api-client.relay.spec.ts
+@@ -41,7 +41,7 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+         expect(url.startsWith(SERVER)).toBe(true);
+         expect(url).not.toContain('api_key');
+         expect(url).toBe(
+-            `${SERVER}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations`
++            `${SERVER}/tmdb/3/person/31?language=fr-FR&append_to_response=combined_credits`
+         );
+         expect(init.headers).toEqual({ accept: 'application/json' });
+         expect(init.redirect).toBe('error');
+@@ -65,8 +65,8 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', 'key');
+         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', 'eyJtoken');
+         expect(calls.map(({ url }) => url)).toEqual([
+-            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=key',
+-            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations',
++            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=key',
++            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits',
+         ]);
+         expect(calls[1].init.headers).toEqual({
+             accept: 'application/json',
+@@ -78,7 +78,7 @@ describe('TmdbApiClient through the PC (3R-TEL-ACTEUR-TMDB-F5)', () => {
+     it('stays on TMDB without a relay (the PC itself), as before', async () => {
+         await new TmdbApiClient().getPersonDetails(31, 'fr-FR', '');
+         expect(calls.map(({ url }) => url)).toEqual([
+-            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits%2Ctranslations&api_key=',
++            'https://api.themoviedb.org/3/person/31?language=fr-FR&append_to_response=combined_credits&api_key=',
+         ]);
      });
  
--    it('reads its own base’s row as stored, never the channels one by one, and gives the same playlist (5-M3U-OUVRIR-LISTE-RECOPIEE-F1)', async () => {
--        const document = {
--            _id: 'm3u-1',
--            title: 'Family',
--            url: 'https://example.test/list.m3u',
--            count: 2,
--            importDate: '2026-10-01T00:00:00.000Z',
--            lastUsage: '2026-10-02T00:00:00.000Z',
--            favorites: ['https://example.test/b'],
--            recentlyViewed: [],
--            autoRefresh: true,
--            hiddenGroupTitles: ['Adult'],
--            playlist: {
--                header: { raw: '#EXTM3U' },
--                items: ['a', 'b'].map((id) => ({
--                    id,
--                    name: `Chaîne ${id}`,
--                    url: `https://example.test/${id}`,
--                    group: { title: 'Info' },
--                })),
--            },
--        };
--        const row = {
--            dateCreated: '2026-10-01 00:00:00',
--            ...buildPlaylistRow(document),
--        } as Parameters<typeof parseAppPlaylist>[0];
--        const readFrom = async (
--            kind: 'electron' | 'server',
--            dbGetAppPlaylist: jest.Mock
--        ) => {
--            const service = createService();
--            Object.assign(service as object, {
--                electronMigrationPromise: Promise.resolve(),
--                storageBackend: {
--                    kind: () => kind,
--                    documentStore: () => ({ dbGetAppPlaylist }),
--                },
--            });
--            return firstValueFrom(service.getPlaylistById('m3u-1'));
--        };
--        const ownBase = jest.fn(async () => row);
--        const server = jest.fn(async () => parseAppPlaylist(row));
--
--        const playlist = await readFrom('electron', ownBase);
--
--        // Without `true`, the 10,000 channels of a list are copied object by
--        // object from the worker to the main process, then to the page.
--        expect(ownBase.mock.calls).toEqual([['m3u-1', undefined, true]]);
--        expect(playlist).toEqual(expect.objectContaining(document));
--        expect(playlist).not.toHaveProperty('payload');
--        expect(await readFrom('server', server)).toEqual(playlist);
--        expect(server.mock.calls).toEqual([['m3u-1']]);
--        await expect(
--            readFrom('electron', jest.fn().mockResolvedValue(null))
--        ).resolves.toBeUndefined();
--    });
--
-     it('loads resolved M3U favorite channels from Electron without fetching the full playlist payload', async () => {
-         const resolvedFavorites = [
-             {
-@@ -2553,9 +2492,7 @@ describe('PlaylistsService', () => {
-             try {
-                 await firstValueFrom(service.getPlaylist('catalog-other'));
-                 expect(electron.dbGetAppPlaylist).toHaveBeenCalledWith(
--                    'catalog-other',
--                    undefined,
--                    true
-+                    'catalog-other'
-                 );
-             } finally {
-                 release();
-diff --git a/libs/services/src/lib/playlists.service.ts b/libs/services/src/lib/playlists.service.ts
-index ff2cbc2d..6c8ea49a 100644
---- a/libs/services/src/lib/playlists.service.ts
-+++ b/libs/services/src/lib/playlists.service.ts
-@@ -730,30 +730,17 @@ export class PlaylistsService {
-         });
+diff --git a/libs/shared/tmdb/src/lib/tmdb-api-client.ts b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
+index c1554b91..96966867 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-api-client.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-api-client.ts
+@@ -1,11 +1,4 @@
+ import { TMDB_API_BASE_URL } from './tmdb-config';
+-import { videoLanguages, withShownVideos } from './tmdb-language-fallback';
+-import type { TmdbPersonWithBiography } from './tmdb-person';
+-import {
+-    personAppends,
+-    type TmdbPersonWithTranslations,
+-    withEnglishBiography,
+-} from './tmdb-person-biography';
+ import { type TmdbRelay, tmdbRelay } from './tmdb-relay';
+ import {
+     type TmdbDetailsWithImages,
+@@ -13,7 +6,6 @@ import {
+ } from './tmdb-textless-backdrop';
+ import {
+     TmdbCollectionResponse,
+-    TmdbDetails,
+     TmdbMovieDetails,
+     TmdbPersonDetails,
+     TmdbSearchResponse,
+@@ -84,70 +76,43 @@ export class TmdbApiClient {
+         return response.results ?? [];
      }
  
--    /** The app's own base answers its row as stored; it is decoded here. */
--    private async readPlaylistDocument(
--        store: PlaylistDocumentStore,
--        id: string,
--        operationId?: string
--    ): Promise<Playlist | null> {
--        if (operationId !== undefined)
--            return store.dbGetAppPlaylist(id, operationId);
--        if (!this.usesElectronStorage) return store.dbGetAppPlaylist(id);
--        // Together: the first read does not wait for the decoder's file.
--        const [stored, { decodeStoredPlaylist }] = await Promise.all([
--            store.dbGetAppPlaylist(id, undefined, true),
--            import('./stored-playlist'),
--        ]);
--        return decodeStoredPlaylist(stored);
+-    /** `original`: the second page of a title, see `detailsPage`. */
+     async getMovieDetails(
+         tmdbId: number,
+         language: string,
+-        apiKey: string,
+-        original = false
++        apiKey: string
+     ): Promise<TmdbMovieDetails> {
+-        return this.detailsPage<TmdbMovieDetails>(
++        return this.request<TmdbDetailsWithImages<TmdbMovieDetails>>(
+             `/movie/${tmdbId}`,
+-            'credits,videos,recommendations,release_dates,images',
+-            language,
+-            apiKey,
+-            original
+-        );
++            {
++                language,
++                append_to_response:
++                    'credits,videos,recommendations,release_dates,images',
++                // Only the images with no text on them ("null" language).
++                include_image_language: 'null',
++            },
++            apiKey
++        ).then(withTextlessBackdrop);
+     }
+ 
+-    /** `original`: the second page of a title, see `detailsPage`. */
+     async getTvDetails(
+         tmdbId: number,
+         language: string,
+-        apiKey: string,
+-        original = false
++        apiKey: string
+     ): Promise<TmdbTvDetails> {
+-        return this.detailsPage<TmdbTvDetails>(
++        return this.request<TmdbDetailsWithImages<TmdbTvDetails>>(
+             `/tv/${tmdbId}`,
+-            // aggregate_credits spans the whole run; plain `credits` on
+-            // a TV id is documented as the LATEST SEASON only, so both
+-            // are needed to reconstruct the real cast (see tmdb-merge)
+-            'credits,aggregate_credits,videos,recommendations,content_ratings,images',
+-            language,
+-            apiKey,
+-            original
+-        );
 -    }
 -
-     getPlaylistById(id: string, operationId?: string) {
-         if (this.usesDocumentStore) {
-             return this.runOnSqlite(async () => {
-                 const store = this.documentStore;
--                const playlist = store
--                    ? await this.readPlaylistDocument(store, id, operationId)
--                    : null;
-+                let playlist: Playlist | null = null;
-+                if (store) {
-+                    playlist =
-+                        operationId === undefined
-+                            ? await store.dbGetAppPlaylist(id)
-+                            : await store.dbGetAppPlaylist(id, operationId);
-+                }
-                 return this.prepareHistory(
-                     playlist
-                         ? this.createSqliteFallbackPlaylist(
-diff --git a/libs/services/src/lib/source-sync/indexeddb-document-store.ts b/libs/services/src/lib/source-sync/indexeddb-document-store.ts
-index 1435a224..b395dd38 100644
---- a/libs/services/src/lib/source-sync/indexeddb-document-store.ts
-+++ b/libs/services/src/lib/source-sync/indexeddb-document-store.ts
-@@ -22,7 +22,7 @@ export function indexedDbDocumentStore(
-             withIndexedDbCleanupOwnership(profile, operation),
-         dbGetAppPlaylists: () =>
-             firstValueFrom(db.getAll<Playlist>(DbStores.Playlists)),
--        dbGetAppPlaylist: (id: string): Promise<Playlist | null> =>
-+        dbGetAppPlaylist: (id) =>
-             firstValueFrom(db.getByID<Playlist>(DbStores.Playlists, id)).then(
-                 (row) => row ?? null
-             ),
-diff --git a/libs/shared/database/src/lib/app-playlist-codec.ts b/libs/shared/database/src/lib/app-playlist-codec.ts
-index 6b4257c5..eb476fe4 100644
---- a/libs/shared/database/src/lib/app-playlist-codec.ts
-+++ b/libs/shared/database/src/lib/app-playlist-codec.ts
-@@ -2,12 +2,10 @@
-  * Row codec for the `playlists` table. The whole renderer `Playlist`
-  * document is stored as JSON in `payload`; the fields that metadata reads
-  * need are projected into columns. The Electron database worker and the
-- * self-hosted web backend both use this module, so both write the same rows;
-- * the desktop page decodes with it the row it receives as stored, so nothing
-- * here may load the database's own code (the schema: its types only).
-+ * self-hosted web backend both use this module, so both write the same rows.
-  */
- import { PlaylistUpdateState } from '@iptvnator/shared/interfaces';
--import type * as schema from './schema';
-+import * as schema from './schema';
+-    /**
+-     * A title's page. In the app's language it brings the trailers of the
+-     * original one too. The `original` page is asked only when neither had
+-     * one: without a list of languages, or TMDB keeps back the trailers it
+-     * would fall back to, and shown as it comes.
+-     */
+-    private async detailsPage<T extends TmdbDetails>(
+-        path: string,
+-        append: string,
+-        language: string,
+-        apiKey: string,
+-        original: boolean
+-    ): Promise<T> {
+-        const details = withTextlessBackdrop(
+-            await this.request<TmdbDetailsWithImages<T>>(
+-                path,
+-                {
+-                    language,
+-                    append_to_response: append,
+-                    // Only the images with no text on them ("null" language).
+-                    include_image_language: 'null',
+-                    ...(original
+-                        ? {}
+-                        : { include_video_language: videoLanguages(language) }),
+-                },
+-                apiKey
+-            )
+-        );
+-        return original ? details : withShownVideos(details, language);
++            {
++                language,
++                // aggregate_credits spans the whole run; plain `credits` on
++                // a TV id is documented as the LATEST SEASON only, so both
++                // are needed to reconstruct the real cast (see tmdb-merge)
++                append_to_response:
++                    'credits,aggregate_credits,videos,recommendations,content_ratings,images',
++                // Only the images with no text on them ("null" language).
++                include_image_language: 'null',
++            },
++            apiKey
++        ).then(withTextlessBackdrop);
+     }
  
- export const PLAYLIST_TYPES = {
-     XTREAM: 'xtream',
-diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-index f8018446..75a1fe13 100644
---- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
-+++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-@@ -520,15 +520,6 @@ export interface ElectronBridgeDbOperationEvent {
-     error?: string;
+     /**
+@@ -250,12 +215,12 @@ export class TmdbApiClient {
+         personId: number,
+         language: string,
+         apiKey: string
+-    ): Promise<TmdbPersonWithBiography> {
+-        return this.request<TmdbPersonWithTranslations>(
++    ): Promise<TmdbPersonDetails> {
++        return this.request<TmdbPersonDetails>(
+             `/person/${personId}`,
+-            { language, append_to_response: personAppends(language) },
++            { language, append_to_response: 'combined_credits' },
+             apiKey
+-        ).then(withEnglishBiography);
++        );
+     }
+ 
+     /**
+diff --git a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
+index 8c41bcee..b2a88be6 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-client.spec.ts
+@@ -114,70 +114,6 @@ it('recovers dead provider IDs, caches confident searches and reuses detail meta
+         '/3/movie/603',
+     ]);
+ });
+-// 5-TMDB-UNE-SEULE-DEMANDE-F6: the sheet waited for a second page. Now only
+-// when no trailer came with the first: the title's own page, asked as ever,
+-// has some TMDB lists under no language of it (here an English one, Korean).
+-it.each([
+-    ['movie', 'en', ['en'], ['fr-FR']],
+-    ['tv', 'en', ['en'], ['fr-FR']],
+-    ['movie', 'ko', ['its own page'], ['fr-FR', 'ko']],
+-    ['tv', 'ko', ['its own page'], ['fr-FR', 'ko']],
+-] as const)(
+-    'shows a %s made in "%s" without a French trailer: %j, asked in %j',
+-    async (kind, original_language, trailers, languages) => {
+-        const requests: URL[] = [];
+-        jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+-            const url = new URL(String(input));
+-            requests.push(url);
+-            const listed = url.searchParams.has('include_video_language');
+-            return Response.json({
+-                ...movie,
+-                original_language,
+-                name: movie.title,
+-                first_air_date: movie.release_date,
+-                content_ratings: { results: [] },
+-                videos: {
+-                    results: (listed ? ['de', 'en'] : ['its own page']).map(
+-                        (key) => ({
+-                            site: 'YouTube',
+-                            type: 'Trailer',
+-                            key,
+-                            iso_639_1: listed ? key : 'en',
+-                        })
+-                    ),
+-                },
+-            });
+-        });
+-        const french = { ...runtime, language: () => 'fr-FR' };
+-        const api = new TmdbApiClient();
+-        const cache = new TmdbMemoryCache();
+-        const metadata = new TmdbMetadataClient(
+-            french,
+-            api,
+-            cache,
+-            new TmdbIdResolver(french, api, cache)
+-        );
+-        const query = { tmdbId: 603, title: 'The Matrix', year: 1999 };
+-        const open = () =>
+-            kind === 'movie'
+-                ? metadata.enrichMovie(query)
+-                : metadata.enrichTv(query);
+-        for (const details of [await open(), await open()]) {
+-            expect(details?.videos?.results?.map(({ key }) => key)).toEqual(
+-                trailers
+-            );
+-        }
+-        expect(
+-            requests.map(({ pathname, searchParams }) => [
+-                pathname,
+-                searchParams.get('language'),
+-            ])
+-        ).toEqual(languages.map((language) => [`/3/${kind}/603`, language]));
+-        expect(requests[0].searchParams.get('include_video_language')).toMatch(
+-            /^fr,en,/
+-        );
+-    }
+-);
+ it('does not replace a provider ID after an authentication or rate-limit failure', async () => {
+     const fetch = jest
+         .spyOn(globalThis, 'fetch')
+diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
+index f0b1bd42..ed769038 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.spec.ts
+@@ -3,8 +3,6 @@ import {
+     fillDetailsFromFallback,
+     fillSeasonFromFallback,
+     seasonNeedsTextFallback,
+-    videoLanguages,
+-    withShownVideos,
+ } from './tmdb-language-fallback';
+ import { TmdbSeasonDetails } from './tmdb.types';
+ 
+@@ -54,65 +52,6 @@ describe('detailsFallbackLanguage', () => {
+     });
+ });
+ 
+-describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F6)', () => {
+-    const video = (iso_639_1: string, type = 'Trailer') => ({
+-        site: 'YouTube',
+-        key: `${iso_639_1}-${type}`,
+-        type,
+-        iso_639_1,
+-    });
+-    const page = (original_language: string, results = [video('en')]) => ({
+-        id: 1,
+-        overview: 'Résumé',
+-        original_language,
+-        videos: { results },
+-    });
+-    const shown = (details: ReturnType<typeof page>) => {
+-        const read = withShownVideos(details, 'fr-FR');
+-        return {
+-            keys: read.videos?.results?.map(({ key }) => key),
+-            asksAgain: detailsFallbackLanguage(read, 'fr-FR'),
+-        };
+-    };
+-
+-    it('asks for the app language first, each language once', () => {
+-        const asked = videoLanguages('fr-FR').split(',');
+-        expect(asked.slice(0, 2)).toEqual(['fr', 'en']);
+-        expect(new Set(asked).size).toBe(asked.length);
+-    });
+-
+-    it('keeps the ones in the app language when a trailer is among them', () => {
+-        expect(
+-            shown(page('en', [video('en'), video('fr', 'Clip'), video('fr')]))
+-        ).toEqual({ keys: ['fr-Clip', 'fr-Trailer'], asksAgain: null });
+-    });
+-
+-    it('shows the original language without a trailer in the app one, never a third', () => {
+-        expect(
+-            shown(page('ko', [video('en'), video('fr', 'Clip'), video('ko')]))
+-        ).toEqual({ keys: ['ko-Trailer'], asksAgain: null });
+-    });
+-
+-    it("asks the title's own page when neither language has one", () => {
+-        expect(shown(page('ko', [video('en'), video('fr', 'Clip')]))).toEqual({
+-            keys: ['fr-Clip'],
+-            asksAgain: 'ko',
+-        });
+-    });
+-
+-    it('asks a language the page did not bring, and a page kept before', () => {
+-        expect(shown(page('ka'))).toEqual({ keys: [], asksAgain: 'ka' });
+-        expect(detailsFallbackLanguage(page('en', []), 'fr-FR')).toBe('en');
+-    });
+-
+-    it('still asks for a missing overview, and leaves a page without videos alone', () => {
+-        const untold = { ...page('en'), overview: '' };
+-        expect(shown(untold).asksAgain).toBe('en');
+-        const bare = { id: 1, original_language: 'en' };
+-        expect(withShownVideos(bare, 'fr-FR')).toBe(bare);
+-    });
+-});
+-
+ describe('fillDetailsFromFallback', () => {
+     it('fills only the missing overview', () => {
+         const merged = fillDetailsFromFallback(
+diff --git a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
+index 74aa4a7d..90767ead 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-language-fallback.ts
+@@ -23,53 +23,6 @@ function hasYoutubeTrailer(details: TmdbDetails | null): boolean {
+     );
  }
  
 -/**
-- * A row of the `playlists` table as SQLite keeps it: its columns, and the
-- * whole document still in text in `payload` (`parseAppPlaylist` decodes it).
+- * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in. Their
+- * videos come with the page asked in the app's language, so a title without
+- * a trailer in it no longer waits for a second page before it shows.
 - */
--export interface StoredPlaylistRow {
--    readonly id: string;
--    readonly payload: string | null;
+-const ORIGINAL_VIDEO_LANGUAGES =
+-    'en,fr,ja,ko,es,it,de,zh,cn,hi,pt,ru,tr,sv,da,no,nl,pl,fi,th,ta,te,ar,hu,hr,he,id';
+-
+-function languageCode(language: string): string {
+-    return language.split('-')[0].toLowerCase();
 -}
 -
- export interface ElectronBridgePlaylistInput {
-     id?: string;
-     _id?: string;
-@@ -1327,27 +1318,14 @@ export interface ElectronBridgeApi
-     ) => Promise<ElectronBridgeCountResult>;
-     dbGetAppPlaylists: () => Promise<Playlist[]>;
-     dbGetAppPlaylistMetas: () => Promise<Playlist[]>;
--    dbGetAppPlaylist: {
--        (
--            playlistId: string,
--            /**
--             * Instrumentation-only; stripped before the DB invoke.
--             * Never enters the DB worker payload or persisted playlist data.
--             */
--            operationId?: string
--        ): Promise<Playlist | null>;
-+    dbGetAppPlaylist: (
-+        playlistId: string,
-         /**
--         * The row as stored, for the page to decode: a list of 10,000
--         * channels crosses as one text (24 ms), where its objects are copied
--         * one by one, twice (150 ms). A store that has no row to give
--         * answers the document.
-+         * Instrumentation-only; stripped before the DB invoke.
-+         * Never enters the DB worker payload or persisted playlist data.
-          */
--        (
--            playlistId: string,
--            operationId: undefined,
--            asStored: true
--        ): Promise<Playlist | StoredPlaylistRow | null>;
--    };
-+        operationId?: string
-+    ) => Promise<Playlist | null>;
-     dbGetAppPlaylistFavoriteChannels: (
-         playlistId: string
-     ) => Promise<M3uFavoriteChannel[]>;
+-/** `include_video_language` for a page asked in `language`. */
+-export function videoLanguages(language: string): string {
+-    const app = languageCode(language);
+-    const others = ORIGINAL_VIDEO_LANGUAGES.split(',');
+-    return [app, ...others.filter((code) => code !== app)].join(',');
+-}
+-
+-/**
+- * Of the videos `videoLanguages` brought, the ones the app has always shown:
+- * those in its language or, without a trailer among them, the original
+- * language's. With none in either, the page is still asked in its own
+- * language (`detailsFallbackLanguage`): TMDB then gives trailers it never
+- * lists under it (7 titles of 80 on 24 Dec 2026, none made in English).
+- */
+-export function withShownVideos<T extends TmdbDetails>(
+-    details: T,
+-    language: string
+-): T {
+-    const all = details?.videos?.results;
+-    if (!Array.isArray(all)) return details;
+-    const app = languageCode(language);
+-    const spoken = (code: string): T => ({
+-        ...details,
+-        videos: {
+-            results: all.filter((video) => (video.iso_639_1 ?? app) === code),
+-        },
+-    });
+-    const own = spoken(app);
+-    if (hasYoutubeTrailer(own)) return own;
+-    const theirs = spoken(
+-        details.original_language?.trim().toLowerCase() ?? ''
+-    );
+-    return hasYoutubeTrailer(theirs) ? theirs : own;
+-}
+-
+ /**
+  * The original language to retry with, or null when the primary payload
+  * already has both an overview and a trailer / is in that language anyway.
+diff --git a/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts b/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
+index 458d4a56..a89fb80d 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
+@@ -293,8 +293,7 @@ export class TmdbMetadataClient {
+             const fallback = await this.fetchDetails(
+                 mediaType,
+                 tmdbId,
+-                fallbackLanguage,
+-                true
++                fallbackLanguage
+             );
+             return fillDetailsFromFallback(details, fallback);
+         } catch {
+@@ -307,8 +306,7 @@ export class TmdbMetadataClient {
+     private fetchDetails(
+         mediaType: TmdbMediaType,
+         tmdbId: number,
+-        language: string,
+-        original = false
++        language: string
+     ): Promise<TmdbDetails | null> {
+         const key = `${mediaType}|${tmdbId}|${language}`;
+         const known = this.pagesAsked.get(key);
+@@ -316,8 +314,7 @@ export class TmdbMetadataClient {
+         const asked = this.readOrAskDetails(
+             mediaType,
+             tmdbId,
+-            language,
+-            original
++            language
+         ).finally(() => this.pagesAsked.delete(key));
+         this.pagesAsked.set(key, asked);
+         return asked;
+@@ -326,8 +323,7 @@ export class TmdbMetadataClient {
+     private async readOrAskDetails(
+         mediaType: TmdbMediaType,
+         tmdbId: number,
+-        language: string,
+-        original: boolean
++        language: string
+     ): Promise<TmdbDetails | null> {
+         const { buildDetailsLookupKey } = await loadTmdbMatcher();
+         const lookupKey = buildDetailsLookupKey(tmdbId);
+@@ -378,7 +374,6 @@ export class TmdbMetadataClient {
+         }
+         this.classificationRetryAfter.delete(retryKey);
+ 
+-        const page: [] | [original: true] = original ? [true] : [];
+         let details: TmdbDetails;
+         try {
+             details =
+@@ -386,14 +381,12 @@ export class TmdbMetadataClient {
+                     ? await this.api.getMovieDetails(
+                           tmdbId,
+                           language,
+-                          this.runtime.apiKey(),
+-                          ...page
++                          this.runtime.apiKey()
+                       )
+                     : await this.api.getTvDetails(
+                           tmdbId,
+                           language,
+-                          this.runtime.apiKey(),
+-                          ...page
++                          this.runtime.apiKey()
+                       );
+         } catch (error) {
+             // A failed optional capability upgrade must not cost the fresh
+diff --git a/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts b/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
+index e44ac664..f72e185b 100644
+--- a/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
++++ b/libs/shared/tmdb/src/lib/tmdb-person-client.spec.ts
+@@ -19,12 +19,9 @@ it('fetches combined credits once per person/language and forwards cancellation'
+         .spyOn(globalThis, 'fetch')
+         .mockImplementation(async (input, options) => {
+             expect(options?.signal).toBe(abort.signal);
+-            const asked = new URL(String(input)).searchParams;
+-            expect(asked.get('append_to_response')).toBe(
+-                asked.get('language') === 'en-US'
+-                    ? 'combined_credits'
+-                    : 'combined_credits,translations'
+-            );
++            expect(
++                new URL(String(input)).searchParams.get('append_to_response')
++            ).toBe('combined_credits');
+             return Response.json({ id: 10, name: 'Actor' });
+         });
+     const cache = new TmdbMemoryCache();
+@@ -208,94 +205,11 @@ describe('a biography TMDB has not in the app language (Hugo, TESTS.md, 20 Nov 2
+         });
+         expect(await client.getPersonDetails(10)).toEqual(person);
+         expect(requests(fetch)).toEqual([
+-            ['fr-FR', 'combined_credits,translations'],
++            ['fr-FR', 'combined_credits'],
+             ['en-US', null],
+         ]);
+     });
+ 
+-    // 5-TMDB-UNE-SEULE-DEMANDE-F6: the page waited for a second request.
+-    it.each([
+-        {
+-            said: 'the English one that came with the page',
+-            texts: [
+-                ['fr', 'FR', ''],
+-                ['en', 'GB', 'Born in Lyon (GB).'],
+-                ['en', 'US', 'Born in Lyon.'],
+-            ],
+-            biography: 'Born in Lyon.',
+-            mark: 'en',
+-        },
+-        {
+-            said: 'nothing when no English one came with it',
+-            texts: [
+-                ['de', 'DE', 'Geboren in Lyon.'],
+-                ['en', 'US', ' '],
+-            ],
+-            biography: '',
+-            mark: '',
+-        },
+-    ])(
+-        'shows $said, in one request, and keeps no translation',
+-        async ({ texts, biography, mark }) => {
+-            const fetch = jest
+-                .spyOn(globalThis, 'fetch')
+-                .mockImplementation(async () =>
+-                    Response.json({
+-                        id: 10,
+-                        name: 'Actor',
+-                        biography: '',
+-                        translations: {
+-                            translations: texts.map(
+-                                ([iso_639_1, iso_3166_1, text]) => ({
+-                                    iso_639_1,
+-                                    iso_3166_1,
+-                                    data: { biography: text },
+-                                })
+-                            ),
+-                        },
+-                    })
+-                );
+-            const cache = new TmdbMemoryCache();
+-            const client = new TmdbPersonClient(
+-                french,
+-                new TmdbApiClient(),
+-                cache
+-            );
+-            const person = {
+-                id: 10,
+-                name: 'Actor',
+-                biography,
+-                aurora_biography_language: mark,
+-            };
+-            expect(await client.getPersonDetails(10)).toEqual(person);
+-            const kept = await cache.get('person', 'person:10', 'fr-FR');
+-            expect(JSON.parse(kept?.payload ?? '')).toEqual(person);
+-            expect(await client.getPersonDetails(10)).toEqual(person);
+-            expect(fetch).toHaveBeenCalledTimes(1);
+-        }
+-    );
+-
+-    it('keeps the French one when the English one comes with it', async () => {
+-        jest.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+-            Response.json({
+-                id: 10,
+-                biography: 'Née à Lyon.',
+-                translations: {
+-                    translations: [
+-                        { iso_639_1: 'en', data: { biography: 'Born.' } },
+-                    ],
+-                },
+-            })
+-        );
+-        expect(
+-            await new TmdbPersonClient(
+-                french,
+-                new TmdbApiClient(),
+-                new TmdbMemoryCache()
+-            ).getPersonDetails(10)
+-        ).toEqual({ id: 10, biography: 'Née à Lyon.' });
+-    });
+-
+     // A reply without any biography field (the first test above) asks
+     // nothing more either: TMDB writes '' when it has no text.
+     it('keeps the French one, and asks nothing more when the app is in English', async () => {
+@@ -315,7 +229,7 @@ describe('a biography TMDB has not in the app language (Hugo, TESTS.md, 20 Nov 2
+             new TmdbMemoryCache()
+         ).getPersonDetails(11);
+         expect(requests(fetch)).toEqual([
+-            ['fr-FR', 'combined_credits,translations'],
++            ['fr-FR', 'combined_credits'],
+             ['en-US', 'combined_credits'],
+         ]);
+     });
