@@ -1,24 +1,144 @@
-diff --git a/tools/aurora-speed/refresh-click-speed.mts b/tools/aurora-speed/refresh-click-speed.mts
-index 7d4d6b15..59aee651 100644
---- a/tools/aurora-speed/refresh-click-speed.mts
-+++ b/tools/aurora-speed/refresh-click-speed.mts
-@@ -132,9 +132,16 @@ const { getContentByXtreamId } = await import(
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
+index 3790bdee..3f4ab1ce 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
+@@ -195,7 +195,7 @@ describe('ElectronXtreamDataSource (delegation)', () => {
+         });
  
- const db = await connection.getWorkerDatabase();
- const sqlite = connection.getWorkerSqlite();
--// As the app makes its own, indexes included: a star put falls without the unique one of `favorites`.
--hooks.createTables(sqlite);
--hooks.runMigrations(sqlite);
-+for (const statement of [
-+    ...hooks.createTableStatements,
-+    ...hooks.columnMigrationStatements,
-+]) {
-+    try {
-+        sqlite.exec(statement);
-+    } catch (error) {
-+        if (!String(error).includes('duplicate column name')) throw error;
-+    }
-+}
- db.insert(schema.playlists)
-     .values({ id: 'p', name: 'Synthetic source', type: 'xtream' })
-     .run();
+         /** What a visit asks, and how many times it read the database. */
+-        const visit = async (type: 'movie' | 'series' | 'live') => {
++        const visit = async (type: 'movie' | 'series') => {
+             const { getXtreamCategories, getXtreamContent } = harness.dbService;
+             getXtreamCategories.mockClear();
+             getXtreamContent.mockClear();
+@@ -212,7 +212,7 @@ describe('ElectronXtreamDataSource (delegation)', () => {
+             return { shown, reads };
+         };
+ 
+-        it.each(['movie', 'series', 'live'] as const)(
++        it.each(['movie', 'series'] as const)(
+             'opens %s without a read, once',
+             async (type) => {
+                 await harness.dataSource.readAhead(playlistId, type);
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+index 24d14bc7..46b58e9e 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+@@ -504,7 +504,10 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+         );
+     }
+ 
+-    async readAhead(playlistId: string, type: StreamType): Promise<void> {
++    async readAhead(
++        playlistId: string,
++        type: 'movie' | 'series'
++    ): Promise<void> {
+         if (!(await this.isEnabled(playlistId, type))) return;
+         const dbType = type === 'movie' ? 'movies' : type;
+         await this.ahead.start([
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+index 54b99ec8..d4509f23 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+@@ -377,7 +377,7 @@ export interface IXtreamDataSource {
+      * `getCachedCategories` and `getCachedContent` to give without a wait.
+      * Only where a read costs one (the PC's database).
+      */
+-    readAhead?(playlistId: string, type: StreamType): Promise<void>;
++    readAhead?(playlistId: string, type: 'movie' | 'series'): Promise<void>;
+ 
+     // =========================================================================
+     // Search Operations
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
+index 65e09d8d..10c9d45b 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
+@@ -6,7 +6,7 @@ import { announceContentLanguageChange } from '@iptvnator/services';
+ import { injectCatalogReadAhead } from './dashboard-catalog-ahead';
+ import { XTREAM_CATALOG_CHANGED_EVENT } from './dashboard-recently-added-reload';
+ 
+-describe('Films, Séries and Direct read ahead from the home page', () => {
++describe('Films and Séries read ahead from the home page', () => {
+     const scope = globalThis as {
+         requestIdleCallback?: (run: () => void) => number;
+     };
+@@ -20,7 +20,7 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+     /** The page has nothing to do: what waits for it runs. */
+     const rest = async (): Promise<void> => {
+         TestBed.tick();
+-        for (let turn = 0; turn < 9; turn++) {
++        for (let turn = 0; turn < 6; turn++) {
+             idle.splice(0).forEach((run) => run());
+             await Promise.resolve();
+             await Promise.resolve();
+@@ -63,7 +63,6 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+         expect(readAhead.mock.calls).toEqual([
+             ['mine', 'movie'],
+             ['mine', 'series'],
+-            ['mine', 'live'],
+         ]);
+     });
+ 
+@@ -72,13 +71,12 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+         await rest();
+         playlist.set({ _id: 'mine' });
+         await rest();
+-        expect(readAhead).toHaveBeenCalledTimes(3);
++        expect(readAhead).toHaveBeenCalledTimes(2);
+         playlist.set({ _id: 'other' });
+         await rest();
+-        expect(readAhead.mock.calls.slice(3)).toEqual([
++        expect(readAhead.mock.calls.slice(2)).toEqual([
+             ['other', 'movie'],
+             ['other', 'series'],
+-            ['other', 'live'],
+         ]);
+     });
+ 
+@@ -88,7 +86,7 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+             () => window.dispatchEvent(new Event(XTREAM_CATALOG_CHANGED_EVENT)),
+         ],
+         ['a title was heard in French', announceContentLanguageChange],
+-    ] as const)('reads all three again once %s', async (_what, change) => {
++    ] as const)('reads both again once %s', async (_what, change) => {
+         ready.set(true);
+         await rest();
+         readAhead.mockClear();
+@@ -97,7 +95,6 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+         expect(readAhead.mock.calls).toEqual([
+             ['mine', 'movie'],
+             ['mine', 'series'],
+-            ['mine', 'live'],
+         ]);
+     });
+ 
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
+index 2b7afae8..8037e0b2 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
+@@ -31,12 +31,10 @@ function idle(): Promise<void> {
+ /**
+  * The first visit of Films waited for its saved list to be read (about 200 ms
+  * of 500, 22 Dec 2026). Once the home page has its own rows and nothing to
+- * do, it reads Films', Séries' then Direct's of the account their tabs open,
+- * one after the other: the database answers one read at a time. Direct's also
+- * serve Films and Séries, which publish the channels before their own titles.
+- * Again when the catalog or the titles heard in French changed since: the
+- * lists read before are no longer the database's, and the click would wait as
+- * before.
++ * do, it reads Films' then Séries' of the account their tabs open, one after
++ * the other: the database answers one read at a time. Again when the catalog
++ * or the titles heard in French changed since: the lists read before are no
++ * longer the database's, and the click would wait as before.
+  */
+ export function injectCatalogReadAhead(ready: Signal<boolean>): void {
+     const source = inject(XTREAM_DATA_SOURCE, { optional: true });
+@@ -59,7 +57,7 @@ export function injectCatalogReadAhead(ready: Signal<boolean>): void {
+     });
+ 
+     const read = async (account: string, asked: string): Promise<void> => {
+-        for (const type of ['movie', 'series', 'live'] as const) {
++        for (const type of ['movie', 'series'] as const) {
+             await idle();
+             if (left || readFor !== asked) {
+                 return;
