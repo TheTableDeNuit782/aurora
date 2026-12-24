@@ -1,326 +1,186 @@
-diff --git a/apps/electron-backend/src/app/services/aurora-profile-name.ts b/apps/electron-backend/src/app/services/aurora-profile-name.ts
-index 4121914a..e8414d10 100644
---- a/apps/electron-backend/src/app/services/aurora-profile-name.ts
-+++ b/apps/electron-backend/src/app/services/aurora-profile-name.ts
-@@ -14,18 +14,3 @@ export const AURORA_PROFILE_NAME = 'nouvelle-aurora';
- export function auroraUserDataPath(appData: string): string {
-     return join(appData, AURORA_PROFILE_NAME);
+diff --git a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
+index ed830c52..d2097509 100644
+--- a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
+@@ -105,69 +105,6 @@ async function createDeadPosterPortal() {
+     };
  }
+ 
+-/** A site of pictures of its own; a silent one takes the call and never answers. */
+-async function createPictureSite(silent: boolean) {
+-    const server = createServer((_request, response) => {
+-        if (silent) return;
+-        response
+-            .writeHead(200, { 'content-type': 'image/svg+xml' })
+-            .end(POSTER_SVG);
+-    });
+-    await new Promise<void>((resolve, reject) => {
+-        server.once('error', reject);
+-        server.listen(0, '127.0.0.1', resolve);
+-    });
+-    const address = server.address();
+-    if (!address || typeof address === 'string')
+-        throw new Error('Missing fixture port');
+-    return {
+-        origin: `http://127.0.0.1:${address.port}`,
+-        close: () =>
+-            new Promise<void>((resolve, reject) => {
+-                server.close((error) => (error ? reject(error) : resolve()));
+-                server.closeAllConnections();
+-            }),
+-    };
+-}
 -
 -/**
-- * The `userData` this launch will use, known before the database library is
-- * loaded. An E2E run on an IPTVnator v0.19 profile ends up in another folder
-- * (`aurora-profile.ts`): no instance ever runs in the one given here.
+- * 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: Chromium asks for 10 pictures
+- * at once, 6 a site. Two sites that no longer answer held all ten, and the
+- * pictures of every other site waited 15 s (`picture-places.ts`). Counted in
+- * the page, on sites of their own: which pictures came, not how fast.
 - */
--export function launchUserDataPath(
--    appData: string,
--    env: NodeJS.ProcessEnv = process.env
--): string {
--    const e2eDataDir = env['IPTVNATOR_E2E_DATA_DIR']?.trim();
--    return e2eDataDir
--        ? join(e2eDataDir, 'user-data')
--        : auroraUserDataPath(appData);
--}
-diff --git a/apps/electron-backend/src/app/services/single-instance.spec.ts b/apps/electron-backend/src/app/services/single-instance.spec.ts
-index d94313a3..bdb06543 100644
---- a/apps/electron-backend/src/app/services/single-instance.spec.ts
-+++ b/apps/electron-backend/src/app/services/single-instance.spec.ts
-@@ -1,13 +1,8 @@
--import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
--import { tmpdir } from 'node:os';
--import { join } from 'node:path';
- import {
-     ALLOW_MULTIPLE_INSTANCES_ENV,
--    RUNNING_INSTANCE_FILE,
-     acquireSingleInstanceLock,
-     allowsMultipleInstances,
-     focusExistingWindow,
--    handOverToRunningInstance,
-     type SingleInstanceApp,
-     type SingleInstanceWindow,
- } from './single-instance';
-@@ -216,65 +211,6 @@ describe('acquireSingleInstanceLock', () => {
-     });
- });
- 
--describe('handOverToRunningInstance', () => {
--    let profile: string;
--
--    beforeEach(() => {
--        profile = mkdtempSync(join(tmpdir(), 'aurora-running-'));
--    });
--
--    afterEach(() => {
--        rmSync(profile, { recursive: true, force: true });
--    });
--
--    const launch = (
--        hasLock: boolean,
--        { running = true, env = {} as NodeJS.ProcessEnv } = {}
--    ) => {
--        if (running) writeFileSync(join(profile, RUNNING_INSTANCE_FILE), '');
--        const app = {
--            setPath: jest.fn(),
--            requestSingleInstanceLock: jest.fn(() => hasLock),
--            quit: jest.fn(),
--        };
--        return { app, taken: handOverToRunningInstance(app, profile, env) };
--    };
--
--    it('gives the launch to the Aurora that runs in this profile', () => {
--        const { app, taken } = launch(false);
--
--        expect(taken).toBe(true);
--        expect(app.setPath).toHaveBeenCalledWith('userData', profile);
--        // The lock is the folder's: asked before, it would be another one.
--        expect(app.setPath.mock.invocationCallOrder[0]).toBeLessThan(
--            app.requestSingleInstanceLock.mock.invocationCallOrder[0]
+-async function picturesBesideSilentSites(page: Page): Promise<number> {
+-    const silent = [
+-        await createPictureSite(true),
+-        await createPictureSite(true),
+-    ];
+-    const alive = await createPictureSite(false);
+-    try {
+-        return await page.evaluate(
+-            async ({ silent, alive }) => {
+-                const ask = (origin: string, count: number) =>
+-                    Array.from({ length: count }, (_, index) => {
+-                        const picture = new Image();
+-                        picture.src = `${origin}/${index}.svg`;
+-                        return picture;
+-                    });
+-                const held = silent.flatMap((origin) => ask(origin, 6));
+-                const wanted = ask(alive, 6);
+-                await Promise.race([
+-                    Promise.all(wanted.map((picture) => picture.decode())),
+-                    new Promise((resolve) => setTimeout(resolve, 8_000)),
+-                ]);
+-                const came = wanted.filter((picture) => picture.naturalWidth);
+-                for (const picture of held) picture.src = '';
+-                return came.length;
+-            },
+-            { silent: silent.map((site) => site.origin), alive: alive.origin }
 -        );
--        expect(app.quit).toHaveBeenCalledTimes(1);
+-    } finally {
+-        await Promise.all([...silent, alive].map((site) => site.close()));
+-    }
+-}
+-
+ /** TMDB's answer, from `page.route()`; the addresses it was asked. */
+ async function serveTmdb(page: Page): Promise<string[]> {
+     const asked: string[] = [];
+@@ -260,8 +197,6 @@ test('@electron @aurora a film card whose poster breaks under a TMDB file name d
+             expect(tmdb).toContain(src);
+         }
+         expect(portal.state.broken.length).toBeGreaterThan(0);
+-
+-        expect(await picturesBesideSilentSites(page)).toBe(6);
+     } finally {
+         await closeElectronApp(app);
+         await portal.close();
+diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
+index 97b0d9ec..deb736ee 100644
+--- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
++++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
+@@ -1,6 +1,5 @@
+ const mockSetPath = jest.fn();
+ const mockHasSwitch = jest.fn();
+-const mockGetSwitchValue = jest.fn();
+ const mockAppendSwitch = jest.fn();
+ const mockStatfs = jest.fn();
+ 
+@@ -13,7 +12,6 @@ jest.mock('electron', () => ({
+         setPath: (...args: unknown[]) => mockSetPath(...args),
+         commandLine: {
+             hasSwitch: (...args: unknown[]) => mockHasSwitch(...args),
+-            getSwitchValue: (...args: unknown[]) => mockGetSwitchValue(...args),
+             appendSwitch: (...args: unknown[]) => mockAppendSwitch(...args),
+         },
+     },
+@@ -29,11 +27,6 @@ jest.mock('@iptvnator/shared/database', () => ({
+ 
+ /** What `statfsSync` says of a disk with that many GiB free. */
+ const freeGiB = (gib: number) => ({ bavail: gib * 256 * 1024, bsize: 4096 });
+-/** The values this launch gave to one switch, in order. */
+-const given = (name: string) =>
+-    mockAppendSwitch.mock.calls
+-        .filter(([switchName]) => switchName === name)
+-        .map(([, value]) => value);
+ 
+ describe('Electron profile bootstrap (Aurora)', () => {
+     const saved = {
+@@ -48,8 +41,6 @@ describe('Electron profile bootstrap (Aurora)', () => {
+         jest.resetModules();
+         jest.clearAllMocks();
+         mockHasSwitch.mockReturnValue(false);
+-        // Electron's answer for a switch nobody gave.
+-        mockGetSwitchValue.mockReturnValue('');
+         mockStatfs.mockReturnValue(freeGiB(400));
+         delete process.env.IPTVNATOR_DATA_DIR;
+         delete process.env.IPTVNATOR_E2E_DATA_DIR;
+@@ -81,7 +72,9 @@ describe('Electron profile bootstrap (Aurora)', () => {
+         await import('./electron-profile-bootstrap');
+         expect(mockStatfs).toHaveBeenCalledTimes(1);
+         expect(mockStatfs.mock.calls[0][0]).toBe(mockSetPath.mock.calls[0][1]);
+-        expect(given('disk-cache-size')).toEqual(['1610612736']);
++        expect(mockAppendSwitch.mock.calls).toEqual([
++            ['disk-cache-size', '1610612736'],
++        ]);
+     });
+ 
+     it.each<[string, () => unknown]>([
+@@ -96,7 +89,7 @@ describe('Electron profile bootstrap (Aurora)', () => {
+         mockStatfs.mockImplementation(disk);
+         await import('./electron-profile-bootstrap');
+         expect(mockSetPath).toHaveBeenCalledTimes(1);
+-        expect(given('disk-cache-size')).toEqual([]);
++        expect(mockAppendSwitch).not.toHaveBeenCalled();
+     });
+ 
+     it('keeps the size given on the command line', async () => {
+@@ -104,24 +97,6 @@ describe('Electron profile bootstrap (Aurora)', () => {
+             (name: string) => name === 'disk-cache-size'
+         );
+         await import('./electron-profile-bootstrap');
+-        expect(given('disk-cache-size')).toEqual([]);
 -    });
 -
--    it('goes on when that Aurora has just ended', () => {
--        const { app, taken } = launch(true);
--
--        expect(taken).toBe(false);
--        expect(app.quit).not.toHaveBeenCalled();
--    });
+-    // 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: that Chromium obeys it is
+-    // seen in the real app (aurora-card-tmdb-twin.e2e.ts).
+-    const PLACES =
+-        'ThrottleDelayable:MaxDelayableRequests1/60/EffectiveConnectionType1/4G' +
+-        '/MaxDelayableRequests2/60/EffectiveConnectionType2/Unknown';
 -
 -    it.each([
--        ['no Aurora runs', { running: false }],
--        [
--            'several are allowed',
--            { env: { [ALLOW_MULTIPLE_INSTANCES_ENV]: '1' } },
--        ],
--    ])('leaves an ordinary launch as it is when %s', (_label, options) => {
--        const { app, taken } = launch(false, options);
--
--        expect(taken).toBe(false);
--        expect(app.setPath).not.toHaveBeenCalled();
--        expect(app.requestSingleInstanceLock).not.toHaveBeenCalled();
--        expect(app.quit).not.toHaveBeenCalled();
--    });
--});
--
- describe('focusExistingWindow', () => {
-     it('does nothing without a window', () => {
-         expect(() => focusExistingWindow(null)).not.toThrow();
-diff --git a/apps/electron-backend/src/app/services/single-instance.ts b/apps/electron-backend/src/app/services/single-instance.ts
-index 868b78ee..9293a3b2 100644
---- a/apps/electron-backend/src/app/services/single-instance.ts
-+++ b/apps/electron-backend/src/app/services/single-instance.ts
-@@ -12,12 +12,7 @@
-  * The lock is scoped to `userData`, so it must be requested *after*
-  * `app.setPath('userData', ...)`; otherwise E2E runs with a dedicated data
-  * directory would contend on the default profile's lock instead of their own.
-- *
-- * Kept free of imports beyond Node built-ins: `main.entry.ts` loads it before
-- * the V8 compile cache is on.
-  */
--import { existsSync } from 'node:fs';
--import { join } from 'node:path';
- 
- /** Minimal Electron `App` surface used by the guard, kept narrow for tests. */
- export interface SingleInstanceApp {
-@@ -99,57 +94,6 @@ export interface SingleInstanceOptions {
-     onSecondInstance?: (argv: string[], workingDirectory: string) => void;
- }
- 
--/** The slice of `Electron.App` a second launch needs before the app loads. */
--export interface SecondLaunchApp {
--    setPath(name: 'userData', path: string): void;
--    requestSingleInstanceLock(): boolean;
--    quit(): void;
--}
--
--/**
-- * Chromium's own file in the `userData` of a running instance, on Windows: it
-- * holds it open, and Windows deletes it with its process, a crash included
-- * (process_singleton_win.cc, FILE_FLAG_DELETE_ON_CLOSE).
-- */
--export const RUNNING_INSTANCE_FILE = 'lockfile';
--
--/**
-- * Aurora's close button hides its window (`close-to-tray.service.ts`), so the
-- * Desktop icon mostly starts a second process, there only to bring that window
-- * back. It loaded the whole main process before asking for the lock; the
-- * process entry now asks first, and loads nothing when Aurora answers
-- * (5-ROUVRIR-AURORA-CACHEE-F3).
-- *
-- * Without a running instance nothing happens here: an ordinary launch pays one
-- * look at a file. An instance that ends between that look and the request
-- * leaves its lock to this launch, which goes on as an ordinary one:
-- * `acquireSingleInstanceLock` then asks again, and Electron answers yes to the
-- * process that already has it.
-- *
-- * @returns `true` when the running Aurora took this launch over.
-- */
--export function handOverToRunningInstance(
--    app: SecondLaunchApp,
--    userDataPath: string,
--    env: NodeJS.ProcessEnv = process.env
--): boolean {
--    if (
--        allowsMultipleInstances(env) ||
--        !existsSync(join(userDataPath, RUNNING_INSTANCE_FILE))
--    ) {
--        return false;
--    }
--
--    // The lock belongs to this folder, and nothing has set it yet.
--    app.setPath('userData', userDataPath);
--    if (app.requestSingleInstanceLock()) {
--        return false;
--    }
--
--    app.quit();
--    return true;
--}
--
- /**
-  * Acquires the single instance lock.
-  *
-diff --git a/apps/electron-backend/src/main.entry.spec.ts b/apps/electron-backend/src/main.entry.spec.ts
-index 7d6110b3..30480822 100644
---- a/apps/electron-backend/src/main.entry.spec.ts
-+++ b/apps/electron-backend/src/main.entry.spec.ts
-@@ -8,20 +8,7 @@ const mockAppData = join('/fake', 'AppData', 'Roaming');
- const mockGetPath = jest.fn((name: string) =>
-     name === 'appData' ? mockAppData : join(mockAppData, 'IPTVnator')
- );
--const mockApp = {
--    getPath: mockGetPath,
--    setPath: jest.fn(),
--    requestSingleInstanceLock: jest.fn(() => true),
--    quit: jest.fn(),
--};
--jest.mock('electron', () => ({ app: mockApp }));
--
--/** Whether an Aurora runs in this profile: Chromium's file is there. */
--const mockRunning = jest.fn((_path: string) => false);
--jest.mock('node:fs', () => ({
--    ...jest.requireActual('node:fs'),
--    existsSync: mockRunning,
--}));
-+jest.mock('electron', () => ({ app: { getPath: mockGetPath } }));
- 
- const mockEnable = jest.fn((_options: unknown) => ({ status: 'enabled' }));
- const mockPublish = jest.fn();
-@@ -32,19 +19,13 @@ jest.mock('./app/services/compile-cache', () => ({
- 
- const requireBundle = jest.fn();
- 
--function launch(): void {
--    jest.isolateModules(() => {
--        require('./main.entry');
--    });
--}
--
- describe('process entry', () => {
--    beforeEach(() => {
--        jest.clearAllMocks();
--        mockRunning.mockReturnValue(false);
-+    beforeAll(() => {
-         (globalThis as Record<string, unknown>)['__non_webpack_require__'] =
-             requireBundle;
--        launch();
-+        jest.isolateModules(() => {
-+            require('./main.entry');
-+        });
-     });
- 
-     afterAll(() => {
-@@ -68,22 +49,4 @@ describe('process entry', () => {
-             requireBundle.mock.invocationCallOrder[0]
-         );
-     });
--
--    // 5-ROUVRIR-AURORA-CACHEE-F3: the Desktop icon, Aurora hidden by its
--    // close button. The second process loaded the whole main process only to
--    // learn that the window was already there.
--    it('loads nothing when a running Aurora takes the launch over', () => {
--        jest.clearAllMocks();
--        mockRunning.mockReturnValue(true);
--        mockApp.requestSingleInstanceLock.mockReturnValueOnce(false);
--        launch();
--
--        expect(mockApp.setPath).toHaveBeenCalledWith(
--            'userData',
--            join(mockAppData, 'nouvelle-aurora')
+-        ['alone', '', [PLACES]],
+-        ['after the features already given', 'A,B:c/1', [`A,B:c/1,${PLACES}`]],
+-        ['not over a limit already given', 'ThrottleDelayable:x/1', []],
+-    ])('lets 60 pictures come at once, %s', async (_how, before, expected) => {
+-        mockGetSwitchValue.mockImplementation((name: string) =>
+-            name === 'enable-features' ? before : ''
 -        );
--        expect(mockApp.quit).toHaveBeenCalledTimes(1);
--        expect(mockEnable).not.toHaveBeenCalled();
--        expect(requireBundle).not.toHaveBeenCalled();
--    });
+-        await import('./electron-profile-bootstrap');
+-        expect(given('enable-features')).toEqual(expected);
++        expect(mockAppendSwitch).not.toHaveBeenCalled();
+     });
  });
-diff --git a/apps/electron-backend/src/main.entry.ts b/apps/electron-backend/src/main.entry.ts
-index 7cb05937..213f6d86 100644
---- a/apps/electron-backend/src/main.entry.ts
-+++ b/apps/electron-backend/src/main.entry.ts
-@@ -3,15 +3,12 @@
-  * `dist/apps/electron-backend/main.js`: the file Electron, `nx serve`, the E2E
-  * fixtures and the packaged app launch.
-  *
-- * A launch while Aurora already runs ends here: the running one shows its
-- * window, and nothing else is loaded (`single-instance.ts`).
-- *
-- * Otherwise it enables the V8 compile cache and only then requires the
-- * application bundle, `main.app.js` (built from `main.ts`). V8 writes a code
-- * cache for the script being compiled, so a call inside the bundle would leave
-- * the bundle itself uncached; only this small file pays the uncached compile.
-+ * It enables the V8 compile cache and only then requires the application
-+ * bundle, `main.app.js` (built from `main.ts`). V8 writes a code cache for
-+ * the script being compiled, so a call inside the bundle would leave the
-+ * bundle itself uncached; only this small file pays the uncached compile.
-  * Keep it free of imports beyond `electron`, Node built-ins, the guard
-- * helpers and the profile name: anything imported here is compiled before the
-+ * helper and the profile name: anything imported here is compiled before the
-  * cache is on.
-  */
- import { app } from 'electron';
-@@ -21,30 +18,22 @@ import {
-     publishCompileCacheOutcome,
-     type CompileCacheModule,
- } from './app/services/compile-cache';
--import {
--    auroraUserDataPath,
--    launchUserDataPath,
--} from './app/services/aurora-profile-name';
--import { handOverToRunningInstance } from './app/services/single-instance';
-+import { auroraUserDataPath } from './app/services/aurora-profile-name';
+diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
+index 65d150e8..c867e5cc 100644
+--- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
++++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
+@@ -4,7 +4,6 @@ import {
+     IPTVNATOR_DATA_DIR_ENV,
+ } from '@iptvnator/shared/database';
+ import { resolveAuroraProfile } from './aurora-profile';
+-import { openPicturePlaces } from './picture-places';
+ import { keepSeenImages } from './seen-images-cache';
  
- declare const __non_webpack_require__: NodeJS.Require;
- 
--if (
--    !handOverToRunningInstance(app, launchUserDataPath(app.getPath('appData')))
--) {
--    publishCompileCacheOutcome(
--        enableStartupCompileCache({
--            module: nodeModule as CompileCacheModule,
--            // Aurora's own profile, the folder electron-profile-bootstrap.ts
--            // sets as userData later. Never app.getPath('userData') here:
--            // before that it is the folder named after the package —
--            // %APPDATA%\IPTVnator once packaged (an installed IPTVnator's),
--            // electron-backend unpackaged (an IPTVnator v0.19 profile). E2E
--            // runs are redirected inside resolveCompileCacheDirectory().
--            userDataPath: () => auroraUserDataPath(app.getPath('appData')),
--        })
--    );
-+publishCompileCacheOutcome(
-+    enableStartupCompileCache({
-+        module: nodeModule as CompileCacheModule,
-+        // Aurora's own profile, the folder electron-profile-bootstrap.ts sets
-+        // as userData later. Never app.getPath('userData') here: before that
-+        // it is the folder named after the package — %APPDATA%\IPTVnator once
-+        // packaged (an installed IPTVnator's), electron-backend unpackaged
-+        // (an IPTVnator v0.19 profile). E2E runs are redirected inside
-+        // resolveCompileCacheDirectory().
-+        userDataPath: () => auroraUserDataPath(app.getPath('appData')),
-+    })
-+);
- 
--    // Resolved next to this file at run time; webpack must not inline it.
--    __non_webpack_require__('./main.app.js');
--}
-+// Resolved next to this file at run time; webpack must not inline it.
-+__non_webpack_require__('./main.app.js');
+ // Aurora's own folders, before anything creates the data root.
+@@ -15,4 +14,3 @@ if (!process.env[IPTVNATOR_DATA_DIR_ENV]?.trim())
+ getElectronUserDataPath(); // E2E: creates <dir>/user-data, as before
+ app.setPath('userData', profile.userData);
+ keepSeenImages(app.commandLine, profile.userData);
+-openPicturePlaces(app.commandLine);

@@ -105,6 +105,69 @@ async function createDeadPosterPortal() {
     };
 }
 
+/** A site of pictures of its own; a silent one takes the call and never answers. */
+async function createPictureSite(silent: boolean) {
+    const server = createServer((_request, response) => {
+        if (silent) return;
+        response
+            .writeHead(200, { 'content-type': 'image/svg+xml' })
+            .end(POSTER_SVG);
+    });
+    await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === 'string')
+        throw new Error('Missing fixture port');
+    return {
+        origin: `http://127.0.0.1:${address.port}`,
+        close: () =>
+            new Promise<void>((resolve, reject) => {
+                server.close((error) => (error ? reject(error) : resolve()));
+                server.closeAllConnections();
+            }),
+    };
+}
+
+/**
+ * 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: Chromium asks for 10 pictures
+ * at once, 6 a site. Two sites that no longer answer held all ten, and the
+ * pictures of every other site waited 15 s (`picture-places.ts`). Counted in
+ * the page, on sites of their own: which pictures came, not how fast.
+ */
+async function picturesBesideSilentSites(page: Page): Promise<number> {
+    const silent = [
+        await createPictureSite(true),
+        await createPictureSite(true),
+    ];
+    const alive = await createPictureSite(false);
+    try {
+        return await page.evaluate(
+            async ({ silent, alive }) => {
+                const ask = (origin: string, count: number) =>
+                    Array.from({ length: count }, (_, index) => {
+                        const picture = new Image();
+                        picture.src = `${origin}/${index}.svg`;
+                        return picture;
+                    });
+                const held = silent.flatMap((origin) => ask(origin, 6));
+                const wanted = ask(alive, 6);
+                await Promise.race([
+                    Promise.all(wanted.map((picture) => picture.decode())),
+                    new Promise((resolve) => setTimeout(resolve, 8_000)),
+                ]);
+                const came = wanted.filter((picture) => picture.naturalWidth);
+                for (const picture of held) picture.src = '';
+                return came.length;
+            },
+            { silent: silent.map((site) => site.origin), alive: alive.origin }
+        );
+    } finally {
+        await Promise.all([...silent, alive].map((site) => site.close()));
+    }
+}
+
 /** TMDB's answer, from `page.route()`; the addresses it was asked. */
 async function serveTmdb(page: Page): Promise<string[]> {
     const asked: string[] = [];
@@ -197,6 +260,8 @@ test('@electron @aurora a film card whose poster breaks under a TMDB file name d
             expect(tmdb).toContain(src);
         }
         expect(portal.state.broken.length).toBeGreaterThan(0);
+
+        expect(await picturesBesideSilentSites(page)).toBe(6);
     } finally {
         await closeElectronApp(app);
         await portal.close();
