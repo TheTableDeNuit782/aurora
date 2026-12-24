@@ -441,8 +441,9 @@ describe('idea 122 — the phone’s lists of titles with the PC', () => {
         let meanwhile: (() => void) | undefined;
         const request = jest.fn(
             async (req: SourceServerRequest): Promise<SourceServerResponse> => {
-                meanwhile?.();
+                const work = meanwhile;
                 meanwhile = undefined;
+                work?.();
                 if (server.status !== 200) return { status: server.status };
                 if (req.titleLists) {
                     server.text = auroraTitleListsText(
@@ -510,7 +511,7 @@ describe('idea 122 — the phone’s lists of titles with the PC', () => {
         expect(phone.told).toHaveBeenCalledTimes(2);
     });
 
-    it('a title he adds while the PC’s lists are on their way stays', async () => {
+    it('a title he adds while the PC’s lists are on their way stays, and one added while his own leave', async () => {
         const server = listsServer();
         server.text = plus(null, '1', 100);
         server.revision = 1;
@@ -518,15 +519,18 @@ describe('idea 122 — the phone’s lists of titles with the PC', () => {
         await flush();
         server.text = plus(server.text, '3', 300);
         server.revision++;
-        server.during(() =>
-            phone.items.set(LISTS, plus(phone.items.get(LISTS), '2', 200))
-        );
+        const add = (id: string, now: number) =>
+            phone.items.set(LISTS, plus(phone.items.get(LISTS), id, now));
+        server.during(() => {
+            add('2', 200);
+            server.during(() => add('4', 400));
+        });
         phone.tick();
         await flush();
-        expect(titles(phone.items.get(LISTS))).toBe('3 2 1');
+        expect(titles(phone.items.get(LISTS))).toBe('4 3 2 1');
         phone.tick();
         await flush();
-        expect(titles(server.text)).toBe('3 2 1');
+        expect(titles(server.text)).toBe('4 3 2 1');
     });
 
     it('asks nothing while joined to no server; one without the route is asked once, one away again at the next tick', async () => {

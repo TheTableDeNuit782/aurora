@@ -314,6 +314,21 @@ test.describe('The star on each card (C68 A)', () => {
                 await page.screenshot({
                     path: test.info().outputPath('favoris-liste.png'),
                 });
+                // Its count and its « ⋮ » on its name's line, not 4px over it.
+                const middle = async (locator: Locator) => {
+                    const { y, height } = await box(locator);
+                    return y + height / 2;
+                };
+                const name = await middle(
+                    view.getByRole('heading', { level: 2 })
+                );
+                for (const beside of [
+                    view.locator('.fav-family__count'),
+                    view.getByTestId('title-list-more'),
+                ])
+                    expect(
+                        Math.abs((await middle(beside)) - name)
+                    ).toBeLessThanOrEqual(2);
 
                 await film.locator('.content-card__activation').click();
                 await expect(

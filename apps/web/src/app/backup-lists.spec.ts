@@ -787,6 +787,7 @@ describe('startBackupLists: his own lists of titles (idea 122)', () => {
     });
 
     it('hands a title put in a list to the base at once, not 30 s later; nothing once stopped', async () => {
+        const removed = jest.spyOn(window, 'removeEventListener');
         begin();
         await settle();
         expect(keep).not.toHaveBeenCalled();
@@ -796,6 +797,11 @@ describe('startBackupLists: his own lists of titles (idea 122)', () => {
         await settle();
         expect(keep.mock.calls).toEqual([[{ titleLists: text }]]);
         stop?.();
+        expect(removed).toHaveBeenCalledWith(
+            AURORA_TITLE_LISTS_EVENT,
+            expect.any(Function)
+        );
+        removed.mockRestore();
         localStorage.setItem(LISTS, put(text, '2', 20));
         window.dispatchEvent(new Event(AURORA_TITLE_LISTS_EVENT));
         await settle();

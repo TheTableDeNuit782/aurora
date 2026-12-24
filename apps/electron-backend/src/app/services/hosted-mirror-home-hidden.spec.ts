@@ -488,7 +488,7 @@ describe('idea 122 — the PC’s lists of titles with its server', () => {
         expect(server.sent()).toBe(1);
     });
 
-    it('keeps here a title whose account the server does not hold, and sends it once it does', async () => {
+    it('keeps here a title whose account the server does not hold, and sends it once it does; takes the server’s of an account shared since', async () => {
         const server = listsServer();
         const pc = fakePage();
         pc.items.set(
@@ -503,12 +503,14 @@ describe('idea 122 — the PC’s lists of titles with its server', () => {
         expect(titles(server.text)).toEqual(['srv-3/5', 'srv-1/1']);
         expect(titles(pc.items.get(LISTS))).toEqual(['pc-2/9', 'pc-1/1']);
 
-        accounts.push(
-            { pcId: 'pc-2', remoteId: 'srv-2' },
-            { pcId: 'pc-3', remoteId: 'srv-3' }
-        );
+        accounts.push({ pcId: 'pc-2', remoteId: 'srv-2' });
         await lists.run();
         expect(titles(server.text)).toEqual(['srv-3/5', 'srv-2/9', 'srv-1/1']);
+        expect(titles(pc.items.get(LISTS))).toEqual(['pc-2/9', 'pc-1/1']);
+
+        // Nothing moved on either side since: its title was there all along.
+        accounts.push({ pcId: 'pc-3', remoteId: 'srv-3' });
+        await lists.run();
         expect(titles(pc.items.get(LISTS))).toEqual([
             'pc-3/5',
             'pc-2/9',

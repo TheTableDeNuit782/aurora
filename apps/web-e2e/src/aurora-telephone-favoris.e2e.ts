@@ -334,6 +334,19 @@ test.describe('@telephone les fiches des Favoris, téléphone tenu debout', () =
                 .locator('app-content-card');
             await expect(fiche).toHaveCount(1);
             await pictureForCase(page, 'idee-122-liste');
+            // « ⋮ » sur la ligne du nom, et la fiche 12 px dessous comme dans
+            // « Tout » : le bouton était 8 px plus bas et poussait la fiche.
+            const nomListe = await boite(
+                page.getByTestId('title-list-view').getByRole('heading')
+            );
+            const menu = await boite(page.getByTestId('title-list-more'));
+            const milieu = nomListe.y + nomListe.height / 2;
+            expect(
+                Math.abs(menu.y + menu.height / 2 - milieu)
+            ).toBeLessThanOrEqual(2);
+            const sousLeNom =
+                (await boite(fiche)).y - nomListe.y - nomListe.height;
+            expect(Math.round(sousLeNom)).toBe(12);
             await sousLeDoigt(fiche);
 
             // Son marque-page l'ôte de la liste ; ses favoris n'y perdent rien.

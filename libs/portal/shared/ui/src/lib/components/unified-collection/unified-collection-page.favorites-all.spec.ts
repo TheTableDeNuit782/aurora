@@ -531,12 +531,18 @@ describe('UnifiedCollectionPageComponent — his own lists beside the favourites
             'false',
         ]);
         // Neither the order of the favourites nor their « Tout vider » there.
-        expect(host().querySelector('.favorites-sort-button')).toBeNull();
-        expect(
+        const clear = () =>
             host().querySelector(
                 '.collection-header-actions mat-icon[data-mat-icon-name="delete_sweep"]'
-            )
-        ).toBeNull();
+            );
+        expect(host().querySelector('.favorites-sort-button')).toBeNull();
+        expect(clear()).toBeNull();
+        // Even opened from « Films », whose own favourites have that button.
+        press(pill('movie'));
+        expect(clear()).not.toBeNull();
+        press(entries()[2]);
+        expect(names()).toEqual(['Dark', 'Dune']);
+        expect(clear()).toBeNull();
 
         press(pill('all'));
         expect(host().querySelector('app-title-list-view')).toBeNull();
