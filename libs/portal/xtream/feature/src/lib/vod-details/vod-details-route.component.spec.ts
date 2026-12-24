@@ -665,7 +665,8 @@ describe('VodDetailsRouteComponent', () => {
         expect(pause.mock.calls).toEqual([[18]]);
         comes('paused', 43);
         expect(chip()).toBe('DOWNLOADS.PC_PAUSED');
-        expect(named()).toBe('DOWNLOADS.RESUME');
+        // Never « Reprendre »: the big button beside it may say it already.
+        expect(named()).toBe('DOWNLOADS.TO_PC_SHORT');
         await press('vod-download-progress');
         // Failed: the button is back, and goes on from where it stopped.
         comes('failed', 43);

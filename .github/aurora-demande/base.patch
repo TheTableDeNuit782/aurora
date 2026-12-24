@@ -1,5 +1,5 @@
 diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-index 4abaebe6..9698854c 100644
+index a9b3af06..9698854c 100644
 --- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
 @@ -4,7 +4,6 @@ import type {
@@ -10,7 +10,40 @@ index 4abaebe6..9698854c 100644
      Page,
  } from '@playwright/test';
  import { expect, test } from './fixtures';
-@@ -722,15 +721,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -703,22 +702,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+                     return route.fulfill({ json: lePc.enRoute });
+                 const demande = route.request().postDataJSON();
+                 lePc.demandes.push(demande);
+-                lePc.enRoute =
+-                    demande.action === 'pause'
+-                        ? lePc.enRoute.map((un) => ({
+-                              ...un,
+-                              status: 'paused',
+-                          }))
+-                        : [
+-                              {
+-                                  id: 18,
+-                                  playlistId: PORTAIL.id,
+-                                  contentType: demande.order.contentType,
+-                                  xtreamId: demande.order.xtreamId,
+-                                  status: 'downloading',
+-                                  percent: 43,
+-                              },
+-                          ];
++                lePc.enRoute = [
++                    {
++                        id: 18,
++                        playlistId: PORTAIL.id,
++                        contentType: demande.order.contentType,
++                        xtreamId: demande.order.xtreamId,
++                        status: 'downloading',
++                        percent: 43,
++                    },
++                ];
+                 return route.fulfill({ json: { success: true } });
+             }
+         );
+@@ -728,15 +721,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                  animations: 'disabled',
                  path: testInfo.outputPath(nom),
              });
@@ -26,7 +59,7 @@ index 4abaebe6..9698854c 100644
          await page.route(`${AURORA_STORAGE_BACKEND_URL}${duPc}/17`, (route) =>
              route.fulfill({ json: { path: film } })
          );
-@@ -739,15 +729,14 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -745,15 +729,14 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
          );
          try {
              await joindreLePc(page);
@@ -44,7 +77,7 @@ index 4abaebe6..9698854c 100644
                  await image('telecharger-sur-le-pc.png');
                  await bouton.tap();
                  await expect(
-@@ -764,11 +753,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+@@ -770,29 +753,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                          }),
                      },
                  ]);
@@ -54,9 +87,19 @@ index 4abaebe6..9698854c 100644
 -                await expect(enRoute).toHaveText(/^\s*Pause\s*$/);
 -                await nomEntier(enRoute);
                  await image('vers-ton-pc-fiche.png');
+-                await enRoute.tap();
+-                await expect(
+-                    page.locator('[data-test-id="detail-to-pc"]')
+-                ).toHaveText('En pause sur ton PC');
+-                expect(lePc.demandes.slice(1)).toEqual([
+-                    { action: 'pause', id: 18 },
+-                ]);
+-                // Jamais « Reprendre » : le grand bouton le dit déjà d'un film commencé.
+-                await expect(enRoute).toHaveText(/^\s*Vers le PC\s*$/);
+-                await image('vers-ton-pc-pause.png');
                  lePc.films = [leFilm];
                  lePc.enRoute = [];
-@@ -776,7 +760,9 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+                 await expect(surLePc).toHaveText('Sur ton PC', {
                      timeout: 10_000,
                  });
                  await expect(bouton).toHaveCount(0);
@@ -114,24 +157,28 @@ index 52ae4a5a..38ef2e8a 100644
  
      /** 2πr of the r=15.5 progress-ring circle in its 36×36 viewBox. */
 diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
-index c8ffc50a..0134a1c7 100644
+index 14213c3e..0134a1c7 100644
 --- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
 +++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.html
-@@ -97,45 +97,35 @@
+@@ -97,49 +97,35 @@
                      (sheetPrefetch)="multiSource.askPinnedAhead()"
                      (pressed)="playFromProviderSource(playableItem)"
                  />
 -            } @else if (toPc.isUnderWay()) {
 -                <!-- On the phone (idea 143), its PC's download: a round with
 -                         its name, as the row's others; the chip beside the
--                         year says how far it is. -->
+-                         year says how far it is. Paused, it says « Vers le
+-                         PC » again: « Reprendre » is already the big button's
+-                         word for a film half watched. -->
 -                @let pausedOnPc = toPc.row()?.status === 'paused';
 -                <app-detail-action-button
 -                    variant="secondary"
 -                    [icon]="pausedOnPc ? 'download' : 'pause'"
 -                    [label]="
--                        (pausedOnPc ? 'DOWNLOADS.RESUME' : 'DOWNLOADS.PAUSE')
--                            | translate
+-                        (pausedOnPc
+-                            ? 'DOWNLOADS.TO_PC_SHORT'
+-                            : 'DOWNLOADS.PAUSE'
+-                        ) | translate
 -                    "
 -                    [disabled]="toPc.isAsking()"
 -                    testId="vod-download-progress"
@@ -180,7 +227,7 @@ index c8ffc50a..0134a1c7 100644
                      "
                  >
                      <span glyph class="download-glyph">
-@@ -170,6 +160,11 @@
+@@ -174,6 +160,11 @@
                                  class="download-glyph__center"
                                  svgIcon="play_arrow"
                              />
@@ -192,7 +239,7 @@ index c8ffc50a..0134a1c7 100644
                          }
                      </span>
                  </app-detail-icon-button>
-@@ -188,11 +183,6 @@
+@@ -192,11 +183,6 @@
                                : toPc.startKey()
                          ) | translate: { size: downloadSize() }
                      "
@@ -205,7 +252,7 @@ index c8ffc50a..0134a1c7 100644
                      testId="vod-download-start"
                      (pressed)="downloadVod(playableItem)"
 diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
-index d5b56c26..bd6268af 100644
+index 97ff40cf..bd6268af 100644
 --- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route.component.spec.ts
 @@ -634,9 +634,8 @@ describe('VodDetailsRouteComponent', () => {
@@ -220,7 +267,7 @@ index d5b56c26..bd6268af 100644
          );
          await press('vod-download-start');
          await press('vod-download-start');
-@@ -656,16 +655,10 @@ describe('VodDetailsRouteComponent', () => {
+@@ -656,17 +655,10 @@ describe('VodDetailsRouteComponent', () => {
          comes('downloading', 43);
          expect(chip()).toBe('DOWNLOADS.PC_DOWNLOADING');
          expect(button('vod-download-start')).toBeNull();
@@ -233,7 +280,8 @@ index d5b56c26..bd6268af 100644
          expect(pause.mock.calls).toEqual([[18]]);
          comes('paused', 43);
          expect(chip()).toBe('DOWNLOADS.PC_PAUSED');
--        expect(named()).toBe('DOWNLOADS.RESUME');
+-        // Never « Reprendre »: the big button beside it may say it already.
+-        expect(named()).toBe('DOWNLOADS.TO_PC_SHORT');
          await press('vod-download-progress');
          // Failed: the button is back, and goes on from where it stopped.
          comes('failed', 43);
