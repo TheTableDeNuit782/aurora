@@ -23,6 +23,8 @@ import {
 
 const STREAM = 'https://provider.example/movie/u/p/1.mkv';
 const ON_DISK = `http://127.0.0.1:4100/film/${'a'.repeat(24)}/film.mkv`;
+/** The same film's picture, with the sound the relay converts. */
+const RELAYED = 'http://127.0.0.1:4200/relay/1.mp4';
 const FILM_SECONDS = 6000;
 
 /** What jsdom keeps to itself, or never does, of a video. */
@@ -54,12 +56,15 @@ describe('the film above the bar (idea 36)', () => {
     let drawn: { from: FakeVideo; at: number }[];
     /** The videos made off the page. */
     let made: FakeVideo[];
+    /** Whom each of them tells that its first frame is there. */
+    let firstFrames: Map<HTMLVideoElement, () => void>;
     let load: jest.SpyInstance;
 
     beforeEach(() => {
         jest.useFakeTimers();
         drawn = [];
         made = [];
+        firstFrames = new Map();
         load = jest
             .spyOn(HTMLMediaElement.prototype, 'load')
             .mockImplementation(() => undefined);
@@ -72,7 +77,10 @@ describe('the film above the bar (idea 36)', () => {
             (name: string) => {
                 const element = create(name);
                 if (name === 'video') {
-                    made.push(asFake(element as HTMLVideoElement, 0));
+                    const video = asFake(element as HTMLVideoElement, 0);
+                    video.requestVideoFrameCallback = (listen) =>
+                        firstFrames.set(video, listen as () => void).size;
+                    made.push(video);
                 }
                 return element;
             }
@@ -84,7 +92,9 @@ describe('the film above the bar (idea 36)', () => {
         jest.useRealTimers();
     });
 
-    function bar(options: { src?: string; key?: string | null } = {}) {
+    function bar(
+        options: { src?: string; film?: string; key?: string | null } = {}
+    ) {
         const surface = document.createElement('div');
         surface.innerHTML = '<video></video>';
         const video = asFake(
@@ -101,6 +111,10 @@ describe('the film above the bar (idea 36)', () => {
         const pointerSeconds = signal<number | null>(null);
         const rest = signal<ComingFilmRest | null>(null);
         const key = signal(options.key ?? 'a film');
+        const resolvedPlayback = signal({
+            streamUrl: options.film ?? video.currentSrc,
+            title: 'A film',
+        });
         const timeline = new ControlsTimeline(state);
         const injector = createEnvironmentInjector(
             [
@@ -110,7 +124,10 @@ describe('the film above the bar (idea 36)', () => {
                     : [
                           {
                               provide: PLAYER_TITLE_SOURCE,
-                              useValue: { playbackSessionKey: key },
+                              useValue: {
+                                  playbackSessionKey: key,
+                                  resolvedPlayback,
+                              },
                           },
                       ]),
             ],
@@ -277,10 +294,12 @@ describe('the film above the bar (idea 36)', () => {
     });
 
     describe('of a film on the disk', () => {
+        const firstFrame = (video: FakeVideo) => firstFrames.get(video)?.();
         /** The second video's file opens, or it reaches where it was sent. */
-        const opened = (video: FakeVideo) => {
+        const opened = (video: FakeVideo, framed = true) => {
             video.readyState = HTMLMediaElement.HAVE_METADATA;
             video.dispatchEvent(new Event('loadedmetadata'));
+            if (framed) firstFrame(video);
         };
         const arrived = (video: FakeVideo) => {
             video.readyState = HTMLMediaElement.HAVE_CURRENT_DATA;
@@ -299,14 +318,17 @@ describe('the film above the bar (idea 36)', () => {
             expect(second.muted).toBe(true);
             expect(second.isConnected).toBe(false);
             expect(second.querySelector('source')?.src).toBe(ON_DISK);
-            opened(second);
+            opened(second, false);
             expect(second.currentTime).toBe(3000);
 
             // The pointer goes on: the first one still comes, then the last.
             film.pointAt(3100);
             film.pointAt(3200);
             expect(second.currentTime).toBe(3000);
+            // It is there before its first frame: drawn then, it was black.
             arrived(second);
+            expect(drawn).toEqual([]);
+            firstFrame(second);
             const first = film.picture();
             expect(first).toMatchObject({ width: 192, height: 80 });
             expect(second.currentTime).toBe(3200);
@@ -361,6 +383,20 @@ describe('the film above the bar (idea 36)', () => {
             expect(film.picture()).toBeNull();
             arrived(made[0]);
             expect(film.picture()).not.toBeNull();
+
+            // A video whose first frame never says it is there.
+            const silent = bar({ src: ON_DISK });
+            silent.pointAt(100);
+            opened(made[1], false);
+            arrived(made[1]);
+            jest.advanceTimersByTime(LOCAL_FRAME_LATE_MS - 1);
+            expect(silent.picture()).toBeNull();
+            jest.advanceTimersByTime(1);
+            expect(silent.picture()).not.toBeNull();
+            silent.pointAt(200);
+            const before = silent.picture();
+            arrived(made[1]);
+            expect(silent.picture()).not.toBe(before);
         });
 
         it('closes the file ten seconds after the pointer left, or with the player', () => {
@@ -388,11 +424,25 @@ describe('the film above the bar (idea 36)', () => {
             expect(made[1].querySelector('source')).toBeNull();
         });
 
-        it('does not insist on a file it cannot read', () => {
-            const film = bar({ src: ON_DISK });
+        it('reads the file while the relay gives its sound; one it cannot read, it does not insist and shows what was seen', () => {
+            const film = bar({ src: RELAYED, film: ON_DISK });
+            film.playAt(4);
             film.pointAt(100);
+            expect(made[0].querySelector('source')?.src).toBe(ON_DISK);
+            opened(made[0]);
+            arrived(made[0]);
+            expect(film.picture()).not.toBeNull();
+            expect(drawn[1]).toEqual({ from: made[0], at: 100 });
+
             made[0].querySelector('source')?.dispatchEvent(new Event('error'));
             expect(film.pointAt(200)).toBeNull();
+            expect(film.pointAt(4)).not.toBeNull();
+            expect(made).toHaveLength(1);
+
+            // Another player than the page's own video.
+            const elsewhere = bar({ film: ON_DISK });
+            elsewhere.video.remove();
+            elsewhere.pointAt(100);
             expect(made).toHaveLength(1);
         });
 

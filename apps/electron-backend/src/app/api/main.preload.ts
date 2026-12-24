@@ -8,14 +8,15 @@ import {
     HOSTED_SERVER_TMDB_KEY,
     type HostedMirrorIncoming,
     type HostedMirrorWatchedChanged,
-    type ProgrammeSearchRequest,
-} from '@iptvnator/shared/interfaces';
+} from '@iptvnator/shared/interfaces/hosted-server';
 import { createAppMenuListener } from './app-menu-listener';
 import { firebaseBackupPasswordPorts } from './firebase-backup-password.preload';
 import { firebaseBackupCancelPorts } from './firebase-backup-cancel.preload';
 import { firebaseBackupFilePorts } from './firebase-backup-file.preload';
 import { firebaseBackupAppliedPorts } from './firebase-backup-applied.preload';
 import type {
+    ProgrammeSearchRequest,
+    AccountTakeoverChoice,
     FirebaseBackupSignIn,
     FirebaseBackupStatus,
     ElectronBridgeFavoriteReorderUpdate,
@@ -810,8 +811,14 @@ const electronApi: ElectronBridgeApi = {
     dbGetAppPlaylists: () => ipcRenderer.invoke('DB_GET_APP_PLAYLISTS'),
     dbGetAppPlaylistMetas: () =>
         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_METAS'),
-    dbGetAppPlaylist: (playlistId: string, _operationId?: string) =>
-        ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
+    dbGetAppPlaylist: (
+        playlistId: string,
+        _operationId?: string,
+        asStored?: boolean
+    ) =>
+        asStored
+            ? ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId, true)
+            : ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
     dbGetAppPlaylistFavoriteChannels: (playlistId: string) =>
         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS', playlistId),
     dbUpdatePlaylist: (
@@ -889,6 +896,7 @@ const electronApi: ElectronBridgeApi = {
         ipcRenderer.invoke('DB_HAS_CONTENT', playlistId, type),
     dbCountContentByType: (playlistId: string) =>
         ipcRenderer.invoke('DB_COUNT_CONTENT_BY_TYPE', playlistId),
+    dbGetCatalogRevision: () => ipcRenderer.invoke('DB_GET_CATALOG_REVISION'),
     dbTitlesToldApartByCountry: (playlistId: string) =>
         ipcRenderer.invoke('DB_TITLES_TOLD_APART_BY_COUNTRY', playlistId),
     dbSearchProgrammes: (request: ProgrammeSearchRequest) =>
@@ -1021,6 +1029,17 @@ const electronApi: ElectronBridgeApi = {
                   ? [identity]
                   : [])
         ),
+    dbGetContentByXtreamIds: (
+        xtreamIds: number[],
+        playlistId: string,
+        contentType: 'live' | 'movie' | 'series'
+    ) =>
+        ipcRenderer.invoke(
+            'DB_GET_CONTENT_BY_XTREAM_IDS',
+            xtreamIds,
+            playlistId,
+            contentType
+        ),
     dbSetContentMetadataIfMissing: (
         contentId: number,
         patch?: ContentMetadataPatch
@@ -1132,6 +1151,14 @@ const electronApi: ElectronBridgeApi = {
         keepContentId?: number | null;
         currentContentId?: number | null;
     }) => ipcRenderer.invoke('DB_FIND_TITLE_SOURCES', request),
+    // Idea 159: what one account has goes on on another one
+    dbPreviewAccountTakeover: (from: string, to: string) =>
+        ipcRenderer.invoke('DB_PREVIEW_ACCOUNT_TAKEOVER', from, to),
+    dbApplyAccountTakeover: (
+        from: string,
+        to: string,
+        choices: readonly AccountTakeoverChoice[]
+    ) => ipcRenderer.invoke('DB_APPLY_ACCOUNT_TAKEOVER', from, to, choices),
     dbGetVodSourcePin: (matchKeys: string[]) =>
         ipcRenderer.invoke('DB_GET_VOD_SOURCE_PIN', matchKeys),
     dbListVodSourcePins: (playlistId: string) =>

@@ -1,6 +1,7 @@
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatIconRegistry } from '@angular/material/icon';
 import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -532,14 +533,22 @@ describe('DownloadQueueComponent', () => {
         const opened = jest.fn();
         fixture.componentInstance.itemAction.subscribe(emitted);
         fixture.componentInstance.openRequested.subscribe(opened);
+        // Built at the click: the list built one menu per line.
+        const icons = jest.spyOn(
+            TestBed.inject(MatIconRegistry),
+            'getNamedSvgIcon'
+        );
         render([viewModel]);
 
         expect(
             row(11).querySelector('[data-test-action="copy-url"]')
         ).toBeNull();
+        expect(icons).toHaveBeenCalledWith('more_vert', '');
+        expect(icons).not.toHaveBeenCalledWith('content_copy', '');
         actionButton(row(11), 'more').click();
         fixture.detectChanges();
         await fixture.whenStable();
+        expect(icons).toHaveBeenCalledWith('content_copy', '');
 
         const copyButton = actionButton(
             overlayContainer.getContainerElement(),
@@ -792,7 +801,21 @@ describe('DownloadQueueComponent', () => {
             }),
             sourceName: '   ',
         });
-        render([], [detailed, noSource]);
+        // Not started: the database says `null`, whatever the type says.
+        const notStarted = createRow(23, 'queued', {
+            item: createItem(23, 'queued', {
+                bytesDownloaded: 0,
+                totalBytes: null as unknown as undefined,
+            }),
+        });
+        render([notStarted], [detailed, noSource]);
+
+        expect(
+            row(23)
+                .querySelector('.download-queue__bytes')
+                ?.textContent?.replace(/\s+/g, ' ')
+                .trim()
+        ).toBe('0 B');
 
         expect(
             row(21)

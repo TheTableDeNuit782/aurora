@@ -60,7 +60,7 @@ import {
     LiveEpgPanelState,
     persistLiveEpgPanelState,
     persistPortalChannelSortMode,
-    queryParamSignal,
+    injectListSearchTerm,
     restoreLiveEpgPanelState,
     restorePortalChannelSortMode,
 } from '@iptvnator/portal/shared/util';
@@ -103,6 +103,7 @@ import {
     WebPlayerViewComponent,
 } from '@iptvnator/ui/playback';
 import { LiveEpgPanelSummary } from '@iptvnator/ui/shared-portals';
+import { onWallClock } from '@iptvnator/shared/epg';
 import {
     channelNameWithoutFrames,
     EpgItem,
@@ -323,9 +324,11 @@ export class LiveStreamLayoutComponent
             this.epgPreferences.enabled() && this.runtime.supportsProviderEpg
         );
     }
-    readonly workspaceSearchTerm = queryParamSignal(this.route, 'q', (value) =>
-        (value ?? '').trim()
-    );
+    /**
+     * The word typed over the list: read in the address, it held back for
+     * 0.3 s a word erased or replaced (5-DIRECT-MOT-EFFACE-ATTEND-F3).
+     */
+    readonly workspaceSearchTerm = injectListSearchTerm(this.route);
     // A search from the live root no longer opens the list on the left: the
     // tiles are filtered where they are, as the old Direct did (C70 A). A
     // category keeps the page too, its tiles filtered (C63 A, Hugo 18 Nov
@@ -795,11 +798,9 @@ export class LiveStreamLayoutComponent
             }
         });
         effect((onCleanup) => {
-            const intervalId = window.setInterval(() => {
-                this.currentTimeMs.set(Date.now());
-            }, 30_000);
-
-            onCleanup(() => clearInterval(intervalId));
+            onCleanup(
+                onWallClock(30_000, () => this.currentTimeMs.set(Date.now()))
+            );
         });
         // 3R-LIVE-RECLIC-RECHARGE-GUIDE-F2: the guide of the channel playing
         // follows its sources — an XMLTV added or removed in the settings
@@ -1312,7 +1313,10 @@ export class LiveStreamLayoutComponent
             !playback?.streamUrl ||
             !item ||
             !account ||
-            this.panelCatchupProgram()
+            this.panelCatchupProgram() ||
+            // The PC locked or asleep, its window hidden: another version
+            // would speak by itself (3R-DIRECT-EN-PAUSE-REPART-SEUL-F8).
+            this.inlinePlayer()?.pausedByAurora()
         ) {
             // Nothing takes over: the spinner kept since « Compte plein »
             // goes (3R-CASE-ROND-SONDE).
