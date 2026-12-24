@@ -24,6 +24,7 @@ import {
     DialogFooterDirective,
     DialogShellComponent,
 } from '@iptvnator/ui/components';
+import { provideFormFieldDefaults } from '@iptvnator/ui/components/form-field-defaults';
 import { TitleListGesturesService } from './title-list-gestures.service';
 
 /**
@@ -41,6 +42,7 @@ import { TitleListGesturesService } from './title-list-gestures.service';
         MatInputModule,
         TranslatePipe,
     ],
+    providers: [provideFormFieldDefaults()],
     template: `
         <form (submit)="save($event)">
             <app-dialog-shell
@@ -50,11 +52,7 @@ import { TitleListGesturesService } from './title-list-gestures.service';
                         | translate
                 "
             >
-                <mat-form-field
-                    appearance="outline"
-                    subscriptSizing="dynamic"
-                    class="title-list-name"
-                >
+                <mat-form-field class="title-list-name">
                     <mat-label>{{ 'TITLE_LISTS.NAME' | translate }}</mat-label>
                     <input
                         matInput

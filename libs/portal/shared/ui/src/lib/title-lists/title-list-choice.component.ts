@@ -25,6 +25,7 @@ import {
     DialogFooterDirective,
     DialogShellComponent,
 } from '@iptvnator/ui/components';
+import { provideFormFieldDefaults } from '@iptvnator/ui/components/form-field-defaults';
 import { TitleListGesturesService } from './title-list-gestures.service';
 
 /**
@@ -44,6 +45,7 @@ import { TitleListGesturesService } from './title-list-gestures.service';
         MatInputModule,
         TranslatePipe,
     ],
+    providers: [provideFormFieldDefaults()],
     templateUrl: './title-list-choice.component.html',
     styleUrl: './title-list-choice.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
