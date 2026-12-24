@@ -123,11 +123,16 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
             expect(await brightestPoint(name)).toBeGreaterThan(
                 inkAtRest * 0.95
             );
-            const pointed = await hoveredCard(cover(taken), {
-                veil: '.content-card__veil',
-                poster: '.thumbnail-wrapper',
-                round: '.content-card__play',
-            });
+            // The card, not its grid cell: that one is as tall as a neighbour
+            // whose name takes two lines.
+            const pointed = await hoveredCard(
+                cover(taken).locator('.content-card'),
+                {
+                    veil: '.content-card__veil',
+                    poster: '.thumbnail-wrapper',
+                    round: '.content-card__play',
+                }
+            );
             expect(pointed.veil).toEqual(pointed.poster);
             expect(pointed.round).toEqual([0, 0]);
 
