@@ -1,51 +1,360 @@
-diff --git a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-index bafb9da8..31f69cdb 100644
---- a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-@@ -800,21 +800,7 @@ describe('DownloadQueueComponent', () => {
-             }),
-             sourceName: '   ',
-         });
--        // Not started: the database says `null`, whatever the type says.
--        const notStarted = createRow(23, 'queued', {
--            item: createItem(23, 'queued', {
--                bytesDownloaded: 0,
--                totalBytes: null as unknown as undefined,
--            }),
--        });
--        render([notStarted], [detailed, noSource]);
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index b882b4e7..d4e417fd 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -1290,7 +1290,6 @@
+         "ACTOR_SCOPE_THIS_PORTAL": "This portal",
+         "ACTOR_SCOPE_ALL_PORTALS": "All portals",
+         "ACTOR_NO_RESULTS": "Nothing found for this filter",
+-        "ACTOR_LOAD_FAILED": "This actor’s page could not be loaded (check your Internet connection): it comes back on its own as soon as it can.",
+         "ACTOR_SINCE": "On screen since {{year}}",
+         "ACTOR_ROLES": "{{count}} roles",
+         "ACTOR_ROLES_ONE": "1 role",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 57eb561a..959f57c3 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -1290,7 +1290,6 @@
+         "ACTOR_SCOPE_THIS_PORTAL": "Ce portail",
+         "ACTOR_SCOPE_ALL_PORTALS": "Tous les portails",
+         "ACTOR_NO_RESULTS": "Aucun résultat pour ce filtre",
+-        "ACTOR_LOAD_FAILED": "La page de cet acteur n’a pas pu se charger (vérifie ta connexion Internet) : elle revient seule dès que possible.",
+         "ACTOR_SINCE": "Devant la caméra depuis {{year}}",
+         "ACTOR_ROLES": "{{count}} rôles",
+         "ACTOR_ROLES_ONE": "1 rôle",
+diff --git a/libs/portal/xtream/feature/src/lib/actor/actor-people-kept.ts b/libs/portal/xtream/feature/src/lib/actor/actor-people-kept.ts
+index 29f473e4..06465613 100644
+--- a/libs/portal/xtream/feature/src/lib/actor/actor-people-kept.ts
++++ b/libs/portal/xtream/feature/src/lib/actor/actor-people-kept.ts
+@@ -60,11 +60,6 @@ export class ActorPeopleKept {
+     private readonly kept = new Map<string, ActorPerson>();
+     private readonly found = new Map<string, CatalogTitleMatch[]>();
+ 
+-    /** Whether TMDB is asked at all: off, no person ever comes. */
+-    canAsk(): boolean {
+-        return this.tmdb.isEnabled();
+-    }
 -
--        expect(
--            row(23)
--                .querySelector('.download-queue__bytes')
--                ?.textContent?.replace(/\s+/g, ' ')
--                .trim()
--        ).toBe('0 B');
-+        render([], [detailed, noSource]);
+     /** Null without TMDB, in another language, or once its rows were cleared. */
+     last(personId: number): ActorPerson | null {
+         if (!this.tmdb.isEnabled()) return null;
+diff --git a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
+index 3544fb5c..6acb1eba 100644
+--- a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.spec.ts
+@@ -21,9 +21,7 @@ import {
+ } from '@iptvnator/services';
+ import type { CatalogTitleMatch } from '@iptvnator/shared/interfaces';
+ import { ActorPagePlaces } from '@iptvnator/ui/shared-portals';
+-import { DETAIL_RETRY_EVERY_MS } from '../detail-failure-watch';
+ import { ActorPeopleKept } from './actor-people-kept';
+-import { ACTOR_WAIT_MS } from './actor-person-watch';
+ import { XtreamActorRouteComponent } from './xtream-actor-route.component';
  
-         expect(
-             row(21)
-diff --git a/libs/portal/downloads/feature/src/lib/download-queue.component.ts b/libs/portal/downloads/feature/src/lib/download-queue.component.ts
-index 72db1812..a01b2716 100644
---- a/libs/portal/downloads/feature/src/lib/download-queue.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-queue.component.ts
-@@ -412,9 +412,7 @@ export class DownloadQueueComponent {
+ const person = {
+@@ -827,69 +825,6 @@ describe('XtreamActorRouteComponent', () => {
+         });
+     });
  
+-    // DEFAUT-ACTEUR-ROND-SANS-FIN (C676 A; Hugo, 24 Dec 2026 at 18:13): the
+-    // Internet cut, the spinner could turn for minutes.
+-    describe('without an answer', () => {
+-        const pass = async (ms: number) => {
+-            await jest.advanceTimersByTimeAsync(ms);
+-            TestBed.tick();
+-        };
+-        const seen = (page: XtreamActorRouteComponent) => [
+-            page.isLoading(),
+-            page.failed(),
+-            page.profile()?.name,
+-        ];
+-        const spins = [true, false, undefined];
+-        const says = [false, true, undefined];
+-        const drawn = [false, false, 'Test Actor'];
+-
+-        beforeEach(() => jest.useFakeTimers());
+-        afterEach(() => jest.useRealTimers());
+-
+-        it('ends its spinner, says so, and draws an answer that comes late', async () => {
+-            let land: (person: object) => void = () => undefined;
+-            const page = create(new Promise((resolve) => (land = resolve)));
+-            await pass(ACTOR_WAIT_MS - 1);
+-            expect(seen(page)).toEqual(spins);
+-            await pass(1);
+-            expect(seen(page)).toEqual(says);
+-
+-            land(person);
+-            await pass(0);
+-            expect(seen(page)).toEqual(drawn);
+-        });
+-
+-        it('asks again by itself, without the spinner, until the person comes', async () => {
+-            const page = create(null as unknown as object);
+-            const { getPersonDetails } = TestBed.inject(TmdbEnrichmentService);
+-            const asked = getPersonDetails as jest.Mock;
+-            await pass(0);
+-            expect(seen(page)).toEqual(says);
+-
+-            window.dispatchEvent(new Event('online'));
+-            TestBed.tick();
+-            expect(seen(page)).toEqual(says);
+-            await pass(0);
+-            expect(asked).toHaveBeenCalledTimes(2);
+-
+-            asked.mockResolvedValue(person);
+-            await pass(DETAIL_RETRY_EVERY_MS);
+-            expect(seen(page)).toEqual(drawn);
+-            window.dispatchEvent(new Event('online'));
+-            await pass(DETAIL_RETRY_EVERY_MS);
+-            expect(asked).toHaveBeenCalledTimes(3);
+-        });
+-
+-        it('says nothing while TMDB is off', async () => {
+-            const page = create(null as unknown as object);
+-            Object.assign(TestBed.inject(TmdbEnrichmentService), {
+-                isEnabled: () => false,
+-            });
+-            await pass(0);
+-            expect(seen(page)).toEqual([false, false, undefined]);
+-        });
+-    });
+-
+     it('reads nothing on a change before any library match', async () => {
+         create();
+         await settle();
+diff --git a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
+index 9fefbcf1..b624efc2 100644
+--- a/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
++++ b/libs/portal/xtream/feature/src/lib/actor/xtream-actor-route.component.ts
+@@ -12,6 +12,7 @@ import { ActivatedRoute, Router } from '@angular/router';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import {
+     ActorFilmographyCredit,
++    ActorProfile,
+     CatalogTitleMatchService,
+     DownloadsService,
+     groupTitleMatchesByKey,
+@@ -44,8 +45,7 @@ import {
+     buildCatalogTitleIndex,
+     lookupCatalogTitle,
+ } from '../tmdb-similar.util';
+-import { ActorPeopleKept } from './actor-people-kept';
+-import { watchActorPerson } from './actor-person-watch';
++import { ActorPeopleKept, type ActorPerson } from './actor-people-kept';
+ import { addedById, savedAtMs } from './actor-title-dates.util';
+ 
+ /** Where a title's sheet is: this account, or another one that has it. */
+@@ -72,7 +72,6 @@ type TitleState = Pick<
+         [profile]="profile()"
+         [items]="items()"
+         [isLoading]="isLoading()"
+-        [failed]="failed()"
+         [isMatching]="isMatchingGlobal()"
+         [showAvailabilityFilter]="true"
+         [showScopeToggle]="showScopeToggle"
+@@ -118,19 +117,9 @@ export class XtreamActorRouteComponent {
+         parseActorOrigin(this.queryParams()?.[ACTOR_ORIGIN_PARAM])
+     );
+ 
+-    private readonly person = watchActorPerson(this.personId, {
+-        opened: (personId, known) => {
+-            this.globalMatches.set(null);
+-            if (known && this.scope() === 'global') this.showFound(personId);
+-        },
+-        came: () => {
+-            if (this.scope() === 'global') void this.loadGlobalMatches();
+-        },
+-    });
+-    readonly profile = this.person.profile;
+-    private readonly filmography = this.person.filmography;
+-    readonly isLoading = this.person.isLoading;
+-    readonly failed = this.person.failed;
++    readonly profile = signal<ActorProfile | null>(null);
++    private readonly filmography = signal<ActorFilmographyCredit[]>([]);
++    readonly isLoading = signal(true);
+ 
+     readonly showScopeToggle = this.titleMatch.isAvailable;
+     readonly scope = signal<ActorViewScope>(
+@@ -224,6 +213,12 @@ export class XtreamActorRouteComponent {
+                     .catch(() => undefined);
+             });
+         });
++        effect(() => {
++            const personId = this.personId();
++            if (Number.isInteger(personId) && personId > 0) {
++                void this.loadPerson(personId);
++            }
++        });
+         // "This portal" follows the store, which reloads its catalog itself.
+         onContentLanguageChange(() => this.refreshGlobalMatches());
+     }
+@@ -466,4 +461,28 @@ export class XtreamActorRouteComponent {
+         this.globalMatches.set(found);
+         this.isMatchingGlobal.set(found === null);
+     }
++
++    private async loadPerson(personId: number): Promise<void> {
++        const last = this.people.last(personId);
++        this.show(last);
++        this.isLoading.set(!last);
++        this.globalMatches.set(null);
++        untracked(() => {
++            if (last && this.scope() === 'global') this.showFound(personId);
++        });
++        const answer = await this.people.read(personId);
++        if (personId !== this.personId()) {
++            return;
++        }
++        this.show(answer);
++        this.isLoading.set(false);
++        if (this.scope() === 'global') {
++            void this.loadGlobalMatches();
++        }
++    }
++
++    private show(person: ActorPerson | null): void {
++        this.profile.set(person?.profile ?? null);
++        this.filmography.set(person?.filmography ?? []);
++    }
+ }
+diff --git a/libs/portal/xtream/feature/src/lib/detail-failure-watch.ts b/libs/portal/xtream/feature/src/lib/detail-failure-watch.ts
+index 78d4bd8f..7993735f 100644
+--- a/libs/portal/xtream/feature/src/lib/detail-failure-watch.ts
++++ b/libs/portal/xtream/feature/src/lib/detail-failure-watch.ts
+@@ -18,19 +18,6 @@ import type { VodDetailRetry } from './vod-details/vod-details-retry';
+ /** A sheet that did not come, offline or unanswered, is asked again this often. */
+ export const DETAIL_RETRY_EVERY_MS = 15_000;
+ 
+-/**
+- * `ask`, at once when the device says the network is back and every
+- * {@link DETAIL_RETRY_EVERY_MS}; what it returns ends it.
+- */
+-export function askUntilBack(ask: () => void): () => void {
+-    window.addEventListener('online', ask);
+-    const timer = setInterval(ask, DETAIL_RETRY_EVERY_MS);
+-    return () => {
+-        window.removeEventListener('online', ask);
+-        clearInterval(timer);
+-    };
+-}
+-
+ /** What the store keeps of a sheet's failure. */
+ export interface DetailFailureStore {
+     readonly detailsError: Signal<string | null>;
+@@ -101,13 +88,17 @@ export function watchDetailFailure(
+     effect((onCleanup) => {
+         const now = cause();
+         if (now === null || now === 'failed') return;
+-        onCleanup(
+-            askUntilBack(() => {
+-                // Quiet: no toast every 15 s — the sheet's line says why.
+-                if (!retry.pending())
+-                    void retry.retry({ quiet: true }).catch(() => undefined);
+-            })
+-        );
++        const askAgain = () => {
++            // Quiet: no toast every 15 s — the sheet's line says why.
++            if (!retry.pending())
++                void retry.retry({ quiet: true }).catch(() => undefined);
++        };
++        window.addEventListener('online', askAgain);
++        const timer = setInterval(askAgain, DETAIL_RETRY_EVERY_MS);
++        onCleanup(() => {
++            window.removeEventListener('online', askAgain);
++            clearInterval(timer);
++        });
+     });
+ 
+     return {
+diff --git a/libs/ui/components/src/index.ts b/libs/ui/components/src/index.ts
+index 432bdc18..1ef7b6ee 100644
+--- a/libs/ui/components/src/index.ts
++++ b/libs/ui/components/src/index.ts
+@@ -37,7 +37,6 @@ export * from './lib/resizable/resizable.directive';
+ export * from './lib/season-container/episode-skeleton.component';
+ export * from './lib/season-container/season-container.component';
+ export * from './lib/season-container/episode-view-mode';
+-export { createCappedMetadataWait } from './lib/season-container/metadata-wait.state';
+ export * from './lib/season-container/phone-upright';
+ export * from './lib/season-container/season-tabs.component';
+ export * from './lib/season-container/season-watch-presenter';
+diff --git a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.html b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.html
+index 25ee9d57..cfdb2c9c 100644
+--- a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.html
++++ b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.html
+@@ -313,10 +313,6 @@
+                 </div>
+             }
+         </section>
+-    } @else if (failed()) {
+-        <p class="actor-view__loading actor-view__failed" role="status">
+-            {{ 'XTREAM.ACTOR_LOAD_FAILED' | translate }}
+-        </p>
+     }
+ </div>
+ 
+diff --git a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.scss b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.scss
+index 4c733623..b72905c0 100644
+--- a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.scss
++++ b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.scss
+@@ -140,16 +140,6 @@
+         min-height: 40vh;
+     }
+ 
+-    // The same place as the spinner it follows.
+-    &__failed {
+-        color: var(--actor-muted);
+-        font-size: 14px;
+-        line-height: 1.5;
+-        margin: 0;
+-        padding: 0 24px;
+-        text-align: center;
+-    }
+-
+     // A5, `.i1-fond` and `.i1-voile`: the sheet the viewer came from, at
+     // the top right (860 × 440), fading to the page on the left and below.
+     &__origin-art,
+diff --git a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.spec.ts b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.spec.ts
+index 2f86121c..17f00e40 100644
+--- a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.spec.ts
++++ b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.spec.ts
+@@ -359,26 +359,6 @@ describe('ActorViewComponent', () => {
+             });
+         });
+ 
+-        // DEFAUT-ACTEUR-ROND-SANS-FIN: without a person the page was blank.
+-        it('says the person did not come, once its spinner ends', () => {
+-            const fixture = render({ profile: null, isLoading: true });
+-            const root: Element = fixture.nativeElement;
+-            const said = () => [
+-                root.querySelectorAll('mat-spinner').length,
+-                root.querySelector('.actor-view__failed')?.textContent?.trim(),
+-            ];
+-            const set = (inputs: Record<string, unknown>) => {
+-                for (const [name, value] of Object.entries(inputs))
+-                    fixture.componentRef.setInput(name, value);
+-                fixture.detectChanges();
+-            };
+-            expect(said()).toEqual([1, undefined]);
+-            set({ isLoading: false, failed: true });
+-            expect(said()).toEqual([0, 'XTREAM.ACTOR_LOAD_FAILED']);
+-            set({ profile: mara, failed: false });
+-            expect(said()).toEqual([0, undefined]);
+-        });
+-
+         it('says nothing of the IPTV while it is not known', () => {
+             const element = render({ showAvailabilityFilter: false })
+                 .nativeElement as HTMLElement;
+diff --git a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.ts b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.ts
+index 76098089..3e1b6a8b 100644
+--- a/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.ts
++++ b/libs/ui/shared-portals/src/lib/actor-view/actor-view.component.ts
+@@ -110,8 +110,6 @@ export class ActorViewComponent {
+     readonly profile = input<ActorProfile | null>(null);
+     readonly items = input<ActorViewItem[]>([]);
+     readonly isLoading = input(false);
+-    /** The person did not come; the page asks again by itself */
+-    readonly failed = input(false);
+     /** Cross-playlist matching in flight (All-portals scope) */
+     readonly isMatching = input(false);
      /**
-      * « 1,2 Go sur 3,1 Go » (mock-up Telechargements-B) in the language, in
--     * place of IPTVnator's « 1.2 GB / 3.1 GB »; the same 1024 steps. Not
--     * started, its size is unknown (`null` in the database): what it holds
--     * alone, never « 0 o sur 0 o ».
-+     * place of IPTVnator's « 1.2 GB / 3.1 GB »; the same 1024 steps.
-      */
-     sizesText(item: DownloadItem): string {
-         const language = this.language();
-@@ -424,7 +422,7 @@ export class DownloadQueueComponent {
-             );
-             return `${value}${NO_BREAK_SPACE}${name}`;
-         };
--        if (!this.hasKnownTotal(item)) {
-+        if (item.totalBytes === undefined) {
-             return write(formatByteAmount(item.bytesDownloaded, language));
-         }
-         const total = formatByteAmount(item.totalBytes, language);
