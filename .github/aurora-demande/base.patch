@@ -1,494 +1,388 @@
-diff --git a/libs/portal/xtream/data-access/src/index.ts b/libs/portal/xtream/data-access/src/index.ts
-index 4ef21681..d8b6daf6 100644
---- a/libs/portal/xtream/data-access/src/index.ts
-+++ b/libs/portal/xtream/data-access/src/index.ts
-@@ -14,4 +14,3 @@ export * from './lib/xtream-state';
- export * from './lib/streaming-platforms.util';
- export * from './lib/live-twin-channels.util';
- export * from './lib/live-section-titles.util';
--export * from './lib/merge-duplicates-saved.util';
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-index 777a9b39..25bb3a84 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-@@ -1,10 +1,4 @@
--import { accountTitlesToldApart } from '@iptvnator/shared/interfaces';
--import { MERGE_DUPLICATES_STORAGE_PREFIX } from '../merge-duplicates-saved.util';
--import { mergeWhenOn } from '../stores/features/with-selection-content.util';
--import type { XtreamSelectionItem } from '../stores/features/with-selection.models';
--import { channelNamesRead } from '../streaming-platforms.util';
- import { CatalogReadAhead } from './catalog-read-ahead';
--import { workOutRowsAhead } from './catalog-rows-ahead';
+diff --git a/apps/electron-backend/src/app/events/database/download-path-claimed.ts b/apps/electron-backend/src/app/events/database/download-path-claimed.ts
+index d60afd0b..74133da9 100644
+--- a/apps/electron-backend/src/app/events/database/download-path-claimed.ts
++++ b/apps/electron-backend/src/app/events/database/download-path-claimed.ts
+@@ -1,45 +1,24 @@
+-import { and, ne, notInArray, sql } from 'drizzle-orm';
++import { and, ne, sql } from 'drizzle-orm';
+ import { getDatabase } from '../../database/connection';
+ import * as schema from '../../database/schema';
  
- describe('the lists read ahead of a first visit', () => {
-     let revision: number | null;
-@@ -122,24 +116,6 @@ describe('the lists read ahead of a first visit', () => {
-         expect(await taken).toBeUndefined();
-     });
- 
--    it('hands its rows over once read, never those it did not read', async () => {
--        const ready = jest.fn();
--        const rows = ['film'];
--        const begin = (key: string, read: () => Promise<unknown[]>) =>
--            ahead.start([{ key, read, ready }]);
--        await begin('a:movie', async () => rows);
--        expect(ready).toHaveBeenCalledTimes(1);
--        expect(ready.mock.calls[0][0]).toBe(rows);
--        expect(await ahead.take('a:movie')).toBe(rows);
--
--        await begin('b:movie', async () => {
--            throw new Error('the database is busy');
--        });
--        revision = null;
--        await begin('c:movie', async () => rows);
--        expect(ready).toHaveBeenCalledTimes(1);
--    });
--
-     it('leaves a failed read to the usual one', async () => {
-         await start('a:movie', async () => {
-             throw new Error('the database is busy');
-@@ -147,111 +123,3 @@ describe('the lists read ahead of a first visit', () => {
-         expect(await ahead.take('a:movie')).toBeUndefined();
-     });
- });
--
--type Idle = (deadline: { timeRemaining(): number }) => void;
--
--describe('what the first image of Films works out, done while the home rests', () => {
--    const browser = globalThis as { requestIdleCallback?: unknown };
--    const own = browser.requestIdleCallback;
--    let waiting: Idle[];
--    let reads: number;
--
--    /** `count` films, each name read counted: two copies of each, one abroad. */
--    const films = (count: number): XtreamSelectionItem[] =>
--        Array.from({ length: count }, (_, at) => {
--            const name = `FR - Film ${at >> 1} (2021)`;
--            const title = at % 2 ? `${name} FHD` : `${name} 4K`;
--            return {
--                get title() {
--                    reads++;
--                    return at === 1 ? 'FR - Film 0 (US) (2021)' : title;
--                },
--            } as XtreamSelectionItem;
--        });
--    /** One idle moment, long enough for `looks` looks at the time left. */
--    const rest = (looks = Number.POSITIVE_INFINITY) => {
--        const run = waiting.shift();
--        run?.({ timeRemaining: () => (looks-- > 0 ? 40 : 0) });
--    };
--    /** What the page asks of its titles at the click. */
--    const open = (rows: XtreamSelectionItem[], merge = true) => {
--        reads = 0;
--        const shown = mergeWhenOn('vod', { vod: merge, series: false }, rows);
--        return { shown, apart: accountTitlesToldApart(rows), reads };
--    };
--
--    beforeEach(() => {
--        reads = 0;
--        waiting = [];
--        browser.requestIdleCallback = (run: Idle) => waiting.push(run);
--        localStorage.setItem(MERGE_DUPLICATES_STORAGE_PREFIX + 'vod', '1');
--    });
--    afterEach(() => {
--        browser.requestIdleCallback = own;
--        localStorage.clear();
--    });
--
--    it('leaves the click no title to read, and the same page', () => {
--        const rows = films(300);
--        workOutRowsAhead('movie', rows);
--        expect(reads).toBe(0);
--        rest();
--        expect(waiting).toHaveLength(0);
--
--        const ready = open(rows);
--        expect(ready.reads).toBe(0);
--        const asBefore = open(films(300));
--        expect(asBefore.reads).toBeGreaterThan(0);
--        expect(ready.shown).toHaveLength(asBefore.shown.length);
--        expect(ready.apart).toEqual(asBefore.apart);
--
--        // Direct's channels: their names, that « Tout » sorts by.
--        const known = channelNamesRead();
--        workOutRowsAhead('live', [{ title: 'FR - Ahead 2', category_id: 1 }]);
--        while (waiting.length > 0) rest();
--        expect(channelNamesRead()).toBe(known + 1);
--    });
--
--    it('gives the page back between two slices, and goes on at the next rest', () => {
--        const rows = films(300);
--        workOutRowsAhead('movie', rows);
--        rest(1);
--        expect(reads).toBeGreaterThan(0);
--        expect(reads).toBeLessThan(300);
--        let rests = 1;
--        while (waiting.length > 0 && rests < 50) {
--            const before = reads;
--            rest(1);
--            expect(reads - before).toBeLessThan(300);
--            rests++;
--        }
--        expect(rests).toBeGreaterThan(5);
--        expect(open(rows).reads).toBe(0);
--    });
--
--    it('a click in the middle gets the whole page', () => {
--        const rows = films(300);
--        workOutRowsAhead('movie', rows);
--        rest(2);
--        const { shown, apart } = open(rows);
--        const asBefore = open(films(300));
--        expect(shown).toHaveLength(asBefore.shown.length);
--        expect(apart).toEqual(asBefore.apart);
--        while (waiting.length > 0) rest();
--        expect(open(rows).apart).toBe(apart);
--    });
--
--    it('reads no duplicate key for a screen that keeps them all', () => {
--        localStorage.clear();
--        const rows = films(300);
--        workOutRowsAhead('movie', rows);
--        rest();
--        expect(open(rows, false).reads).toBe(0);
--        expect(open(rows, true).reads).toBeGreaterThan(0);
--    });
--
--    it('asks for no rest without a title', () => {
--        workOutRowsAhead('series', []);
--        expect(waiting).toHaveLength(0);
--    });
--});
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-index b1794239..52d566f0 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-@@ -8,8 +8,6 @@ export interface ListToRead {
-     /** Its account first: `forget` lets go of an account's keys. */
-     readonly key: string;
-     readonly read: () => Promise<unknown[]>;
--    /** Its rows are here: what their page needs can be worked out ahead. */
--    readonly ready?: (rows: readonly unknown[]) => void;
- }
- 
- /**
-@@ -37,14 +35,12 @@ export class CatalogReadAhead {
-         }
-         const revision = this.revisionOrNull();
-         let before: Promise<unknown> = revision;
--        for (const { key, read, ready } of wanted) {
-+        for (const { key, read } of wanted) {
-             const held = this.lists.get(key);
-             const rows = before.then(() => this.rowsOf(revision, held, read));
-             this.lists.set(key, { revision, rows });
-             // Its taker sees a failure; one never taken is never unhandled.
--            before = rows
--                .then((read) => read && ready?.(read))
--                .catch(() => undefined);
-+            before = rows.catch(() => undefined);
-         }
-         await before;
-     }
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
-index 31567819..3790bdee 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.delegation.spec.ts
-@@ -1,4 +1,3 @@
--import { accountTitlesToldApart } from '@iptvnator/shared/interfaces';
- import {
-     ElectronXtreamDataSourceHarness,
-     setupElectronXtreamDataSource,
-@@ -225,28 +224,6 @@ describe('ElectronXtreamDataSource (delegation)', () => {
-             }
-         );
- 
--        it('hands the visit its titles already worked out (5-FILMS-1ER-CLIC-UN-BLOC-DE-120-MS-F3)', async () => {
--            let reads = 0;
--            const row = {
--                get title() {
--                    reads++;
--                    return 'FR - Synthetic film (US)';
--                },
--            };
--            harness.dbService.getXtreamContent.mockResolvedValue([row]);
--            await harness.dataSource.readAhead(playlistId, 'movie');
--            await new Promise((resolve) => setTimeout(resolve, 20));
--            expect(reads).toBeGreaterThan(0);
--            reads = 0;
--            accountTitlesToldApart(
--                (await harness.dataSource.getCachedContent(
--                    playlistId,
--                    'movie'
--                )) as object[]
--            );
--            expect(reads).toBe(0);
--        });
--
-         it('reads nothing the store already holds, until it leaves', async () => {
-             const { getXtreamContent } = harness.dbService;
-             await visit('movie');
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
-index 885fb924..24d14bc7 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
-@@ -29,7 +29,6 @@ import {
-     XtreamCredentials,
- } from '../services/xtream-api.service';
- import { CatalogReadAhead } from './catalog-read-ahead';
--import { workOutRowsAhead } from './catalog-rows-ahead';
- import {
-     DbCategoryType,
-     IXtreamDataSource,
-@@ -517,8 +516,6 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
-             {
-                 key: `${playlistId}:content:${type}`,
-                 read: () => this.dbService.getXtreamContent(playlistId, type),
--                ready: (rows) =>
--                    workOutRowsAhead(type, rows as readonly object[]),
-             },
-         ]);
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.spec.ts
-index 97d14d00..622a8ca3 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.spec.ts
-@@ -1,6 +1,8 @@
- import { signal } from '@angular/core';
--import { MERGE_DUPLICATES_STORAGE_PREFIX } from '@iptvnator/portal/xtream/data-access';
--import { createXtreamMergeDuplicates } from './xtream-merge-duplicates';
-+import {
-+    createXtreamMergeDuplicates,
-+    MERGE_DUPLICATES_STORAGE_PREFIX,
-+} from './xtream-merge-duplicates';
- 
- function fakeStore() {
-     const selectedContentType = signal('vod');
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.ts b/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.ts
-index 866b1312..2fadd1ba 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-merge-duplicates.ts
-@@ -1,9 +1,9 @@
- import { computed, Signal } from '@angular/core';
- import type { PortalCatalogMergeDuplicates } from '@iptvnator/portal/shared/util';
--import {
--    MERGE_DUPLICATES_STORAGE_PREFIX,
--    mergeDuplicatesSaved,
--} from '@iptvnator/portal/xtream/data-access';
-+
-+/** One key per screen: `…vod`, `…series` (the old `xh:merge:movies`). */
-+export const MERGE_DUPLICATES_STORAGE_PREFIX =
-+    'aurora-catalog-merge-duplicates-';
- 
- type MergeScreen = 'vod' | 'series';
- 
-@@ -17,6 +17,17 @@ export interface XtreamMergeDuplicatesStore {
- const screenOf = (type: string): MergeScreen | null =>
-     type === 'vod' || type === 'series' ? type : null;
- 
-+function readSaved(screen: MergeScreen): boolean {
-+    try {
-+        return (
-+            localStorage.getItem(MERGE_DUPLICATES_STORAGE_PREFIX + screen) ===
-+            '1'
-+        );
-+    } catch {
-+        return false;
-+    }
-+}
-+
- /**
-  * The old toolbar's « Sans doublons » on Xtream's Films and Series (C61 2 B,
-  * Hugo, 18 Nov 2026 at 12:55; `films.md` § 2.2 point 9): off by default,
-@@ -48,8 +59,8 @@ export function createXtreamMergeDuplicates(
-             }
-         },
-         restore(): void {
--            store.setMergeDuplicates('vod', mergeDuplicatesSaved('vod'));
--            store.setMergeDuplicates('series', mergeDuplicatesSaved('series'));
-+            store.setMergeDuplicates('vod', readSaved('vod'));
-+            store.setMergeDuplicates('series', readSaved('series'));
-         },
-     };
- }
-diff --git a/libs/shared/interfaces/src/lib/content-title-display.util.spec.ts b/libs/shared/interfaces/src/lib/content-title-display.util.spec.ts
-index 27eec4ff..15ec598a 100644
---- a/libs/shared/interfaces/src/lib/content-title-display.util.spec.ts
-+++ b/libs/shared/interfaces/src/lib/content-title-display.util.spec.ts
-@@ -1,7 +1,6 @@
- import {
-     NEW_TITLE_DAYS,
-     accountTitlesToldApart,
--    prepareAccountTitlesToldApart,
-     categoryLanguageShown,
-     isNewTitle,
-     titleCountryEntry,
-@@ -269,38 +268,6 @@ describe('accountTitlesToldApart (D798, the account as the store holds it)', ()
-         expect(accountTitlesToldApart(next).size).toBe(0);
-         expect(accountTitlesToldApart([]).size).toBe(0);
-     });
--
--    it('is the same set made ahead by slices, or by the page that comes first', () => {
--        const account = () => [
--            { name: 'EN - Shameless' },
--            ...Array.from({ length: 200 }, (_, at) => ({
--                name: `Film ${at}`,
--            })),
--            { name: 'EN - Shameless (US)' },
--        ];
--        const whole = accountTitlesToldApart(account());
--        const sliced = account();
--        const step = prepareAccountTitlesToldApart(sliced);
--        const oneLook = () => {
--            let looks = 1;
--            return step(() => (looks-- > 0 ? 40 : 0));
--        };
--        expect(step(() => 0)).toBe(false);
--        expect([oneLook(), oneLook(), oneLook()]).toEqual([
--            false,
--            false,
--            false,
--        ]);
--        expect(oneLook()).toBe(true);
--        expect(whole.size).toBe(1);
--        expect(accountTitlesToldApart(sliced)).toEqual(whole);
--
--        const opened = account();
--        const late = prepareAccountTitlesToldApart(opened);
--        const shownFirst = accountTitlesToldApart(opened);
--        expect(late(() => 40)).toBe(true);
--        expect(accountTitlesToldApart(opened)).toBe(shownFirst);
--    });
- });
- 
- // D1202: a title without a tag wears its category's language, written as a
-diff --git a/libs/shared/interfaces/src/lib/content-title-display.util.ts b/libs/shared/interfaces/src/lib/content-title-display.util.ts
-index 23759ebc..39dbc9f1 100644
---- a/libs/shared/interfaces/src/lib/content-title-display.util.ts
-+++ b/libs/shared/interfaces/src/lib/content-title-display.util.ts
-@@ -12,7 +12,6 @@ import {
-     channelNameShown,
-     channelsToldApartByCountry,
-     channelTagShown,
--    createCountryComparison,
-     type TitleCountries,
- } from './trailing-country.util';
- 
-@@ -192,34 +191,6 @@ export function accountTitlesToldApart(
-     return apart;
- }
- 
--/** Titles read between two looks at the time left. */
--const PREPARED_AT_ONCE = 64;
+-// Both sides through SQLite's lower(): it folds ASCII only, so a JS
+-// toLowerCase() on one side would miss « É » == « É ».
+-const isAt = (path: string) =>
+-    sql`lower(${schema.downloads.filePath}) = lower(${path})`;
 -
 -/**
-- * {@link accountTitlesToldApart} ahead of its page, a few titles at a time:
-- * each call goes on while `timeLeft()` leaves more than 2 ms, and says true
-- * once the set is made — here, or by a page that could not wait.
+- * Another download, not finished, fills the `.part` of this path. A finished
+- * one has none: its film erased by hand, its name is free for another.
 - */
--export function prepareAccountTitlesToldApart(
--    account: readonly object[]
--): (timeLeft: () => number) => boolean {
--    const comparison = createCountryComparison();
--    let read = 0;
--    return (timeLeft) => {
--        while (!apartByAccount.has(account)) {
--            if (timeLeft() <= 2) return false;
--            const end = Math.min(account.length, read + PREPARED_AT_ONCE);
--            for (; read < end; read++) {
--                comparison.add(titleCountryEntry(accountTitle(account[read])));
--            }
--            if (read === account.length) {
--                apartByAccount.set(account, comparison.apart());
--            }
--        }
--        return true;
--    };
+-export async function isPartialClaimed(
+-    path: string,
+-    exceptIds: readonly number[]
+-): Promise<boolean> {
+-    const db = await getDatabase();
+-    const [other] = await db
+-        .select({ id: schema.downloads.id })
+-        .from(schema.downloads)
+-        .where(
+-            and(
+-                isAt(path),
+-                ne(schema.downloads.status, 'completed'),
+-                notInArray(schema.downloads.id, [...exceptIds])
+-            )
+-        )
+-        .limit(1);
+-    return Boolean(other);
 -}
 -
- /**
-  * The old Aurora's home page wrote a catalog name clean — "FR - Trance" as
-  * "Trance" under a framed "FR", "Dune (2021) [4K]" as "Dune" (`nomEcrit`,
-diff --git a/libs/shared/interfaces/src/lib/trailing-country.util.ts b/libs/shared/interfaces/src/lib/trailing-country.util.ts
-index 4e62edae..4108e094 100644
---- a/libs/shared/interfaces/src/lib/trailing-country.util.ts
-+++ b/libs/shared/interfaces/src/lib/trailing-country.util.ts
-@@ -187,54 +187,35 @@ function firstWord(base: string): string {
-  * when its first word is one of theirs — the rest are never folded whole.
-  */
- export function channelsToldApartByCountry(
--    names: Iterable<CountryEntry>
-+    names: Iterable<{ readonly prefix: string | null; readonly name: string }>
- ): ReadonlySet<string> {
--    const comparison = createCountryComparison();
--    for (const entry of names) comparison.add(entry);
--    return comparison.apart();
--}
+ /** Another download, or a recording, says this file is its own. */
+ export async function isPathClaimed(
+     path: string,
+     exceptId: number
+ ): Promise<boolean> {
+     const db = await getDatabase();
++    // Both sides through SQLite's lower(): it folds ASCII only, so a JS
++    // toLowerCase() on one side would miss « É » == « É ».
+     const [otherDownload] = await db
+         .select({ id: schema.downloads.id })
+         .from(schema.downloads)
+-        .where(and(isAt(path), ne(schema.downloads.id, exceptId)))
++        .where(
++            and(
++                sql`lower(${schema.downloads.filePath}) = lower(${path})`,
++                ne(schema.downloads.id, exceptId)
++            )
++        )
+         .limit(1);
+     if (otherDownload) return true;
+     const [recording] = await db
+diff --git a/apps/electron-backend/src/app/events/database/download-redownload.spec.ts b/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
+index 54dcb656..a8a18e40 100644
+--- a/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
+@@ -3,7 +3,6 @@ interface SetupOptions {
+     cleanupError?: Error;
+     claim?: { changes: number };
+     fileReappeared?: boolean;
+-    pieceOfAnother?: boolean;
+     playlistType?: 'xtream' | 'stalker';
+     row?: Record<string, unknown> | null;
+     urlError?: Error;
+@@ -97,8 +96,6 @@ async function setup(options: SetupOptions = {}) {
+     }));
+     jest.doMock('../url-safety', () => ({ assertRemoteUrlAllowed }));
+     jest.doMock('./download-file-path', () => ({ removePartialDownloadFile }));
+-    const isPartialClaimed = jest.fn(async () => !!options.pieceOfAnother);
+-    jest.doMock('./download-path-claimed', () => ({ isPartialClaimed }));
+     jest.doMock('./download-catchup-journal', () => ({
+         recordArchiveCleanupPath,
+         readArchiveFinalizations: jest
+@@ -115,7 +112,6 @@ async function setup(options: SetupOptions = {}) {
+         accessSync,
+         assertRemoteUrlAllowed,
+         enqueueDownload,
+-        isPartialClaimed,
+         removeJournaledCatchupPartial,
+         proof,
+         lstatSync,
+@@ -170,31 +166,6 @@ describe('redownload missing completed file', () => {
+         });
+     });
+ 
+-    // DEFAUT-TELECHARGER-MORCEAU-D-UN-AUTRE: its film erased by hand, another
+-    // download took its name: that `.part` is the other's, never written into.
+-    it('leaves the piece of the download that took its name, and takes a free one', async () => {
+-        const harness = await setup({ pieceOfAnother: true });
 -
--interface CountryEntry {
--    readonly prefix: string | null;
--    readonly name: string;
--}
+-        await expect(harness.redownloadMissingRequest(42)).resolves.toEqual({
+-            success: true,
+-        });
+-        expect(harness.isPartialClaimed).toHaveBeenCalledWith(
+-            '/downloads/movie.mp4',
+-            [42]
+-        );
+-        expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+-        expect(harness.set).toHaveBeenCalledWith(
+-            expect.objectContaining({ status: 'queued', filePath: null })
+-        );
+-        expect(harness.enqueueDownload).toHaveBeenCalledWith(
+-            expect.objectContaining({
+-                directory: '/downloads',
+-                fileName: 'movie.mp4',
+-                filePath: null,
+-            })
+-        );
+-    });
 -
--/** {@link channelsToldApartByCountry}, its names given one at a time. */
--export function createCountryComparison(): {
--    add(entry: CountryEntry): void;
--    /** Once every name is given. */
--    apart(): ReadonlySet<string>;
--} {
-     const codes = new Map<string, string>();
-     const firstWords = new Set<string>();
-     const apart = new Set<string>();
--    const others: CountryEntry[] = [];
--    return {
--        add(entry) {
--            const country = entry.name.includes('(')
--                ? channelTrailingCountry(entry.name)
--                : null;
--            if (!country) {
--                others.push(entry);
--                return;
--            }
--            const base = country.before + country.after;
--            const key = keyOf(entry.prefix, base);
--            const seen = codes.get(key);
--            if (seen === undefined) codes.set(key, country.code);
--            else if (seen !== country.code) apart.add(key);
--            firstWords.add(firstWord(base));
--        },
--        apart() {
--            if (codes.size === 0) return apart;
--            for (const { prefix, name } of others) {
--                if (!firstWords.has(firstWord(name))) continue;
--                const key = keyOf(prefix, name);
--                if (codes.has(key)) apart.add(key);
--            }
--            return apart;
--        },
--    };
-+    const others: { readonly prefix: string | null; readonly name: string }[] =
-+        [];
-+    for (const entry of names) {
-+        const country = entry.name.includes('(')
-+            ? channelTrailingCountry(entry.name)
-+            : null;
-+        if (!country) {
-+            others.push(entry);
-+            continue;
-+        }
-+        const base = country.before + country.after;
-+        const key = keyOf(entry.prefix, base);
-+        const seen = codes.get(key);
-+        if (seen === undefined) codes.set(key, country.code);
-+        else if (seen !== country.code) apart.add(key);
-+        firstWords.add(firstWord(base));
-+    }
-+    if (codes.size === 0) return apart;
-+    for (const { prefix, name } of others) {
-+        if (!firstWords.has(firstWord(name))) continue;
-+        const key = keyOf(prefix, name);
-+        if (codes.has(key)) apart.add(key);
-+    }
-+    return apart;
+     it('reserves a fresh archive path and uses journal-backed previous-partial cleanup', async () => {
+         const catchup = {
+             channelName: 'News',
+diff --git a/apps/electron-backend/src/app/events/database/download-redownload.ts b/apps/electron-backend/src/app/events/database/download-redownload.ts
+index 532c8215..a2ad92b5 100644
+--- a/apps/electron-backend/src/app/events/database/download-redownload.ts
++++ b/apps/electron-backend/src/app/events/database/download-redownload.ts
+@@ -13,7 +13,6 @@ import { assertRemoteUrlAllowed } from '../url-safety';
+ import { askDiskOfDownload } from './download-disk-asleep';
+ import { isAvailableDownloadFile } from './download-file-availability';
+ import { removePartialDownloadFile } from './download-file-path';
+-import { isPartialClaimed } from './download-path-claimed';
+ import { resolveStoredDownloadHeaders } from './download-request-headers';
+ import { assertDownloadMediaFile } from './download-media-file';
+ import { enqueueDownload } from './download-runtime';
+@@ -67,11 +66,6 @@ export async function redownloadMissingRequest(
+     const catchup = catchupForDownload(item);
+     await assertRemoteUrlAllowed(item.url, { allowPrivateNetworks: true });
+     const headers = await resolveStoredDownloadHeaders(db, item);
+-    // Its film erased, its name was free: a download on its way may have taken
+-    // it. That `.part` stays the other's, and this one gets a free name.
+-    const nameTaken =
+-        !catchup && (await isPartialClaimed(item.filePath, [item.id]));
+-    const keptPath = catchup || nameTaken ? null : item.filePath;
+ 
+     try {
+         if (catchup) {
+@@ -81,7 +75,7 @@ export async function redownloadMissingRequest(
+             removeJournaledCatchupPartial(item.filePath, proof, (path) => {
+                 if (proof) recordArchiveCleanupPath(db, item.id, proof, path);
+             });
+-        } else if (!nameTaken) removePartialDownloadFile(item.filePath);
++        } else removePartialDownloadFile(item.filePath);
+     } catch (error) {
+         console.error(
+             '[Downloads] Failed to delete partial before missing-file recovery:',
+@@ -97,7 +91,7 @@ export async function redownloadMissingRequest(
+         .update(schema.downloads)
+         .set({
+             bytesDownloaded: 0,
+-            filePath: keptPath,
++            ...(catchup ? { filePath: null } : {}),
+             errorMessage: null,
+             // 4-22: fetched again, it goes to the end of the queue.
+             queuePosition: NEXT_QUEUE_POSITION,
+@@ -123,7 +117,7 @@ export async function redownloadMissingRequest(
+         catchup,
+         directory: dirname(item.filePath),
+         fileName: basename(item.filePath),
+-        filePath: keptPath,
++        filePath: catchup ? null : item.filePath,
+         headers,
+         id: item.id,
+         resumeValidator: null,
+diff --git a/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts b/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
+index ca5c4868..a042146a 100644
+--- a/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
+@@ -1,14 +1,8 @@
+-import Database from 'better-sqlite3';
+-import { getTableColumns } from 'drizzle-orm';
+-import { drizzle } from 'drizzle-orm/better-sqlite3';
+-import * as schema from '../../database/schema';
+ import {
+     createDownloadRow,
+     getHandler,
+     mockBroadcastDownloadUpdate,
+     mockDownloadRow,
+-    mockGetDatabase,
+-    mockIsPartialClaimed,
+     mockLstat,
+     mockLstatSync,
+     mockRemoveDownloadFromRuntime,
+@@ -147,74 +141,3 @@ describe('downloads events: « Effacer les échoués » never takes a file on th
+         }
+     );
+ });
+-
+-// DEFAUT-TELECHARGER-MORCEAU-D-UN-AUTRE: a film erased by hand frees its name,
+-// and the download that takes it fills the `.part` of that name.
+-describe('downloads events: a piece leaves only with the download filling it', () => {
+-    let sqlite: Database.Database;
+-
+-    function addDownload(id: number, status: string, filePath: string): void {
+-        sqlite
+-            .prepare(
+-                'INSERT INTO downloads (id, status, file_path, content_type) VALUES (?, ?, ?, ?)'
+-            )
+-            .run(id, status, filePath, 'vod');
+-    }
+-
+-    function rowIds(): unknown[] {
+-        return sqlite
+-            .prepare('SELECT id FROM downloads ORDER BY id')
+-            .pluck()
+-            .all();
+-    }
+-
+-    beforeEach(async () => {
+-        await setupDownloadsEventsHarness();
+-        sqlite = new Database(':memory:');
+-        const columns = Object.values(getTableColumns(schema.downloads)).map(
+-            (column) =>
+-                `"${column.name}" ${column.getSQLType()}${column.primary ? ' PRIMARY KEY' : ''}`
+-        );
+-        sqlite.exec(`CREATE TABLE downloads (${columns.join(', ')});`);
+-        mockGetDatabase.mockResolvedValue(drizzle(sqlite, { schema }));
+-        mockIsPartialClaimed.mockImplementation(
+-            jest.requireActual<typeof import('./download-path-claimed')>(
+-                './download-path-claimed'
+-            ).isPartialClaimed
+-        );
+-        filesOnDisk();
+-    });
+-
+-    afterEach(() => sqlite.close());
+-
+-    it('« Retirer de la liste » leaves the piece of the one that took the name', async () => {
+-        addDownload(1, 'completed', '/downloads/Film.mp4');
+-        // The same file under other capitals: Windows sees one file.
+-        addDownload(2, 'paused', '/downloads/film.mp4');
+-
+-        await getHandler('DOWNLOADS_REMOVE')(null, 1);
+-        expect(mockRemovePartialDownloadFile).not.toHaveBeenCalled();
+-        expect(rowIds()).toEqual([2]);
+-
+-        // The other way round, the piece is its own: a finished film has none.
+-        addDownload(3, 'completed', '/downloads/film.mp4');
+-        await getHandler('DOWNLOADS_REMOVE')(null, 2);
+-        expect(mockRemovePartialDownloadFile.mock.calls).toEqual([
+-            ['/downloads/film.mp4'],
+-        ]);
+-        expect(rowIds()).toEqual([3]);
+-    });
+-
+-    it('« Effacer les échoués » leaves the pieces of those that stay only', async () => {
+-        addDownload(1, 'completed', '/downloads/on-its-way.mp4');
+-        addDownload(2, 'downloading', '/downloads/on-its-way.mp4');
+-        addDownload(3, 'failed', '/downloads/both-leave.mp4');
+-        addDownload(4, 'canceled', '/downloads/both-leave.mp4');
+-
+-        await getHandler('DOWNLOADS_CLEAR_COMPLETED')(null);
+-        expect(
+-            new Set(mockRemovePartialDownloadFile.mock.calls.flat())
+-        ).toEqual(new Set(['/downloads/both-leave.mp4']));
+-        expect(rowIds()).toEqual([2]);
+-    });
+-});
+diff --git a/apps/electron-backend/src/app/events/database/download-removal-requests.ts b/apps/electron-backend/src/app/events/database/download-removal-requests.ts
+index e523b512..81ed93fa 100644
+--- a/apps/electron-backend/src/app/events/database/download-removal-requests.ts
++++ b/apps/electron-backend/src/app/events/database/download-removal-requests.ts
+@@ -18,7 +18,6 @@ import {
+     filesOfDownload,
+ } from './download-disk-asleep';
+ import { removePartialDownloadFile } from './download-file-path';
+-import { isPartialClaimed } from './download-path-claimed';
+ import {
+     broadcastDownloadUpdate,
+     isDownloadCommitting,
+@@ -80,11 +79,6 @@ export async function removeDownloadRequest(downloadId: number) {
+                       downloadId
+                   )
+                 : undefined;
+-        // Its film erased, its name was free: the `.part` may be another's.
+-        const pieceOfAnother =
+-            !!row?.filePath &&
+-            row.contentType !== 'catchup' &&
+-            (await isPartialClaimed(row.filePath, [downloadId]));
+         if (
+             isDownloadCommitting(downloadId) ||
+             (row?.contentType === 'catchup' && hasRuntimeDownload(downloadId))
+@@ -118,8 +112,7 @@ export async function removeDownloadRequest(downloadId: number) {
+                         row.status !== 'completed' &&
+                             verifiedArchiveSize(row.filePath, proof) === null
+                     );
+-                else if (!pieceOfAnother)
+-                    removePartialDownloadFile(row.filePath);
++                else removePartialDownloadFile(row.filePath);
+             } catch (cleanupError) {
+                 // Keep the row (and its runtime entry) so the .part is never
+                 // orphaned, but answer with a structured failure the UI can
+@@ -155,27 +148,6 @@ export async function removeDownloadRequest(downloadId: number) {
+     }
  }
  
- export interface TitleCountries {
+-/**
+- * Among the films that leave, those whose name a download that stays has taken:
+- * the `.part` is that one's. Between two that leave, it goes with them. A TV
+- * archive's journal already says whose piece it is.
+- */
+-async function readPiecesOfOthers(
+-    leaving: readonly {
+-        contentType: string;
+-        filePath: string | null;
+-        id: number;
+-    }[]
+-): Promise<ReadonlySet<number>> {
+-    const films = leaving.filter((row) => row.contentType !== 'catchup');
+-    const filmIds = films.map((row) => row.id);
+-    const found = new Set<number>();
+-    for (const { filePath, id } of films)
+-        if (filePath && (await isPartialClaimed(filePath, filmIds)))
+-            found.add(id);
+-    return found;
+-}
+-
+ export async function clearCompletedDownloadsRequest(playlistId?: string) {
+     try {
+         const db = await getDatabase();
+@@ -209,13 +181,10 @@ export async function clearCompletedDownloadsRequest(playlistId?: string) {
+         );
+         const downloadIdsToDelete: number[] = [];
+         let recoveryPath: string | undefined;
+-        // « Effacer les échoués » (C214 a): a file on the disk stays.
+-        const leaving = rows.filter(
+-            (row) => !hasRuntimeDownload(row.id) && !isFinishedFileOnDisk(row)
+-        );
+-        const piecesOfOthers = await readPiecesOfOthers(leaving);
+-        for (const row of leaving) {
++        for (const row of rows) {
+             if (hasRuntimeDownload(row.id)) continue;
++            // « Effacer les échoués » (C214 a): a file on the disk stays.
++            if (isFinishedFileOnDisk(row)) continue;
+             if (row.filePath && removablePartialStatuses.has(row.status)) {
+                 try {
+                     if (row.contentType === 'catchup')
+@@ -239,8 +208,7 @@ export async function clearCompletedDownloadsRequest(playlistId?: string) {
+                                     proofs.get(row.id)
+                                 ) === null
+                         );
+-                    else if (!piecesOfOthers.has(row.id))
+-                        removePartialDownloadFile(row.filePath);
++                    else removePartialDownloadFile(row.filePath);
+                 } catch (error) {
+                     if (error instanceof ArchiveRecoveryRequiredError)
+                         recoveryPath ??= error.recoveryPath;
+diff --git a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
+index 6c360dd8..412bcc59 100644
+--- a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
++++ b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
+@@ -22,8 +22,6 @@ export const mockRecordArchiveCleanupPath = jest.fn();
+ export const mockRemoveJournaledPartial = jest.fn();
+ export const mockBroadcastDownloadUpdate = jest.fn();
+ export const mockRemovePartialDownloadFile = jest.fn();
+-/** The `.part` of this path is another unfinished download's. */
+-export const mockIsPartialClaimed = jest.fn();
+ export const mockPauseDownload = jest.fn();
+ export const mockRedownloadMissingRequest = jest.fn();
+ export const mockResumeDownloadRequest = jest.fn();
+@@ -80,7 +78,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
+     mockRemoveJournaledPartial.mockReset();
+     mockBroadcastDownloadUpdate.mockReset();
+     mockRemovePartialDownloadFile.mockReset();
+-    mockIsPartialClaimed.mockReset().mockResolvedValue(false);
+     mockPauseDownload.mockReset();
+     mockRedownloadMissingRequest.mockReset();
+     mockResumeDownloadRequest.mockReset();
+@@ -144,12 +141,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
+         getPartialDownloadPath: (filePath: string) => `${filePath}.part`,
+         removePartialDownloadFile: mockRemovePartialDownloadFile,
+     }));
+-    jest.doMock('./download-path-claimed', () => ({
+-        ...jest.requireActual<typeof import('./download-path-claimed')>(
+-            './download-path-claimed'
+-        ),
+-        isPartialClaimed: mockIsPartialClaimed,
+-    }));
+     jest.doMock('./download-redownload', () => ({
+         redownloadMissingRequest: mockRedownloadMissingRequest,
+     }));
