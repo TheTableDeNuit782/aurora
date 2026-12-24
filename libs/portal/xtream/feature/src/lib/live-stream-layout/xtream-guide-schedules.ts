@@ -1,6 +1,5 @@
 import { inject, Injector, type Signal } from '@angular/core';
 import {
-    XtreamApiService,
     XtreamFullEpgService,
     type XtreamCredentials,
 } from '@iptvnator/portal/xtream/data-access';
@@ -13,11 +12,16 @@ import {
 import type { EpgGuideSearchHit, EpgGuideWindow } from '@iptvnator/ui/epg';
 import { toSharedEpgProgram } from '../portal-channels-list/epg-preview-program';
 import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
-import { XtreamGuideScheduleCache } from './xtream-guide-schedule-cache';
+import {
+    XtreamGuideScheduleMemory,
+    type XtreamGuideOrigin,
+    type XtreamGuideSchedule,
+} from './xtream-guide-schedule-memory';
 
-export type XtreamGuideSchedule = { items: EpgItem[]; programs: EpgProgram[] };
 type ScheduleRevision = {
     playlist?: (XtreamCredentials & { id?: string }) | null;
+    /** The same: what was read still serves. */
+    origin: XtreamGuideOrigin;
 };
 const EMPTY: XtreamGuideSchedule = { items: [], programs: [] };
 
@@ -116,25 +120,15 @@ export function injectXtreamGuideSchedules(
     ) => void
 ) {
     const injector = inject(Injector);
-    let api: XtreamApiService | undefined;
-    let cachedRevision: ScheduleRevision | undefined;
-    // A channel left empty weighs nothing: it stays known beyond the schedules
-    // kept. The guide opened next shows it empty, and asks it again.
-    const cache = new XtreamGuideScheduleCache<XtreamGuideSchedule>(
-        (sessionId) => void api?.cancelSession(sessionId),
-        ({ programs }) => programs.length > 0
-    );
+    const memory = inject(XtreamGuideScheduleMemory);
+    const { cache } = memory;
 
     function reader(signal?: AbortSignal) {
         const current = revision();
         const owner = session()?.signal;
         if (!owner) throw new DOMException('EPG guide closed', 'AbortError');
         const fullEpg = injector.get(XtreamFullEpgService);
-        api ??= injector.get(XtreamApiService);
-        if (cachedRevision !== current) {
-            cachedRevision = current;
-            cache.clear();
-        }
+        memory.readFrom(current.origin);
         const checkCurrent = () => {
             signal?.throwIfAborted();
             owner.throwIfAborted();
@@ -255,7 +249,7 @@ export function injectXtreamGuideSchedules(
             window: Pick<EpgGuideWindow, 'fromMs' | 'toMs'>
         ): EpgProgram[] | undefined {
             const item = scopedRows().get(id);
-            if (!item || !session() || cachedRevision !== revision())
+            if (!item || !session() || !memory.isFrom(revision().origin))
                 return undefined;
             const last = cache.last(scheduleKey(item))?.programs;
             const shown = last?.filter((program) =>
@@ -267,8 +261,9 @@ export function injectXtreamGuideSchedules(
                 ? shown
                 : undefined;
         },
-        clear: () => cache.clear(),
+        open: () => memory.open(),
         stop: () => cache.stop(),
+        leave: () => memory.leave(),
         expiresAt,
         rowExpiresAt: (id: string) => expiresAt(scopedRows().get(id)),
         async forPlayback(
@@ -279,7 +274,8 @@ export function injectXtreamGuideSchedules(
             const owner = session();
             if (!owner) return null;
             const cached =
-                cachedRevision === revision() && cache.peek(scheduleKey(item));
+                memory.isFrom(revision().origin) &&
+                cache.peek(scheduleKey(item));
             if (cached) return cached.items;
             try {
                 return (await reader(signal).readSchedule(item)).items;

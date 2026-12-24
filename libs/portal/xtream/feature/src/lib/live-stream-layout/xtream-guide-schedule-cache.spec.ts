@@ -1,5 +1,9 @@
+import { TestBed } from '@angular/core/testing';
+import { EpgSourceSettingsService } from '@iptvnator/services';
 import { EpgProgram } from '@iptvnator/shared/interfaces';
+import { EMPTY } from 'rxjs';
 import { XtreamGuideScheduleCache } from './xtream-guide-schedule-cache';
+import { XtreamGuideScheduleMemory } from './xtream-guide-schedule-memory';
 
 function deferredSchedules() {
     const finish: Array<(programs: EpgProgram[]) => void> = [];
@@ -191,6 +195,57 @@ describe('XtreamGuideScheduleCache', () => {
 
         await scan();
         expect(asked.filter((id) => id % 2 === 0)).toEqual([]);
+    });
+
+    it('serves again only what comes from the same account, guides and catalogue, and the last 64 once Direct is closed', async () => {
+        TestBed.configureTestingModule({
+            providers: [
+                {
+                    provide: EpgSourceSettingsService,
+                    useValue: { imported$: EMPTY, edited$: EMPTY },
+                },
+            ],
+        });
+        const memory = TestBed.inject(XtreamGuideScheduleMemory);
+        const account = { id: 'synthetic-portal' };
+        const catalogue = [{ xtream_id: 101 }];
+        const origin = [account, 0, false, catalogue];
+        const read = async (count: number) => {
+            memory.readFrom([...origin]);
+            for (let id = 1; id <= count; id++)
+                await memory.cache.load(
+                    String(id),
+                    () => undefined,
+                    async ({ unpaced }) => {
+                        unpaced();
+                        return { items: [], programs: [] };
+                    }
+                );
+        };
+        const known = (...ids: number[]) =>
+            ids.map((id) => !!memory.cache.last(String(id)));
+
+        for (const other of [
+            [{ ...account }, 0, false, catalogue],
+            [account, 1, false, catalogue],
+            [account, 0, true, catalogue],
+            [account, 0, false, [...catalogue]],
+        ]) {
+            await read(1);
+            memory.readFrom([...origin]);
+            expect([memory.isFrom([...origin]), ...known(1)]).toEqual([
+                true,
+                true,
+            ]);
+            expect(memory.isFrom(other)).toBe(false);
+            memory.readFrom(other);
+            expect(known(1)).toEqual([false]);
+        }
+
+        await read(70);
+        memory.leave();
+        memory.leave();
+        expect(known(6, 7, 70)).toEqual([false, true, true]);
     });
 
     it('aborts transport after the last consumer leaves and frees the slot on settlement', async () => {

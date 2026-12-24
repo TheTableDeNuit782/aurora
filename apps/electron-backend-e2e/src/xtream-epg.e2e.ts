@@ -149,6 +149,8 @@ test('@epg @xtream @electron opens the multi-channel guide without remounting th
             'data-guide-test-player',
             'original'
         );
+        const waiting = guide.locator('.epg-guide-row__loading');
+        await expect(waiting).toHaveCount(0);
         await anotherGroup.press('Escape');
         await expect(guide).toHaveCount(0);
         await expect(player).toHaveAttribute(
@@ -167,6 +169,33 @@ test('@epg @xtream @electron opens the multi-channel guide without remounting th
         ).toBeVisible();
         await openWorkspaceSection(page, 'Movies');
         await expect(shortcut).toHaveCount(0);
+
+        // 5-GUIDE-REVENU-AU-DIRECT-REMPLI-F4: back on Direct, the guide opens
+        // on what it read. The provider answers nothing any more: a row that
+        // asked it first would wait for ever.
+        await app.electronApp.evaluate(({ ipcMain }) => {
+            ipcMain.removeHandler('XTREAM_REQUEST');
+            ipcMain.handle(
+                'XTREAM_REQUEST',
+                () =>
+                    new Promise(() => {
+                        // Released when this isolated Electron test app closes.
+                    })
+            );
+        });
+        await openWorkspaceSection(page, 'Live TV');
+        await channelItemByTitle(page, first.name ?? '')
+            .first()
+            .click();
+        await shortcut.click();
+        await expect(secondRow).toBeVisible();
+        await expect(
+            guide.getByRole('button', { name: currentTitle, exact: true })
+        ).toBeVisible();
+        await expect(waiting).toHaveCount(0);
+        await page.screenshot({
+            path: test.info().outputPath('guide-revenu-au-direct.png'),
+        });
     } finally {
         await closeElectronApp(app);
     }

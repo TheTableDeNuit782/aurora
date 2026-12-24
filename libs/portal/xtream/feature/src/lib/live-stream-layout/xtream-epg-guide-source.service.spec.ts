@@ -1,4 +1,8 @@
-import { signal } from '@angular/core';
+import {
+    createEnvironmentInjector,
+    EnvironmentInjector,
+    signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TranslateModule } from '@ngx-translate/core';
 import { of, Subject } from 'rxjs';
@@ -23,6 +27,7 @@ import {
 } from '@iptvnator/services';
 import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
 import { XtreamEpgGuideSourceService } from './xtream-epg-guide-source.service';
+import { XtreamGuideScheduleMemory } from './xtream-guide-schedule-memory';
 import {
     XtreamLiveChannelItem,
     XtreamLiveChannelNavigationService,
@@ -542,35 +547,42 @@ describe('XtreamEpgGuideSourceService', () => {
         const hours = { fromMs: 100_000, toMs: 200_000 };
         const titles = (id: string, window = hours) =>
             service.knownPrograms(id, window)?.map(({ title }) => title);
-        // What the rows are drawn with, before anything is read again.
-        const known: unknown[] = [];
-        const asked = async () => {
+        // What the rows are drawn with, then what is asked.
+        const openings: unknown[] = [];
+        const open = async () => {
             service.close();
             service.open();
             load.mockClear();
             const rows = service.channels();
-            known.push(rows.map(({ id }) => titles(id)));
+            const drawn = rows.map(({ id }) => titles(id));
             for (const channel of rows)
                 await service.loadPrograms({ channels: [channel], ...hours });
-            return load.mock.calls.map(([, id]) => id);
+            openings.push([drawn, load.mock.calls.map(([, id]) => id)]);
         };
+        const leave = jest.spyOn(XtreamGuideScheduleMemory.prototype, 'leave');
+        // Direct, left below: the guide's source is another one afterwards.
+        const next = service;
+        const direct = createEnvironmentInjector(
+            [XtreamEpgGuideSourceService],
+            TestBed.inject(EnvironmentInjector)
+        );
+        service = direct.get(XtreamEpgGuideSourceService);
 
-        const first = await asked();
-        const again = await asked();
+        await open();
+        await open();
         imported$.next('https://example.com/guide.xml');
-        const afterImport = await asked();
-        const againAfterImport = await asked();
+        await open();
+        await open();
         edited$.next();
-        const afterEdit = await asked();
+        await open();
+        direct.destroy();
+        service = next;
+        await open();
 
-        expect(first).toEqual([101, 102]);
-        expect(again).toEqual([102]);
-        expect(afterImport).toEqual([101, 102]);
-        expect(againAfterImport).toEqual([102]);
-        expect(afterEdit).toEqual([101, 102]);
-        const nothing = [undefined, undefined];
-        const full = [['Synthetic Programme'], []];
-        expect(known).toEqual([nothing, full, nothing, full, nothing]);
+        const nothing = [Array(2).fill(undefined), [101, 102]];
+        const full = [[['Synthetic Programme'], []], [102]];
+        expect(openings).toEqual([nothing, full, nothing, full, nothing, full]);
+        expect(leave).toHaveBeenCalledTimes(1);
 
         // Another day: « nothing » is believed while the answer is recent.
         const later = { fromMs: 300_000, toMs: 400_000 };

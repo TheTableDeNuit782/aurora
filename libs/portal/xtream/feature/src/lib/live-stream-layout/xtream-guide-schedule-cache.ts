@@ -70,6 +70,12 @@ export class XtreamGuideScheduleCache<T = EpgProgram[]> {
             if (!this.worthKeeping(entry.value)) entry.expiresAt = 0;
     }
 
+    /** Forgets all but the last `count` read. */
+    keepLast(count: number): void {
+        for (const id of [...this.cached.keys()].slice(0, -count))
+            this.cached.delete(id);
+    }
+
     expiresAt(id: string): number {
         return this.cached.get(id)?.expiresAt ?? 0;
     }
