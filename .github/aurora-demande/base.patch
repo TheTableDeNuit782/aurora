@@ -1,135 +1,121 @@
-diff --git a/libs/portal/xtream/feature/src/lib/platforms/known-platforms.ts b/libs/portal/xtream/feature/src/lib/platforms/known-platforms.ts
-index de0e6164..60cc7614 100644
---- a/libs/portal/xtream/feature/src/lib/platforms/known-platforms.ts
-+++ b/libs/portal/xtream/feature/src/lib/platforms/known-platforms.ts
-@@ -78,16 +78,6 @@ const KNOWN_PLATFORMS: readonly KnownPlatform[] = [
-     { key: 'arte', label: 'Arte', ids: [234], names: ['arte'] },
- ];
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
+index 0cfb8f1e..071b1730 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.service.ts
+@@ -7,7 +7,6 @@ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import { injectTranslationTick } from '@iptvnator/services';
+ import { GLOBAL_SEARCH_MIN_LENGTH } from '@iptvnator/shared/interfaces';
+ import {
+-    isWorkspaceActorPage,
+     WorkspacePortalContext,
+     WorkspaceSearchCapability,
+ } from '@iptvnator/workspace/shell/util';
+@@ -99,16 +98,6 @@ export class WorkspaceShellSearchService {
+         pageField: boolean;
+     } | null>(() => {
+         const route = this.routeState.currentRoute();
+-        // An actor's page (DEFAUT-ACTEUR-LOUPE): the magnifier was off there,
+-        // alone of the account's pages. No list to filter, as « Nouveautés »
+-        // below; a Stalker portal's too, whose bar does the same (C217 a).
+-        if (
+-            route.context &&
+-            route.section === null &&
+-            isWorkspaceActorPage(this.routeState.currentUrl())
+-        ) {
+-            return { context: route.context, from: null, pageField: false };
+-        }
+         if (route.kind === 'portal' && route.context?.provider === 'xtreams') {
+             if (
+                 route.section === 'vod' ||
+@@ -307,9 +296,7 @@ export class WorkspaceShellSearchService {
+         const wholeAccount = this.wholeAccount();
+         if (wholeAccount) {
+             this.accountQuery.set({ path: '', value: '' });
+-            if (wholeAccount.context.provider === 'xtreams') {
+-                this.xtreamStore.setSearchTerm(trimmedValue);
+-            }
++            this.xtreamStore.setSearchTerm(trimmedValue);
+             void this.router.navigate(
+                 this.accountSearchTarget(wholeAccount.context),
+                 {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
+index bbe158ec..ed55931c 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-search.whole-account.spec.ts
+@@ -297,49 +297,6 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
+         expect(service.canUseSearch()).toBe(false);
+     });
  
--/**
-- * The row of a screen's first visit, until TMDB answers: those it listed in
-- * France for the films and for the series alike on 24 Dec 2026, all of them
-- * but France TV.
-- */
--export const LISTED_PLATFORMS: readonly CatalogPlatform[] =
--    KNOWN_PLATFORMS.filter(({ key }) => key !== 'france-tv').map(
--        ({ key, label, ids }) => ({ key, label, ids })
+-    // DEFAUT-ACTEUR-LOUPE: the magnifier was off on an actor's page, reached
+-    // from the search or a sheet. It searches the account the page is in, not
+-    // the active one; the page has no list to filter.
+-    it.each([
+-        ['/workspace/xtreams/pl-1/actor/976', 'xtreams', 1],
+-        ['/workspace/xtreams/pl-1/actor/976?from=movie-5', 'xtreams', 1],
+-        ['/workspace/stalker/st-1/actor/976', 'stalker', 0],
+-    ] as const)(
+-        'on an actor page (%s) the bar opens that account search',
+-        (path, provider, xtreamTerms) => {
+-            goTo(path);
+-
+-            expect(service.canUseSearch()).toBe(true);
+-            expect(service.searchesWholeAccount()).toBe(true);
+-            expect(service.listSearch.pageField?.()).toBe(false);
+-
+-            service.onSearchEnter(' dune ');
+-
+-            expect(navigate).toHaveBeenCalledWith(
+-                [
+-                    '/workspace',
+-                    provider,
+-                    provider === 'xtreams' ? 'pl-1' : 'st-1',
+-                    'search',
+-                ],
+-                { queryParams: { q: 'dune' } }
+-            );
+-            // The Xtream store's term is the Xtream search's alone.
+-            expect(setSearchTerm).toHaveBeenCalledTimes(xtreamTerms);
+-        }
 -    );
 -
- /** « Canal+ » and « Canal Plus » alike: small letters, one space apart. */
- function plainName(name: string): string {
-     return name
-diff --git a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
-index 48216a1c..4fc50f7c 100644
---- a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.spec.ts
-@@ -1,6 +1,5 @@
- import { computed, signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
--import { LISTED_PLATFORMS } from './known-platforms';
- import {
-     type PlatformTitle,
-     type PlatformTitles,
-@@ -200,44 +199,14 @@ describe('createXtreamPlatforms', () => {
-         await create();
-         expect(platforms.options()).toEqual([NETFLIX]);
- 
--        // A list kept empty was TMDB's answer: nothing stands for it.
--        localStorage.setItem(CATALOG_PLATFORMS_STORAGE_PREFIX + 'movie', '[]');
--        await create();
--        expect(platforms.options()).toEqual([]);
+-    it.each([
+-        '/workspace/xtreams/pl-1/actor',
+-        '/workspace/playlists/pl-1/actor/976',
+-        '/workspace/stalker/st-1/radio',
+-    ])('keeps the bar off on %s, no page of the app', (path) => {
+-        goTo(path);
+-
+-        expect(service.searchesWholeAccount()).toBe(false);
+-        expect(service.canUseSearch()).toBe(false);
 -    });
 -
--    // No row kept yet: it came after the cards all the same (24 Dec 2026).
--    it('shows the usual platforms on a first visit, then TMDB’s', async () => {
--        let answer: (platforms: (typeof NETFLIX)[]) => void = () => undefined;
--        listed = () => new Promise((give) => (answer = give));
--        await create();
--        expect(platforms.options()).toBe(LISTED_PLATFORMS);
--        expect(platforms.options().map(({ label }) => label)).toEqual([
--            'Netflix',
--            'Prime Video',
--            'Disney+',
--            'HBO Max',
--            'Canal+',
--            'Apple TV+',
--            'Paramount+',
--            'Crunchyroll',
--            'ADN',
--            'Arte',
--        ]);
--        platforms.choose('arte');
--        expect(asks.map(({ key }) => key)).toEqual(['arte']);
--        answer([NETFLIX, DISNEY]);
--        await settle();
--        expect(platforms.options()).toEqual([NETFLIX, DISNEY]);
--
--        // Series have their own first visit, and a damaged list is one again.
-+        // Series have their own row, and a damaged one waits as before.
-         type.set('series');
-         TestBed.tick();
--        expect(platforms.options()).toBe(LISTED_PLATFORMS);
-+        expect(platforms.options()).toEqual([]);
-         localStorage.setItem(CATALOG_PLATFORMS_STORAGE_PREFIX + 'movie', '{');
-         type.set('vod');
-         await create();
--        expect(platforms.options()).toBe(LISTED_PLATFORMS);
-+        expect(platforms.options()).toEqual([]);
-     });
- 
-     it('shows the platform’s titles, and asks for more only while the list is short', async () => {
-diff --git a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
-index 19ba1433..e2fd9e54 100644
---- a/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
-+++ b/libs/portal/xtream/feature/src/lib/platforms/xtream-platforms.ts
-@@ -12,7 +12,7 @@ import {
-     buildCatalogTitleIndex,
-     lookupCatalogRows,
- } from '../tmdb-similar.util';
--import { type CatalogPlatform, LISTED_PLATFORMS } from './known-platforms';
-+import type { CatalogPlatform } from './known-platforms';
- import {
-     type PlatformKind,
-     type PlatformTitle,
-@@ -22,22 +22,19 @@ import {
- /** One key per screen: `…movie`, `…tv`. */
- export const CATALOG_PLATFORMS_STORAGE_PREFIX = 'aurora-catalog-platforms-';
- 
--/** The platforms that screen showed last; the usual before its first visit. */
--function lastPlatforms(kind: PlatformKind): readonly CatalogPlatform[] {
-+/** The platforms that screen showed last; none before its first visit. */
-+function lastPlatforms(kind: PlatformKind): CatalogPlatform[] {
-     try {
-         const saved: unknown = JSON.parse(
-             localStorage.getItem(CATALOG_PLATFORMS_STORAGE_PREFIX + kind) ??
--                'null'
-+                '[]'
-         );
--        if (Array.isArray(saved)) {
--            return saved.filter(
--                (own) => own?.key && own.label && own.ids?.length
--            );
--        }
-+        return Array.isArray(saved)
-+            ? saved.filter((own) => own?.key && own.label && own.ids?.length)
-+            : [];
-     } catch {
--        // A damaged list, or a storage that refuses: as on a first visit.
-+        return [];
-     }
--    return LISTED_PLATFORMS;
+     // C203 (Hugo, 29 Nov 2026 at 18:13: « Quand on est réglage, on cherche
+     // que dans réglage »): Settings keeps its own search.
+     it.each(['/workspace/settings', '/workspace/settings/playback'])(
+diff --git a/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts b/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
+index 16baee64..3fac1b7a 100644
+--- a/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
++++ b/libs/workspace/shell/util/src/lib/navigation/workspace-shell-route.utils.ts
+@@ -115,22 +115,6 @@ function asPortalRailSection(value?: string): PortalRailSection | null {
+         : null;
  }
  
- function keepPlatforms(
-@@ -123,9 +120,8 @@ export function createXtreamPlatforms(
-     });
-     const lists = signal<Partial<Record<PlatformKind, CatalogPlatform[]>>>({});
-     /**
--     * Those of the last visit until TMDB answers, the usual on the first: the
--     * row stands with the page. Come after the cards, it pushed them 48 px
--     * down (23 Dec 2026).
-+     * Those of the last visit until TMDB answers: the row stands with the
-+     * page. Come after the cards, it pushed them 48 px down (23 Dec 2026).
-      */
-     const offered = computed<readonly CatalogPlatform[]>(() => {
-         const of = kind();
+-/**
+- * An actor's page inside a portal (`<portal>/<id>/actor/<person>`,
+- * xtream-feature.routes.ts and stalker-feature.routes.ts): none of the
+- * account's sections, so its route has a null `section`.
+- */
+-export function isWorkspaceActorPage(url: string): boolean {
+-    const { segments } = normalizePath(url);
+-    const provider = asPortalProvider(segments[1]);
+-    return (
+-        segments[0] === 'workspace' &&
+-        (provider === 'xtreams' || provider === 'stalker') &&
+-        segments.length === 5 &&
+-        segments[3] === 'actor'
+-    );
+-}
+-
+ export function usesWorkspaceRouteQuerySearch(
+     context: WorkspacePortalContext | null,
+     section: PortalRailSection | null
