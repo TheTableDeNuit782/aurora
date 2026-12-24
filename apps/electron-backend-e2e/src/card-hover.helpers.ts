@@ -8,6 +8,29 @@ export async function brightestPoint(box: Locator): Promise<number> {
 }
 
 /**
+ * A poster's frame as it is drawn, 0 to 255: the middle of its top line, and
+ * its left one above the veil. The same line, unless something covers the top.
+ */
+export async function frameLines(poster: Locator) {
+    const box = await poster.boundingBox();
+    if (!box) throw new Error('no poster on the screen');
+    const [x, y] = [Math.round(box.x), Math.round(box.y)];
+    const ink = async (clip: { x: number; y: number }, along: 'x' | 'y') => {
+        const line =
+            along === 'x' ? { width: 20, height: 1 } : { width: 1, height: 20 };
+        const shot = await poster.page().screenshot({
+            clip: { ...clip, ...line },
+        });
+        const { channels } = await sharp(shot).stats();
+        return Math.max(...channels.slice(0, 3).map(({ mean }) => mean));
+    };
+    return {
+        top: await ink({ x: Math.round(x + box.width / 2 - 10), y }, 'x'),
+        side: await ink({ x, y: Math.round(y + box.height * 0.2) }, 'y'),
+    };
+}
+
+/**
  * A card under the mouse, in whole pixels: the shape of its veil beside its
  * poster's, and how far its round is from the card's middle.
  */
