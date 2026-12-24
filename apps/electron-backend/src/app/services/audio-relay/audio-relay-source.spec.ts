@@ -14,6 +14,7 @@ import {
     type Server,
     type ServerResponse,
 } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -257,6 +258,36 @@ describe('what a relayed film keeps of its two ends', () => {
             expect(provider.asked).toHaveLength(1);
         });
 
+        it('lets ffmpeg judge a certificate that is not taken here', async () => {
+            // The test certificate of web-backend, which no authority signed.
+            const file = join(
+                __dirname,
+                '../../../../../web-backend/src/app/testing/provider-test'
+            );
+            const secure = createHttpsServer(
+                {
+                    cert: readFileSync(`${file}.pem`),
+                    key: readFileSync(`${file}.key`),
+                },
+                (_req, res) => res.end('never read')
+            );
+            const met = jest.fn();
+            secure.on('connection', met);
+            const url = `https://127.0.0.1:${await listen(secure)}/film.mkv`;
+            try {
+                for (let run = 0; run < 2; run++) {
+                    const road = base + sources.road(url).path;
+                    const answer = await read(road, { Range: 'bytes=0-' });
+                    expect(answer.status).toBe(302);
+                    expect(answer.headers.location).toBe(url);
+                }
+                expect(met).toHaveBeenCalledTimes(1);
+            } finally {
+                secure.closeAllConnections();
+                await new Promise((closed) => secure.close(closed));
+            }
+        });
+
         /** The film's head kept, then its provider refuses `times`. */
         async function headThenRefusals(times: number, lost?: () => void) {
             const range = { Range: 'bytes=0-' };
@@ -450,6 +481,26 @@ describe('what a relayed film keeps of its two ends', () => {
                 const jump = await read(`${opened?.url}?start=40`);
                 expect(jump.status).toBe(502);
                 expect(jump.body).toHaveLength(0);
+            } finally {
+                relay.shutdown();
+            }
+        }, 60000);
+
+        it('asks the provider again for a film it was told to forget', async () => {
+            provider.film = film;
+            const relay = new AudioRelayServer({
+                binary: () => FFMPEG,
+                sources: new RelaySources(undefined, 3000),
+            });
+            const listed = async () =>
+                (await relay.inspectDetails({ url: filmUrl })).verdict;
+            try {
+                expect(await listed()).toBe('relay');
+                provider.instead = (req) => !!req.socket.destroy();
+                // Its head is kept: the listing hears nothing of the provider.
+                expect(await listed()).toBe('relay');
+                relay.forget({ url: filmUrl });
+                expect(await listed()).toBe('unknown');
             } finally {
                 relay.shutdown();
             }

@@ -131,6 +131,14 @@ it('hides other-language categories and titles from every catalog read on SQLite
         filter.registerContentLanguageFunctions(sqlite);
         await playlists.setAppState(db, exceptionsKey, '');
         sqlite.exec('DELETE FROM content WHERE id > 16');
+        // 5-TITRES-TMDB-UN-PAR-UN-F1: a name behind more titles shorter than
+        // it, holding the same pieces of words, than the 24 once kept.
+        db.insert(schema.content).values([
+            ...Array.from({ length: 400 }, (_, i) => ({ id: 1000 + i, categoryId: 1, xtreamId: 1000 + i, title: 'Synthetic Bang', type: 'movie', added: '1600000000' })),
+            { id: 1400, categoryId: 1, xtreamId: 1400, title: 'FR - Synthetic Bang Bang (2005)', type: 'movie', added: '1600000000' },
+        ]).run();
+        const behindShorter = (await titleMatch.matchTitles(db, ['Synthetic Bang Bang'])).map((m) => m.xtreamId);
+        sqlite.exec('DELETE FROM content WHERE id > 16');
         // Without FTS5 the account's search falls back to scanning the content
         // (the search across every account left the app: R3, C215 a).
         sqlite.exec('DROP TABLE content_title_fts');
@@ -141,7 +149,7 @@ it('hides other-language categories and titles from every catalog read on SQLite
         filter.setFrenchContentOnlyFilter(false);
         // Without it, the per-playlist search keeps the label arm as LIKE.
         const scanShort = titles(await content.searchContent(db, 'synthetic-x', 'Sy', ['movie']));
-        console.log(JSON.stringify({ off, on, shown, reloaded, cleared, offAgain, scanOff, scanOn, scanShort, listOff, listOn }));
+        console.log(JSON.stringify({ off, on, shown, reloaded, cleared, offAgain, scanOff, scanOn, scanShort, listOff, listOn, behindShorter }));
         sqlite.close();
     `;
     const {
@@ -156,6 +164,7 @@ it('hides other-language categories and titles from every catalog read on SQLite
         scanShort,
         listOff,
         listOn,
+        behindShorter,
     } = JSON.parse(
         execFileSync(
             createRequire(__filename)('electron'),
@@ -223,6 +232,7 @@ it('hides other-language categories and titles from every catalog read on SQLite
     // "in your library" with French only on; unticked, every language counts.
     expect(off.match).toEqual(['Synthetic Film One', 'Synthetic Film Three']);
     expect(on.match).toEqual(['Synthetic Film One']);
+    expect(behindShorter).toEqual([1400]);
     expect(scanOff).toEqual(everyFilm);
     expect(scanOn).toEqual(kept);
     expect(offAgain).toEqual(off);

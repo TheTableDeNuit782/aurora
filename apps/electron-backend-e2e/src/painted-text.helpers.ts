@@ -6,7 +6,7 @@ interface WatchedText {
     items: string;
     /** The one watched: its `title`, or a name written in it. */
     named: string;
-    /** The text's own selector, in the item. */
+    /** The text's own selector, in the item; a logo's letters count as one. */
     text: string;
 }
 
@@ -37,7 +37,11 @@ export async function watchPaintedText(
                 isWatched
             );
             if (!item) return;
-            const now = item.querySelector(text)?.textContent?.trim() ?? '';
+            const said = item.querySelector(text);
+            const now =
+                said?.getAttribute('data-initials') ??
+                said?.textContent?.trim() ??
+                '';
             if (seen[seen.length - 1] !== now) seen.push(now);
         };
         // A message sent from a frame comes once that frame is painted.
@@ -49,6 +53,32 @@ export async function watchPaintedText(
         return seen;
     }, watched);
     return () => said.jsonValue();
+}
+
+/**
+ * Where a box stands in each picture it is in, from the first one: a Back's
+ * place, not the top. Ask for it before the page opens.
+ */
+export async function watchPaintedTop(
+    page: Page,
+    box: string
+): Promise<() => Promise<number[]>> {
+    const tops = await page.evaluateHandle((selector) => {
+        const seen: number[] = [];
+        const painted = new MessageChannel();
+        painted.port1.onmessage = () => {
+            const top = document.querySelector(selector)?.scrollTop;
+            if (top !== undefined && seen[seen.length - 1] !== top)
+                seen.push(top);
+        };
+        const eachFrame = () => {
+            painted.port2.postMessage(0);
+            requestAnimationFrame(eachFrame);
+        };
+        requestAnimationFrame(eachFrame);
+        return seen;
+    }, box);
+    return () => tops.jsonValue();
 }
 
 /** The page's clock, that much later: no answer of its guide is good any more. */
