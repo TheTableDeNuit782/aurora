@@ -62,7 +62,6 @@ import {
     selectActivePlaylist,
     selectChannels,
     selectChannelsLoading,
-    selectCurrentEpgProgram,
     selectFavorites,
 } from '@iptvnator/m3u-state';
 import {
@@ -389,6 +388,17 @@ export class VideoPlayerComponent
     readonly epgPrograms = toSignal(this.epgService.currentEpgPrograms$, {
         initialValue: [] as EpgProgram[],
     });
+    private readonly epgAnswerAwaited = toSignal(
+        this.epgService.currentEpgProgramsAwaited$,
+        { initialValue: false }
+    );
+    /**
+     * They are on their way: the panels wait, they do not say « none ».
+     * Without any guide to wait for, they say so at once.
+     */
+    readonly epgProgramsAwaited = computed(
+        () => this.epgAnswerAwaited() && this.liveEpgEmptyReason() === 'none'
+    );
     /** Catch-up programmes from `utc` up to `lutc` as seek-bar segments. */
     readonly catchupTimelineSegments = computed(() => {
         const playbackUrl = this.activePlaybackUrl();
@@ -553,11 +563,8 @@ export class VideoPlayerComponent
     ) as Observable<Channel[]>;
 
     /** Current epg program */
-    readonly epgProgram = this.store.selectSignal(selectCurrentEpgProgram);
     readonly liveEpgPanelSummary = computed(() =>
-        this.toLiveEpgPanelSummary(
-            this.activeEpgProgramOrNull() ?? this.epgProgram()
-        )
+        this.toLiveEpgPanelSummary(this.guideNowPlayingProgram())
     );
     readonly liveEpgPanelSummaryLabelKey = computed(() =>
         this.activeEpgProgramOrNull()

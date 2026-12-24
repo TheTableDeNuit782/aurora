@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { LazySnackBar } from '@iptvnator/services/lazy-snack-bar';
 import { TranslateService } from '@ngx-translate/core';
-import { BehaviorSubject, from, Observable, of } from 'rxjs';
+import { BehaviorSubject, EMPTY, from, Observable, of } from 'rxjs';
 import { catchError, map, tap, timeout } from 'rxjs/operators';
 import {
     createDevLogger,
@@ -19,6 +19,7 @@ import {
     EpgRuntimeBridgeService,
 } from './epg-runtime-bridge.service';
 import { normalizeEpgPrograms } from './epg-program-normalization.util';
+import { EpgOpenChannelPrograms } from './epg-open-channel-programs';
 import { EpgChannelLogoMemory } from './epg-channel-logo-memory';
 import { EpgProgramCache } from './epg-program-cache';
 import { EpgLookupLoader } from './epg-lookup-loader';
@@ -46,7 +47,7 @@ export class EpgService {
         let wasEnabled = this.epgPreferences.enabled();
         this.sourceSettings.changed$.subscribe(() => {
             this.clearCache();
-            this.currentEpgPrograms.next([]);
+            this.openChannel.reset();
             const enabled = this.epgPreferences.enabled();
             this.epgAvailable.next(enabled);
             if (enabled && !wasEnabled) {
@@ -59,7 +60,7 @@ export class EpgService {
     }
 
     private epgAvailable = new BehaviorSubject<boolean>(false);
-    private currentEpgPrograms = new BehaviorSubject<EpgProgram[]>([]);
+    private readonly openChannel = new EpgOpenChannelPrograms();
 
     /** 60 s "currently airing" memory, keyed by scope + display offset. */
     private readonly programCache = new EpgProgramCache(
@@ -103,7 +104,9 @@ export class EpgService {
     }
 
     readonly epgAvailable$ = this.epgAvailable.asObservable();
-    readonly currentEpgPrograms$ = this.currentEpgPrograms.asObservable();
+    /** The programmes of the channel `getChannelPrograms` was last asked. */
+    readonly currentEpgPrograms$ = this.openChannel.programs$;
+    readonly currentEpgProgramsAwaited$ = this.openChannel.awaited$;
 
     /**
      * Fetches EPG from the given URLs
@@ -160,7 +163,8 @@ export class EpgService {
     }
 
     /**
-     * Gets EPG programs for a specific channel
+     * Opens a channel's programmes in `currentEpgPrograms$`. One without any
+     * lookup key has none: the previous channel's go all the same.
      */
     getChannelPrograms(channelId: string): void {
         if (
@@ -168,26 +172,28 @@ export class EpgService {
             !this.epgBridge.supportsProgramLookup
         )
             return;
+        if (!channelId) {
+            this.openChannel.open(channelId, of([]));
+            return;
+        }
         debugEpgService('Fetching EPG for channel ID:', channelId);
 
-        from(this.epgBridge.getChannelPrograms(channelId))
-            .pipe(
+        this.openChannel.open(
+            channelId,
+            from(this.epgBridge.getChannelPrograms(channelId)).pipe(
                 this.sourceSettings.guard(),
                 this.epgPreferences.guard(),
                 timeout(3000),
                 map((programs) => normalizeEpgPrograms(programs ?? [])),
+                tap((programs) => this.epgAvailable.next(programs.length > 0)),
                 catchError((err) => {
                     console.error('EPG get programs error:', err);
                     this.showErrorSnackbar();
-                    this.currentEpgPrograms.next([]);
                     this.epgAvailable.next(false);
-                    return of([]);
+                    return EMPTY;
                 })
             )
-            .subscribe((programs) => {
-                this.epgAvailable.next(programs.length > 0);
-                this.currentEpgPrograms.next(programs);
-            });
+        );
     }
 
     /**
@@ -302,6 +308,7 @@ export class EpgService {
      */
     clearCache(): void {
         this.programCache.clear();
+        this.openChannel.forget();
         this.logoMemory.clear();
     }
 }

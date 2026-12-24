@@ -44,6 +44,7 @@ import {
     currentEpgProgram$,
     dataServiceMock,
     epgPrograms$,
+    epgProgramsAwaited$,
     epgServiceMock,
     epgUrlSetting,
     epgViewMode,
@@ -870,23 +871,49 @@ describe('VideoPlayerComponent', () => {
         );
     });
 
-    it('renders the current EPG program summary for the inline panel', () => {
+    it('sums up the programme on air of the open channel, never the previous one, and waits for its guide', () => {
         syncStoreState(sampleChannel);
         player.set(VideoPlayer.Html5Player);
-        currentEpgProgram.set(buildProgram('Current Show'));
-        currentEpgProgram$.next(buildProgram('Current Show'));
-
+        // The store keeps the previous channel's across a switch.
+        currentEpgProgram.set(buildAiringProgram('Retained Show'));
+        epgPrograms$.next([buildAiringProgram('Current Show')]);
         fixture.detectChanges();
-
-        const timeline = fixture.debugElement.query(
+        const panel = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
-        );
-        expect(timeline.componentInstance.summary()).toEqual(
+        ).componentInstance as StubEpgTimelineComponent;
+
+        expect(panel.summary()).toEqual(
             expect.objectContaining({ title: 'Current Show' })
         );
-        expect(timeline.componentInstance.summaryLabelKey()).toBe(
-            'EPG.CURRENT_PROGRAM'
+        expect(panel.summaryLabelKey()).toBe('EPG.CURRENT_PROGRAM');
+        expect(panel.loading()).toBe(false);
+
+        epgPrograms$.next([]);
+        epgProgramsAwaited$.next(true);
+        fixture.detectChanges();
+        expect(panel.summary()).toBeNull();
+        // No guide anywhere: nothing to wait for, the panel says so at once.
+        expect(panel.loading()).toBe(false);
+        epgUrlSetting.set(['https://example.org/guide.xml']);
+        fixture.detectChanges();
+        expect(panel.loading()).toBe(true);
+        epgViewMode.set('list');
+        fixture.detectChanges();
+        const list = fixture.debugElement.query(
+            By.directive(StubEpgTimelineComponent)
         );
+        expect(list.name).toBe('app-epg-list-view');
+        expect(list.componentInstance.loading()).toBe(true);
+        epgViewMode.set('timeline');
+
+        component.openGuide();
+        fixture.detectChanges();
+        const strip = fixture.debugElement.query(
+            By.directive(StubEpgGuideNowPlayingComponent)
+        ).componentInstance as StubEpgGuideNowPlayingComponent;
+        expect(strip.loading()).toBe(true);
+        epgProgramsAwaited$.next(false);
+        epgUrlSetting.set([]);
     });
 
     it('uses the active playback override url when archive playback is active', () => {
