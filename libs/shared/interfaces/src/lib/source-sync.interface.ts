@@ -74,9 +74,6 @@ export interface SourceServerRequest {
         // C277 b1: « Retirer de ton accueil », shared with the PC (`cursor`: the revision).
         | 'home-hidden-read'
         | 'home-hidden-apply'
-        // Idea 122: his lists of titles, shared with the PC (`cursor`: the revision).
-        | 'title-lists-read'
-        | 'title-lists-apply'
         // T3, step 5: what the phone reads now, for the PC's downloads.
         | 'playing-report'
         // C647 B: a film cut on the phone, for the PC to keep.
@@ -95,7 +92,6 @@ export interface SourceServerRequest {
     };
     cursor?: string;
     homeHidden?: import('./aurora-home-hidden-sync').AuroraHomeHiddenRequest;
-    titleLists?: import('./aurora-title-lists-sync').AuroraTitleListsRequest;
     playing?: import('./aurora-playing').AuroraPlayingReport;
     cut?: import('./playback-cut').PlaybackCut;
     tv?: import('./aurora-tv').AuroraTvRequest;
