@@ -13,6 +13,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
+const { beforePage } = require('./before-page.cjs');
 const { generationOf } = require('./schema-generation.cjs');
 
 const SPEED = __dirname;
@@ -40,7 +41,7 @@ if (process.env.STANDIN_GENERATION) {
     fs.writeSync(fd, b, 0, 4, 60);
     fs.closeSync(fd);
 }
-fs.writeFileSync(process.argv[3], JSON.stringify({ port: process.argv[2], etapes: [] }));
+fs.writeFileSync(process.argv[3], JSON.stringify({ port: process.argv[2], etapes: JSON.parse(process.env.STANDIN_ETAPES || '[]') }));
 `;
 // pass.sh refuses to measure beside a running Aurora.exe (exit 3). Read on the real machine, an app opened by Hugo skipped every test
 // here (green, nothing proved) or, opened halfway, made three of them fall (window 6, 23 Dec 2026 at 13:03).
@@ -98,6 +99,7 @@ function setup() {
         'hugo-joue.sh',
         'main-folder.sh',
         'mirror-profile.cjs',
+        'missing-steps.cjs',
         'schema-generation.cjs',
     ])
         write(speed, f, fs.readFileSync(path.join(SPEED, f)));
@@ -325,6 +327,20 @@ process.exit(Number(process.env.STANDIN_CODE || 0));`
             assert.equal(p2.code, 3, p2.out);
             assert.equal(s.pass(3).code, 0);
             assert.deepEqual(passage(3).etapes, []);
+            // The probe is told the pass's own copy of the profile, even when nobody named the window (the folder « copie » names none)
+            write(
+                s.t,
+                'copie/tools/aurora-speed/profil.cjs',
+                `const fs = require('node:fs');
+fs.writeFileSync(process.argv[3], JSON.stringify(process.env.SPEED_WINDOW ?? null));
+process.exit(fs.existsSync(process.env.AURORA_MAIN + '/.aurora/profil-mesure-speed-' + process.env.SPEED_WINDOW) ? 0 : 1);`
+            );
+            const p4 = s.pass(4, {
+                SPEED_PROBE: 'profil.cjs',
+                SPEED_WINDOW: '',
+            });
+            assert.equal(p4.code, 0, p4.out);
+            assert.equal(passage(4), 'main');
             const lignes = fs
                 .readFileSync(PASS_SH, 'utf8')
                 .split('\n')
@@ -334,6 +350,49 @@ process.exit(Number(process.env.STANDIN_CODE || 0));`
         } finally {
             s.done();
         }
+    }
+);
+
+// 5-LANCEMENT-AVANT-LA-PAGE-SANS-CHIFFRE-F1 (window 1, 24 Dec 2026): what the main process holds before opening its page (before-page.cjs).
+test(
+    'the time before the page: from the port file this launch wrote in the pass’s profile, never the copy’s old one, never made up',
+    { skip },
+    (t) => {
+        const s = setup();
+        t.after(() => s.done());
+        const old = '.aurora/profil-copie/user-data/DevToolsActivePort';
+        write(s.main, old, 'the port of the last launch of the copied app');
+        for (const f of ['before-page.cjs', 'main-folder.cjs'])
+            write(
+                s.t,
+                `copie/tools/aurora-speed/${f}`,
+                fs.readFileSync(path.join(SPEED, f))
+            );
+        write(
+            s.t,
+            'copie/tools/aurora-speed/avant-page.cjs',
+            `const { beforePage, portFile } = require('./before-page.cjs');
+const file = portFile();
+require('node:fs').writeFileSync(process.argv[3], JSON.stringify({ file, ms: beforePage(Date.now(), file) }));`
+        );
+        const p = s.pass(1, { SPEED_PROBE: 'avant-page.cjs' });
+        assert.equal(p.code, 0, p.out);
+        const seen = JSON.parse(
+            fs.readFileSync(path.join(s.t, 'out/passage-1.json'), 'utf8')
+        );
+        const file = path.join(s.profil, 'user-data/DevToolsActivePort');
+        assert.equal(slash(seen.file).toLowerCase(), slash(file).toLowerCase());
+        assert.equal(seen.ms, null, 'the copy’s old file was read');
+        // This launch's own file: 38 ms on 24 Dec 2026, about 40 more with the clean-up of 085e51b911 back before the page.
+        const ready = Date.UTC(2026, 11, 24, 6, 41, 47, 569);
+        fs.writeFileSync(file, '9342');
+        fs.utimesSync(file, new Date(ready), new Date(ready));
+        assert.equal(beforePage(ready + 38.4, file), 38);
+        assert.equal(beforePage(ready + 78, file), 78);
+        assert.equal(beforePage(ready - 5, file), null, 'a later launch');
+        assert.equal(beforePage(ready + 60_001, file), null, 'an old one');
+        assert.equal(beforePage(undefined, file), null, 'no origin');
+        assert.equal(beforePage(ready, null), null, 'no profile named');
     }
 );
 
@@ -349,6 +408,36 @@ test('a game seen after a pass throws it away (6)', { skip }, () => {
         s.done();
     }
 });
+
+// 5-MESURE-ETAPE-MANQUANTE-ARRET-F2 (window 2, 23 Dec 2026): 12 of the 13 steps that failed in a first pass failed to the last.
+test(
+    'a step that failed in the first pass: the next ones do not start (8), and say it; PASS_MALGRE=1 measures the rest',
+    { skip },
+    () => {
+        const s = setup();
+        const etapes = (...e) => ({ STANDIN_ETAPES: JSON.stringify(e) });
+        const manque = { ecran: 'fiche', erreur: 'rien à cliquer' };
+        const second = path.join(s.t, 'out/passage-2.json');
+        try {
+            const p1 = s.pass(1, etapes({ ecran: 'accueil' }, manque));
+            assert.equal(p1.code, 0, p1.out);
+            const p2 = s.pass(2);
+            assert.equal(p2.code, 8, p2.out);
+            assert.match(p2.out, /il manque : fiche \(rien à cliquer\)\./);
+            assert.ok(!fs.existsSync(second));
+            const malgre = s.pass(2, { PASS_MALGRE: '1' });
+            assert.equal(malgre.code, 0, malgre.out);
+            assert.ok(fs.existsSync(second));
+            // the first pass again, whole this time — a step only absent from an older exe is not a failure
+            const refait = s.pass(1, etapes({ ...manque, absent: true }));
+            assert.equal(refait.code, 0, refait.out);
+            const suite = s.pass(2);
+            assert.equal(suite.code, 0, suite.out);
+        } finally {
+            s.done();
+        }
+    }
+);
 
 // 3R-VERROUS-MIGRATION-MESUREE-SANS-ALERTE-F2 (window 2, 21 Dec 2026): the copy at generation 0 under a generation-3 exe — every pass
 // migrated it (start-up 3815 ms instead of 528), and nothing said so.
@@ -466,6 +555,35 @@ test(
             assert.deepEqual(served(5, seven), [6, 'profil-copie']);
             write(copy('profil-copie-gen7'), base, sqliteBase(7));
             assert.deepEqual(served(6, ''), [6, 'profil-copie']);
+            // SPEED_COPY (window 1, 24 Dec 2026): the copy it names, and nothing but a copy that is safe to open.
+            const big = copy('profil-copie-sienne');
+            write(big, base, sqliteBase(7));
+            write(big, 'config/config.json', '{"b":2}');
+            write(copy('profil-case-f1'), base, sqliteBase(7));
+            const named = (n, SPEED_COPY) => {
+                write(s.t, 'exe/resources/aurora-commit.txt', `${seven}\r\n`);
+                return s.pass(n, { SPEED_COPY });
+            };
+            const p7 = named(7, 'profil-copie-sienne');
+            assert.equal(p7.code, 0, p7.out);
+            assert.match(p7.out, /de profil-copie-sienne /);
+            const left = snapshot(big);
+            assert.deepEqual(snapshot(s.profil), left);
+            const refused = (n, name, why) => {
+                const p = named(n, name);
+                assert.equal(p.code, 4, `${name}: ${p.out}`);
+                assert.match(p.out, why);
+                assert.ok(
+                    !fs.existsSync(path.join(s.t, `out/passage-${n}.json`))
+                );
+                assert.deepEqual(snapshot(s.profil), left);
+            };
+            refused(8, 'profil-case-f1', /seulement une copie/);
+            refused(8, '../profil-copie-sienne', /pas un chemin/);
+            refused(8, 'profil-copie-absente', /aucun dossier/);
+            refused(8, 'profil-copie', /génération 6, l'exe à la 7/);
+            write(big, 'firebase-backup.json', '{}');
+            refused(8, 'profil-copie-sienne', /sauvegarde en ligne/);
         } finally {
             s.done();
         }

@@ -75,10 +75,13 @@ describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F
         };
     };
 
-    it('asks for the app language first, each language once', () => {
-        const asked = videoLanguages('fr-FR').split(',');
-        expect(asked.slice(0, 2)).toEqual(['fr', 'en']);
-        expect(new Set(asked).size).toBe(asked.length);
+    // 5-TMDB-ENCORE-DEUX-DEMANDES-F1: TMDB reads five, and drops the others.
+    it.each([
+        ['fr-FR', 'fr,en,ja,ko,es'],
+        ['en-US', 'en,fr,ja,ko,es'],
+        ['de-DE', 'de,en,fr,ja,ko'],
+    ])('asks "%s" for five languages, its own first: %s', (app, asked) => {
+        expect(videoLanguages(app)).toBe(asked);
     });
 
     it('keeps the ones in the app language when a trailer is among them', () => {
@@ -93,14 +96,14 @@ describe('the trailers of both languages in one page (5-TMDB-UNE-SEULE-DEMANDE-F
         ).toEqual({ keys: ['ko-Trailer'], asksAgain: null });
     });
 
-    it('asks nothing more when neither language has one', () => {
+    it('asks no second page for a trailer neither language has', () => {
         expect(shown(page('ko', [video('en'), video('fr', 'Clip')]))).toEqual({
             keys: ['fr-Clip'],
             asksAgain: null,
         });
     });
 
-    it('still asks a language the page did not bring, and a page kept before', () => {
+    it('asks a language the page did not bring, and a page kept before', () => {
         expect(shown(page('ka'))).toEqual({ keys: [], asksAgain: 'ka' });
         expect(detailsFallbackLanguage(page('en', []), 'fr-FR')).toBe('en');
     });
@@ -121,6 +124,8 @@ describe('fillDetailsFromFallback', () => {
         );
         expect(merged.overview).toBe('Русское описание');
         expect(merged.original_language).toBe('ru');
+        // Said, for the provider's own text to go first (DEFAUT-RESUME-LANGUE).
+        expect(merged.aurora_original_overview).toBe(true);
     });
 
     it('keeps an existing overview', () => {
@@ -129,6 +134,7 @@ describe('fillDetailsFromFallback', () => {
             { id: 1, overview: 'Русское описание', videos }
         );
         expect(merged.overview).toBe('English plot');
+        expect(merged).not.toHaveProperty('aurora_original_overview');
     });
 
     it('fills both overview and trailer when the primary payload has neither', () => {
@@ -224,6 +230,17 @@ describe('season fallback', () => {
         // Existing (non-empty) names stay in the app language
         expect(merged.episodes?.[0].name).toBe('Episode 1');
         expect(merged.episodes?.[1].name).toBe('Эпизод 2');
+        const said = (season: TmdbSeasonDetails) =>
+            season.episodes?.map((episode) => episode.aurora_original_overview);
+        expect(said(merged)).toEqual([true, true]);
+        expect(
+            said(fillSeasonFromFallback(russianSeason, russianSeason))
+        ).toEqual([undefined, undefined]);
+        // No text there either: nothing said of a text that is not shown.
+        expect(said(fillSeasonFromFallback(emptySeason, emptySeason))).toEqual([
+            undefined,
+            undefined,
+        ]);
     });
 
     it('is a no-op without a fallback payload', () => {

@@ -5,6 +5,8 @@ import {
     output,
     signal,
     ChangeDetectionStrategy,
+    afterEveryRender,
+    Injector,
 } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -32,6 +34,7 @@ import {
 } from '@iptvnator/shared/interfaces';
 import {
     CastCrewRowComponent,
+    TrailerDialogService,
     VOD_SOURCE_AHEAD,
 } from '@iptvnator/ui/components';
 import { PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
@@ -69,7 +72,9 @@ class StubPortalInlinePlayerComponent {
     readonly sourcePinRequested = output<string>();
     readonly sourceCheckRequested = output<string>();
     readonly playbackFailed = output<unknown>();
-    readonly timeUpdate = output<unknown>();
+    readonly hearTime = input<
+        ((event: { currentTime: number; duration: number }) => void) | null
+    >(null);
     readonly closed = output<void>();
     readonly backClicked = output<void>();
     readonly streamUrlCopied = output<void>();
@@ -471,6 +476,72 @@ describe('VodDetailsRouteComponent fallback actions', () => {
         expect(
             host.querySelector('app-portal-detail-shell')?.classList
         ).toContain('shell-host--watch');
+
+        // 5-FILM-TEMPS-REVERIFIE-LA-FICHE-F1: the sheet hears each second of
+        // its film, and is not checked for it.
+        const hears = jest.spyOn(
+            fixture.componentInstance['msUi'],
+            'handleInlineTimeUpdate'
+        );
+        const plays = async (currentTime: number) => {
+            inlinePlayer.hearTime()?.({ currentTime, duration: 5_400 });
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        };
+        await plays(8);
+        let checks = 0;
+        afterEveryRender(() => checks++, {
+            injector: TestBed.inject(Injector),
+        });
+        // The counter asks for a first check itself.
+        await plays(9);
+        checks = 0;
+        await plays(10);
+        expect(hears).toHaveBeenCalledTimes(3);
+        expect(checks).toBe(0);
+    });
+    // 5-BANDE-ANNONCE-DES-LE-SURVOL-F3 (24 Dec 2026).
+    it('makes the trailer ready once the pointer rests on its button', async () => {
+        const item = richItem();
+        selectedItem.set({
+            ...item,
+            info: {
+                ...item.info,
+                name: 'Le Prénom',
+                youtube_trailer: 'dQw4w9WgXcQ',
+            },
+        } as unknown as XtreamVodDetails);
+        fixture.detectChanges();
+        const prepare = jest
+            .spyOn(TestBed.inject(TrailerDialogService), 'prepare')
+            .mockImplementation();
+        const button = (fixture.nativeElement as HTMLElement)
+            .querySelector('[data-testid="vod-trailer"]')
+            ?.closest('app-detail-action-button') as HTMLElement;
+        const rest = () => new Promise((resolve) => setTimeout(resolve, 200));
+        const press = () =>
+            button.dispatchEvent(
+                Object.assign(new Event('pointerdown'), {
+                    button: 0,
+                    isPrimary: true,
+                    pointerType: 'mouse',
+                })
+            );
+        // Pressed at once: the modal's own player starts by itself.
+        button.dispatchEvent(new Event('pointerenter'));
+        press();
+        await rest();
+        expect(prepare).not.toHaveBeenCalled();
+        button.dispatchEvent(new Event('pointerleave'));
+
+        button.dispatchEvent(new Event('pointerenter'));
+        expect(prepare).not.toHaveBeenCalled();
+        await rest();
+        press();
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(prepare).toHaveBeenCalledWith({
+            embedUrl: expect.stringContaining('dQw4w9WgXcQ'),
+            title: 'Le Prénom',
+        });
     });
     // The old sheet's row (fiche-film.md « La rangée des boutons »): Lire ·
     // Télécharger · ☆ · ⋯ — IPTVnator's « watched » toggle kept before ⋯.
@@ -618,6 +689,9 @@ describe('VodDetailsRouteComponent fallback actions', () => {
     it('binds the detail heart to the displayed metadata identity', async () => {
         const item = richItem();
         if (item.info && !Array.isArray(item.info)) item.info.tmdb_id = 200;
+        // DEFAUT-ETOILE-ANNEE: the list's name, never the detail's own.
+        const listTitle = 'FR - Metadata movie (2025)';
+        if (item.movie_data) item.movie_data.name = listTitle;
         selectedItem.set(item);
         fixture.detectChanges();
         await fixture.whenStable();
@@ -630,7 +704,16 @@ describe('VodDetailsRouteComponent fallback actions', () => {
             'playlist-1',
             'movie',
             undefined,
-            expect.objectContaining({ tmdbId: 200, releaseYear: 2025 })
+            { tmdbId: 200, releaseYear: 2025, listTitle }
+        );
+        const store = TestBed.inject(XtreamStore) as unknown as {
+            checkFavoriteStatus: jest.Mock;
+        };
+        expect(store.checkFavoriteStatus).toHaveBeenLastCalledWith(
+            650020,
+            'playlist-1',
+            'movie',
+            { tmdbId: 200, releaseYear: 2025, listTitle }
         );
     });
 

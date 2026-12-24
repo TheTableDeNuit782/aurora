@@ -24,30 +24,38 @@ function hasYoutubeTrailer(details: TmdbDetails | null): boolean {
 }
 
 /**
- * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in. Their
- * videos come with the page asked in the app's language, so a title without
- * a trailer in it no longer waits for a second page before it shows.
+ * 5-TMDB-UNE-SEULE-DEMANDE-F6: the languages titles are mostly made in, the
+ * most frequent first. Their videos come with the page asked in the app's
+ * language, so a title without a trailer in it no longer waits for a second
+ * page before it shows.
  */
-const ORIGINAL_VIDEO_LANGUAGES =
-    'en,fr,ja,ko,es,it,de,zh,cn,hi,pt,ru,tr,sv,da,no,nl,pl,fi,th,ta,te,ar,hu,hr,he,id';
+const ORIGINAL_VIDEO_LANGUAGES = ['en', 'fr', 'ja', 'ko', 'es'];
 
-function languageCode(language: string): string {
+/**
+ * 5-TMDB-ENCORE-DEUX-DEMANDES-F1: TMDB reads the first five languages of
+ * `include_video_language` and drops the others without a word (measured on
+ * 24 Dec 2026: 19 titles of 19 got their trailers from places 2 to 5, 8 of 8
+ * lost them further down a list of 27).
+ */
+const VIDEO_LANGUAGES_READ = 5;
+
+export function languageCode(language: string): string {
     return language.split('-')[0].toLowerCase();
 }
 
 /** `include_video_language` for a page asked in `language`. */
 export function videoLanguages(language: string): string {
     const app = languageCode(language);
-    const others = ORIGINAL_VIDEO_LANGUAGES.split(',');
-    return [app, ...others.filter((code) => code !== app)].join(',');
+    const others = ORIGINAL_VIDEO_LANGUAGES.filter((code) => code !== app);
+    return [app, ...others].slice(0, VIDEO_LANGUAGES_READ).join(',');
 }
 
 /**
  * Of the videos `videoLanguages` brought, the ones the app has always shown:
  * those in its language or, without a trailer among them, the original
- * language's. `original_videos_read` says the original ones were looked at;
- * a page without it (kept before, or made in a language not listed) is still
- * asked again in its own.
+ * language's. With none in either, the title's own page has none either when
+ * its language was among those asked (51 titles of 51 on 24 Dec 2026): the
+ * page says so, and is not asked again for them. Any other language still is.
  */
 export function withShownVideos<T extends TmdbDetails>(
     details: T,
@@ -63,15 +71,13 @@ export function withShownVideos<T extends TmdbDetails>(
         },
     });
     const own = spoken(app);
+    if (hasYoutubeTrailer(own)) return own;
     const original = details.original_language?.trim().toLowerCase() ?? '';
-    if (!videoLanguages(language).split(',').includes(original)) return own;
     const theirs = spoken(original);
-    return {
-        ...(hasYoutubeTrailer(own) || !hasYoutubeTrailer(theirs)
-            ? own
-            : theirs),
-        original_videos_read: true,
-    };
+    if (hasYoutubeTrailer(theirs)) return theirs;
+    return videoLanguages(language).split(',').includes(original)
+        ? { ...own, aurora_no_trailer: true }
+        : own;
 }
 
 /**
@@ -87,11 +93,11 @@ export function detailsFallbackLanguage(
         return null;
     }
     // Trailers, like overviews, are language-filtered by TMDB — retry when
-    // either is missing in the app language, unless the original language's
-    // trailers were already looked at (`withShownVideos`).
+    // either is missing in the app language, unless this page already said
+    // there is no trailer to find (never one kept before it could say so).
     if (
         hasText(details?.overview) &&
-        (hasYoutubeTrailer(details) || details?.original_videos_read)
+        (hasYoutubeTrailer(details) || details?.aurora_no_trailer)
     ) {
         return null;
     }
@@ -115,7 +121,11 @@ export function fillDetailsFromFallback(
 
     let result = primary;
     if (!hasText(primary.overview) && hasText(fallback.overview)) {
-        result = { ...result, overview: fallback.overview };
+        result = {
+            ...result,
+            overview: fallback.overview,
+            aurora_original_overview: true,
+        };
     }
     if (!hasYoutubeTrailer(primary) && hasYoutubeTrailer(fallback)) {
         result = { ...result, videos: fallback.videos };
@@ -169,9 +179,12 @@ export function fillSeasonFromFallback(
         return {
             ...episode,
             name: hasText(episode.name) ? episode.name : source.name,
-            overview: hasText(episode.overview)
-                ? episode.overview
-                : source.overview,
+            ...(hasText(episode.overview) || !hasText(source.overview)
+                ? {}
+                : {
+                      overview: source.overview,
+                      aurora_original_overview: true as const,
+                  }),
         };
     });
 

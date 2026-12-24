@@ -26,7 +26,7 @@ import {
     WORKSPACE_SHELL_ACTIONS,
     WorkspacePlaylistType,
 } from '@iptvnator/workspace/shell/util';
-import { DialogService } from '@iptvnator/ui/components';
+import { DialogService, keepPictures } from '@iptvnator/ui/components';
 import { provideWorkspaceSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
 import {
     dashboardBrowseMoviesLink,
@@ -53,6 +53,7 @@ import {
     dashboardPosterUrl,
     dashboardWideCardImages,
 } from './dashboard-image-quality';
+import { injectCatalogReadAhead } from './dashboard-catalog-ahead';
 import { createDashboardRailSkeletons } from './dashboard-rail-skeletons';
 import {
     injectDashboardCategoryNames,
@@ -72,7 +73,6 @@ import { injectDashboardUpcoming } from './dashboard-upcoming';
 import { connectDashboardRecentlyAdded } from './dashboard-recently-added-reload';
 import { injectNewTitlesLink } from './dashboard-new-titles-link';
 import { connectDashboardSeenPositions } from './dashboard-rail-seen';
-import { keepDashboardPictures } from './dashboard-pictures-kept';
 import { DashboardRailComponent } from './dashboard-rail.component';
 import { DashboardRailSkeletonComponent } from './dashboard-rail-skeleton.component';
 import type {
@@ -441,6 +441,8 @@ export class WorkspaceDashboardRailsComponent {
     );
 
     constructor() {
+        // 5-FILMS-F3: the lists of the next click, read while the page rests.
+        injectCatalogReadAhead(this.ready);
         // Re-entering the dashboard should pick up any DB-backed recent/favorite
         // changes made while viewing details, including newly backfilled
         // backdrops that do not change recency ordering.
@@ -449,7 +451,7 @@ export class WorkspaceDashboardRailsComponent {
 
         // Its pictures stay loaded once he leaves: back here, they draw in
         // the first frame (3R-ACCUEIL-SERIES-LENTEUR-HORS-VITRINE-F2).
-        keepDashboardPictures();
+        keepPictures(() => 'home');
 
         this.liveEpg.connect(this.enabledLiveCards);
 
@@ -680,9 +682,10 @@ export class WorkspaceDashboardRailsComponent {
                 duration: CLEAR_RECENT_UNDO_MS,
                 panelClass: ['app-toast', 'app-toast--success'],
             })
-            .afterDismissed()
-            .subscribe(({ dismissedByAction }) => {
-                if (!dismissedByAction) return;
+            // At the click: once the toast had left, the row was 0.1 s late
+            // (5-ACCUEIL-ANNULER-ATTEND-LE-MESSAGE-F1).
+            .onAction()
+            .subscribe(() => {
                 giveSeedsBack?.();
                 // Waits for the marks if « Annuler » came first; none
                 // written (they failed): the titles are back already.

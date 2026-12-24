@@ -1,5 +1,9 @@
 import { TMDB_API_BASE_URL } from './tmdb-config';
 import { videoLanguages, withShownVideos } from './tmdb-language-fallback';
+import {
+    type TmdbDetailsWithTranslations,
+    withOriginalOverview,
+} from './tmdb-original-overview';
 import type { TmdbPersonWithBiography } from './tmdb-person';
 import {
     personAppends,
@@ -13,6 +17,7 @@ import {
 } from './tmdb-textless-backdrop';
 import {
     TmdbCollectionResponse,
+    TmdbDetails,
     TmdbMovieDetails,
     TmdbPersonDetails,
     TmdbSearchResponse,
@@ -83,49 +88,76 @@ export class TmdbApiClient {
         return response.results ?? [];
     }
 
+    /** `original`: the second page of a title, see `detailsPage`. */
     async getMovieDetails(
         tmdbId: number,
         language: string,
-        apiKey: string
+        apiKey: string,
+        original = false
     ): Promise<TmdbMovieDetails> {
-        return this.request<TmdbDetailsWithImages<TmdbMovieDetails>>(
+        return this.detailsPage<TmdbMovieDetails>(
             `/movie/${tmdbId}`,
-            {
-                language,
-                append_to_response:
-                    'credits,videos,recommendations,release_dates,images',
-                // Only the images with no text on them ("null" language).
-                include_image_language: 'null',
-                include_video_language: videoLanguages(language),
-            },
-            apiKey
-        )
-            .then(withTextlessBackdrop)
-            .then((details) => withShownVideos(details, language));
+            'credits,videos,recommendations,release_dates,images',
+            language,
+            apiKey,
+            original
+        );
     }
 
+    /** `original`: the second page of a title, see `detailsPage`. */
     async getTvDetails(
         tmdbId: number,
         language: string,
-        apiKey: string
+        apiKey: string,
+        original = false
     ): Promise<TmdbTvDetails> {
-        return this.request<TmdbDetailsWithImages<TmdbTvDetails>>(
+        return this.detailsPage<TmdbTvDetails>(
             `/tv/${tmdbId}`,
-            {
-                language,
-                // aggregate_credits spans the whole run; plain `credits` on
-                // a TV id is documented as the LATEST SEASON only, so both
-                // are needed to reconstruct the real cast (see tmdb-merge)
-                append_to_response:
-                    'credits,aggregate_credits,videos,recommendations,content_ratings,images',
-                // Only the images with no text on them ("null" language).
-                include_image_language: 'null',
-                include_video_language: videoLanguages(language),
-            },
-            apiKey
-        )
-            .then(withTextlessBackdrop)
-            .then((details) => withShownVideos(details, language));
+            // aggregate_credits spans the whole run; plain `credits` on
+            // a TV id is documented as the LATEST SEASON only, so both
+            // are needed to reconstruct the real cast (see tmdb-merge)
+            'credits,aggregate_credits,videos,recommendations,content_ratings,images',
+            language,
+            apiKey,
+            original
+        );
+    }
+
+    /**
+     * A title's page. In the app's language it brings the trailers and the
+     * overview of the original one too. The `original` page is asked only
+     * when that could not settle them (`detailsFallbackLanguage`): without a
+     * list of languages nor translations, and shown as it comes.
+     */
+    private async detailsPage<T extends TmdbDetails>(
+        path: string,
+        append: string,
+        language: string,
+        apiKey: string,
+        original: boolean
+    ): Promise<T> {
+        const details = withTextlessBackdrop(
+            await this.request<
+                TmdbDetailsWithImages<TmdbDetailsWithTranslations<T>>
+            >(
+                path,
+                {
+                    language,
+                    append_to_response: original
+                        ? append
+                        : `${append},translations`,
+                    // Only the images with no text on them ("null" language).
+                    include_image_language: 'null',
+                    ...(original
+                        ? {}
+                        : { include_video_language: videoLanguages(language) }),
+                },
+                apiKey
+            )
+        );
+        return original
+            ? details
+            : withShownVideos(withOriginalOverview<T>(details), language);
     }
 
     /**
