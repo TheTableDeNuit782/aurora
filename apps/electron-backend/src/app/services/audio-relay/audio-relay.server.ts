@@ -230,7 +230,7 @@ export class AudioRelayServer {
             reach: deps.reach,
             keepConverted: deps.keepConverted,
             endsWhenCut: deps.endsWhenCut,
-            through: (source) => this.way(source),
+            through: (source, lost) => this.way(source, lost),
         };
         this.hls = new AudioRelayHls(this.runner);
     }
@@ -261,11 +261,11 @@ export class AudioRelayServer {
     }
 
     /** One ffmpeg's way to the film through here; null: straight to it. */
-    private way(source: AudioRelaySource): RelayWay | null {
+    private way(source: AudioRelaySource, lost?: () => void): RelayWay | null {
         const { sources } = this.deps;
         if (!sources || !this.listening || !keepsSourceEnds(source.url))
             return null;
-        const { path, close } = sources.road(source.url);
+        const { path, close } = sources.road(source.url, lost);
         const url = `http://${this.host}:${this.listening}${path}`;
         return { source: { ...source, url }, close };
     }

@@ -46,6 +46,7 @@ function listen(server: Server): Promise<number> {
 /** A provider: `film` in 32 KB pieces, 2 ms apart, so a reader can leave. */
 class Provider {
     film = Buffer.alloc(0);
+    type = 'video/x-matroska';
     asked: Asked[] = [];
     /** Answers instead of the film, when it returns true. */
     instead: (req: IncomingMessage, res: ServerResponse) => boolean = () =>
@@ -65,7 +66,7 @@ class Provider {
         if (this.instead(req, res)) return;
         const { film } = this;
         res.writeHead(range ? 206 : 200, {
-            'Content-Type': 'video/x-matroska',
+            'Content-Type': this.type,
             'Accept-Ranges': 'bytes',
             'Content-Length': film.length - from,
             ...(range
@@ -146,7 +147,7 @@ describe('what a relayed film keeps of its two ends', () => {
             provider.film = Buffer.alloc(600_000);
             for (let i = 0; i < provider.film.length; i++)
                 provider.film[i] = (i * 31 + (i >> 8)) & 255;
-            sources = new RelaySources(undefined, 0);
+            sources = new RelaySources(undefined, 0, [10, 20]);
             way = createServer((req, res) =>
                 sources.handle(
                     (req.url ?? '').slice(RELAY_SOURCE_PREFIX.length),
@@ -242,6 +243,55 @@ describe('what a relayed film keeps of its two ends', () => {
             provider.instead = () => false;
             const after = await read(road, { Range: 'bytes=0-' });
             expect(after.body.equals(provider.film)).toBe(true);
+        });
+
+        it('sends ffmpeg to the address of a film that is a list', async () => {
+            provider.film = Buffer.from('#EXTM3U\n#EXTINF:4,\nfilm0.ts\n');
+            for (let run = 0; run < 2; run++) {
+                const road = base + sources.road(filmUrl).path;
+                const answer = await read(road, { Range: 'bytes=0-' });
+                expect(answer.status).toBe(302);
+                expect(answer.headers.location).toBe(filmUrl);
+            }
+            // Known from then on: its next start does not ask for it here.
+            expect(provider.asked).toHaveLength(1);
+        });
+
+        /** The film's head kept, then its provider refuses `times`. */
+        async function headThenRefusals(times: number, lost?: () => void) {
+            const range = { Range: 'bytes=0-' };
+            await read(base + sources.road(filmUrl).path, range, 100_000);
+            provider.asked = [];
+            provider.instead = (_req, res) => {
+                if (provider.asked.length > times) return false;
+                res.writeHead(403).end('no');
+                return true;
+            };
+            return base + sources.road(filmUrl, lost).path;
+        }
+
+        it('asks again for what follows the head, refused twice', async () => {
+            const lost = jest.fn();
+            const road = await headThenRefusals(2, lost);
+            const { body } = await read(road, { Range: 'bytes=0-' });
+            expect(body.equals(provider.film)).toBe(true);
+            expect(provider.asked).toHaveLength(3);
+            expect(lost).not.toHaveBeenCalled();
+        });
+
+        it('cuts ffmpeg once what follows the head is refused three times', async () => {
+            const road = await headThenRefusals(Infinity);
+            expect((await read(road, { Range: 'bytes=0-' })).cut).toBe(true);
+            expect(provider.asked).toHaveLength(3);
+        });
+
+        it('says a place refused lost, once the film is open, before ffmpeg hears of it', async () => {
+            const lost = jest.fn();
+            const road = await headThenRefusals(Infinity, lost);
+            await read(road, { Range: 'bytes=0-' }, 1000);
+            const place = await read(road, { Range: 'bytes=500000-' });
+            expect(place.status).toBe(502);
+            expect(lost).toHaveBeenCalledTimes(1);
         });
 
         it('says 502 at once when the provider lets no one in', async () => {
@@ -380,6 +430,60 @@ describe('what a relayed film keeps of its two ends', () => {
                 2,
                 1,
             ]);
+        }, 60000);
+
+        // ffmpeg, refused a place of a film it holds open, reads on from where
+        // it was: the film played its start for the second asked.
+        it('answers a jump refused by a 502, never by another second', async () => {
+            provider.film = film;
+            const relay = new AudioRelayServer({
+                binary: () => FFMPEG,
+                sources: new RelaySources(undefined, 3000),
+            });
+            try {
+                await relay.inspectDetails({ url: filmUrl });
+                const opened = await relay.open({ url: filmUrl }, 1);
+                provider.instead = (_req, res) => {
+                    res.writeHead(403).end('no');
+                    return true;
+                };
+                const jump = await read(`${opened?.url}?start=40`);
+                expect(jump.status).toBe(502);
+                expect(jump.body).toHaveLength(0);
+            } finally {
+                relay.shutdown();
+            }
+        }, 60000);
+
+        // A panel whose film address leads to an HLS list elsewhere: the list's
+        // own addresses start from there, not from this server.
+        it('plays a film whose address leads to a list, as without it', async () => {
+            // prettier-ignore
+            const cut = spawnSync(FFMPEG as string, [
+                '-loglevel', 'error', '-i', join(folder, 'film.mkv'),
+                '-c', 'copy', '-f', 'hls', '-hls_time', '4',
+                '-hls_playlist_type', 'vod', join(folder, 'list.m3u8'),
+            ], { windowsHide: true });
+            expect(cut.status).toBe(0);
+            provider.instead = (req, res) => {
+                const part = /^\/elsewhere\/([\w.]+)$/.exec(req.url ?? '')?.[1];
+                if (!part) {
+                    const Location = '/elsewhere/list.m3u8';
+                    res.writeHead(302, { Location }).end();
+                    return true;
+                }
+                provider.film = readFileSync(join(folder, part));
+                // ffmpeg takes a list by its name or its type; the name is the
+                // one of the film.
+                provider.type = part.endsWith('.m3u8')
+                    ? 'application/vnd.apple.mpegurl'
+                    : 'video/mp2t';
+                return false;
+            };
+            const before = await play(filmUrl, [20], false);
+            const now = await play(filmUrl, [20], true);
+            expect(before.bodies[0].length).toBe(2e5);
+            expect(now.bodies[0].equals(before.bodies[0])).toBe(true);
         }, 60000);
 
         it('reads the table of an MP4 once, at the listing', async () => {

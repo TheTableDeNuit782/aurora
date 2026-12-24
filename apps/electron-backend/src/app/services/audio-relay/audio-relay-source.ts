@@ -15,8 +15,13 @@
  *
  * One connection at a time: the one before is closed first — ffmpeg alone
  * opens the next before it closes the last.
+ *
+ * A film's address may lead to an HLS list, whose own addresses start from
+ * where it was read: ffmpeg is then sent to the film's address, as without
+ * this server.
  */
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
 import { createPlaylistAgentFactory } from '../../util/secure-https';
@@ -33,6 +38,13 @@ export const RELAY_SOURCE_FILMS = 2;
  * kept is over a second of film: the picture does not wait for this.
  */
 export const RELAY_SOURCE_FOLLOW_MS = 60;
+/**
+ * What follows the kept head, refused — by a panel still holding the
+ * connection before, most likely — is asked again after these: the element
+ * plays the head meanwhile. The player's own delays for a refused jump
+ * (`AUDIO_RELAY_JUMP_RETRY_DELAYS_MS`).
+ */
+export const RELAY_SOURCE_RETRY_MS: readonly number[] = [1000, 2000];
 
 export const RELAY_SOURCE_PREFIX = '/audio-relay-source/';
 
@@ -137,6 +149,8 @@ class KeptEnds {
     /** The film's length, once a provider that serves ranges said it. */
     total: number | null = null;
     type = 'application/octet-stream';
+    /** Not a film in one file: a list, which ffmpeg reads at its address. */
+    list = false;
     private head = new KeptSpan(true);
     private tail = new KeptSpan(false);
 
@@ -169,10 +183,16 @@ class KeptEnds {
 /** One ffmpeg's way to its film. */
 interface Road {
     readonly ends: KeptEnds;
+    /** The film's address, as the player gave it. */
+    readonly film: string;
     /** The provider's address, then the one its redirect gave this run. */
     url: string;
     /** The connection open at the provider. */
     asking: AbortController | null;
+    /** ffmpeg was given a part of the film: it holds it for open. */
+    opened: boolean;
+    /** `RelaySources.road`'s. */
+    readonly lost: () => void;
 }
 
 /** One ffmpeg's source as it reads it here, closed when that ffmpeg ends. */
@@ -204,6 +224,11 @@ function rangedTotal(answer: RelaySourceAnswer, from: number): number | null {
     return said && Number(said[1]) === from ? Number(said[2]) : null;
 }
 
+/** Not past the film's end (416), which ffmpeg takes for what it is. */
+function refused({ status }: RelaySourceAnswer): boolean {
+    return status >= 400 && status !== 416;
+}
+
 const PASSED_ON = ['user-agent', 'referer', 'origin', 'accept', 'icy-metadata'];
 const PASSED_BACK = [
     'content-type',
@@ -218,11 +243,17 @@ export class RelaySources {
 
     constructor(
         private readonly open: OpenRelaySource = openSource,
-        private readonly followMs = RELAY_SOURCE_FOLLOW_MS
+        private readonly followMs = RELAY_SOURCE_FOLLOW_MS,
+        private readonly retryMs = RELAY_SOURCE_RETRY_MS
     ) {}
 
-    /** The way of one ffmpeg run to `url`. */
-    road(url: string): RelaySourceRoad {
+    /**
+     * The way of one ffmpeg run to `url`. `lost`: the provider refused a
+     * place of the film ffmpeg already holds for open. It must be stopped,
+     * before it hears of it: it would read on from where it was, and the film
+     * would play another second than the one asked.
+     */
+    road(url: string, lost: () => void = () => undefined): RelaySourceRoad {
         const ends = this.films.get(url) ?? new KeptEnds();
         // The last one read is the last one let go.
         this.films.delete(url);
@@ -232,7 +263,14 @@ export class RelaySources {
             this.films.delete(oldest);
         }
         const key = randomBytes(18).toString('base64url');
-        const road: Road = { ends, url, asking: null };
+        const road: Road = {
+            ends,
+            film: url,
+            url,
+            asking: null,
+            opened: false,
+            lost,
+        };
         this.roads.set(key, road);
         const name = /\.\w+(?=[?#]|$)/.exec(url)?.[0] ?? '';
         return {
@@ -274,8 +312,12 @@ export class RelaySources {
         response.on('error', () => asking.abort());
         void this.serve(road, request, response, asking.signal).catch(() => {
             if (response.destroyed) return;
-            if (response.headersSent) response.destroy();
-            else response.writeHead(502).end();
+            if (response.headersSent || asking.signal.aborted) {
+                response.destroy();
+                return;
+            }
+            if (road.opened) road.lost();
+            response.writeHead(502).end();
         });
     }
 
@@ -288,9 +330,24 @@ export class RelaySources {
         const { range } = request.headers;
         const from = askedFrom(range);
         const { ends } = road;
+        if (ends.list) return sendTo(road.film, response);
         const kept = from === null ? [] : ends.read(from);
         if (from === null || ends.total === null || kept.length === 0) {
             const answer = await this.ask(road, request, range, signal);
+            if (
+                from === 0 &&
+                answer.status < 400 &&
+                (await startsAsText(answer.body, signal))
+            ) {
+                ends.list = true;
+                answer.body.destroy();
+                return sendTo(road.film, response);
+            }
+            if (road.opened && refused(answer)) {
+                answer.body.destroy();
+                throw new Error('Audio relay: a place of the film refused');
+            }
+            road.opened ||= answer.status < 400;
             const total = from === null ? null : rangedTotal(answer, from);
             if (total !== null) {
                 ends.is(total);
@@ -312,6 +369,7 @@ export class RelaySources {
         }
 
         const total = ends.total;
+        road.opened = true;
         response.writeHead(range === undefined ? 200 : 206, {
             'content-type': ends.type,
             'accept-ranges': 'bytes',
@@ -331,7 +389,7 @@ export class RelaySources {
         }
         await pause(this.followMs, signal);
         signal.throwIfAborted();
-        const answer = await this.ask(road, request, `bytes=${next}-`, signal);
+        const answer = await this.follow(road, request, next, signal);
         const said = rangedTotal(answer, next);
         if (said === null || !ends.is(said)) {
             // No longer the film whose head was just given.
@@ -339,6 +397,26 @@ export class RelaySources {
             throw new Error('Audio relay: the source changed');
         }
         await pour(answer.body, response, ends, next);
+    }
+
+    /** What follows the kept head, asked again when refused. */
+    private async follow(
+        road: Road,
+        request: IncomingMessage,
+        next: number,
+        signal: AbortSignal
+    ): Promise<RelaySourceAnswer> {
+        const range = `bytes=${next}-`;
+        for (const wait of this.retryMs) {
+            const answer = await this.ask(road, request, range, signal).catch(
+                () => null
+            );
+            if (answer && !refused(answer)) return answer;
+            answer?.body.destroy();
+            await pause(wait, signal);
+            signal.throwIfAborted();
+        }
+        return this.ask(road, request, range, signal);
     }
 
     private async ask(
@@ -360,6 +438,26 @@ export class RelaySources {
         if (answer.status < 400) road.url = answer.url;
         return answer;
     }
+}
+
+/**
+ * `#EXTM3U` or `<MPD`: no film in one file starts by these two characters.
+ * Its first piece is read, then put back.
+ */
+async function startsAsText(
+    body: Readable,
+    signal: AbortSignal
+): Promise<boolean> {
+    await once(body, 'readable', { signal });
+    const first: Buffer | null = body.read();
+    if (!first) return false;
+    body.unshift(first);
+    return first[0] === 0x23 || first[0] === 0x3c;
+}
+
+/** ffmpeg follows it with its own headers, and starts the list from there. */
+function sendTo(film: string, response: ServerResponse): void {
+    response.writeHead(302, { Location: new URL(film).href }).end();
 }
 
 /** Resolves once `chunk` left; rejects when the reader is gone. */
