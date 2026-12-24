@@ -246,7 +246,9 @@ function etapeDansLaPage({ ecran, cible }) {
 }
 
 // Le démarrage : depuis l'origine de la page, la fin de l'intro et l'Accueil (contenu, complet). Si tout est déjà là au
-// premier regard, le temps est celui du premier regard (« au plus »).
+// premier regard, le temps est celui du premier regard (« au plus »). L'intro ne finit qu'une fois vue (la 1, 24 déc. 2026,
+// 5-LANCEMENT-INTRO-PART-TARD-F1) : la sonde se branche parfois avant qu'elle paraisse, et lisait sa fin à 270 ou 324 ms. Pas vue 5 s
+// après le premier regard : `introFinie` reste vide, et son verrou tombe (« rien mesuré »).
 function demarrageDansLaPage() {
     const vis = (e) => {
         if (!e || !e.isConnected) return false;
@@ -271,19 +273,20 @@ function demarrageDansLaPage() {
             accueilContenu: null,
             accueilComplet: null,
         };
+        let introVue = false;
         const tour = () => {
             const t = Math.round(performance.now());
-            if (
-                r.introFinie === null &&
-                !document.querySelector('.aurora-intro')
-            )
-                r.introFinie = t;
+            if (document.querySelector('.aurora-intro')) introVue = true;
+            else if (introVue && r.introFinie === null) r.introFinie = t;
+            const introDite =
+                r.introFinie !== null ||
+                (!introVue && t - premierRegard > 5000);
             if (r.accueilContenu === null && images(60) >= 1)
                 r.accueilContenu = t;
             if (r.accueilComplet === null && images(60) >= 5)
                 r.accueilComplet = t;
             if (
-                (r.introFinie !== null &&
+                (introDite &&
                     r.accueilContenu !== null &&
                     r.accueilComplet !== null) ||
                 t - premierRegard > 30000

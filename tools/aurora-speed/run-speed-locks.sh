@@ -248,13 +248,14 @@ if wanted pages; then
 fi
 # Direct's and the TV guide's gestures (window 5's 5-DIRECT-F5 and 5-GUIDE-F5, 22 Dec 2026): sort, fold, open the guide, search it. A
 # channel is chosen, its stream stopped before it leaves (direct-guide-flux.cjs): the provider has one place, it is Hugo's.
+# On his imported guide, put in each pass's copy (guide-importe.cjs, window 1, 24 Dec 2026): its ceilings were measured on it.
 # Without its ceilings (set on the first measure) the part says so and measures nothing, like the gestures above.
 if wanted direct && [ ! -f "$HERE/direct-guide-ceilings-f5.json" ]; then
     echo "partie direct : pas encore de plafonds (direct-guide-ceilings-f5.json) — rien mesuré"
 elif wanted direct; then
     for n in 1 2 3; do
-        SPEED_PROBE=measure-direct-guide.cjs bash "$HERE/pass.sh" $n "$OUT/direct-normal" "$EXE" || failed=1
-        SPEED_PROBE=measure-direct-guide.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/direct-reduit" "$EXE" || failed=1
+        GUIDE_IMPORTE=1 SPEED_BEFORE_EXE=guide-importe.cjs SPEED_PROBE=measure-direct-guide.cjs bash "$HERE/pass.sh" $n "$OUT/direct-normal" "$EXE" || failed=1
+        GUIDE_IMPORTE=1 SPEED_BEFORE_EXE=guide-importe.cjs SPEED_PROBE=measure-direct-guide.cjs SANS_ANIMATIONS=1 bash "$HERE/pass.sh" $n "$OUT/direct-reduit" "$EXE" || failed=1
     done
     node "$HERE/check-speed-locks.mjs" "$OUT/direct-normal" "$OUT/direct-reduit" "$HERE/direct-guide-ceilings-f5.json" |
         tee "$OUT/direct.txt"
