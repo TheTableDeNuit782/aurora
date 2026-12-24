@@ -38,8 +38,9 @@ function collectionOf(origin: SearchOrigin | null): CollectionWriteKind | null {
  *
  * That page showed them a moment ago: they are there from the first picture,
  * and read again behind (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
- * Waited for, the group came after the results and pushed them down. Once a
- * favorite, the history or a source changed, the base is read first.
+ * Waited for, the group came after the results and pushed them down. Shown for
+ * the open account alone, they are its own, and the base adds the others'.
+ * Once a favorite, the history or a source changed, the base is read first.
  */
 export function injectSearchOriginRows(
     origin: Signal<SearchOrigin | null>
@@ -59,10 +60,7 @@ export function injectSearchOriginRows(
         const held = sources();
         return held === null
             ? null
-            : lastVisit.read(
-                  { mode, scope: 'all' },
-                  lastVisit.stamp(mode, held)
-              );
+            : lastVisit.lastShown(mode, lastVisit.stamp(mode, held));
     };
 
     const load = async (from: SearchOrigin | null): Promise<void> => {

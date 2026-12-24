@@ -206,15 +206,18 @@ describe('SearchResultsComponent — C200 account groups', () => {
     }
 
     /** Favoris (or Historique) shows its rows, then is left for the search. */
-    async function visitPage(mode: 'favorites' | 'recent'): Promise<void> {
+    async function visitPage(
+        mode: 'favorites' | 'recent',
+        scope: 'all' | 'playlist' = 'all'
+    ): Promise<void> {
         const [page, sources] = TestBed.runInInjectionContext(() => [
             new UnifiedCollectionDataService(),
             createCollectionSources(signal(mode))(),
         ]);
-        // Every account's rows; the route names the open one all the same.
+        // The route names the open account whatever the scope.
         await page.load({
             mode,
-            scope: 'all',
+            scope,
             playlistId: 'p1',
             portalType: 'xtream',
             sources,
@@ -327,12 +330,12 @@ describe('SearchResultsComponent — C200 account groups', () => {
         const film = `${depuis}:xtream::p1::7`;
         const channel = `${depuis}:m3u::m1::x`;
 
-        beforeEach(async () => {
+        beforeEach(() => {
             setUp({ q: 'dune', depuis }, FAVORITES);
-            await visitPage(mode);
         });
 
         it('has its group at once; the base, read behind, has the last word', async () => {
+            await visitPage(mode);
             let answer: (rows: UnifiedCollectionItem[]) => void = () =>
                 undefined;
             reader().mockReturnValueOnce(
@@ -359,7 +362,24 @@ describe('SearchResultsComponent — C200 account groups', () => {
             expect(ids(unread)).toEqual([film, channel]);
         });
 
+        // With an account open, the page opens on that account's list.
+        it('has the open account’s rows at once, the others’ behind', async () => {
+            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+            await visitPage(mode, 'playlist');
+            const component = openSearch();
+            expect(ids(component)).toEqual([film]);
+            await settle();
+            expect(ids(component)).toEqual([film, channel]);
+
+            // Every account's list, once shown, is the fuller one.
+            await visitPage(mode);
+            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+            await visitPage(mode, 'playlist');
+            expect(ids(openSearch())).toEqual([film, channel]);
+        });
+
         it('waits for the base once a favorite changed since', async () => {
+            await visitPage(mode);
             noteCollectionWrite('favorites');
             const component = openSearch();
             expect(ids(component)).toEqual([]);

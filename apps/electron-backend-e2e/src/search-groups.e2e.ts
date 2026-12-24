@@ -222,6 +222,7 @@ test.describe('C200 — the account search, with the page it came from', () => {
             await favorites.waitUntilHeld();
             await page.screenshot({
                 path: test.info().outputPath('loupe-avant-la-base.png'),
+                animations: 'disabled',
             });
             expect((await screenOrder(page))[0]).toBe('search-group-favorites');
             await favorites.release();

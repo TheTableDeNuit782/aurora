@@ -512,6 +512,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
         await onTvRead.waitUntilHeld();
         await page.screenshot({
             path: test.info().outputPath('recherche-tele-revenue.png'),
+            animations: 'disabled',
         });
         await expect(programmes).toHaveText(['Déjà commencé']);
         await onTvRead.release();
@@ -531,6 +532,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
         await page.locator(barSearchFieldSelector).blur();
         await page.screenshot({
             path: test.info().outputPath('recherche-ce-soir-revenue.png'),
+            animations: 'disabled',
         });
         await expect(rows).toHaveCount(3);
         await programmesRead.release();

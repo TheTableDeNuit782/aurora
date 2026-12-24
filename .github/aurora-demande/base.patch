@@ -1,1481 +1,181 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts b/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
-index 5b6c6143..588cabed 100644
---- a/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-french-only-switch.e2e.ts
-@@ -3,6 +3,7 @@ import {
-     addXtreamPortal,
-     closeElectronApp,
-     expect,
-+    launchElectronApp,
-     openSettings,
-     openSettingsSection,
-     openWorkspaceSection,
-@@ -12,10 +13,6 @@ import {
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
--import {
--    holdIpcChannel,
--    launchElectronWithChannelHolds,
--} from './ipc-channel-hold';
- import {
-     expectRendererReloadedOnRoute,
-     reloadFromMainProcess,
-@@ -39,7 +36,6 @@ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
- 
- const DUTCH_FILMS = 'VOD - DOCUMENTAIRE [NL]';
- const DRAMA_SERIES = 'SERIES - DRAME';
--const EVERY_CATEGORY = 'DB_GET_ALL_CATEGORIES';
- 
- interface StoredCategory {
-     id: number;
-@@ -102,9 +98,7 @@ test.describe('Aurora: switching "Show French content only" shows the hidden cat
-     }) => {
-         test.setTimeout(240_000);
-         await resetMockServers(request, ['xtream']);
--        const app = await launchElectronWithChannelHolds(dataDir, [
--            EVERY_CATEGORY,
--        ]);
-+        const app = await launchElectronApp(dataDir);
-         const page = app.mainWindow;
-         const snackBar = (text: string) =>
-             page.locator('mat-snack-bar-container').filter({ hasText: text });
-@@ -195,45 +189,6 @@ test.describe('Aurora: switching "Show French content only" shows the hidden cat
-             await expect
-                 .poll(() => columnNames(page), { timeout: 30_000 })
-                 .toContain(DRAMA_SERIES);
--
--            // Under « All », the column says the German one is kept off it.
--            // Left and opened again, it says so before the base answers, and
--            // the categories under it do not move once it has; the next
--            // launch too (5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3).
--            const kept = page
--                .locator('app-workspace-context-panel')
--                .getByTestId('context-foreign-hidden-chip');
--            const drama = page
--                .locator(
--                    'app-workspace-context-panel .category-item[data-category-id]'
--                )
--                .filter({ hasText: DRAMA_SERIES });
--            const line = '1 in another language';
--            await expect(kept).toContainText(line, { timeout: 15_000 });
--            const place = await drama.boundingBox();
--            expect(place).not.toBeNull();
--            await openWorkspaceSection(page, 'Movies');
--            await expect(page).toHaveURL(/\/vod/, { timeout: 30_000 });
--            await expect(drama).toHaveCount(0, { timeout: 30_000 });
--            let every = await holdIpcChannel(app, EVERY_CATEGORY);
--            await openWorkspaceSection(page, 'Series');
--            await expect(drama).toBeVisible({ timeout: 30_000 });
--            await every.waitUntilHeld();
--            await page.screenshot({
--                path: test.info().outputPath('series-ligne-avant-la-base.png'),
--            });
--            expect(await drama.boundingBox()).toEqual(place);
--            await expect(kept).toContainText(line);
--            await every.release();
--
--            every = await holdIpcChannel(app, EVERY_CATEGORY);
--            await reloadFromMainProcess(app);
--            await expectRendererReloadedOnRoute(page, /\/series/);
--            await openWorkspaceSection(page, 'Series');
--            await expect(drama).toBeVisible({ timeout: 30_000 });
--            await expect(kept).toContainText(line);
--            await every.release();
--            await expect(kept).toContainText(line);
-         } finally {
-             await closeElectronApp(app);
-         }
-diff --git a/apps/electron-backend-e2e/src/firebase-import-offer.e2e.ts b/apps/electron-backend-e2e/src/firebase-import-offer.e2e.ts
-index 41db7157..69b1ff3b 100644
---- a/apps/electron-backend-e2e/src/firebase-import-offer.e2e.ts
-+++ b/apps/electron-backend-e2e/src/firebase-import-offer.e2e.ts
-@@ -1,9 +1,7 @@
- import { writeFileSync } from 'node:fs';
- import { join } from 'node:path';
- import {
--    FIREBASE_BACKUP_STATUS,
-     FIREBASE_BACKUP_STATUS_CHANGED,
--    HOSTED_SERVER_CONTROL,
-     type FirebaseBackupFileConnection,
-     type FirebaseBackupStatus,
-     type PlaylistBackupManifestV1,
-@@ -11,15 +9,12 @@ import {
- import {
-     closeElectronApp,
-     expect,
-+    launchElectronApp,
-     openSettings,
-     openSettingsSection,
-     saveSettings,
-     test,
- } from './electron-test-fixtures';
--import {
--    holdIpcChannel,
--    launchElectronWithChannelHolds,
--} from './ipc-channel-hold';
- 
- /**
-  * 3R-FIREBASE-COMPTE-ENVOI-AUTO-F1 (C549 A, Hugo, 15 Dec 2026 at 10:12:
-@@ -36,10 +31,6 @@ import {
-  * again, and the backup stops. Another page says it: a dot on Settings, which
-  * leads to the card, and one message. jest holds its rules
-  * (`firebase-restore-reload.spec.ts`); here, the real bridge and the screen.
-- *
-- * 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3: left and opened again,
-- * the backup's page and the phone's are on what they said last before the
-- * main process has answered: no sign-in field once connected, no empty page.
-  */
- 
- const OFFER =
-@@ -82,10 +73,7 @@ test('@settings @electron a PC not connected to Firebase yet: the card offers th
-         },
-         key: Buffer.alloc(32, 7).toString('base64'),
-     });
--    const app = await launchElectronWithChannelHolds(dataDir, [
--        FIREBASE_BACKUP_STATUS,
--        HOSTED_SERVER_CONTROL,
--    ]);
-+    const app = await launchElectronApp(dataDir);
-     try {
-         const page = app.mainWindow;
-         await openSettings(page);
-@@ -153,40 +141,12 @@ test('@settings @electron a PC not connected to Firebase yet: the card offers th
-         await page.getByTestId('select-language').click();
-         await page.getByTestId('fr').click();
-         await saveSettings(page);
--        // The « saved » toast goes first: the stop's message takes its place.
--        const toast = page.locator('mat-snack-bar-container');
--        await expect(toast).toHaveCount(0, { timeout: 10_000 });
--
--        // 4a. Both pages opened again, the main process not heard yet. Both
--        //     pictures first: the code before them shows the fields, then
--        //     nothing.
--        await expect(card).toHaveCount(0);
--        const backupAsked = await holdIpcChannel(app, FIREBASE_BACKUP_STATUS);
--        const serverAsked = await holdIpcChannel(app, HOSTED_SERVER_CONTROL);
--        await openSettingsSection(page, 'backup');
--        await backupAsked.waitUntilHeld();
--        await page.screenshot({
--            path: testInfo.outputPath('sauvegarde-avant-la-reponse.png'),
--        });
--        const account = await card.locator('[data-test="email"]').count();
--        const fields = await card.locator('[data-test="password"]').count();
--        await openSettingsSection(page, 'server');
--        await serverAsked.waitUntilHeld();
--        await page.screenshot({
--            path: testInfo.outputPath('telephone-avant-la-reponse.png'),
--        });
--        const server = await page.getByTestId('hosted-server-status').count();
--        await backupAsked.release();
--        await serverAsked.release();
--        expect({ account, fields, server }).toEqual({
--            account: 1,
--            fields: 0,
--            server: 1,
--        });
--
-         await page.getByTestId('bar-tab-downloads').click();
-         await page.waitForURL(/\/workspace\/downloads/);
-         await page.mouse.move(1, 1);
-+        // The « saved » toast goes first: the stop's message takes its place.
-+        const toast = page.locator('mat-snack-bar-container');
-+        await expect(toast).toHaveCount(0, { timeout: 10_000 });
-         const wheel = page.getByTestId('bar-settings');
-         const dot = page.getByTestId('bar-settings-dot');
-         const stopped: FirebaseBackupStatus = {
-diff --git a/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts b/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
-index e1c8eefd..3704dcca 100644
---- a/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-firebase-backup.component.spec.ts
-@@ -11,7 +11,6 @@ import type {
- } from '@iptvnator/shared/interfaces';
- import { ConfirmDialogData, DialogService } from '@iptvnator/ui/components';
- import { SettingsFirebaseBackupComponent } from './settings-firebase-backup.component';
--import { SettingsLastStatus } from './settings-last-status.service';
- import {
-     SIGNED_IN,
-     answer,
-@@ -120,11 +119,7 @@ describe('SettingsFirebaseBackupComponent', () => {
-         ) as I18nFile;
-     }
- 
--    /** `settingsOpen`: the Settings page, open before its card is. */
--    async function mount(
--        electron: unknown,
--        settingsOpen: () => void = () => undefined
--    ): Promise<void> {
-+    async function mount(electron: unknown): Promise<void> {
-         host.electron = electron;
-         await TestBed.configureTestingModule({
-             imports: [
-@@ -143,8 +138,6 @@ describe('SettingsFirebaseBackupComponent', () => {
-                 },
-             ],
-         }).compileComponents();
--        settingsOpen();
--        await new Promise((resolve) => setTimeout(resolve, 0));
-         fixture = TestBed.createComponent(SettingsFirebaseBackupComponent);
-         fixture.detectChanges();
-         await settle();
-@@ -1011,117 +1004,6 @@ describe('SettingsFirebaseBackupComponent', () => {
-         expect(unsubscribe).toHaveBeenCalledTimes(1);
-     });
- 
--    // 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3: at every visit,
--    // the card opened on its sign-in fields, signed in or not, until the main
--    // process had answered.
--    describe('before the main process has answered', () => {
--        type Bridge = ReturnType<typeof makeBridge>['bridge'];
--
--        /** Its next answer, held until told. */
--        function holdStatus(bridge: Bridge) {
--            let say!: (next: FirebaseBackupStatus) => void;
--            let fail!: (error: Error) => void;
--            bridge.firebaseBackupStatus.mockImplementationOnce(
--                () =>
--                    new Promise<FirebaseBackupStatus>((resolve, reject) => {
--                        say = resolve;
--                        fail = reject;
--                    })
--            );
--            return {
--                say: async (next: FirebaseBackupStatus) => {
--                    say(next);
--                    await settle();
--                },
--                fail: async () => {
--                    fail(new Error('ipc closed'));
--                    await settle();
--                },
--            };
--        }
--
--        /** Left, then opened again: its first image. */
--        function reopen(): void {
--            fixture.destroy();
--            fixture = TestBed.createComponent(SettingsFirebaseBackupComponent);
--            fixture.detectChanges();
--        }
--
--        it('opens again on what it said last, then leaves it the last word', async () => {
--            const { bridge } = makeBridge(SIGNED_IN);
--            await mount(bridge);
--            const answers = holdStatus(bridge);
--            reopen();
--            expect(find('state')?.textContent).toContain(`${KEY}STATE_READY`);
--            expect(find('email')).not.toBeNull();
--            expect(find('send-now')).not.toBeNull();
--            expect(find('password')).toBeNull();
--            await answers.say({ ...SIGNED_IN, state: 'needs-sign-in' });
--            expect(find('state')?.textContent).toContain(
--                `${KEY}STATE_NEEDS_SIGN_IN`
--            );
--            expect(find('password')).not.toBeNull();
--        });
--
--        it.each(['sending', 'restoring'] as const)(
--            'never opens again on « %s »: it may be over',
--            async (state) => {
--                const { bridge, push } = makeBridge(SIGNED_IN);
--                await mount(bridge);
--                push({ ...SIGNED_IN, state });
--                await settle();
--                holdStatus(bridge);
--                reopen();
--                expect(find('state')?.textContent).toContain(
--                    `${KEY}STATE_READY`
--                );
--            }
--        );
--
--        it('shows no field while nothing is known, then what it says', async () => {
--            const { bridge } = makeBridge(SIGNED_IN);
--            const answers = holdStatus(bridge);
--            await mount(bridge);
--            expect(find('state')).toBeNull();
--            expect(find('password')).toBeNull();
--            await answers.say(status());
--            expect(find('state')?.textContent).toContain(`${KEY}STATE_OFF`);
--            expect(find('password')).not.toBeNull();
--        });
--
--        it('shows the error and the fields when it cannot be read', async () => {
--            const { bridge } = makeBridge(SIGNED_IN);
--            const answers = holdStatus(bridge);
--            await mount(bridge);
--            await answers.fail();
--            expect(find('error')?.textContent).toContain(`${KEY}ERROR_UNKNOWN`);
--            expect(find('password')).not.toBeNull();
--        });
--
--        it('is on what the Settings page heard as it opened, at the first visit too', async () => {
--            const { bridge } = makeBridge(SIGNED_IN);
--            await mount(bridge, () => {
--                TestBed.inject(SettingsLastStatus).askAhead();
--                holdStatus(bridge);
--            });
--            expect(bridge.firebaseBackupStatus).toHaveBeenCalledTimes(2);
--            expect(find('state')?.textContent).toContain(`${KEY}STATE_READY`);
--            expect(find('password')).toBeNull();
--        });
--
--        it('a late answer to the Settings page never undoes what the card heard since', async () => {
--            const { bridge } = makeBridge(SIGNED_IN);
--            const early = holdStatus(bridge);
--            await mount(bridge, () =>
--                TestBed.inject(SettingsLastStatus).askAhead()
--            );
--            await early.say(status());
--            holdStatus(bridge);
--            reopen();
--            expect(find('state')?.textContent).toContain(`${KEY}STATE_READY`);
--        });
--    });
--
-     it('a sign-in that fails once the card is gone: nothing thrown, nothing scrolled', async () => {
-         const { bridge } = makeBridge(status());
-         let fail: (() => void) | null = null;
-diff --git a/apps/web/src/app/settings/settings-firebase-backup.component.ts b/apps/web/src/app/settings/settings-firebase-backup.component.ts
-index 17c13f7f..cc51a51f 100644
---- a/apps/web/src/app/settings/settings-firebase-backup.component.ts
-+++ b/apps/web/src/app/settings/settings-firebase-backup.component.ts
-@@ -40,7 +40,6 @@ import {
-     importNoteKeyOf,
-     KNOWN_ERRORS,
- } from './settings-firebase-backup.words';
--import { SettingsLastStatus } from './settings-last-status.service';
- 
- /**
-  * Settings → Backup: Hugo's Firebase backup (3R-FIREBASE), on the PC only.
-@@ -133,7 +132,6 @@ export class SettingsFirebaseBackupComponent implements OnInit {
-     private readonly dialogs = inject(DialogService);
-     private readonly translate = inject(TranslateService);
-     private readonly bridge = firebaseCardBridge();
--    private readonly last = inject(SettingsLastStatus);
- 
-     readonly available = this.bridge !== null;
-     readonly status = signal<FirebaseBackupStatus | null>(null);
-@@ -219,14 +217,11 @@ export class SettingsFirebaseBackupComponent implements OnInit {
-             (this.sendingNow() || this.status()?.state === 'sending')
-     );
- 
--    /**
--     * The fields: not signed in, or the sign-in to do again; not known yet,
--     * none, unless it could not be read.
--     */
-+    /** The fields: not signed in, or the sign-in to do again. */
-     readonly showFields = computed(() => {
-         const status = this.status();
--        if (status === null) return this.error() !== null;
-         return (
-+            status === null ||
-             !status.configured ||
-             status.state === 'needs-sign-in' ||
-             status.state === 'needs-backup-key'
-@@ -288,7 +283,6 @@ export class SettingsFirebaseBackupComponent implements OnInit {
-             this.show(status)
-         );
-         if (stop) this.destroyRef.onDestroy(stop);
--        if (this.last.backup) this.show(this.last.backup);
-         void bridge.firebaseBackupStatus().then(
-             (status) => this.show(status),
-             () => this.error.set('unknown')
-@@ -530,7 +524,6 @@ export class SettingsFirebaseBackupComponent implements OnInit {
-     /** The status; the empty fields filled from it (never the password). */
-     private show(status: FirebaseBackupStatus): void {
-         this.status.set(status);
--        this.last.keepBackup(status);
-         if (status.configured) {
-             // Connected: the last restore's note is over for good.
-             this.importNoteGone.set(this.importSummary());
-diff --git a/apps/web/src/app/settings/settings-hosted-phone-code.component.spec.ts b/apps/web/src/app/settings/settings-hosted-phone-code.component.spec.ts
-index 3a94ba85..330c1bc6 100644
---- a/apps/web/src/app/settings/settings-hosted-phone-code.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-hosted-phone-code.component.spec.ts
-@@ -90,24 +90,6 @@ describe(SettingsHostedPhoneCodeComponent.name, () => {
-         answer('123456');
-         await serverRuns(fixture, false);
-         expect(shown(fixture)).toBeUndefined();
--        // Nor at the next visit, before it is read again.
--        fixture.destroy();
--        accessCode.mockReturnValue(new Promise<string>(() => undefined));
--        expect(shown(await open(true))).toBe('');
--    });
--
--    // 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3
--    it('opens again on the digits read last, until they are read again', async () => {
--        (await open(true)).destroy();
--        let answer: (code: string) => void = () => undefined;
--        accessCode.mockReturnValue(
--            new Promise<string>((resolve) => (answer = resolve))
--        );
--        const fixture = await open(true);
--        expect(shown(fixture)).toBe('123 456');
--        answer('000042');
--        await serverRuns(fixture, true);
--        expect(shown(fixture)).toBe('000 042');
-     });
- 
-     it('shows nothing when the code cannot be read', async () => {
-diff --git a/apps/web/src/app/settings/settings-hosted-phone-code.component.ts b/apps/web/src/app/settings/settings-hosted-phone-code.component.ts
-index 23a08e89..caf596cb 100644
---- a/apps/web/src/app/settings/settings-hosted-phone-code.component.ts
-+++ b/apps/web/src/app/settings/settings-hosted-phone-code.component.ts
-@@ -2,13 +2,11 @@ import {
-     ChangeDetectionStrategy,
-     Component,
-     effect,
--    inject,
-     input,
-     signal,
- } from '@angular/core';
- import { TranslateModule } from '@ngx-translate/core';
- import { formatPhoneCode } from './phone-code';
--import { SettingsLastStatus } from './settings-last-status.service';
- 
- /**
-  * 3R-TEL-CODE6 (Hugo, 1 Dec 2026: 14:58 « le jeton est trop grand et trop
-@@ -86,19 +84,15 @@ import { SettingsLastStatus } from './settings-last-status.service';
- export class SettingsHostedPhoneCodeComponent {
-     /** The PC's server is running: its code is read once, then shown. */
-     readonly running = input(false);
--    /**
--     * The code, as read at the last visit until read again; `null` before any
--     * (its place kept), `''` for none.
--     */
-+    /** The code; `null` while it is read (its place kept), `''` for none. */
-     readonly code = signal<string | null>('');
--    private readonly last = inject(SettingsLastStatus);
-     private reading = 0;
- 
-     constructor() {
-         effect(() => {
-             const turn = ++this.reading;
-             if (this.running()) {
--                this.code.set(this.last.phoneCode);
-+                this.code.set(null);
-                 void this.read(turn);
-             } else this.code.set('');
+diff --git a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
+index 937ed2df..8d0758dd 100644
+--- a/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
++++ b/apps/electron-backend-e2e/src/search-before-typing.e2e.ts
+@@ -512,7 +512,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+         await onTvRead.waitUntilHeld();
+         await page.screenshot({
+             path: test.info().outputPath('recherche-tele-revenue.png'),
+-            animations: 'disabled',
          });
-@@ -112,8 +106,6 @@ export class SettingsHostedPhoneCodeComponent {
-         } catch {
-             // The card already says when the code cannot be read.
-         }
--        if (turn !== this.reading) return;
--        this.last.phoneCode = code || null;
--        this.code.set(code);
-+        if (turn === this.reading) this.code.set(code);
-     }
- }
-diff --git a/apps/web/src/app/settings/settings-hosted-server.component.spec.ts b/apps/web/src/app/settings/settings-hosted-server.component.spec.ts
-index 2c921b1f..a856420d 100644
---- a/apps/web/src/app/settings/settings-hosted-server.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-hosted-server.component.spec.ts
-@@ -70,46 +70,6 @@ describe('hosted server settings', () => {
-         expect(component.status().state).toBe('stopped');
-     });
- 
--    // 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3: at every visit,
--    // the page opened without this card, which then pushed the rest down.
--    it('opens again on what the main process said last, then leaves it the last word', async () => {
--        const shown = (): string | undefined =>
--            (fixture.nativeElement as HTMLElement)
--                .querySelector('[data-test-id="hosted-server-status"]')
--                ?.textContent?.trim();
--        /** Left, then opened again, its answer held: the first image. */
--        const reopen = () => {
--            let say!: (status: HostedServerStatus) => void;
--            control.mockReturnValueOnce(
--                new Promise((resolve) => (say = resolve))
--            );
--            fixture.destroy();
--            fixture = TestBed.createComponent(SettingsHostedServerComponent);
--            fixture.detectChanges();
--            return async (status: HostedServerStatus) => {
--                await jest.advanceTimersByTimeAsync(0);
--                say(status);
--                await jest.advanceTimersByTimeAsync(0);
--                fixture.detectChanges();
--            };
--        };
--        control.mockResolvedValueOnce({ state: 'running', localUrl, lanUrl });
--        await jest.advanceTimersByTimeAsync(0);
--        let say = reopen();
--        expect(shown()).toBe('HOSTED_SERVER.STATE_running');
--        expect(fixture.nativeElement.textContent).toContain(lanUrl);
--        await say({ state: 'error', error: 'port' });
--        expect(shown()).toBe('HOSTED_SERVER.STATE_error');
--
--        // Started or stopped from the card: the next visit knows it.
--        control.mockResolvedValueOnce({ state: 'running', localUrl });
--        await fixture.componentInstance.control({ start: true });
--        say = reopen();
--        expect(shown()).toBe('HOSTED_SERVER.STATE_running');
--        await say({ state: 'stopped' });
--        expect(shown()).toBe('HOSTED_SERVER.STATE_stopped');
--    });
--
-     // C531 A (Hugo #2347): its « Comment lancer un serveur sur cet
-     // ordinateur » led to IPTVnator's GitHub (its docker README): gone.
-     it('shows its title and line without any link outside the app', async () => {
-diff --git a/apps/web/src/app/settings/settings-hosted-server.component.ts b/apps/web/src/app/settings/settings-hosted-server.component.ts
-index 0fb65b9b..9d6c441c 100644
---- a/apps/web/src/app/settings/settings-hosted-server.component.ts
-+++ b/apps/web/src/app/settings/settings-hosted-server.component.ts
-@@ -11,7 +11,6 @@ import { Clipboard } from '@angular/cdk/clipboard';
- import { MatCheckboxModule } from '@angular/material/checkbox';
- import { MatFormFieldModule } from '@angular/material/form-field';
- import { MatSelectModule } from '@angular/material/select';
--import { SettingsLastStatus } from './settings-last-status.service';
- import { SettingsSyncStatusComponent } from './settings-sync-status.component';
- import { MatIconModule } from '@angular/material/icon';
- import { MatButtonModule } from '@angular/material/button';
-@@ -61,10 +60,7 @@ export class SettingsHostedServerComponent {
-         port: 'HOSTED_SERVER.ERROR_port',
-         startup: 'HOSTED_SERVER.ERROR_startup',
-     };
--    private readonly last = inject(SettingsLastStatus);
--    readonly status = signal<HostedServerStatus>(
--        this.last.server ?? { state: 'unavailable' }
--    );
-+    readonly status = signal<HostedServerStatus>({ state: 'unavailable' });
-     readonly busy = signal(false);
-     readonly lanChoice = signal<boolean | null>(null);
-     readonly addressChoice = signal('');
-@@ -122,7 +118,7 @@ export class SettingsHostedServerComponent {
-         try {
-             const status = await window.electron.hostedServerControl!('status');
-             if (transition !== this.transition) return;
--            this.answered(status);
-+            this.status.set(status);
-             if (status.state !== 'running') this.qrCode.set('');
-         } catch {
-             if (transition === this.transition)
-@@ -130,12 +126,6 @@ export class SettingsHostedServerComponent {
-         }
-     }
- 
--    /** What the main process answered; the next visit opens on it. */
--    private answered(status: HostedServerStatus): void {
--        this.last.server = status;
--        this.status.set(status);
--    }
--
-     async control(
-         command: Exclude<
-             HostedServerCommand,
-@@ -153,7 +143,9 @@ export class SettingsHostedServerComponent {
-             error: undefined,
-         }));
-         try {
--            this.answered(await window.electron.hostedServerControl!(command));
-+            this.status.set(
-+                await window.electron.hostedServerControl!(command)
-+            );
-         } catch {
-             this.status.set({ state: 'error', error: 'startup' });
-         } finally {
-@@ -176,7 +168,7 @@ export class SettingsHostedServerComponent {
-             const status = await window.electron.hostedServerControl!(
-                 'forget-previous-address'
-             );
--            this.answered(status);
-+            this.status.set(status);
-             if (status.state !== 'running') this.qrCode.set('');
-         } catch {
-             /* The notice stays. */
-diff --git a/apps/web/src/app/settings/settings.component.form.spec.ts b/apps/web/src/app/settings/settings.component.form.spec.ts
-index 15ef8246..4c591729 100644
---- a/apps/web/src/app/settings/settings.component.form.spec.ts
-+++ b/apps/web/src/app/settings/settings.component.form.spec.ts
-@@ -238,23 +238,6 @@ describe('SettingsComponent form', () => {
-         ).toBeNull();
-     });
- 
--    // 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3
--    it('asks how the backup and the phone’s server are as it opens, before their pages are', () => {
--        fixture.destroy();
--        const firebaseBackupStatus = jest.fn(
--            () => new Promise(() => undefined)
--        );
--        const hostedServerControl = jest.fn(() => new Promise(() => undefined));
--        window.electron = Object.assign(createElectronStub(), {
--            firebaseBackupStatus,
--            hostedServerControl,
--        }) as unknown as typeof window.electron;
--        fixture = TestBed.createComponent(SettingsComponent);
--        fixture.detectChanges();
--        expect(firebaseBackupStatus).toHaveBeenCalledTimes(1);
--        expect(hostedServerControl.mock.calls).toEqual([['status']]);
--    });
--
-     describe('Get and set settings on component init', () => {
-         const settings = {
-             language: Language.FRENCH,
-diff --git a/apps/web/src/app/settings/settings.component.ts b/apps/web/src/app/settings/settings.component.ts
-index b1c51ee2..b0965062 100644
---- a/apps/web/src/app/settings/settings.component.ts
-+++ b/apps/web/src/app/settings/settings.component.ts
-@@ -57,7 +57,6 @@ import {
- } from './settings-form.facade';
- import { SettingsAppearanceSectionComponent } from './settings-appearance-section.component';
- import { SettingsGeneralSectionComponent } from './settings-general-section.component';
--import { SettingsLastStatus } from './settings-last-status.service';
- import { SettingsSection } from './settings.models';
- import { SettingsNavigationFacade } from './settings-navigation.facade';
- import { buildSettingsOverview } from './settings-overview';
-@@ -307,7 +306,6 @@ export class SettingsComponent
-     );
- 
-     constructor() {
--        inject(SettingsLastStatus).askAhead();
-         // Section pages share one scroll container (`main.workspace-content`);
-         // without this, opening a long section, scrolling, and switching to a
-         // short one strands the viewport past the new page's content. Instant
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
-index 7e19193a..013b064a 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.spec.ts
-@@ -15,9 +15,7 @@ import {
-     SettingsStore,
- } from '@iptvnator/services';
- import { PC_CATALOG_FRENCH } from '@iptvnator/shared/interfaces';
--import { FOREIGN_HIDDEN_KEY } from '../every-xtream-category.service';
- import { ContextForeignHiddenChipComponent } from './context-foreign-hidden-chip.component';
--import { ContextFrenchHiddenNoticeComponent } from './context-french-hidden-notice.component';
- 
- type Store = InstanceType<typeof XtreamStore>;
- type Settings = InstanceType<typeof SettingsStore>;
-@@ -99,8 +97,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
-             readonly saved?: string | null;
-             readonly pcList?: readonly XtreamPcCategory[] | null;
-             readonly loading?: boolean;
--            /** The base answers nothing yet. */
--            readonly held?: boolean;
-         } = {}
-     ): Promise<void> {
-         stored = base();
-@@ -108,7 +104,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
-             Promise<XtreamCategoryFromDb[]>,
-             Parameters<IXtreamDataSource['getAllCategories']>
-         >(async () => stored.map((category) => ({ ...category })));
--        if (options.held) holdBase();
-         getAppState = jest.fn<Promise<string | null>, [string]>(async () =>
-             options.saved === undefined
-                 ? shownByHand({ categoryType: 'live', xtreamId: 203 })
-@@ -174,40 +169,17 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
-             ],
-         }).compileComponents();
- 
--        open(options);
--        await settle();
--    }
--
--    function open({
--        provider = 'xtreams',
--        playlistId = 'p1',
--        section = 'live',
--    }: {
--        readonly provider?: string;
--        readonly playlistId?: string;
--        readonly section?: string;
--    } = {}): void {
-         fixture = TestBed.createComponent(ContextForeignHiddenChipComponent);
--        fixture.componentRef.setInput('provider', provider);
--        fixture.componentRef.setInput('playlistId', playlistId);
--        fixture.componentRef.setInput('section', section);
--    }
--
--    const holdBase = () =>
--        getAllCategories.mockReturnValue(new Promise(() => undefined));
--
--    /** Left, then opened again: what its first image says. */
--    function reopen(options?: Parameters<typeof open>[0]): string {
--        fixture.destroy();
--        open(options);
--        fixture.detectChanges();
--        return chipText();
-+        fixture.componentRef.setInput(
-+            'provider',
-+            options.provider ?? 'xtreams'
-+        );
-+        fixture.componentRef.setInput('playlistId', 'p1');
-+        fixture.componentRef.setInput('section', options.section ?? 'live');
-+        await settle();
-     }
- 
--    afterEach(() => {
--        TestBed.resetTestingModule();
--        localStorage.clear();
--    });
-+    afterEach(() => TestBed.resetTestingModule());
- 
-     it('says how many of another language the option keeps off the Direct', async () => {
-         await setup();
-@@ -299,77 +271,6 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
-         expect(chosen).toHaveBeenCalledTimes(1);
-     });
- 
--    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: the line came after the list
--    // at every visit, and pushed the categories down under the pointer.
--    describe('there from the first image', () => {
--        it('says its last count when the page opens again, the base unheard', async () => {
--            await setup();
--            holdBase();
--            expect(reopen()).toBe(`${CHIP}:{"count":2}`);
--            // Its own list only: never the count of another one.
--            expect(reopen({ section: 'vod' })).toBe('');
--            expect(reopen({ playlistId: 'p2' })).toBe('');
--        });
--
--        it('says it from the start of the next launch too', async () => {
--            await setup();
--            TestBed.resetTestingModule();
--            await setup({ held: true });
--            expect(getAllCategories).toHaveBeenCalledTimes(1);
--            expect(chipText()).toBe(`${CHIP}:{"count":2}`);
--        });
--
--        it('leaves the last word to the base, none included', async () => {
--            await setup();
--            stored = stored.slice(0, 2);
--            expect(reopen()).toBe(`${CHIP}:{"count":2}`);
--            await settle();
--            expect(chipText()).toBe(`${CHIP}:{"count":1}`);
--
--            stored = stored.slice(0, 1);
--            reopen();
--            await settle();
--            expect(chip()).toBeNull();
--            TestBed.resetTestingModule();
--            await setup({ held: true });
--            expect(chip()).toBeNull();
--        });
--
--        it.each([
--            '{',
--            'null',
--            '[]',
--            '{"p1\\nlive":"12"}',
--            '{"p1\\nlive":-3}',
--            '{"p1\\nlive":1.5}',
--        ])(
--            'is as on a first launch when what is kept reads %s',
--            async (kept) => {
--                localStorage.setItem(FOREIGN_HIDDEN_KEY, kept);
--                await setup({ held: true });
--                expect(chip()).toBeNull();
--            }
--        );
--
--        it('reads the base once with the notice above it', async () => {
--            await setup({ section: 'vod' });
--            fixture.destroy();
--            getAllCategories.mockClear();
--            // The real base takes longer than the turn between the two.
--            holdBase();
--            const notice = TestBed.createComponent(
--                ContextFrenchHiddenNoticeComponent
--            );
--            notice.componentRef.setInput('provider', 'xtreams');
--            notice.componentRef.setInput('playlistId', 'p1');
--            notice.componentRef.setInput('section', 'vod');
--            notice.detectChanges();
--            open({ section: 'vod' });
--            await settle();
--            expect(getAllCategories.mock.calls).toEqual([['p1', 'movies']]);
--        });
--    });
--
-     describe('on a phone its PC feeds', () => {
-         const pcList: XtreamPcCategory[] = [
-             { xtreamId: 201, name: 'FR | Info', hidden: false },
-@@ -401,13 +302,5 @@ describe('ContextForeignHiddenChipComponent (4-3)', () => {
-             expect(pcRead).toHaveBeenCalled();
-             expect(chip()).toBeNull();
+         await expect(programmes).toHaveText(['Déjà commencé']);
+         await onTvRead.release();
+@@ -532,7 +531,6 @@ test('@electron @epg @xtream the old global search address leads an M3U list to
+         await page.locator(barSearchFieldSelector).blur();
+         await page.screenshot({
+             path: test.info().outputPath('recherche-ce-soir-revenue.png'),
+-            animations: 'disabled',
          });
--
--        it('forgets the PC’s count once the provider feeds it', async () => {
--            await setup({ sqlite: false, pcList });
--            pcRead.mockResolvedValue(null);
--            expect(reopen()).toBe(`${CHIP}:{"count":1}`);
--            await settle();
--            expect(chip()).toBeNull();
--        });
-     });
- });
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-index f2738167..04e232c1 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-@@ -6,10 +6,12 @@ import {
-     inject,
-     input,
-     output,
-+    signal,
- } from '@angular/core';
- import { MatIcon } from '@angular/material/icon';
- import { TranslatePipe } from '@ngx-translate/core';
- import {
-+    DbCategoryType,
-     XTREAM_DATA_SOURCE,
-     XtreamStore,
- } from '@iptvnator/portal/xtream/data-access';
-@@ -22,11 +24,6 @@ import {
-     parseXtreamCategoryLanguageExceptions,
-     xtreamCategoryLanguageExceptionsKey,
- } from '@iptvnator/shared/interfaces/xtream-category-language-exceptions';
--import {
--    type CategoryListRequest,
--    categoryListRequest,
--    EveryXtreamCategoryService,
--} from '../every-xtream-category.service';
- import {
-     foreignHiddenInBase,
-     foreignHiddenInPcList,
-@@ -34,6 +31,12 @@ import {
- 
- const KEYS = 'WORKSPACE.CONTEXT.FOREIGN_HIDDEN';
- 
-+interface ChipRequest {
-+    readonly key: string;
-+    readonly playlistId: string;
-+    readonly type: DbCategoryType;
-+}
-+
- /**
-  * 4-3 (C119 4; Hugo, 24 Nov 2026: « oui »): under « Tout », the column of
-  * Direct, Films and Séries says how many categories "Show French content
-@@ -77,7 +80,6 @@ export class ContextForeignHiddenChipComponent {
-     private readonly dbService = inject(DatabaseService);
-     private readonly runtime = inject(RuntimeCapabilitiesService);
-     private readonly settingsStore = inject(SettingsStore);
--    private readonly every = inject(EveryXtreamCategoryService);
-     protected readonly KEYS = KEYS;
- 
-     readonly provider = input.required<string>();
-@@ -87,18 +89,37 @@ export class ContextForeignHiddenChipComponent {
-     readonly choose = output<void>();
- 
-     /** Direct's, Films' or Séries' list of an Xtream account, option on. */
--    private readonly request = computed(() =>
--        this.provider() !== 'xtreams' ||
--        !this.dataSource ||
--        this.settingsStore.showFrenchContentOnly?.() === false
--            ? null
--            : categoryListRequest(this.playlistId(), this.section())
--    );
-+    private readonly request = computed((): ChipRequest | null => {
-+        const section = this.section();
-+        const type: DbCategoryType | null =
-+            section === 'vod'
-+                ? 'movies'
-+                : section === 'series'
-+                  ? 'series'
-+                  : section === 'live'
-+                    ? 'live'
-+                    : null;
-+        if (
-+            !type ||
-+            this.provider() !== 'xtreams' ||
-+            !this.dataSource ||
-+            this.settingsStore.showFrenchContentOnly?.() === false
-+        ) {
-+            return null;
-+        }
-+        const playlistId = this.playlistId();
-+        return { key: `${playlistId}\n${type}`, playlistId, type };
-+    });
-+
-+    private readonly read = signal<{
-+        readonly key: string;
-+        readonly count: number;
-+    } | null>(null);
- 
--    /** What the last read said, from the first image; see the service. */
-     readonly count = computed(() => {
-         const request = this.request();
--        return request ? this.every.foreignHidden(request.key) : 0;
-+        const read = this.read();
-+        return request && read?.key === request.key ? read.count : 0;
-     });
- 
-     constructor() {
-@@ -107,14 +128,14 @@ export class ContextForeignHiddenChipComponent {
-         // loaded, a turn after the column (as its own count does).
-         effect((onCleanup) => {
-             const request = this.request();
--            const shown = this.xtreamStore.getCategoriesBySelectedType();
-+            this.xtreamStore.getCategoriesBySelectedType();
-             if (!request || this.xtreamStore.isLoadingCategories()) return;
-             let current = true;
-             const later = setTimeout(() =>
--                this.countHidden(request, shown).then(
-+                this.countHidden(request).then(
-                     (count) => {
--                        if (current) {
--                            this.every.keepForeignHidden(request.key, count);
-+                        if (current && count !== null) {
-+                            this.read.set({ key: request.key, count });
-                         }
-                     },
-                     // Unread, the column stays as it is, without a word.
-@@ -128,14 +149,13 @@ export class ContextForeignHiddenChipComponent {
-         });
-     }
- 
--    /** The count, 0 where no list of hidden ones can be read. */
--    private async countHidden(
--        request: CategoryListRequest,
--        shown: object
--    ): Promise<number> {
-+    /** The count, or null where no list of hidden ones can be read. */
-+    private async countHidden(request: ChipRequest): Promise<number | null> {
-+        const dataSource = this.dataSource;
-+        if (!dataSource) return null;
-         if (this.runtime.supportsXtreamSqliteDataSource) {
-             const [rows, saved] = await Promise.all([
--                this.every.read(request, shown),
-+                dataSource.getAllCategories(request.playlistId, request.type),
-                 this.dbService.getAppState(
-                     xtreamCategoryLanguageExceptionsKey(request.playlistId)
-                 ),
-@@ -147,8 +167,8 @@ export class ContextForeignHiddenChipComponent {
-             );
-             return foreignHiddenInBase(rows, shownByHand);
-         }
--        const lists = await this.dataSource?.pcCategoryLists?.();
-+        const lists = await dataSource.pcCategoryLists?.();
-         const list = await lists?.read(request.playlistId, request.type);
--        return list ? foreignHiddenInPcList(list) : 0;
-+        return list ? foreignHiddenInPcList(list) : null;
-     }
- }
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
-index 56807c8d..e8e227f0 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
-@@ -186,18 +186,14 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
-             ],
-         }).compileComponents();
- 
--        openPage(options);
--        await settle();
--    }
--
--    function openPage({
--        provider = 'xtreams',
--        section = 'vod',
--    }: { readonly provider?: string; readonly section?: string } = {}): void {
-         fixture = TestBed.createComponent(ContextFrenchHiddenNoticeComponent);
--        fixture.componentRef.setInput('provider', provider);
-+        fixture.componentRef.setInput(
-+            'provider',
-+            options.provider ?? 'xtreams'
-+        );
-         fixture.componentRef.setInput('playlistId', 'p1');
--        fixture.componentRef.setInput('section', section);
-+        fixture.componentRef.setInput('section', options.section ?? 'vod');
-+        await settle();
-     }
- 
-     afterEach(() => TestBed.resetTestingModule());
-@@ -381,18 +377,6 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
-         expect(notice()).toBeNull();
-     });
- 
--    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: it came after the list.
--    it('is there from the first image when the page opens again, then the base has the last word', async () => {
--        await setup();
--        stored['p1'] = films(false);
--        fixture.destroy();
--        openPage();
--        fixture.detectChanges();
--        expect(notice()).not.toBeNull();
--        await settle();
--        expect(notice()).toBeNull();
--    });
--
-     it('works it out again for another account, never showing the last one', async () => {
-         await setup();
-         stored['p2'] = [category(41, 'FR| Action', false, 'p2')];
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
-index 87630f15..f7bc4693 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
-@@ -11,7 +11,9 @@ import {
- import { MatSnackBar } from '@angular/material/snack-bar';
- import { TranslatePipe, TranslateService } from '@ngx-translate/core';
- import {
-+    DbCategoryType,
-     XTREAM_DATA_SOURCE,
-+    XtreamCategoryFromDb,
-     XtreamStore,
- } from '@iptvnator/portal/xtream/data-access';
- import {
-@@ -19,11 +21,6 @@ import {
-     RuntimeCapabilitiesService,
-     SettingsStore,
- } from '@iptvnator/services';
--import {
--    type CategoryListRequest,
--    categoryListRequest,
--    EveryXtreamCategoryService,
--} from '../every-xtream-category.service';
- import { hiddenFrenchCategories } from './french-hidden-categories';
- 
- const KEYS = 'WORKSPACE.CONTEXT.FRENCH_HIDDEN';
-@@ -32,6 +29,12 @@ const UNDO_MS = 8000;
- /** As the categories dialog's failure (`showSaveFailure`). */
- const FAILURE_MS = 3000;
- 
-+interface NoticeRequest {
-+    readonly key: string;
-+    readonly playlistId: string;
-+    readonly type: DbCategoryType;
-+}
-+
- /**
-  * 3R-CATEGORIES-FR-CACHEES C (C406 C, Hugo, 8 Dec 2026 at 08:18): with
-  * "Show French content only" on and every French category of Films or Séries
-@@ -57,7 +60,6 @@ export class ContextFrenchHiddenNoticeComponent {
-     private readonly settingsStore = inject(SettingsStore);
-     private readonly snackBar = inject(MatSnackBar);
-     private readonly translate = inject(TranslateService);
--    private readonly every = inject(EveryXtreamCategoryService);
-     private destroyed = false;
- 
-     readonly provider = input.required<string>();
-@@ -72,22 +74,38 @@ export class ContextFrenchHiddenNoticeComponent {
-     );
- 
-     /** Films' or Séries' list of an Xtream account, French only on. */
--    private readonly request = computed(() =>
--        this.section() === 'live' ||
--        this.provider() !== 'xtreams' ||
--        !this.dataSource ||
--        !this.frenchOnly()
--            ? null
--            : categoryListRequest(this.playlistId(), this.section())
--    );
-+    private readonly request = computed((): NoticeRequest | null => {
-+        const section = this.section();
-+        const type: DbCategoryType | null =
-+            section === 'vod'
-+                ? 'movies'
-+                : section === 'series'
-+                  ? 'series'
-+                  : null;
-+        if (
-+            !type ||
-+            this.provider() !== 'xtreams' ||
-+            !this.dataSource ||
-+            !this.frenchOnly()
-+        ) {
-+            return null;
-+        }
-+        const playlistId = this.playlistId();
-+        return { key: `${playlistId}\n${type}`, playlistId, type };
-+    });
-+
-+    /** The stored categories, the hidden ones too, of the request read. */
-+    private readonly read = signal<{
-+        readonly key: string;
-+        readonly rows: readonly XtreamCategoryFromDb[];
-+    } | null>(null);
- 
-     /** Every French category of the list, when all of them are hidden. */
-     readonly hidden = computed(() => {
-         const request = this.request();
--        const every = request && this.every.known(request.key);
--        return every
--            ? hiddenFrenchCategories(every.categories, this.frenchOnly())
--            : [];
-+        const read = this.read();
-+        if (!request || read?.key !== request.key) return [];
-+        return hiddenFrenchCategories(read.rows, this.frenchOnly());
-     });
-     readonly count = computed(() => this.hidden().length);
-     readonly noticeKey = computed(() =>
-@@ -105,14 +123,28 @@ export class ContextFrenchHiddenNoticeComponent {
-         // account), once it has loaded — as the column's own count does.
-         effect((onCleanup) => {
-             const request = this.request();
--            if (!request) return;
--            const shown = this.xtreamStore.getCategoriesBySelectedType();
-+            const dataSource = this.dataSource;
-+            if (!request || !dataSource) return;
-+            this.xtreamStore.getCategoriesBySelectedType();
-             if (this.xtreamStore.isLoadingCategories()) return;
-+            let current = true;
-             const later = setTimeout(() =>
--                // Unread, the column stays as it is, without a word.
--                this.every.read(request, shown).catch(() => undefined)
-+                dataSource
-+                    .getAllCategories(request.playlistId, request.type)
-+                    .then(
-+                        (rows) => {
-+                            if (current) {
-+                                this.read.set({ key: request.key, rows });
-+                            }
-+                        },
-+                        // Unread, the column stays as it is, without a word.
-+                        () => undefined
-+                    )
-             );
--            onCleanup(() => clearTimeout(later));
-+            onCleanup(() => {
-+                current = false;
-+                clearTimeout(later);
-+            });
-         });
-     }
- 
-@@ -141,7 +173,7 @@ export class ContextFrenchHiddenNoticeComponent {
-      * shows the account it started on. Failed, nothing moves.
-      */
-     private async write(
--        request: CategoryListRequest,
-+        request: NoticeRequest,
-         ids: readonly number[],
-         hidden: boolean
-     ): Promise<boolean> {
-@@ -167,10 +199,26 @@ export class ContextFrenchHiddenNoticeComponent {
-             );
-             return false;
-         }
--        this.every.markHidden(request.key, ids, hidden);
-+        this.markHidden(request.key, ids, hidden);
-         if (!this.destroyed && this.playlistId() === request.playlistId) {
-             void this.xtreamStore.reloadCategories();
-         }
-         return true;
-     }
-+
-+    private markHidden(
-+        key: string,
-+        ids: readonly number[],
-+        hidden: boolean
-+    ): void {
-+        const read = this.read();
-+        if (read?.key !== key) return;
-+        const changed = new Set(ids);
-+        this.read.set({
-+            key,
-+            rows: read.rows.map((row) =>
-+                changed.has(row.id) ? { ...row, hidden } : row
-+            ),
-+        });
-+    }
- }
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-index 3b8e2bd4..264561cd 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-@@ -31,11 +31,13 @@ import {
-     sortPortalCategoryItems,
- } from '@iptvnator/portal/shared/util';
- import {
-+    DbCategoryType,
-     XTREAM_DATA_SOURCE,
-     XtreamStore,
-     isSunkLiveCategoryName,
-     mostlySunkLiveCategoryIds,
-     sinkStreamingPlatforms,
-+    type XtreamCategoryFromDb,
- } from '@iptvnator/portal/xtream/data-access';
- import { injectTranslationTick } from '@iptvnator/services';
- import {
-@@ -47,10 +49,6 @@ import { ContextForeignHiddenChipComponent } from './components/context-foreign-
- import { ContextFrenchHiddenNoticeComponent } from './components/context-french-hidden-notice.component';
- import { WorkspaceContextCategoryViewComponent } from './components/workspace-context-category-view.component';
- import { WorkspaceContextErrorViewComponent } from './components/workspace-context-error-view.component';
--import {
--    categoryListRequest,
--    EveryXtreamCategoryService,
--} from './every-xtream-category.service';
- import { WORKSPACE_CATEGORY_SORT_OPTIONS } from './workspace-context-category-sort-options';
- import {
-     clearCategoryScope,
-@@ -237,24 +235,35 @@ export class WorkspaceContextPanelComponent {
-     private readonly xtreamDataSource = inject(XTREAM_DATA_SOURCE, {
-         optional: true,
-     });
--    private readonly everyXtreamCategory = inject(EveryXtreamCategoryService);
-     /** The showcase's read of every category, the masked ones too. */
--    private readonly xtreamCategoryTotalRequest = computed(() =>
--        this.showcase() && this.isXtreamCategories() && this.xtreamDataSource
--            ? categoryListRequest(this.context().playlistId, this.section())
--            : null
--    );
-+    private readonly xtreamCategoryTotalRequest = computed(() => {
-+        if (
-+            !this.showcase() ||
-+            !this.isXtreamCategories() ||
-+            !this.xtreamDataSource
-+        ) {
-+            return null;
-+        }
-+        const playlistId = this.context().playlistId;
-+        const section = this.section();
-+        const type: DbCategoryType =
-+            section === 'vod'
-+                ? 'movies'
-+                : section === 'live'
-+                  ? 'live'
-+                  : 'series';
-+        return { key: `${playlistId}\n${type}`, playlistId, type };
-+    });
-     /**
--     * What it gave last: the button counts them, and the manage dialog opens
--     * on them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
-+     * What it gave: the button counts them, and the manage dialog opens on
-+     * them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
-      * still shows the list they were read with, `shown`.
-      */
--    private readonly xtreamEveryCategory = computed(() => {
--        const request = this.xtreamCategoryTotalRequest();
--        return request && this.everyXtreamCategory.known(request.key);
--    });
--    /** The list this column has read itself: its total stays meanwhile. */
--    private readonly xtreamListRead = signal<string | null>(null);
-+    private readonly xtreamEveryCategory = signal<{
-+        readonly key: string;
-+        readonly categories: readonly XtreamCategoryFromDb[];
-+        readonly shown: readonly XtreamCategoryLike[] | null;
-+    } | null>(null);
-     /**
-      * The old « Catégories (N) » (C69 A, Hugo 18 Nov 2026 at 14:00;
-      * films.md § 2.2, item 4): the categories shown while some are masked —
-@@ -262,18 +271,12 @@ export class WorkspaceContextPanelComponent {
-      * only" is on — and `null` while none is, or before the total is known.
-      */
-     readonly xtreamShownCategoryCount = computed(() => {
-+        const request = this.xtreamCategoryTotalRequest();
-         const every = this.xtreamEveryCategory();
--        const list = this.xtreamCategories();
--        // Kept from another visit: only beside the list it was read with.
--        if (
--            !every ||
--            (every.shown !== list &&
--                this.xtreamListRead() !==
--                    this.xtreamCategoryTotalRequest()?.key)
--        ) {
-+        if (!request || every?.key !== request.key) {
-             return null;
-         }
--        const shown = list.filter(
-+        const shown = this.xtreamCategories().filter(
-             (category) => !this.isAllCategory(category)
-         ).length;
-         return every.categories.length > shown ? shown : null;
-@@ -559,8 +562,10 @@ export class WorkspaceContextPanelComponent {
-         effect((onCleanup) => {
-             const request = this.xtreamCategoryTotalRequest();
-             const shown = this.xtreamCategories();
-+            const dataSource = this.xtreamDataSource;
-             if (
-                 !request ||
-+                !dataSource ||
-                 this.xtreamStore.isLoadingCategories() ||
-                 !this.xtreamSelectedTypeContentReady()
-             ) {
-@@ -568,13 +573,21 @@ export class WorkspaceContextPanelComponent {
-             }
-             let current = true;
-             const later = setTimeout(() =>
--                this.everyXtreamCategory.read(request, shown).then(
--                    () => {
--                        if (current) this.xtreamListRead.set(request.key);
--                    },
--                    // Unread, the button stays as it was, unlit.
--                    () => undefined
--                )
-+                dataSource
-+                    .getAllCategories(request.playlistId, request.type)
-+                    .then(
-+                        (categories) => {
-+                            if (current) {
-+                                this.xtreamEveryCategory.set({
-+                                    key: request.key,
-+                                    categories,
-+                                    shown,
-+                                });
-+                            }
-+                        },
-+                        // Unread, the button stays as it was, unlit.
-+                        () => undefined
-+                    )
-             );
-             onCleanup(() => {
-                 current = false;
-@@ -640,7 +653,13 @@ export class WorkspaceContextPanelComponent {
-     private knownXtreamCategories() {
-         const every = this.xtreamEveryCategory();
-         const shown = this.xtreamCategories();
--        if (!every || every.shown !== shown) return null;
-+        if (
-+            !every ||
-+            every.shown !== shown ||
-+            every.key !== this.xtreamCategoryTotalRequest()?.key
-+        ) {
-+            return null;
-+        }
-         return {
-             categories: every.categories,
-             shown: new Set(
-@@ -660,7 +679,6 @@ export class WorkspaceContextPanelComponent {
-         // opened for, which must still be the one on screen.
-         const context = this.context();
-         const section = this.section();
--        const list = this.xtreamCategoryTotalRequest();
-         const unchanged = (): boolean =>
-             this.context().playlistId === context.playlistId &&
-             this.context().provider === context.provider &&
-@@ -696,7 +714,9 @@ export class WorkspaceContextPanelComponent {
-             .subscribe((result) => {
-                 if (result) {
-                     // Saved: the list kept is the one before.
--                    if (list) this.everyXtreamCategory.changed(list.key);
-+                    this.xtreamEveryCategory.update(
-+                        (every) => every && { ...every, shown: null }
-+                    );
-                     this.xtreamStore.reloadCategories();
-                 }
+         await expect(rows).toHaveCount(3);
+         await programmesRead.release();
+diff --git a/apps/electron-backend-e2e/src/search-groups.e2e.ts b/apps/electron-backend-e2e/src/search-groups.e2e.ts
+index d411dcb6..4a73e0fb 100644
+--- a/apps/electron-backend-e2e/src/search-groups.e2e.ts
++++ b/apps/electron-backend-e2e/src/search-groups.e2e.ts
+@@ -222,7 +222,6 @@ test.describe('C200 — the account search, with the page it came from', () => {
+             await favorites.waitUntilHeld();
+             await page.screenshot({
+                 path: test.info().outputPath('loupe-avant-la-base.png'),
+-                animations: 'disabled',
              });
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-index 7b257bda..1a17fd09 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-@@ -12,11 +12,6 @@ import {
- } from '@iptvnator/portal/xtream/data-access';
- import { WorkspaceShellContextDrawerService } from '@iptvnator/workspace/shell/util';
+             expect((await screenOrder(page))[0]).toBe('search-group-favorites');
+             await favorites.release();
+diff --git a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+index db822191..2a387026 100644
+--- a/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
++++ b/libs/portal/shared/data-access/src/lib/collection/collection-last-visit.service.ts
+@@ -35,7 +35,6 @@ export interface CollectionVisit {
+ @Injectable({ providedIn: 'root' })
+ export class CollectionLastVisitService {
+     private readonly visits = new Map<string, CollectionVisit>();
+-    private readonly latest = new Map<CollectionWriteKind, CollectionVisit>();
+     private told = 0;
  
--import {
--    type CategoryListRequest,
--    categoryListRequest,
--    EveryXtreamCategoryService,
--} from './every-xtream-category.service';
- import { WorkspaceContextPanelComponent } from './workspace-context-panel.component';
- import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
+     constructor() {
+@@ -56,39 +55,16 @@ export class CollectionLastVisitService {
+     }
  
-@@ -112,17 +107,13 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
-             ],
-         }).compileComponents();
- 
--        open();
--    });
--
--    function open(): void {
-         fixture = TestBed.createComponent(WorkspaceContextPanelComponent);
-         fixture.componentRef.setInput('context', {
-             provider: 'xtreams',
-             playlistId: 'playlist-1',
-         });
-         fixture.componentRef.setInput('section', 'vod');
+     read(key: CollectionVisitKey, stamp: string): CollectionVisit | null {
+-        return stillTrue(this.visits.get(visitId(key)), stamp);
 -    }
-+    });
- 
-     it('gives the 3 shown when 5 exist, reading every film category of the account', async () => {
-         fixture.componentRef.setInput('showcase', true);
-@@ -229,60 +220,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
-         expect(await known()).toBeNull();
-     });
- 
--    // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: at each visit the button came
--    // without its number, and the dialog read its list, until the base spoke.
--    it('has its number, and the dialog its list, from the first image of another visit', async () => {
--        const reopen = () => {
--            fixture.destroy();
--            open();
--            fixture.componentRef.setInput('showcase', true);
--            fixture.detectChanges();
--            return fixture.componentInstance;
--        };
--        reopen();
--        await settle();
--        everyCategory.mockReturnValue(new Promise(() => undefined));
 -
--        const panel = reopen();
--        expect(panel.xtreamShownCategoryCount()).toBe(3);
--        panel.loadXtreamCategoryDialog = async () => class DialogStub {};
--        const dialog = TestBed.inject(MatDialog).open as jest.Mock;
--        dialog.mockReturnValueOnce({ afterClosed: () => of(false) });
--        await panel.openManageCategories();
--        expect(dialog.mock.lastCall?.[1].data.known.categories).toHaveLength(5);
--
--        // Another list on screen: kept beside it, the total may be wrong.
--        shown.update((list) => [...list]);
--        expect(reopen().xtreamShownCategoryCount()).toBeNull();
--    });
--
--    it('shares its read with the line and the notice; the last one asked has the last word', async () => {
--        const every = TestBed.inject(EveryXtreamCategoryService);
--        const films = categoryListRequest(
--            'playlist-1',
--            'vod'
--        ) as CategoryListRequest;
--        let answerFirst: (rows: object[]) => void = () => undefined;
--        everyCategory.mockReturnValueOnce(
--            new Promise((resolve) => {
--                answerFirst = resolve;
--            })
+-    /**
+-     * What the page showed last, for the search opened from it: every
+-     * account's rows when they are known, else the list it was on. With an
+-     * account open, the page opens on that account's alone
+-     * (global-collection-route.component.ts).
+-     */
+-    lastShown(
+-        mode: CollectionWriteKind,
+-        stamp: string
+-    ): CollectionVisit | null {
+-        return (
+-            this.read({ mode, scope: 'all' }, stamp) ??
+-            stillTrue(this.latest.get(mode), stamp)
 -        );
--        void every.read(films, shown());
--        fixture.componentRef.setInput('showcase', true);
--        fixture.detectChanges();
--        await settle();
--        expect(everyCategory).toHaveBeenCalledTimes(1);
--
--        shown.update((list) => [...list]);
--        await settle();
--        expect(everyCategory).toHaveBeenCalledTimes(2);
--        answerFirst(new Array(9).fill({}));
--        await settle();
--        expect(every.known(films.key)?.categories).toHaveLength(5);
--        expect(every.known(films.key)?.shown).toBe(shown());
--    });
--
-     it('reads the series of the account on Series, the channels on Direct', async () => {
-         fixture.componentRef.setInput('showcase', true);
-         fixture.componentRef.setInput('section', 'series');
-diff --git a/tools/aurora-speed/gestes-suite-2.cjs b/tools/aurora-speed/gestes-suite-2.cjs
-index 791a78b4..fd82c5a8 100644
---- a/tools/aurora-speed/gestes-suite-2.cjs
-+++ b/tools/aurora-speed/gestes-suite-2.cjs
-@@ -374,9 +374,7 @@ module.exports = [
-         defiler: true,
-         bascule: 'aria-checked',
-     },
--    // Jusqu'à l'état de la sauvegarde, et jusqu'à la carte du serveur (la 3, 24 déc. 2026, 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3) :
--    // avant elle, les deux attendaient la réponse du moteur, la première sous des champs de connexion.
--    page('backup', 150, '#firebase-backup [data-test="state"]'),
-+    page('backup', 150, '[data-setting-id="import-export-data"]'),
-     page('server', 152, '[data-setting-id="hosted-server"]'),
-     // Partir avec des réglages changés : la fenêtre qui le demande, puis « Ne pas enregistrer » ; l'Accueil revient.
-     {
-diff --git a/tools/aurora-speed/gestes-suite-4.cjs b/tools/aurora-speed/gestes-suite-4.cjs
-index 20f661a4..cb783e3b 100644
---- a/tools/aurora-speed/gestes-suite-4.cjs
-+++ b/tools/aurora-speed/gestes-suite-4.cjs
-@@ -95,19 +95,6 @@ module.exports = [
-         sur: onglet('live'),
-         vu: T('live-page-favorites'),
-     },
--    // 28 encore (la 3, 24 déc. 2026, 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3) : revenir de l'Accueil à Films, jusqu'à la ligne « ⊘ 122 d'une autre
--    // langue ». Avant elle, la base relisait les catégories d'abord, et la ligne poussait la liste vers le bas. Direct a la sienne : de l'Accueil.
--    {
--        va: onglet('movies'),
--        jusqua: `body:has(app-grid-list mat-card[data-poster-flight]) ${T('context-foreign-hidden-chip')}`,
--    },
--    { va: T('bar-brand'), jusqua: '.rails-page img' },
--    {
--        geste: 'films-retour-autre-langue',
--        ligne: 28,
--        sur: onglet('movies'),
--        vu: T('context-foreign-hidden-chip'),
--    },
++        const visit = this.visits.get(visitId(key));
++        // An empty list proves nothing: a source may just have been unreadable.
++        return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
+     }
  
-     // 63 (la 3, 24 déc. 2026, 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3) : d'un mot tapé au bouton « À la télé », sous des titres trouvés. La copie n'a
-     // aucun guide : une émission de ce nom y est posée. Avant elle, 300 ms sans rien faire après les titres ; la photo de l'acteur attend pareil.
+     keep(key: CollectionVisitKey, visit: CollectionVisit): void {
+         this.visits.set(visitId(key), visit);
+-        this.latest.set(key.mode, visit);
+     }
+ }
+ 
+-/** An empty list proves nothing: a source may just have been unreadable. */
+-function stillTrue(
+-    visit: CollectionVisit | undefined,
+-    stamp: string
+-): CollectionVisit | null {
+-    return visit?.stamp === stamp && visit.items.length > 0 ? visit : null;
+-}
+-
+ /**
+  * Every account's list is the same one whichever account is open: the page
+  * names that account all the same, and the search reads the list without it
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts b/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
+index d86aef05..3e54cd18 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-origin-rows.ts
+@@ -38,9 +38,8 @@ function collectionOf(origin: SearchOrigin | null): CollectionWriteKind | null {
+  *
+  * That page showed them a moment ago: they are there from the first picture,
+  * and read again behind (5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3).
+- * Waited for, the group came after the results and pushed them down. Shown for
+- * the open account alone, they are its own, and the base adds the others'.
+- * Once a favorite, the history or a source changed, the base is read first.
++ * Waited for, the group came after the results and pushed them down. Once a
++ * favorite, the history or a source changed, the base is read first.
+  */
+ export function injectSearchOriginRows(
+     origin: Signal<SearchOrigin | null>
+@@ -60,7 +59,10 @@ export function injectSearchOriginRows(
+         const held = sources();
+         return held === null
+             ? null
+-            : lastVisit.lastShown(mode, lastVisit.stamp(mode, held));
++            : lastVisit.read(
++                  { mode, scope: 'all' },
++                  lastVisit.stamp(mode, held)
++              );
+     };
+ 
+     const load = async (from: SearchOrigin | null): Promise<void> => {
+diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+index 1d86e3a4..d3221a90 100644
+--- a/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.groups.spec.ts
+@@ -206,18 +206,15 @@ describe('SearchResultsComponent — C200 account groups', () => {
+     }
+ 
+     /** Favoris (or Historique) shows its rows, then is left for the search. */
+-    async function visitPage(
+-        mode: 'favorites' | 'recent',
+-        scope: 'all' | 'playlist' = 'all'
+-    ): Promise<void> {
++    async function visitPage(mode: 'favorites' | 'recent'): Promise<void> {
+         const [page, sources] = TestBed.runInInjectionContext(() => [
+             new UnifiedCollectionDataService(),
+             createCollectionSources(signal(mode))(),
+         ]);
+-        // The route names the open account whatever the scope.
++        // Every account's rows; the route names the open one all the same.
+         await page.load({
+             mode,
+-            scope,
++            scope: 'all',
+             playlistId: 'p1',
+             portalType: 'xtream',
+             sources,
+@@ -330,12 +327,12 @@ describe('SearchResultsComponent — C200 account groups', () => {
+         const film = `${depuis}:xtream::p1::7`;
+         const channel = `${depuis}:m3u::m1::x`;
+ 
+-        beforeEach(() => {
++        beforeEach(async () => {
+             setUp({ q: 'dune', depuis }, FAVORITES);
++            await visitPage(mode);
+         });
+ 
+         it('has its group at once; the base, read behind, has the last word', async () => {
+-            await visitPage(mode);
+             let answer: (rows: UnifiedCollectionItem[]) => void = () =>
+                 undefined;
+             reader().mockReturnValueOnce(
+@@ -362,24 +359,7 @@ describe('SearchResultsComponent — C200 account groups', () => {
+             expect(ids(unread)).toEqual([film, channel]);
+         });
+ 
+-        // With an account open, the page opens on that account's list.
+-        it('has the open account’s rows at once, the others’ behind', async () => {
+-            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+-            await visitPage(mode, 'playlist');
+-            const component = openSearch();
+-            expect(ids(component)).toEqual([film]);
+-            await settle();
+-            expect(ids(component)).toEqual([film, channel]);
+-
+-            // Every account's list, once shown, is the fuller one.
+-            await visitPage(mode);
+-            reader().mockResolvedValueOnce(FAVORITES.slice(0, 1));
+-            await visitPage(mode, 'playlist');
+-            expect(ids(openSearch())).toEqual([film, channel]);
+-        });
+-
+         it('waits for the base once a favorite changed since', async () => {
+-            await visitPage(mode);
+             noteCollectionWrite('favorites');
+             const component = openSearch();
+             expect(ids(component)).toEqual([]);
