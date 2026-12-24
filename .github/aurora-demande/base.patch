@@ -1,166 +1,90 @@
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-held-answer.ts b/libs/portal/xtream/feature/src/lib/search-results/search-held-answer.ts
-index 5d58c99a..b7d58cf1 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-held-answer.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-held-answer.ts
-@@ -4,15 +4,6 @@ import type { SearchFilters } from '@iptvnator/portal/xtream/data-access';
- /** Past this, a search still running shows the page's spinner. */
- export const SEARCH_HOLD_MS = 400;
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+index b8dded5e..4d3c2263 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.spec.ts
+@@ -239,37 +239,14 @@ describe('withPlaybackPositions', () => {
+         expect(store.seriesPositions().size).toBe(0);
+     });
  
--/**
-- * 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3: the typing pauses this long before
-- * TMDB is asked for a person and the guide on the PC for a programme (300
-- * before). Never at each letter: a face would change under the typing, and
-- * the next letter's titles wait for the guide — the database answers one
-- * request at a time, 8 to 14 ms for most names, 104 for « the ».
-- */
--export const SEARCH_PAUSE_MS = 150;
+-    it('loads positions into the store maps, and leaves these alone when the next read says the same (5-RETOUR-POSITIONS-PAREILLES-F3)', async () => {
+-        const read = async (...rows: PlaybackPositionData[]) => {
+-            getAllPlaybackPositions.mockResolvedValueOnce(rows);
+-            await store.loadAllPositions('playlist-a');
+-            expect(store.positionsLoadState()).toBe('ready');
+-            return [
+-                store.playbackPositions(),
+-                store.seriesPositions(),
+-            ] as const;
+-        };
+-        const row = position(11, 'playlist-a');
++    it('loads positions into the store maps', async () => {
++        getAllPlaybackPositions.mockResolvedValue([position(11, 'playlist-a')]);
+         const store = createStore();
+ 
+-        const [films, series] = await read({ ...row });
+-        expect(films.get('episode_11')).toEqual(row);
+-        expect(store.hasSeriesProgress(7)).toBe(true);
 -
- /**
-  * A type unticked leaves the held answer at the click; the database is asked
-  * again for the places it frees. Every row when none would stay: never
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-index 06a3a179..b3f2b1db 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-@@ -26,8 +26,9 @@ import {
- } from '@iptvnator/shared/interfaces';
- import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
- import { type SearchListRow, titleMatchesTerm } from './search-extra-groups';
--import { SEARCH_PAUSE_MS } from './search-held-answer';
+-        // A sheet left without playing: nothing on the page has to move.
+-        const again = await read({ ...row });
+-        expect(again[0]).toBe(films);
+-        expect(again[1]).toBe(series);
++        await store.loadAllPositions('playlist-a');
  
-+/** The typing pauses this long before the guide is read, never each letter. */
-+export const ON_TV_PAUSE_MS = 300;
- /** Two letters are a channel's (« M6 »), never a programme's. */
- const MIN_LETTERS = 3;
+-        // Played further, then one more title, then all of it forgotten.
+-        const further = { ...row, positionSeconds: 60 };
+-        await read({ ...further });
+-        expect(store.playbackPositions().get('episode_11')).toEqual(further);
+-        await read({ ...further }, position(12, 'playlist-a'));
+-        expect(store.seriesPositions().get(7)).toHaveLength(2);
+-        await read();
+-        expect(store.playbackPositions().size).toBe(0);
+-        expect(store.hasSeriesProgress(7)).toBe(false);
++        expect(store.playbackPositions().get('episode_11')).toBeDefined();
++        expect(store.hasSeriesProgress(7)).toBe(true);
+     });
  
-@@ -114,7 +115,7 @@ export function injectSearchOnTv(
-         if (page.answeredTerm() !== term) return;
-         if (!injector.get(EpgPreferencesService).enabled()) return;
-         let current = true;
--        const pause = term === foundBefore ? 0 : SEARCH_PAUSE_MS;
-+        const pause = term === foundBefore ? 0 : ON_TV_PAUSE_MS;
-         const timer = setTimeout(async () => {
-             foundBefore = null;
-             try {
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
-index 5c7e5112..8ef4a785 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-people.ts
-@@ -20,8 +20,9 @@ import {
-     injectActorPageLink,
- } from '../actor/actor-page-link';
- import { bestKnownTitle, peopleToShow } from './people-to-show';
--import { SEARCH_PAUSE_MS } from './search-held-answer';
+     it("gives a series' rows from memory, else by one read of its playlist, else none (5-FICHES-SAISON-OUVERTE-AVANT-F4)", async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+index f2aa9a3a..a0e97ac2 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-playback-positions.feature.ts
+@@ -41,24 +41,6 @@ const initialState: PlaybackPositionsState = {
+ const positionKey = (data: PlaybackPositionData) =>
+     `${data.contentType}_${data.contentXtreamId}`;
  
-+/** The typing pauses this long before TMDB is asked: never at each letter. */
-+export const PEOPLE_PAUSE_MS = 300;
- /** Two letters are a channel's (« M6 »), never a name. */
- const MIN_LETTERS = 3;
- 
-@@ -102,7 +103,7 @@ export function injectSearchPeople(page: SearchedPage): SearchPeople {
-         if (!wanted || !isTmdbReady()) return;
-         let current = true;
-         const timer = setTimeout(async () => {
--            pause = SEARCH_PAUSE_MS;
-+            pause = PEOPLE_PAUSE_MS;
-             try {
-                 const people = await injector
-                     .get(TmdbEnrichmentService)
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-index 19634f47..5aeda79f 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-@@ -30,6 +30,8 @@ import {
- } from '@iptvnator/services';
- import { CastCrewRowComponent } from '@iptvnator/ui/components';
- import { SEARCH_HOLD_MS } from './search-held-answer';
-+import { ON_TV_PAUSE_MS } from './search-on-tv';
-+import { PEOPLE_PAUSE_MS } from './search-people';
- import { SearchResultsComponent } from './search-results.component';
- import { SearchWaitComponent } from './search-wait.component';
- 
-@@ -42,12 +44,6 @@ import { SearchWaitComponent } from './search-wait.component';
- // used here: with a stand-in, the place would prove nothing.
- 
- const TERM = 'zorglub introuvable';
--/**
-- * `SEARCH_PAUSE_MS`, by its number: longer, the photo and « À la télé » come
-- * after the list is read; under the 100 ms of the search journey's typing,
-- * they would be asked at each letter.
-- */
--const TYPING_PAUSE_MS = 150;
- 
- jest.mock('../actor/xtream-actor-route.component', () => ({}));
- 
-@@ -307,7 +303,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-             const HIM = 'Jason Statham (Snatch)';
- 
-             /** The typing pauses for `ms`; TMDB answers at once. */
--            async function pause(page: HTMLElement, ms = TYPING_PAUSE_MS) {
-+            async function pause(page: HTMLElement, ms = PEOPLE_PAUSE_MS) {
-                 await jest.advanceTimersByTimeAsync(ms);
-                 fixture.detectChanges();
-                 return shown(page);
-@@ -330,7 +326,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 );
-                 type(page, 'jason statham');
-                 answer(page, []);
--                await pause(page, TYPING_PAUSE_MS - 1);
-+                await pause(page, PEOPLE_PAUSE_MS - 1);
-                 expect(tmdb.findPeople).not.toHaveBeenCalled();
-                 expect(await pause(page, 1)).toBe(
-                     `${HIM} + 0 cards for « jason statham »`
-@@ -504,7 +500,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-             }
- 
-             /** The typing pauses for `ms`; what « À la télé » then says. */
--            async function pause(page: HTMLElement, ms = TYPING_PAUSE_MS) {
-+            async function pause(page: HTMLElement, ms = ON_TV_PAUSE_MS) {
-                 await jest.advanceTimersByTimeAsync(ms);
-                 fixture.detectChanges();
-                 return onTv(page);
-@@ -528,7 +524,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 const page = open();
-                 type(page, 'koh');
-                 answer(page, []);
--                await pause(page, TYPING_PAUSE_MS - 1);
-+                await pause(page, ON_TV_PAUSE_MS - 1);
-                 expect(dbSearchProgrammes).not.toHaveBeenCalled();
-                 expect(await pause(page, 1)).toEqual(KOH_LANTA);
-                 expect(dbSearchProgrammes.mock.calls).toEqual([
-@@ -536,7 +532,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                         {
-                             playlistId: 'p1',
-                             term: 'koh',
--                            nowMs: NOW + TYPING_PAUSE_MS,
-+                            nowMs: NOW + ON_TV_PAUSE_MS,
-                             excludeHidden: false,
-                         },
-                     ],
-@@ -559,7 +555,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 await pause(page);
-                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(1);
-                 answer(page, []);
--                await pause(page, TYPING_PAUSE_MS - 1);
-+                await pause(page, ON_TV_PAUSE_MS - 1);
-                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(1);
-                 expect(await pause(page, 1)).toEqual(KOH_LANTA);
-                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(2);
-@@ -599,7 +595,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 type(page, 'koh');
-                 type(page, TERM);
-                 answer(page, []);
--                await pause(page, TYPING_PAUSE_MS - 1);
-+                await pause(page, ON_TV_PAUSE_MS - 1);
-                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(1);
-                 await pause(page, 1);
-                 expect(dbSearchProgrammes).toHaveBeenCalledTimes(2);
-@@ -708,7 +704,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                 ]);
-                 expect(dbSearchProgrammes).toHaveBeenCalledWith(
-                     expect.objectContaining({
--                        nowMs: NOW + TYPING_PAUSE_MS - 3_600_000,
-+                        nowMs: NOW + ON_TV_PAUSE_MS - 3_600_000,
-                     })
-                 );
-             });
+-function sameRow(a: PlaybackPositionData, b: PlaybackPositionData): boolean {
+-    const fields = Object.keys({
+-        ...a,
+-        ...b,
+-    }) as (keyof PlaybackPositionData)[];
+-    return fields.every((field) => a[field] === b[field]);
+-}
+-
+-/** Whether a read brought the very rows already held, in the same order. */
+-function sameRows(
+-    held: ReadonlyMap<string, PlaybackPositionData>,
+-    read: ReadonlyMap<string, PlaybackPositionData>
+-): boolean {
+-    if (held.size !== read.size) return false;
+-    const rows = [...held.values()];
+-    return [...read.values()].every((row, i) => sameRow(rows[i], row));
+-}
+-
+ export function withPlaybackPositions() {
+     return signalStoreFeature(
+         withState(initialState),
+@@ -159,12 +141,7 @@ export function withPlaybackPositions() {
+                         );
+                         for (const [key, row] of writes)
+                             positions.set(key, row);
+-                        // Films and Series read them again each time a sheet
+-                        // is left: the same rows wake neither the cards nor
+-                        // « Non vus », which goes through every film of the
+-                        // account (5-RETOUR-POSITIONS-PAREILLES-F3).
+-                        if (!sameRows(store.playbackPositions(), positions))
+-                            publish(positions);
++                        publish(positions);
+                         patchState(store, { positionsLoadState: 'ready' });
+                     } catch (error) {
+                         if (

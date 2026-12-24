@@ -40,6 +40,25 @@ module.exports = [
     },
     { prepare: 'films-par-date' },
 
+    // 63 (la 3, 24 déc. 2026, 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3) : d'un mot tapé au bouton « À la télé », sous des titres trouvés. La copie n'a
+    // aucun guide : une émission de ce nom y est posée. Avant elle, 300 ms sans rien faire après les titres ; la photo de l'acteur attend pareil.
+    { prepare: 'emission-a-la-tele' },
+    { va: T('bar-brand'), jusqua: '.rails-page img' },
+    {
+        va: '#workspace-shell-search-input',
+        mot: 'zzqqzz',
+        jusqua: T('search-wait-ask'),
+    },
+    {
+        geste: 'recherche-a-la-tele',
+        ligne: 63,
+        sur: '#workspace-shell-search-input',
+        par: 'ecrire',
+        texte: 'titanic',
+        vu: T('search-on-tv'),
+        reseau: true,
+    },
+
     { va: onglet('m3u'), jusqua: 'app-source-row' },
     { geste: 'sources-tri-ouvrir', ligne: 129, sur: '.sort-trigger', vu: MENU },
     {
