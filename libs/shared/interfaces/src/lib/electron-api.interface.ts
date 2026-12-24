@@ -520,15 +520,6 @@ export interface ElectronBridgeDbOperationEvent {
     error?: string;
 }
 
-/**
- * A row of the `playlists` table as SQLite keeps it: its columns, and the
- * whole document still in text in `payload` (`parseAppPlaylist` decodes it).
- */
-export interface StoredPlaylistRow {
-    readonly id: string;
-    readonly payload: string | null;
-}
-
 export interface ElectronBridgePlaylistInput {
     id?: string;
     _id?: string;
@@ -1327,27 +1318,14 @@ export interface ElectronBridgeApi
     ) => Promise<ElectronBridgeCountResult>;
     dbGetAppPlaylists: () => Promise<Playlist[]>;
     dbGetAppPlaylistMetas: () => Promise<Playlist[]>;
-    dbGetAppPlaylist: {
-        (
-            playlistId: string,
-            /**
-             * Instrumentation-only; stripped before the DB invoke.
-             * Never enters the DB worker payload or persisted playlist data.
-             */
-            operationId?: string
-        ): Promise<Playlist | null>;
+    dbGetAppPlaylist: (
+        playlistId: string,
         /**
-         * The row as stored, for the page to decode: a list of 10,000
-         * channels crosses as one text (24 ms), where its objects are copied
-         * one by one, twice (150 ms). A store that has no row to give
-         * answers the document.
+         * Instrumentation-only; stripped before the DB invoke.
+         * Never enters the DB worker payload or persisted playlist data.
          */
-        (
-            playlistId: string,
-            operationId: undefined,
-            asStored: true
-        ): Promise<Playlist | StoredPlaylistRow | null>;
-    };
+        operationId?: string
+    ) => Promise<Playlist | null>;
     dbGetAppPlaylistFavoriteChannels: (
         playlistId: string
     ) => Promise<M3uFavoriteChannel[]>;
