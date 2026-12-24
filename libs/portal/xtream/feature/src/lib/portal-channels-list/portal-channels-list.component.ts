@@ -29,7 +29,13 @@ import { MatIcon } from '@angular/material/icon';
 import { ActivatedRoute } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { EMPTY, fromEvent, merge, of, Subscription } from 'rxjs';
-import { catchError, debounceTime, filter, switchMap } from 'rxjs/operators';
+import {
+    catchError,
+    debounceTime,
+    filter,
+    switchMap,
+    tap,
+} from 'rxjs/operators';
 import {
     buildXtreamEpgMappingKey,
     EpgItem,
@@ -52,7 +58,10 @@ import {
     sortPortalChannelItems,
 } from '@iptvnator/portal/shared/util';
 import { EpgQueueService } from '@iptvnator/portal/xtream/data-access';
-import { FavoritesService } from '@iptvnator/portal/xtream/data-access';
+import {
+    FavoritesService,
+    XtreamSeenFavorites,
+} from '@iptvnator/portal/xtream/data-access';
 import {
     liveChannelShownName,
     sinkStreamingPlatformChannels,
@@ -145,6 +154,7 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
     protected readonly seenQualityText = injectSeenQualityText();
     private readonly favoritesService = inject(FavoritesService);
     private readonly favoriteMarks = inject(XtreamFavoriteMarksService);
+    private readonly seenFavorites = inject(XtreamSeenFavorites);
     private readonly epgQueueService = inject(EpgQueueService);
     private readonly route = inject(ActivatedRoute);
     private readonly runtime = inject(RuntimeCapabilitiesService);
@@ -389,6 +399,11 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
 
         const playlist = this.xtreamStore.currentPlaylist();
         if (playlist) {
+            // The stars known already, in the list's first image
+            // (5-DIRECT-ETOILES-RETOUR-VIDES-F3); the base is read behind.
+            this.seenFavorites
+                .of(playlist.id, 'live')
+                ?.ids.forEach((id) => this.favorites.set(`live:${id}`, true));
             this.subscriptions.add(
                 merge(
                     of(null),
@@ -398,11 +413,21 @@ export class PortalChannelsListComponent implements AfterViewInit, OnDestroy {
                     )
                 )
                     .pipe(
-                        switchMap(() =>
-                            this.favoritesService
-                                .getFavorites(playlist.id)
-                                .pipe(catchError(() => EMPTY))
-                        )
+                        switchMap(() => {
+                            const stamp = this.seenFavorites.stamp();
+                            return this.favoritesService
+                                .getFavorites(playlist.id, false)
+                                .pipe(
+                                    tap((items) =>
+                                        this.seenFavorites.keepRead(
+                                            playlist.id,
+                                            items,
+                                            stamp
+                                        )
+                                    ),
+                                    catchError(() => EMPTY)
+                                );
+                        })
                     )
                     .subscribe((favorites) => {
                         this.favorites.clear();

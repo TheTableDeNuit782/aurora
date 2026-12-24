@@ -10,6 +10,8 @@
 const T = (id) => `[data-test-id="${id}"]`;
 const onglet = (cle) => `${T(`bar-tab-${cle}`)}, ${T(`rail-more-tab-${cle}`)}`;
 const MENU = '.mat-mdc-menu-panel';
+const ETOILE_D_UN_FILM =
+    'app-grid-list mat-card[data-poster-flight] [data-test-id="grid-card-fav"][aria-pressed="true"]';
 
 module.exports = [
     { va: T('bar-brand'), jusqua: '.rails-page img' },
@@ -37,6 +39,22 @@ module.exports = [
         ligne: 28,
         sur: onglet('movies'),
         vu: 'app-grid-list mat-card[data-poster-flight]',
+    },
+    // Le même retour, jusqu'à l'étoile d'un favori (la 3, 24 déc. 2026, 5-ETOILES-RETOUR-VIDES-F3) : avant elle, l'affiche arrivait sans étoile, qui
+    // s'allumait quand la base avait relu tous les favoris. Elle est mise sur la 1re affiche, dans la copie.
+    {
+        va: 'app-grid-list mat-card[data-poster-flight] [data-test-id="grid-card-fav"]',
+        jusqua: ETOILE_D_UN_FILM,
+    },
+    {
+        va: onglet('series'),
+        jusqua: 'app-grid-list mat-card:not(.grid-card--tile):not([data-poster-flight])',
+    },
+    {
+        geste: 'films-retour-etoile',
+        ligne: 28,
+        sur: onglet('movies'),
+        vu: ETOILE_D_UN_FILM,
     },
     { prepare: 'films-par-date' },
 
