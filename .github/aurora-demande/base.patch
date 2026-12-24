@@ -1,2010 +1,2016 @@
-diff --git a/apps/electron-backend-e2e/src/settings-connectivity-guard.e2e.ts b/apps/electron-backend-e2e/src/settings-connectivity-guard.e2e.ts
-index 207adbf6..6faef32f 100644
---- a/apps/electron-backend-e2e/src/settings-connectivity-guard.e2e.ts
-+++ b/apps/electron-backend-e2e/src/settings-connectivity-guard.e2e.ts
-@@ -138,28 +138,6 @@ test('@settings @electron saves the portal cooldown preference and applies it wi
-             .getByTestId('portal-connectivity-toggle')
-             .getByRole('switch');
-         await expect(checkbox).toBeChecked();
--        // Idea 148: only Windows says that he plays; on unless he says no.
--        const games = () => app.mainWindow.getByTestId('games-setting');
--        const onWindows = process.platform === 'win32';
--        await expect(games()).toHaveCount(onWindows ? 1 : 0);
--        if (onWindows) {
--            await expect(games().getByRole('switch')).toBeChecked();
--            await games().scrollIntoViewIfNeeded();
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('pendant-un-jeu-apres.png'),
--            });
--            // The page as it was: the same one, without its card.
--            await games().evaluate((card) => {
--                card.style.display = 'none';
--            });
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('pendant-un-jeu-avant.png'),
--            });
--            await games().evaluate((card) => {
--                card.style.removeProperty('display');
--            });
--            await setSwitch(games().getByRole('switch'), false);
--        }
-         await requestFailure(app.mainWindow, origin);
-         await requestFailure(app.mainWindow, origin);
-         expect(await requestFailure(app.mainWindow, origin, true)).toContain(
-@@ -206,8 +184,6 @@ test('@settings @electron saves the portal cooldown preference and applies it wi
-             .getByTestId('portal-connectivity-toggle')
-             .getByRole('switch');
-         await expect(checkbox).not.toBeChecked();
--        if (onWindows)
--            await expect(games().getByRole('switch')).not.toBeChecked();
-         await setSwitch(checkbox, true);
-         await saveSettings(app.mainWindow);
-         expect(await requestFailure(app.mainWindow, origin)).toContain(
-diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
-index fb6c3888..ea6ec46f 100644
---- a/apps/electron-backend/src/app/api/main.preload.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.ts
-@@ -35,7 +35,6 @@ import {
-     ANNOUNCE_PLAYLIST_OPEN_LISTENER,
-     OPEN_FILE,
-     DATABASE_CHECK_RUNNING,
--    GAME_WHEN_OVER,
-     WINDOW_BACK_REQUESTED,
-     WINDOW_FOCUS_APP,
-     WINDOW_MINI_FLOAT_ON_TOP,
-@@ -518,7 +517,6 @@ const electronApi: ElectronBridgeApi = {
-     },
-     toggleFullScreenWindow: () => ipcRenderer.invoke(WINDOW_TOGGLE_FULLSCREEN),
-     databaseCheckRunning: () => ipcRenderer.invoke(DATABASE_CHECK_RUNNING),
--    whenGameOver: () => ipcRenderer.invoke(GAME_WHEN_OVER),
-     onWindowBackRequested: (
-         callback: (source: ElectronBridgeBackGestureSource) => void
-     ) => {
-diff --git a/apps/electron-backend/src/app/events/database/download-move-request.spec.ts b/apps/electron-backend/src/app/events/database/download-move-request.spec.ts
-index d0e40440..e7f776c8 100644
---- a/apps/electron-backend/src/app/events/database/download-move-request.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/download-move-request.spec.ts
-@@ -1,4 +1,3 @@
--import { startDuringGame } from './download-game';
- import { moveDownloadRequest } from './download-move-request';
- import { readWaitingDownloads, writeQueueOrder } from './download-queue-order';
- import { resumeDownloadRequest } from './download-resume-requests';
-@@ -10,7 +9,6 @@ import {
- jest.mock('../../database/connection', () => ({
-     getDatabase: jest.fn(async () => ({ synthetic: true })),
- }));
--jest.mock('./download-game', () => ({ startDuringGame: jest.fn() }));
- jest.mock('./download-queue-order', () => ({
-     ...jest.requireActual('./download-queue-order'),
-     readWaitingDownloads: jest.fn(),
-@@ -29,7 +27,6 @@ const writeOrder = jest.mocked(writeQueueOrder);
- const resume = jest.mocked(resumeDownloadRequest);
- const yieldActive = jest.mocked(yieldActiveDownloadTo);
- const broadcast = jest.mocked(broadcastDownloadUpdate);
--const duringGame = jest.mocked(startDuringGame);
- const authorizer = {} as never;
- 
- // 4-22, monter ou descendre un téléchargement (Hugo, 9 Dec 2026 at 20:29:
-@@ -104,7 +101,6 @@ describe('moveDownloadRequest', () => {
- 
-         expect(yieldActive).not.toHaveBeenCalled();
-         expect(resume).not.toHaveBeenCalled();
--        expect(duringGame).not.toHaveBeenCalled();
-         expect(broadcast).toHaveBeenCalledTimes(2);
-     });
- 
-@@ -131,12 +127,6 @@ describe('moveDownloadRequest', () => {
-         );
- 
-         expect(resume).toHaveBeenCalledWith(20, '/downloads', authorizer);
--        // Idea 148: known before it is queued again, or it would wait for
--        // the end of his game.
--        expect(duringGame.mock.calls).toEqual([[20]]);
--        expect(duringGame.mock.invocationCallOrder[0]).toBeLessThan(
--            resume.mock.invocationCallOrder[0]
--        );
-         expect(resume.mock.invocationCallOrder[0]).toBeLessThan(
-             yieldActive.mock.invocationCallOrder[0]
-         );
-diff --git a/apps/electron-backend/src/app/events/database/download-move-request.ts b/apps/electron-backend/src/app/events/database/download-move-request.ts
-index 4e23314d..fb579b86 100644
---- a/apps/electron-backend/src/app/events/database/download-move-request.ts
-+++ b/apps/electron-backend/src/app/events/database/download-move-request.ts
-@@ -1,7 +1,6 @@
- import type { ElectronDownloadMoveResult } from '@iptvnator/shared/interfaces';
- import { getDatabase } from '../../database/connection';
- import type { DownloadDirectoryAuthorizer } from './download-directory-authorization';
--import { startDuringGame } from './download-game';
+diff --git a/apps/electron-backend-e2e/src/aurora-place-gardee-telephone.e2e.ts b/apps/electron-backend-e2e/src/aurora-place-gardee-telephone.e2e.ts
+index 068b3238..87233a89 100644
+--- a/apps/electron-backend-e2e/src/aurora-place-gardee-telephone.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-place-gardee-telephone.e2e.ts
+@@ -1,10 +1,8 @@
+ import type { Page } from '@playwright/test';
  import {
-     isMovePlacement,
-     placeInQueue,
-@@ -38,8 +37,6 @@ export async function moveDownloadRequest(
-         return { error: 'Invalid download move', success: false };
-     }
-     const id = downloadId as number;
--    // Idea 148: he wants it now, even while he plays.
--    if (placement.position === 'first') await startDuringGame(id);
-     const db = await getDatabase();
-     const waiting = await readWaitingDownloads(db);
-     const order = placeInQueue(
-diff --git a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
-index 342abbe0..b4471757 100644
---- a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
-@@ -1,9 +1,6 @@
- jest.setTimeout(20_000);
- 
- import { PassThrough } from 'node:stream';
--import type { SQL } from 'drizzle-orm';
--import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
--import { FILM_LET_GO_MS } from '../../services/local-film/film-watched';
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     HOSTED_SERVER_PORT,
+-    type AuroraOthersSeenAgo,
+ } from '@iptvnator/shared/interfaces';
+ import { HOSTED_SERVER_PORT_LOCK } from './e2e-locks';
  import {
-     canDownloadYield,
-     requestDownloadPause,
-@@ -84,19 +81,18 @@ async function loadRuntime(options: {
-     taken?: () => number | null;
-     /** The status that refuses a film's file. */
-     refuses?: (url: string) => number | null;
--    /** A download's row is written; `rows` finds which. */
--    writes?: (row: Record<string, unknown>, rows: SQL) => void;
-+    /** A download's row is written. */
-+    writes?: (row: Record<string, unknown>) => void;
-     /** How many rows a write found; without it, the database says nothing. */
-     found?: (row: Record<string, unknown>) => number;
- }) {
-     jest.resetModules();
-     const set = jest.fn<{ where: jest.Mock }, [Record<string, unknown>]>(
--        (row) => ({
--            where: jest.fn(async (rows: SQL) => {
--                options.writes?.(row, rows);
--                return options.found && { changes: options.found(row) };
--            }),
--        })
-+        (row) => {
-+            options.writes?.(row);
-+            const said = options.found && { changes: options.found(row) };
-+            return { where: jest.fn().mockResolvedValue(said) };
-+        }
-     );
-     const db = { update: jest.fn(() => ({ set })) };
-     const partialSizes = new Map<string, number>();
-@@ -766,228 +762,6 @@ describe('a download waits while somebody has its account’s place', () => {
-     });
- });
- 
--// Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--describe('the downloads wait while he plays a game', () => {
--    let quiet: jest.SpyInstance[];
--    beforeEach(() => {
--        quiet = (['error', 'warn'] as const).map((level) =>
--            jest.spyOn(console, level).mockImplementation(() => undefined)
--        );
--    });
--    // Nothing a case started outlives it (see stopEverythingLeft).
--    afterEach(async () => {
--        const after = await stopEverythingLeft();
--        quiet.forEach((spy) => spy.mockRestore());
--        expect(after).toEqual({ armedWatchdogs: 0, leftInRuntime: [] });
--    });
--
--    async function withGames(
--        options: Partial<Parameters<typeof loadRuntime>[0]> = {}
--    ) {
--        /** The rows' word, written alone, and what finds them. */
--        const words: { word: unknown; rows: unknown[] }[] = [];
--        const dialect = new SQLiteSyncDialect();
--        const loaded = await loadRuntime({
--            headers: RESUMABLE,
--            queueOrder: async () => [],
--            writes: (row, rows) => {
--                if (Object.keys(row).sort().join() !== 'errorMessage,updatedAt')
--                    return;
--                words.push({
--                    word: row['errorMessage'],
--                    rows: dialect.sqlToQuery(rows).params,
--                });
--            },
--            ...options,
--        });
--        const game = await import('./download-game');
--        const { noteFilmWatched } =
--            await import('../../services/local-film/film-watched');
--        let runs = false;
--        game.askGameBeforeStarting(async () => runs);
--        /** As `game-mode.ts` tells it: at each look, then at the end. */
--        const look = (now: boolean) => {
--            runs = now;
--            loaded.runtime.holdDownloads(now);
--        };
--        return { ...loaded, ...game, look, noteFilmWatched, words };
--    }
--
--    it('starts none, says why on each row, then goes on in the queue’s order', async () => {
--        const { look, runtime, statuses, urls, WAITS_FOR_GAME, words } =
--            await withGames({ queueOrder: async () => [44, 43] });
--        look(true);
--        runtime.enqueueDownload(task(43, 'arrived-first'));
--        runtime.enqueueDownload(task(44, 'put-before'));
--        await waitUntil(() => words.length > 0);
--        await settle();
--        expect(urls()).toEqual([]);
--        // They stay queued; one paused meanwhile keeps its own word.
--        expect(statuses()).toEqual([]);
--        expect(words[0]).toEqual({
--            word: WAITS_FOR_GAME,
--            rows: [43, 44, 'queued'],
--        });
--
--        words.length = 0;
--        look(false);
--        await waitUntil(() => urls().length === 1);
--        expect(urls()).toEqual(['https://example.test/put-before.mp4']);
--        expect(words).toEqual([{ word: null, rows: [WAITS_FOR_GAME] }]);
--    });
--
--    it('the running one steps aside, says why, then resumes with Range', async () => {
--        const {
--            look,
--            partialSizes,
--            requestWithValidatedRedirects,
--            runtime,
--            statuses,
--            urls,
--            WAITS_FOR_GAME,
--            words,
--        } = await withGames();
--        runtime.enqueueDownload(task(42, 'running'));
--        await waitUntil(() => urls().length === 1);
--        partialSizes.set('/downloads/running.mp4', 25);
--
--        look(true);
--        await waitUntil(() => words.length > 0);
--        await settle();
--        expect(statuses()).toContain('queued');
--        expect(statuses()).not.toContain('paused');
--        expect(words[0]).toEqual({
--            word: WAITS_FOR_GAME,
--            rows: [42, 'queued'],
--        });
--        expect(urls()).toHaveLength(1);
--
--        look(false);
--        await waitUntil(() => urls().length === 2);
--        expect(requestWithValidatedRedirects.mock.calls[1][1]).toEqual(
--            expect.objectContaining({
--                headers: expect.objectContaining({ Range: 'bytes=25-' }),
--            })
--        );
--    });
--
--    it('one whose server had not answered steps aside at the next look', async () => {
--        const { look, requestWithValidatedRedirects, runtime, statuses, urls } =
--            await withGames();
--        let answer: () => void = () => undefined;
--        requestWithValidatedRedirects.mockImplementationOnce(
--            async (_url, { signal }) => {
--                await new Promise<void>((resolve) => (answer = resolve));
--                const stream = new PassThrough();
--                signal?.addEventListener('abort', () => {
--                    stream.destroy(new Error('aborted'));
--                });
--                return { data: stream, headers: RESUMABLE, status: 200 };
--            }
--        );
--        runtime.enqueueDownload(task(42, 'running'));
--        await waitUntil(() => urls().length === 1);
--        look(true);
--        answer();
--        await settle();
--        expect(statuses()).not.toContain('queued');
--
--        look(true);
--        await waitUntil(() => statuses().includes('queued'));
--    });
--
--    it('one that would start over goes on to its end, and the next one waits', async () => {
--        const { look, runtime, statuses, streams, urls } = await withGames({
--            headers: { 'content-length': '100' },
--        });
--        runtime.enqueueDownload(task(42, 'running'));
--        await waitUntil(() => urls().length === 1);
--        runtime.enqueueDownload(task(43, 'next'));
--        look(true);
--        await settle();
--        expect(streams[0].destroyed).toBe(false);
--        expect(statuses()).not.toContain('queued');
--
--        await runtime.pauseDownload(42);
--        await settle();
--        expect(urls()).toHaveLength(1);
--    });
--
--    it('the one he puts first starts and goes on, for this game only', async () => {
--        const { look, runtime, startDuringGame, statuses, urls } =
--            await withGames();
--        look(true);
--        runtime.enqueueDownload(task(42, 'waits'));
--        runtime.enqueueDownload(task(43, 'put-first'));
--        await settle();
--        expect(urls()).toEqual([]);
--
--        await startDuringGame(43);
--        expect(runtime.yieldActiveDownloadTo(43)).toEqual({
--            activeId: null,
--            yielded: false,
--        });
--        await waitUntil(() => urls().length === 1);
--        expect(urls()).toEqual(['https://example.test/put-first.mp4']);
--        look(true);
--        await settle();
--        expect(statuses()).not.toContain('queued');
--
--        // Put first without a game: nothing to remember for the next one.
--        look(false);
--        await settle();
--        await startDuringGame(43);
--        look(true);
--        await waitUntil(() => statuses().includes('queued'));
--        await settle();
--        expect(urls()).toHaveLength(1);
--    });
--
--    it('the film he watches meanwhile goes on; let go for thirty seconds, it steps aside; watched again, it comes back', async () => {
--        const { look, noteFilmWatched, runtime, statuses, urls } =
--            await withGames();
--        runtime.enqueueDownload(task(42, 'running'));
--        await waitUntil(() => urls().length === 1);
--        const letGo = noteFilmWatched('/downloads/running.mp4');
--        look(true);
--        // A jump: its answer closes, another one opens.
--        letGo();
--        look(true);
--        await settle();
--        expect(statuses()).not.toContain('queued');
--
--        const now = jest.spyOn(Date, 'now');
--        try {
--            now.mockReturnValue(Date.now() + FILM_LET_GO_MS);
--            look(true);
--            await waitUntil(() => statuses().includes('queued'));
--            await settle();
--            look(true);
--            await settle();
--            expect(urls()).toHaveLength(1);
--
--            noteFilmWatched('/downloads/running.mp4');
--            look(true);
--            await waitUntil(() => urls().length === 2);
--        } finally {
--            now.mockRestore();
--        }
--    });
--
--    it('a pause asked while it waits wins: it does not start at the end', async () => {
--        const { look, runtime, statuses, urls, words } = await withGames();
--        look(true);
--        runtime.enqueueDownload(task(42, 'waits'));
--        await waitUntil(() => words.length > 0);
--        await expect(runtime.pauseDownload(42)).resolves.toBe(true);
--
--        look(false);
--        await settle();
--        expect(urls()).toEqual([]);
--        expect(statuses()).toEqual(['paused']);
--    });
--});
--
- describe('canDownloadYield (4-22)', () => {
-     const resumable = (): DownloadTask => ({
-         ...createTask(),
-diff --git a/apps/electron-backend/src/app/events/database/download-runtime.ts b/apps/electron-backend/src/app/events/database/download-runtime.ts
-index 324fe053..3020b54e 100644
---- a/apps/electron-backend/src/app/events/database/download-runtime.ts
-+++ b/apps/electron-backend/src/app/events/database/download-runtime.ts
-@@ -27,12 +27,6 @@ import {
-     handleDownloadFailure,
-     removePartialFile,
- } from './download-finalize';
--import {
--    forgetGame,
--    isGameUnderWay,
--    runsDuringGame,
--    tellWaitsForGame,
--} from './download-game';
- import { leavePlace, waitForPlaceToStart } from './download-place';
- import { transferWithReconnects } from './download-reconnect';
- import { readQueueOrder, RUNNING_QUEUE_POSITION } from './download-queue-order';
-@@ -53,8 +47,6 @@ const downloadQueue: DownloadTask[] = [];
- let activeDownload: DownloadTask | null = null;
- /** 4-22: the next start is being read from the database's order. */
- let choosingNext = false;
--/** Idea 148: asked meanwhile, what it found may have changed. */
--let chooseAgain = false;
- const settlementWaiters = new Map<number, Array<() => void>>();
- 
- export function enqueueDownload(task: DownloadTask): void {
-@@ -230,8 +222,6 @@ export function yieldActiveDownloadTo(downloadId: number): {
-     yielded: boolean;
- } {
-     if (!activeDownload || activeDownload.id === downloadId) {
--        // Idea 148: all of them may be waiting for the end of a game.
--        void processQueue();
-         return { activeId: null, yielded: false };
-     }
-     return {
-@@ -240,27 +230,9 @@ export function yieldActiveDownloadTo(downloadId: number): {
-     };
- }
- 
--/**
-- * Idea 148: told at each look while he plays, then once he is done. A server
-- * that has not answered yet does not say whether it resumes: asked again at
-- * the next look. A replay, which would start over, goes on to its end.
-- */
--export function holdDownloads(gameRuns: boolean): void {
--    if (!gameRuns) {
--        void forgetGame().then(processQueue);
--    } else if (activeDownload) {
--        if (!runsDuringGame(activeDownload))
--            requestDownloadYield(activeDownload);
--    } else if (downloadQueue.some(runsDuringGame)) {
--        // The film he watches waits for its next bytes.
--        void processQueue();
--    }
--}
--
- /**
-  * 4-22: the queued task first in the database's order — the list's order —,
-  * instead of the first arrived. Without a readable order, the first arrived.
-- * None while he plays (idea 148), but those `runsDuringGame` lets go on.
-  */
- async function takeNextQueued(): Promise<DownloadTask | undefined> {
-     let order: number[];
-@@ -272,41 +244,33 @@ async function takeNextQueued(): Promise<DownloadTask | undefined> {
-     } catch {
-         order = [];
-     }
--    const gameRuns = await isGameUnderWay();
--    // Read after the waits: a pause or a cancel may have taken one meanwhile.
--    const ready = gameRuns
--        ? downloadQueue.filter(runsDuringGame)
--        : downloadQueue;
--    const nextId = order.find((id) => ready.some((task) => task.id === id));
--    const next = ready.find((task) => task.id === nextId) ?? ready[0];
--    if (next) downloadQueue.splice(downloadQueue.indexOf(next), 1);
--    // Not waited for: until it is active, a pause would not find `next`.
--    if (gameRuns && downloadQueue.length > 0)
--        void tellWaitsForGame(downloadQueue.map((task) => task.id));
--    return next;
-+    // Read after the wait: a pause or a cancel may have taken one meanwhile.
-+    const nextId = order.find((id) =>
-+        downloadQueue.some((task) => task.id === id)
-+    );
-+    const index =
-+        nextId === undefined
-+            ? 0
-+            : downloadQueue.findIndex((task) => task.id === nextId);
-+    return downloadQueue.splice(index, 1)[0];
- }
- 
- async function processQueue(): Promise<void> {
--    if (activeDownload || downloadQueue.length === 0) {
--        return;
--    }
--    if (choosingNext) {
--        chooseAgain = true;
-+    if (activeDownload || choosingNext || downloadQueue.length === 0) {
-         return;
-     }
- 
-     choosingNext = true;
-     let task: DownloadTask | undefined;
-     try {
--        do {
--            chooseAgain = false;
--            task = await takeNextQueued();
--        } while (!task && chooseAgain);
-+        task = await takeNextQueued();
-     } finally {
-         choosingNext = false;
-     }
--    // Empty, or waiting for the end of a game (`holdDownloads`).
--    if (!task) return;
-+    if (!task) {
-+        if (downloadQueue.length > 0) void processQueue();
-+        return;
-+    }
- 
-     activeDownload = task;
-     try {
-diff --git a/apps/electron-backend/src/app/events/settings.events.spec.ts b/apps/electron-backend/src/app/events/settings.events.spec.ts
-index b9bc0bb9..3cd7baf8 100644
---- a/apps/electron-backend/src/app/events/settings.events.spec.ts
-+++ b/apps/electron-backend/src/app/events/settings.events.spec.ts
-@@ -23,7 +23,6 @@ const STORE_KEYS = {
-     FRENCH_CONTENT_ONLY: 'FRENCH_CONTENT_ONLY',
-     STARTUP_WINDOW_MODE: 'STARTUP_WINDOW_MODE',
-     PORTAL_CONNECTIVITY_GUARD: 'PORTAL_CONNECTIVITY_GUARD',
--    WAIT_DURING_GAMES: 'WAIT_DURING_GAMES',
- } as const;
- 
- const handlers = new Map<string, SettingsUpdateHandler>();
-@@ -31,7 +30,6 @@ const mockStoreGet = jest.fn();
- const mockStoreSet = jest.fn();
- const mockStoreHas = jest.fn<boolean, [key: string]>(() => false);
- const mockStoreDelete = jest.fn<void, [key: string]>();
--const mockSetWaitDuringGames = jest.fn<void, [wait: boolean]>();
- const mockIpcHandle = jest.fn(
-     (channel: string, handler: SettingsUpdateHandler): void => {
-         handlers.set(channel, handler);
-@@ -44,15 +42,10 @@ jest.mock('electron', () => ({
-     },
- }));
- 
--jest.mock('../services/game/game-mode', () => ({
--    setWaitDuringGames: mockSetWaitDuringGames,
--}));
--
- jest.mock('../services/store.service', () => ({
-     FRENCH_CONTENT_ONLY: STORE_KEYS.FRENCH_CONTENT_ONLY,
-     STARTUP_WINDOW_MODE: STORE_KEYS.STARTUP_WINDOW_MODE,
-     PORTAL_CONNECTIVITY_GUARD: STORE_KEYS.PORTAL_CONNECTIVITY_GUARD,
--    WAIT_DURING_GAMES: STORE_KEYS.WAIT_DURING_GAMES,
-     store: {
-         get: mockStoreGet,
-         set: mockStoreSet,
-@@ -73,7 +66,6 @@ describe('SETTINGS_UPDATE', () => {
-         mockStoreSet.mockReset();
-         mockStoreHas.mockClear();
-         mockStoreDelete.mockClear();
--        mockSetWaitDuringGames.mockClear();
-         mockStoreGet.mockImplementation(
-             (_key: string, fallbackValue: unknown): unknown => fallbackValue
-         );
-@@ -126,30 +118,6 @@ describe('SETTINGS_UPDATE', () => {
-         );
-     });
- 
--    // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--    it('restores his choice to wait during games, on by default, and applies a change at once', async () => {
--        const settingsEvents = (await import('./settings.events')).default;
--        settingsEvents.bootstrapSettingsEvents();
--        expect(mockSetWaitDuringGames).toHaveBeenLastCalledWith(true);
--        mockStoreGet.mockImplementation((key: string, fallback: unknown) =>
--            key === STORE_KEYS.WAIT_DURING_GAMES ? false : fallback
--        );
--        settingsEvents.bootstrapSettingsEvents();
--        expect(mockSetWaitDuringGames).toHaveBeenLastCalledWith(false);
--
--        mockSetWaitDuringGames.mockClear();
--        settingsUpdateHandler({}, { showCaptions: true });
--        expect(mockSetWaitDuringGames).not.toHaveBeenCalled();
--        for (const wait of [true, false]) {
--            settingsUpdateHandler({}, { waitDuringGames: wait });
--            expect(mockStoreSet).toHaveBeenLastCalledWith(
--                STORE_KEYS.WAIT_DURING_GAMES,
--                wait
--            );
--            expect(mockSetWaitDuringGames).toHaveBeenLastCalledWith(wait);
--        }
--    });
--
-     // "Show French content only" (Hugo, 17 Nov 2026 at 03:51): on by
-     // default, restored before the worker starts, and applied at once.
-     it('restores and mirrors the French-only setting for the database worker', async () => {
-diff --git a/apps/electron-backend/src/app/events/settings.events.ts b/apps/electron-backend/src/app/events/settings.events.ts
-index c0af6146..b797841a 100644
---- a/apps/electron-backend/src/app/events/settings.events.ts
-+++ b/apps/electron-backend/src/app/events/settings.events.ts
-@@ -5,12 +5,10 @@ import {
-     FRENCH_CONTENT_ONLY,
-     STARTUP_WINDOW_MODE,
-     PORTAL_CONNECTIVITY_GUARD,
--    WAIT_DURING_GAMES,
-     store,
- } from '../services/store.service';
- import { setHostConnectivityGuardEnabled } from '../util/host-connectivity-guard';
- import { setFrenchContentOnlySetting } from '../services/french-content-only-setting';
--import { setWaitDuringGames } from '../services/game/game-mode';
- import { forgetRetiredStoreKeys } from '../services/retired-store-keys';
- 
- export default class SettingsEvents {
-@@ -25,7 +23,6 @@ export default class SettingsEvents {
-         setFrenchContentOnlySetting(
-             store.get(FRENCH_CONTENT_ONLY, true) !== false
-         );
--        setWaitDuringGames(store.get(WAIT_DURING_GAMES, true) !== false);
-         return ipcMain;
-     }
- }
-@@ -42,13 +39,6 @@ ipcMain.handle('SETTINGS_UPDATE', (_event, arg) => {
-         setHostConnectivityGuardEnabled(enabled);
-     }
- 
--    // Applied at once: turned off during a game, what waited goes on.
--    if (arg.waitDuringGames !== undefined) {
--        const wait = arg.waitDuringGames !== false;
--        store.set(WAIT_DURING_GAMES, wait);
--        setWaitDuringGames(wait);
--    }
--
-     // Applied at once: the next catalog read of the worker is filtered.
-     if (arg.showFrenchContentOnly !== undefined) {
-         const enabled = arg.showFrenchContentOnly !== false;
-diff --git a/apps/electron-backend/src/app/services/database-damage-check.spec.ts b/apps/electron-backend/src/app/services/database-damage-check.spec.ts
-index 85eda264..a989507d 100644
---- a/apps/electron-backend/src/app/services/database-damage-check.spec.ts
-+++ b/apps/electron-backend/src/app/services/database-damage-check.spec.ts
-@@ -13,7 +13,6 @@ const mockSetHook = jest.fn();
- const mockHandle = jest.fn();
- const mockRequest = jest.fn();
- const mockShutdown = jest.fn();
--const mockGameOver = jest.fn();
- const mockClients: unknown[] = [];
- let mockBase = '';
- 
-@@ -27,7 +26,6 @@ jest.mock('@iptvnator/shared/database', () => ({
-     markDatabaseForCheck: (...args: unknown[]) => mockMark(...args),
-     setDatabaseCheckBeforeOpen: (hook: unknown) => mockSetHook(hook),
- }));
--jest.mock('./game/game-mode', () => ({ whenGameOver: () => mockGameOver() }));
- jest.mock('./database-worker-client', () => ({
-     DatabaseWorkerClient: class {
-         constructor() {
-@@ -268,23 +266,14 @@ describe('the check of a damaged base, main side (4-24 c)', () => {
-         expect(mockMark).not.toHaveBeenCalled();
-     });
- 
--    it('the weekly check waits well after the start, then for the end of a game (idea 148)', async () => {
-+    it('the weekly check waits well after the start', async () => {
-         jest.useFakeTimers();
-         mockMarked.mockReturnValue(false);
-         mockRequest.mockResolvedValue([]);
--        let over: (waited: boolean) => void = () => undefined;
--        mockGameOver.mockReturnValue(
--            new Promise<boolean>((resolve) => (over = resolve))
--        );
-         scheduleWeeklyDatabaseCheck();
--        await jest.advanceTimersByTimeAsync(WEEKLY_CHECK_DELAY_MS - 1);
--        expect(mockGameOver).not.toHaveBeenCalled();
--        await jest.advanceTimersByTimeAsync(1);
--        expect(mockGameOver).toHaveBeenCalledTimes(1);
-+        jest.advanceTimersByTime(WEEKLY_CHECK_DELAY_MS - 1);
-         expect(mockClients).toHaveLength(0);
--
--        over(true);
--        await jest.advanceTimersByTimeAsync(0);
-+        jest.advanceTimersByTime(1);
-         expect(mockClients).toHaveLength(1);
-     });
- });
-diff --git a/apps/electron-backend/src/app/services/database-damage-check.ts b/apps/electron-backend/src/app/services/database-damage-check.ts
-index b00e6aa7..e9181aa9 100644
---- a/apps/electron-backend/src/app/services/database-damage-check.ts
-+++ b/apps/electron-backend/src/app/services/database-damage-check.ts
-@@ -9,7 +9,6 @@ import {
- } from '@iptvnator/shared/database';
- import { DATABASE_CHECK_RUNNING } from '@iptvnator/shared/interfaces/ipc-commands';
- import { askAWorkerOfItsOwn } from './database-worker-of-its-own';
--import { whenGameOver } from './game/game-mode';
- import { nativeStrings, type NativeStrings } from './native-strings';
- 
- /**
-@@ -146,8 +145,7 @@ export async function runWeeklyDatabaseCheck(now = Date.now()): Promise<void> {
- 
- export function scheduleWeeklyDatabaseCheck(): void {
-     setTimeout(
--        // Idea 148: a base read whole, never during a game.
--        () => void whenGameOver().then(() => runWeeklyDatabaseCheck()),
-+        () => void runWeeklyDatabaseCheck(),
-         WEEKLY_CHECK_DELAY_MS
-     ).unref?.();
- }
-diff --git a/apps/electron-backend/src/app/services/french-audio-listening.instance.spec.ts b/apps/electron-backend/src/app/services/french-audio-listening.instance.spec.ts
-index 066d3495..26300642 100644
---- a/apps/electron-backend/src/app/services/french-audio-listening.instance.spec.ts
-+++ b/apps/electron-backend/src/app/services/french-audio-listening.instance.spec.ts
-@@ -27,7 +27,6 @@ jest.mock('../util/validated-axios', () => ({
- jest.mock('./tmdb-original-language', () => ({
-     tmdbOriginalLanguage: jest.fn(),
- }));
--jest.mock('./game/game-mode', () => ({ whenGameOver: jest.fn() }));
- 
- import App from '../app';
- import { requestWithValidatedRedirects } from '../util/validated-axios';
-@@ -43,12 +42,10 @@ import {
-     startFrenchAudioListening,
-     stopFrenchAudioListening,
- } from './french-audio-listening.instance';
--import { whenGameOver } from './game/game-mode';
- import { tmdbOriginalLanguage } from './tmdb-original-language';
- 
- const request = databaseWorkerClient.request as jest.Mock;
- const fetchSheet = requestWithValidatedRedirects as jest.Mock;
--const gameOver = jest.mocked(whenGameOver);
- 
- const ACCOUNT = {
-     playlistId: 'pl-1',
-@@ -86,7 +83,6 @@ describe('the French-sound listening of the app (C142 a)', () => {
-         mockOwn.request.mockReset().mockResolvedValue([]);
-         mockOwn.shutdown.mockReset().mockResolvedValue(undefined);
-         fetchSheet.mockReset();
--        gameOver.mockReset().mockResolvedValue(false);
-         mockSend.mockReset();
-         (App as { mainWindow: unknown }).mainWindow = mockWindow;
-         delete process.env['IPTVNATOR_E2E_DATA_DIR'];
-@@ -206,41 +202,6 @@ describe('the French-sound listening of the app (C142 a)', () => {
-         ).toBe(false);
-     });
- 
--    it('waits for the end of a game, before a pass and between two titles (idea 148)', async () => {
--        const waiting: ((waited: boolean) => void)[] = [];
--        gameOver.mockImplementation(
--            () => new Promise((resolve) => waiting.push(resolve))
--        );
--        const endGame = () =>
--            waiting.splice(0).forEach((resolve) => resolve(true));
--        answer([
--            {
--                ...ACCOUNT,
--                candidates: [12, 13, 14, 15].map((xtreamId) => ({
--                    type: 'movie',
--                    xtreamId,
--                    title: `NL - ${xtreamId}`,
--                    step: 2,
--                })),
--            },
--        ]);
--        fetchSheet.mockResolvedValue({ status: 200, data: { info: {} } });
--
--        startFrenchAudioListening();
--        await jest.advanceTimersByTimeAsync(5 * 60_000);
--        expect(candidateCalls()).toHaveLength(0);
--
--        endGame();
--        await jest.advanceTimersByTimeAsync(5 * 60_000);
--        expect(candidateCalls()).toHaveLength(1);
--        // Another game: each of the two lanes ends its own sheet.
--        expect(fetchSheet).toHaveBeenCalledTimes(2);
--
--        endGame();
--        await jest.advanceTimersByTimeAsync(5 * 60_000);
--        expect(fetchSheet).toHaveBeenCalledTimes(4);
--    });
--
-     it('starts nothing in an e2e run', async () => {
-         process.env['IPTVNATOR_E2E_DATA_DIR'] = 'C:/e2e';
-         startFrenchAudioListening();
-diff --git a/apps/electron-backend/src/app/services/french-audio-listening.instance.ts b/apps/electron-backend/src/app/services/french-audio-listening.instance.ts
-index f1a79100..9be947a0 100644
---- a/apps/electron-backend/src/app/services/french-audio-listening.instance.ts
-+++ b/apps/electron-backend/src/app/services/french-audio-listening.instance.ts
-@@ -13,7 +13,6 @@ import {
-     onFrenchContentOnlySettingChange,
- } from './french-content-only-setting';
- import { FrenchAudioListening } from './french-audio-listening.service';
--import { whenGameOver } from './game/game-mode';
- import { tmdbOriginalLanguage } from './tmdb-original-language';
- 
- /** The app's French-sound listening (C142 a): its timers, worker, network and window. */
-@@ -105,16 +104,12 @@ export function startFrenchAudioListening(): void {
-                 window.webContents.send(HEARD_FRENCH_CHANGED_EVENT);
-         },
-         now: () => Date.now(),
--        sleep: async (ms) => {
--            await new Promise((resolve) => setTimeout(resolve, ms));
--            // Idea 148: between two titles, the end of his game.
--            await whenGameOver();
--        },
-+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-     });
-     listening = current;
-     const run = () =>
--        void whenGameOver()
--            .then(() => current.run())
-+        void current
-+            .run()
-             .catch((error) =>
-                 console.error('[French audio] Listening pass failed:', error)
-             );
-diff --git a/apps/electron-backend/src/app/services/local-film/local-film.server.spec.ts b/apps/electron-backend/src/app/services/local-film/local-film.server.spec.ts
-index 1dd02cb0..6266076a 100644
---- a/apps/electron-backend/src/app/services/local-film/local-film.server.spec.ts
-+++ b/apps/electron-backend/src/app/services/local-film/local-film.server.spec.ts
-@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
- import { join } from 'node:path';
- import { setTimeout as wait } from 'node:timers/promises';
- import { isLocalFilmUrl } from '@iptvnator/shared/interfaces';
--import { FILM_LET_GO_MS, isFilmWatched } from './film-watched';
- import { hostedPcFilms } from './hosted-pc-films';
- import { LocalFilmServer, localFilms, type FilmEnd } from './local-film.server';
- 
-@@ -180,30 +179,6 @@ describe('LocalFilmServer (idea 130)', () => {
-             );
-         });
- 
--        // Idea 148: a game holds the downloads, not the one he watches.
--        it('is watched while the player reads it, and a little after', async () => {
--            const watched = () => isFilmWatched(join(dir, 'next.mp4'));
--            expect(watched()).toBe(false);
--            const rest = await started();
--            expect(watched()).toBe(true);
--            await appendFile(partial, '56789');
--            await finish();
--            await rest();
--
--            let clock = Date.now();
--            const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
--            try {
--                // The server lets it go just after its last byte.
--                for (let tries = 0; watched() && tries < 100; tries++) {
--                    await wait(20);
--                    clock += FILM_LET_GO_MS;
--                }
--                expect(watched()).toBe(false);
--            } finally {
--                now.mockRestore();
--            }
--        });
--
-         it('says its whole size at once, and waits where the player jumps', async () => {
-             const jump = await fetch(coming, {
-                 headers: { Range: 'bytes=7-' },
-diff --git a/apps/electron-backend/src/app/services/local-film/local-film.server.ts b/apps/electron-backend/src/app/services/local-film/local-film.server.ts
-index 5c6d151a..fd713a24 100644
---- a/apps/electron-backend/src/app/services/local-film/local-film.server.ts
-+++ b/apps/electron-backend/src/app/services/local-film/local-film.server.ts
-@@ -12,7 +12,6 @@ import { extname } from 'node:path';
- import { pipeline } from 'node:stream/promises';
- import { setTimeout as wait } from 'node:timers/promises';
- import { getPartialDownloadPath } from '../../events/database/download-file-path';
--import { noteFilmWatched } from './film-watched';
- 
- const HOST = '127.0.0.1';
- const PATH_PREFIX = '/film/';
-@@ -199,15 +198,10 @@ export class LocalFilmServer {
-             // Its size is said at once, even where nothing has come yet.
-             response.flushHeaders();
-             const read = () => !response.destroyed;
--            const letGo = noteFilmWatched(filePath);
--            try {
--                await pipeline(
--                    bytesAsTheyCome(filePath, coming, { start, end }, read),
--                    response
--                );
--            } finally {
--                letGo();
--            }
-+            await pipeline(
-+                bytesAsTheyCome(filePath, coming, { start, end }, read),
-+                response
-+            );
-             return;
-         }
-         // A jump closes the answer: the file is let go with it.
-diff --git a/apps/electron-backend/src/app/services/series-backdrop-fill.instance.spec.ts b/apps/electron-backend/src/app/services/series-backdrop-fill.instance.spec.ts
-index d4a67729..36777b19 100644
---- a/apps/electron-backend/src/app/services/series-backdrop-fill.instance.spec.ts
-+++ b/apps/electron-backend/src/app/services/series-backdrop-fill.instance.spec.ts
-@@ -6,11 +6,9 @@ jest.mock('./database-worker-client', () => ({
- jest.mock('../util/validated-axios', () => ({
-     requestWithValidatedRedirects: jest.fn(),
- }));
--jest.mock('./game/game-mode', () => ({ whenGameOver: jest.fn() }));
- 
- import { requestWithValidatedRedirects } from '../util/validated-axios';
- import { databaseWorkerClient } from './database-worker-client';
--import { whenGameOver } from './game/game-mode';
- import {
-     fillStartDelayMs,
-     startSeriesBackdropFill,
-@@ -20,7 +18,6 @@ import { seriesListUrl } from './series-backdrop-fill.service';
- 
- const request = databaseWorkerClient.request as jest.Mock;
- const fetchList = requestWithValidatedRedirects as jest.Mock;
--const gameOver = jest.mocked(whenGameOver);
- 
- const ACCOUNT = {
-     playlistId: 'pl-1',
-@@ -45,7 +42,6 @@ describe('the fill of the series list backdrops (C158 a)', () => {
-         jest.useFakeTimers();
-         request.mockReset();
-         fetchList.mockReset();
--        gameOver.mockReset().mockResolvedValue(false);
-         delete process.env['IPTVNATOR_E2E_DATA_DIR'];
-         delete process.env['AURORA_SERIES_BACKDROP_FILL_START_MS'];
-         request.mockImplementation(async (operation: string) =>
-@@ -122,20 +118,6 @@ describe('the fill of the series list backdrops (C158 a)', () => {
-         expect(calls('DB_SERIES_BACKDROP_FILL_ACCOUNTS')).toHaveLength(1);
-     });
- 
--    it('waits for the end of a game (idea 148)', async () => {
--        let over: (waited: boolean) => void = () => undefined;
--        gameOver.mockReturnValue(
--            new Promise<boolean>((resolve) => (over = resolve))
--        );
--        startSeriesBackdropFill();
--        await jest.advanceTimersByTimeAsync(10 * 60_000);
--        expect(request).not.toHaveBeenCalled();
--
--        over(true);
--        await jest.advanceTimersByTimeAsync(0);
--        expect(calls('DB_SERIES_BACKDROP_FILL_ACCOUNTS')).toHaveLength(1);
--    });
--
-     it('a failing account is left for the next start and does not stop the next one', async () => {
-         fetchList
-             .mockRejectedValueOnce(new Error('timeout of 120000ms exceeded'))
-diff --git a/apps/electron-backend/src/app/services/series-backdrop-fill.instance.ts b/apps/electron-backend/src/app/services/series-backdrop-fill.instance.ts
-index 552f6852..80c5a39d 100644
---- a/apps/electron-backend/src/app/services/series-backdrop-fill.instance.ts
-+++ b/apps/electron-backend/src/app/services/series-backdrop-fill.instance.ts
-@@ -4,7 +4,6 @@ import type {
- } from '../database/operations/xtream-series-backdrop-fill';
- import { requestWithValidatedRedirects } from '../util/validated-axios';
- import { databaseWorkerClient } from './database-worker-client';
--import { whenGameOver } from './game/game-mode';
- import { SeriesBackdropFill } from './series-backdrop-fill.service';
- 
- /** The app's fill of the series' list backdrops (C158 a): its timer, worker and network. */
-@@ -70,8 +69,8 @@ export function startSeriesBackdropFill(): void {
-     filling = current;
-     startTimer = setTimeout(() => {
-         startTimer = null;
--        void whenGameOver()
--            .then(() => current.run())
-+        void current
-+            .run()
-             .catch((error) =>
-                 console.error('[Series backdrops] Fill failed:', error)
-             );
-diff --git a/apps/electron-backend/src/app/services/sound-tracks-reading.instance.spec.ts b/apps/electron-backend/src/app/services/sound-tracks-reading.instance.spec.ts
-index 99ab6dac..e2f7df25 100644
---- a/apps/electron-backend/src/app/services/sound-tracks-reading.instance.spec.ts
-+++ b/apps/electron-backend/src/app/services/sound-tracks-reading.instance.spec.ts
-@@ -5,8 +5,6 @@ const mockSend = jest.fn();
- /** The database worker of its own the choice is asked to, and its end. */
- const mockOwn = { request: jest.fn(), shutdown: jest.fn() };
- let mockDownloads = false;
--let mockGame = false;
--const mockGameFollowers: ((gameRuns: boolean) => void)[] = [];
- let mockFfmpeg: string | null = 'C:/synthetic/ffmpeg.exe';
- jest.mock('electron', () => ({
-     ipcMain: {
-@@ -39,11 +37,6 @@ jest.mock('./sound-tracks-file', () => ({
-     remoteSoundTracksFile: jest.fn((...file: unknown[]) => file),
-     readSoundTracks: jest.fn(),
- }));
--jest.mock('./game/game-mode', () => ({
--    followGames: (follower: (gameRuns: boolean) => void) =>
--        mockGameFollowers.push(follower),
--    gameSeen: () => mockGame,
--}));
- jest.mock('./audio-relay/audio-relay-binary', () => ({
-     resolveBundledFfmpeg: () => mockFfmpeg,
- }));
-@@ -64,7 +57,6 @@ describe('the reading of the sound tracks, in the app', () => {
-     async function start(frenchOnly: boolean) {
-         jest.resetModules();
-         mockHandlers.clear();
--        mockGameFollowers.length = 0;
-         mockSend.mockReset();
-         const { databaseWorkerClient } =
-             await import('./database-worker-client');
-@@ -94,7 +86,6 @@ describe('the reading of the sound tracks, in the app', () => {
- 
-     beforeEach(() => {
-         mockDownloads = false;
--        mockGame = false;
-         mockFfmpeg = 'C:/synthetic/ffmpeg.exe';
-     });
- 
-@@ -131,7 +122,7 @@ describe('the reading of the sound tracks, in the app', () => {
-         expect(mockSend.mock.calls).toEqual([[HEARD_FRENCH_CHANGED_EVENT]]);
-     });
- 
--    it('asks nothing with the option off, a download under way, a game, or no ffmpeg', async () => {
-+    it('asks nothing with the option off, a download under way, or no ffmpeg', async () => {
-         const off = await start(false);
-         expect(await off.pass()).toBeNull();
-         expect(off.request).not.toHaveBeenCalled();
-@@ -143,22 +134,15 @@ describe('the reading of the sound tracks, in the app', () => {
-         expect(busy.request).not.toHaveBeenCalled();
- 
-         mockDownloads = false;
--        mockGame = true;
--        const plays = await start(true);
--        expect(await plays.pass()).toBeNull();
--        expect(plays.request).not.toHaveBeenCalled();
--
--        mockGame = false;
-         mockFfmpeg = null;
-         const none = await start(true);
-         expect(await none.pass()).toBeNull();
-         expect(none.request).not.toHaveBeenCalled();
-     });
- 
--    it.each(['the page', 'the quit', 'a game'])('is cut by %s', async (who) => {
-+    it.each(['the page', 'the quit'])('is cut by %s', async (who) => {
-         const { instance, read, pass } = await start(true);
-         let cut = false;
--        let cutByAnEnd = false;
-         read.mockImplementation(
-             (_file: unknown, signal: AbortSignal) =>
-                 new Promise((_resolve, reject) => {
-@@ -168,16 +152,11 @@ describe('the reading of the sound tracks, in the app', () => {
-                     });
-                     if (who === 'the page')
-                         mockHandlers.get('SOUND_TRACKS_STOP')?.();
--                    else if (who === 'a game') {
--                        mockGameFollowers[0](false);
--                        cutByAnEnd = cut;
--                        mockGameFollowers[0](true);
--                    } else instance.stopSoundTracksReading();
-+                    else instance.stopSoundTracksReading();
-                 })
-         );
-         await pass();
-         expect(cut).toBe(true);
--        expect(cutByAnEnd).toBe(false);
-         expect(mockSend).not.toHaveBeenCalled();
-     });
- });
-diff --git a/apps/electron-backend/src/app/services/sound-tracks-reading.instance.ts b/apps/electron-backend/src/app/services/sound-tracks-reading.instance.ts
-index fe3da4d0..6a616b30 100644
---- a/apps/electron-backend/src/app/services/sound-tracks-reading.instance.ts
-+++ b/apps/electron-backend/src/app/services/sound-tracks-reading.instance.ts
-@@ -8,7 +8,6 @@ import { databaseWorkerClient } from './database-worker-client';
- import { askAWorkerOfItsOwn } from './database-worker-of-its-own';
- import { readSheet } from './french-audio-listening.instance';
- import { getFrenchContentOnlySetting } from './french-content-only-setting';
--import { followGames, gameSeen } from './game/game-mode';
- import { readSoundTracks, remoteSoundTracksFile } from './sound-tracks-file';
- import { SoundTracksReading } from './sound-tracks-reading.service';
- 
-@@ -39,8 +38,7 @@ function soundTracksReading(): SoundTracksReading {
-         mayRead: () =>
-             ffmpeg !== null &&
-             getFrenchContentOnlySetting() &&
--            !hasDownloadsUnderWay() &&
--            !gameSeen(),
-+            !hasDownloadsUnderWay(),
-         notifyChanged: () => {
-             const window = App.mainWindow;
-             if (window && !window.isDestroyed())
-@@ -55,10 +53,6 @@ function soundTracksReading(): SoundTracksReading {
- export function registerSoundTracksReading(): void {
-     ipcMain.handle('SOUND_TRACKS_READ', () => soundTracksReading().run());
-     ipcMain.handle('SOUND_TRACKS_STOP', () => stopSoundTracksReading());
--    // Idea 148: a game starts, the file being read is let go.
--    followGames((gameRuns) => {
--        if (gameRuns) stopSoundTracksReading();
--    });
- }
- 
- export function stopSoundTracksReading(): void {
-diff --git a/apps/electron-backend/src/app/services/store.service.ts b/apps/electron-backend/src/app/services/store.service.ts
-index 77744b7d..aced80ee 100644
---- a/apps/electron-backend/src/app/services/store.service.ts
-+++ b/apps/electron-backend/src/app/services/store.service.ts
-@@ -22,9 +22,6 @@ export const STARTUP_WINDOW_MODE = 'STARTUP_WINDOW_MODE';
- /** Desktop portal request cooldown; absent means enabled. */
- export const PORTAL_CONNECTIVITY_GUARD = 'PORTAL_CONNECTIVITY_GUARD';
- 
--/** Idea 148: downloads and updates wait while he plays; absent means on. */
--export const WAIT_DURING_GAMES = 'WAIT_DURING_GAMES';
--
- /**
-  * "Show French content only"; absent means on (Hugo, 17 Nov 2026: « coché
-  * d'office »). Mirrored from the renderer's settings because the database
-@@ -92,7 +89,6 @@ export type StoreType = {
-     [MINI_FLOAT_KEPT_WIDTH]: number;
-     [STARTUP_WINDOW_MODE]: StartupWindowMode;
-     [PORTAL_CONNECTIVITY_GUARD]: boolean;
--    [WAIT_DURING_GAMES]: boolean;
-     [FRENCH_CONTENT_ONLY]: boolean;
-     [NATIVE_THEME_MODE]: NativeThemeMode;
-     [TRUSTED_LOCAL_EPG_SOURCES]: string[];
-diff --git a/apps/electron-backend/src/app/startup/deferred-events.spec.ts b/apps/electron-backend/src/app/startup/deferred-events.spec.ts
-index 6b5f23ef..b5ed6d84 100644
---- a/apps/electron-backend/src/app/startup/deferred-events.spec.ts
-+++ b/apps/electron-backend/src/app/startup/deferred-events.spec.ts
-@@ -44,18 +44,12 @@ jest.mock('../database/connection', () => ({
- jest.mock('../events/database.events', () =>
-     mockEvents('bootstrapDatabaseEvents')
- );
--jest.mock('../events/database/download-game', () => ({
--    askGameBeforeStarting: jest.fn(),
--}));
- jest.mock('../events/database/download-icon', () => ({
-     showDownloadsOnIcon: jest.fn(),
- }));
- jest.mock('../events/database/download-relocate-journal', () => ({
-     settleLeftMoves: jest.fn(async () => undefined),
- }));
--jest.mock('../events/database/download-runtime', () => ({
--    holdDownloads: jest.fn(),
--}));
- jest.mock('../events/database/downloads.events', () => ({
-     resetStaleDownloads: jest.fn(),
-     setMainWindow: jest.fn(),
-@@ -103,12 +97,6 @@ jest.mock('../services/database-worker-client', () => ({
-         shutdown: jest.fn(),
-     },
- }));
--jest.mock('../services/game/game-mode', () => ({
--    followGames: jest.fn(),
--    isGameRunning: jest.fn(),
--    registerGameMode: jest.fn(),
--    stopGameMode: jest.fn(),
--}));
- jest.mock('../services/held-writes', () => ({
-     settleHeldWrites: jest.fn(() => null),
- }));
-@@ -271,36 +259,6 @@ describe('deferred startup without automatic updates', () => {
-         expect(initDatabase).toHaveBeenCalledTimes(1);
-     });
- 
--    it('makes the downloads wait for the end of a game (idea 148) before the first can start, and lets none go as Aurora closes', () => {
--        const deferred = require('./deferred-events');
--        const databaseEvents = require('../events/database.events').default;
--        const downloads = require('../events/database/download-game');
--        const {
--            holdDownloads,
--        } = require('../events/database/download-runtime');
--        const game = require('../services/game/game-mode');
--        const relay = require('../events/audio-relay.events');
--
--        deferred.bootstrapDeferredEvents();
--        expect(game.registerGameMode).toHaveBeenCalledTimes(1);
--        expect(downloads.askGameBeforeStarting.mock.calls).toEqual([
--            [game.isGameRunning],
--        ]);
--        expect(game.followGames.mock.calls).toEqual([[holdDownloads]]);
--        expect(
--            downloads.askGameBeforeStarting.mock.invocationCallOrder[0]
--        ).toBeLessThan(
--            databaseEvents.bootstrapDatabaseEvents.mock.invocationCallOrder[0]
--        );
--        expect(game.stopGameMode).not.toHaveBeenCalled();
--
--        // First: what it held would start as the rest stops.
--        deferred.shutdownDeferredServices();
--        expect(game.stopGameMode.mock.invocationCallOrder[0]).toBeLessThan(
--            relay.shutdownAudioRelay.mock.invocationCallOrder[0]
--        );
--    });
--
-     it('registers the audio relay, and stops its ffmpeg with the other services', () => {
-         const deferred = require('./deferred-events');
-         const relay = require('../events/audio-relay.events');
-diff --git a/apps/electron-backend/src/app/startup/deferred-events.ts b/apps/electron-backend/src/app/startup/deferred-events.ts
-index 1040f746..673a8a18 100644
---- a/apps/electron-backend/src/app/startup/deferred-events.ts
-+++ b/apps/electron-backend/src/app/startup/deferred-events.ts
-@@ -34,10 +34,8 @@ import {
-     scheduleWeeklyDatabaseCheck,
- } from '../services/database-damage-check';
- import DatabaseEvents from '../events/database.events';
--import { askGameBeforeStarting } from '../events/database/download-game';
- import { showDownloadsOnIcon } from '../events/database/download-icon';
- import { settleLeftMoves } from '../events/database/download-relocate-journal';
--import { holdDownloads } from '../events/database/download-runtime';
- import {
-     resetStaleDownloads,
-     setMainWindow as setDownloadsMainWindow,
-@@ -67,12 +65,6 @@ import { registerErrorReportHandlers } from '../events/error-report.events';
- import { openConnectionsAhead } from '../services/connections-ahead';
- import { traceStartupPhase } from '../services/debug-trace';
- import { databaseWorkerClient } from '../services/database-worker-client';
--import {
--    followGames,
--    isGameRunning,
--    registerGameMode,
--    stopGameMode,
--} from '../services/game/game-mode';
- import { settleHeldWrites } from '../services/held-writes';
- import {
-     connectHostedTv,
-@@ -155,11 +147,6 @@ export function bootstrapDeferredEvents(): void {
-     registerFirebaseBackupListsEvents();
-     // 4-15-B: Windows says the titles he was waiting for, Aurora not in front.
-     registerWaitedArrivalNotices(() => App.mainWindow);
--    // Idea 148: while he plays, the downloads wait. Windows is first asked by
--    // the first of them, never at the start.
--    registerGameMode();
--    askGameBeforeStarting(isGameRunning);
--    followGames(holdDownloads);
-     DatabaseEvents.bootstrapDatabaseEvents();
-     EpgEvents.bootstrapEpgEvents();
- 
-@@ -239,8 +226,6 @@ export async function finishStartupAfterFirstLoad(): Promise<void> {
- 
- /** Tears down sessions and the DB worker; safe when nothing was started. */
- export function shutdownDeferredServices(): void {
--    // First: nothing that waits for the end of a game starts now.
--    stopGameMode();
-     // The phone's server is a process of its own: it would outlive Aurora.
-     stopHostedServerOnQuit();
-     // A running ffmpeg would outlive Aurora on Windows.
-diff --git a/apps/web/src/app/download-notices.spec.ts b/apps/web/src/app/download-notices.spec.ts
-index f2c70329..fd562beb 100644
---- a/apps/web/src/app/download-notices.spec.ts
-+++ b/apps/web/src/app/download-notices.spec.ts
-@@ -75,7 +75,7 @@ function start(first: DownloadItem[]) {
-             [key, ...Object.values(params ?? {})].join('|'),
-     };
-     /** In front of him, Windows is told nothing. */
--    const pc = { inFront: false, gameOver: Promise.resolve(false) };
-+    const pc = { inFront: false };
-     const shown: DownloadNotice[] = [];
-     let clicked: ((action: number | null) => void) | undefined;
-     const stop = jest.fn();
-@@ -91,7 +91,6 @@ function start(first: DownloadItem[]) {
-             if (!pc.inFront) shown.push(notice);
-             return !pc.inFront;
-         },
--        whenGameOver: () => pc.gameOver,
-         onDownloadNoticeClicked: (callback) => {
-             clicked = callback;
-             return stop;
-@@ -412,23 +411,6 @@ describe('startDownloadNotices', () => {
-         expect(page.said()).toEqual([`${NOTICE}.FILM / Film 1`]);
-     });
- 
--    // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--    it('says nothing over a game, then all of it once, at its end', async () => {
--        const page = start([row(1, 'downloading')]);
--        await page.ready;
--        let over: (waited: boolean) => void = () => undefined;
--        page.pc.gameOver = new Promise((resolve) => (over = resolve));
--
--        await page.list(row(1, 'completed'));
--        await page.list(row(1, 'completed'), row(2, 'downloading'));
--        await page.list(row(1, 'completed'), row(2, 'completed'));
--        expect(page.shown).toEqual([]);
--
--        over(true);
--        await page.pass(0);
--        expect(page.said()).toEqual([`${NOTICE}.MANY|2 / Film 1, Film 2`]);
--    });
--
-     it('stops with the app, and does nothing without the PC', async () => {
-         const page = start([row(1, 'downloading')]);
-         await page.ready;
-diff --git a/apps/web/src/app/download-notices.ts b/apps/web/src/app/download-notices.ts
-index 6e7173e2..70ef7d04 100644
---- a/apps/web/src/app/download-notices.ts
-+++ b/apps/web/src/app/download-notices.ts
-@@ -199,7 +199,7 @@ export function startDownloadNotices(
-     electron:
-         | Pick<
-               ElectronBridgeApi,
--              'showDownloadNotice' | 'onDownloadNoticeClicked' | 'whenGameOver'
-+              'showDownloadNotice' | 'onDownloadNoticeClicked'
-           >
-         | undefined = window.electron
- ): void {
-@@ -214,8 +214,6 @@ export function startDownloadNotices(
-     let shown: (EndedDownloads & { buttons: readonly Button[] }) | null = null;
- 
-     const say = async () => {
--        // Idea 148: nothing over his game.
--        await electron?.whenGameOver?.();
-         const list = downloads.downloads();
-         if (!queueAtRest(list)) return;
-         const ended = endings.take(list, downloads.retryTimes());
-diff --git a/apps/web/src/app/services/guide-age-checks.ts b/apps/web/src/app/services/guide-age-checks.ts
-index ebff0df2..7fa9f456 100644
---- a/apps/web/src/app/services/guide-age-checks.ts
-+++ b/apps/web/src/app/services/guide-age-checks.ts
-@@ -8,26 +8,14 @@ const CLOCK_LOOK_MS = 5 * 60 * 1000;
-  * Closed, Aurora stays in the notification area, open for days, while a guide
-  * covers about one: looked at only at the launch, its age left every programme
-  * on air empty the next day. Asks again every hour, until destroyed.
-- * During a game (idea 148), it asks once, at the end of it.
-  * Call from an injection context.
-  */
- export function startGuideAgeChecks(check: () => void): void {
-     let checkedAt = Date.now();
--    let waits = false;
--    let destroyed = false;
-     const timer = setInterval(() => {
--        if (waits || Date.now() - checkedAt < GUIDE_AGE_CHECK_MS) return;
--        waits = true;
--        void Promise.resolve(window.electron?.whenGameOver?.())
--            .catch(() => undefined)
--            .then(() => {
--                waits = false;
--                checkedAt = Date.now();
--                if (!destroyed) check();
--            });
-+        if (Date.now() - checkedAt < GUIDE_AGE_CHECK_MS) return;
-+        checkedAt = Date.now();
-+        check();
-     }, CLOCK_LOOK_MS);
--    inject(DestroyRef).onDestroy(() => {
--        destroyed = true;
--        clearInterval(timer);
--    });
-+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
- }
-diff --git a/apps/web/src/app/settings/settings-change-tracking.ts b/apps/web/src/app/settings/settings-change-tracking.ts
-index 2ad6d986..850e5cda 100644
---- a/apps/web/src/app/settings/settings-change-tracking.ts
-+++ b/apps/web/src/app/settings/settings-change-tracking.ts
-@@ -15,7 +15,6 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
-     showFrenchContentOnly: 'general',
-     xtreamUpdatePeriod: 'general',
-     portalConnectivityGuard: 'general',
--    waitDuringGames: 'general',
-     player: 'playback',
-     streamFormat: 'playback',
-     showCaptions: 'playback',
-diff --git a/apps/web/src/app/settings/settings-form.utils.spec.ts b/apps/web/src/app/settings/settings-form.utils.spec.ts
-index 35a5015a..ffc111db 100644
---- a/apps/web/src/app/settings/settings-form.utils.spec.ts
-+++ b/apps/web/src/app/settings/settings-form.utils.spec.ts
-@@ -23,16 +23,6 @@ describe('settings form utils — strip country prefix', () => {
-         ).toBe(false);
-     });
- 
--    // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--    it('defaults the wait during games on and preserves an explicit opt-out', () => {
--        const form = createSettingsForm(new FormBuilder(), true);
--        const saved = () =>
--            createSettingsFromFormValue(form, {} as Settings).waitDuringGames;
--        expect(saved()).toBe(true);
--        form.patchValue({ waitDuringGames: false });
--        expect(saved()).toBe(false);
--    });
--
-     // 4-20 (idea 4): the top bar in its order of origin, then as chosen; a
-     // broken value is saved as the nearest whole order.
-     it('defaults the top bar order to the one of origin and saves a chosen one', () => {
-diff --git a/apps/web/src/app/settings/settings-form.utils.ts b/apps/web/src/app/settings/settings-form.utils.ts
-index a5b9b575..14729a49 100644
---- a/apps/web/src/app/settings/settings-form.utils.ts
-+++ b/apps/web/src/app/settings/settings-form.utils.ts
-@@ -98,7 +98,6 @@ export function createSettingsForm(
-         showLiveSectionTitles: false,
-         showStalkerPortals: false,
-         portalConnectivityGuard: true,
--        waitDuringGames: true,
-         showFrenchContentOnly: true,
-         coverSize: 'medium' as CoverSize,
-         showCoverTitles: true,
-@@ -213,7 +212,6 @@ export function createSettingsFromFormValue(
-         showLiveSectionTitles: value.showLiveSectionTitles === true,
-         showStalkerPortals: value.showStalkerPortals === true,
-         portalConnectivityGuard: value.portalConnectivityGuard !== false,
--        waitDuringGames: value.waitDuringGames !== false,
-         showFrenchContentOnly: value.showFrenchContentOnly !== false,
-         coverSize: value.coverSize ?? 'medium',
-         showCoverTitles: value.showCoverTitles !== false,
-diff --git a/apps/web/src/app/settings/settings-general-section.component.html b/apps/web/src/app/settings/settings-general-section.component.html
-index 13976928..0b1b98b6 100644
---- a/apps/web/src/app/settings/settings-general-section.component.html
-+++ b/apps/web/src/app/settings/settings-general-section.component.html
-@@ -325,37 +325,6 @@
-         </div>
-     </section>
- 
--    @if (supportsWaitDuringGames()) {
--        <section class="settings-section" data-test-id="games-setting">
--            <div class="settings-section__header">
--                <h3>{{ 'SETTINGS.CARD_GAMES' | translate }}</h3>
--            </div>
--            <div class="settings-card">
--                <div class="setting-item" data-setting-id="wait-during-games">
--                    <div class="setting-item__meta">
--                        <h4 id="wait-during-games-label">
--                            {{ 'SETTINGS.WAIT_DURING_GAMES' | translate }}
--                        </h4>
--                        <p id="wait-during-games-description">
--                            {{
--                                'SETTINGS.WAIT_DURING_GAMES_DESCRIPTION'
--                                    | translate
--                            }}
--                        </p>
--                    </div>
--                    <div class="setting-item__control setting-item__toggle">
--                        <mat-slide-toggle
--                            formControlName="waitDuringGames"
--                            aria-labelledby="wait-during-games-label"
--                            aria-describedby="wait-during-games-description"
--                            data-test-id="wait-during-games-toggle"
--                        ></mat-slide-toggle>
--                    </div>
--                </div>
--            </div>
--        </section>
--    }
--
-     @if (supportsPortalConnectivityGuard()) {
-         <section
-             class="settings-section"
-diff --git a/apps/web/src/app/settings/settings-general-section.component.spec.ts b/apps/web/src/app/settings/settings-general-section.component.spec.ts
-index ede28fcf..4026d4df 100644
---- a/apps/web/src/app/settings/settings-general-section.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-general-section.component.spec.ts
-@@ -34,7 +34,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
-             startupBehavior: new FormControl('first-view'),
-             startupWindowMode: new FormControl('normal'),
-             portalConnectivityGuard: new FormControl(true),
--            waitDuringGames: new FormControl(true),
-             stripCountryPrefix: new FormControl(false),
-             showFrenchContentOnly: new FormControl(true),
-             showLiveSectionTitles: new FormControl(false),
-@@ -156,37 +155,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
-         expect(form.value.showStalkerPortals).toBe(true);
-     });
- 
--    // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--    it('shows the games switch on where Windows can tell, under its search anchor, and turns it off in the form', async () => {
--        const { fixture, form } = await render(Language.FRENCH);
--        const card = () =>
--            (fixture.nativeElement as HTMLElement).querySelector(
--                '[data-test-id="games-setting"]'
--            );
--        expect(card()).toBeNull();
--
--        fixture.componentRef.setInput('supportsWaitDuringGames', true);
--        fixture.detectChanges();
--        const toggle = await TestbedHarnessEnvironment.loader(
--            fixture
--        ).getHarness(
--            MatSlideToggleHarness.with({
--                selector: '[data-test-id="wait-during-games-toggle"]',
--            })
--        );
--        expect(card()?.querySelector('h3')?.textContent?.trim()).toBe(
--            'SETTINGS.CARD_GAMES'
--        );
--        expect(
--            card()?.querySelector(
--                '[data-setting-id="wait-during-games"] [data-test-id="wait-during-games-toggle"]'
--            )
--        ).not.toBeNull();
--        expect(await toggle.isChecked()).toBe(true);
--        await toggle.toggle();
--        expect(form.value.waitDuringGames).toBe(false);
--    });
--
-     // C73 B 3/3: the list of the titles hidden one by one closes the section,
-     // where the toast's « Réglages ▸ Général » sends.
-     it('ends with the « Titres masqués » group, its list under its search anchor', async () => {
-diff --git a/apps/web/src/app/settings/settings-general-section.component.ts b/apps/web/src/app/settings/settings-general-section.component.ts
-index a0f54af5..e0c0a7c6 100644
---- a/apps/web/src/app/settings/settings-general-section.component.ts
-+++ b/apps/web/src/app/settings/settings-general-section.component.ts
-@@ -108,7 +108,6 @@ export class SettingsGeneralSectionComponent {
-     /** Desktop only: the window-mode select needs the main-process mirror and F11 */
-     readonly supportsStartupWindowMode = input(false);
-     readonly supportsPortalConnectivityGuard = input(false);
--    readonly supportsWaitDuringGames = input(false);
-     /**
-      * The app on the PC only: the update runs in Electron alone
-      * (`xtream-daily-update-runtime.ts`); in a browser « Nouveautés » would
-diff --git a/apps/web/src/app/settings/settings-search-hint.spec.ts b/apps/web/src/app/settings/settings-search-hint.spec.ts
-index 469c1d00..0c158207 100644
---- a/apps/web/src/app/settings/settings-search-hint.spec.ts
-+++ b/apps/web/src/app/settings/settings-search-hint.spec.ts
-@@ -71,7 +71,6 @@ function searchService(
-                     supportsProviderEpg: isElectron,
-                     supportsStartupWindowMode: isElectron,
-                     supportsPortalConnectivityGuard: isElectron,
--                    supportsWaitDuringGames: isElectron,
-                 } satisfies Pick<
-                     RuntimeCapabilitiesService,
-                     | 'isElectron'
-@@ -81,7 +80,6 @@ function searchService(
-                     | 'supportsProviderEpg'
-                     | 'supportsStartupWindowMode'
-                     | 'supportsPortalConnectivityGuard'
--                    | 'supportsWaitDuringGames'
-                 >,
-             },
-             {
-diff --git a/apps/web/src/app/settings/settings.component.html b/apps/web/src/app/settings/settings.component.html
-index ff5fc859..edf33d55 100644
---- a/apps/web/src/app/settings/settings.component.html
-+++ b/apps/web/src/app/settings/settings.component.html
-@@ -193,7 +193,6 @@
-                             [supportsPortalConnectivityGuard]="
-                                 supportsPortalConnectivityGuard
-                             "
--                            [supportsWaitDuringGames]="supportsWaitDuringGames"
-                             [supportsStartupWindowMode]="
-                                 supportsStartupWindowMode
-                             "
-diff --git a/apps/web/src/app/settings/settings.component.ts b/apps/web/src/app/settings/settings.component.ts
-index 0713bb5f..b1c51ee2 100644
---- a/apps/web/src/app/settings/settings.component.ts
-+++ b/apps/web/src/app/settings/settings.component.ts
-@@ -218,7 +218,6 @@ export class SettingsComponent
-     readonly supportsStartupWindowMode = this.runtime.supportsStartupWindowMode;
-     readonly supportsPortalConnectivityGuard =
-         this.runtime.supportsPortalConnectivityGuard;
--    readonly supportsWaitDuringGames = this.runtime.supportsWaitDuringGames;
- 
-     /** Settings form object */
-     readonly settingsForm = this.form.form;
-diff --git a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-index a32638aa..5f581647 100644
---- a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-+++ b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
-@@ -110,7 +110,6 @@ export const DEFAULT_SETTINGS = {
-     epgEnabled: true,
-     epgUrl: [] as string[],
-     portalConnectivityGuard: true,
--    waitDuringGames: true,
-     showFrenchContentOnly: true,
-     xtreamUpdatePeriod: '1h',
-     coverSize: 'medium',
-diff --git a/apps/web/src/app/xtream-daily-update-runtime.spec.ts b/apps/web/src/app/xtream-daily-update-runtime.spec.ts
-index 03475614..67b54468 100644
---- a/apps/web/src/app/xtream-daily-update-runtime.spec.ts
-+++ b/apps/web/src/app/xtream-daily-update-runtime.spec.ts
-@@ -915,35 +915,6 @@ describe('runXtreamDailyUpdate (R5, C207 b)', () => {
-                 expect(ids()).toEqual(['a', 'b']);
+@@ -89,7 +87,7 @@ test('@compte-plein @electron the place Hugo’s phone just let go is his: no «
+         const { instanceId } = await (
+             await fetch(origin + '/api/v1/instance')
+         ).json();
+-        const tell = (urls: string[], seen?: AuroraOthersSeenAgo[]) =>
++        const tell = (urls: string[]) =>
+             fetch(origin + '/api/v1/aurora/playing', {
+                 method: 'PUT',
+                 headers: {
+@@ -97,7 +95,7 @@ test('@compte-plein @electron the place Hugo’s phone just let go is his: no «
+                     'x-iptvnator-instance-id': instanceId,
+                     'Content-Type': 'application/json',
+                 },
+-                body: JSON.stringify({ device: 'phone-e2e', urls, seen }),
++                body: JSON.stringify({ device: 'phone-e2e', urls }),
              });
  
--            it('nothing starts during a game (idea 148), nor over the film that plays at its end', async () => {
--                setUp(true);
--                refresh.updateAccount.mockResolvedValue(done(5));
--                let over: (waited: boolean) => void = () => undefined;
--                const whenGameOver = jest.fn(
--                    () => new Promise<boolean>((resolve) => (over = resolve))
--                );
--                host.electron = {
--                    xtreamUpdateCatalog: jest.fn(),
--                    whenGameOver,
--                };
+         const sheet = page.locator('[data-test-id="account-full-sheet"]');
+@@ -219,49 +217,6 @@ test('@compte-plein @electron the place Hugo’s phone just let go is his: no «
+             )
+             .toBe(1);
+         expect(await pcFor('pc')).toEqual([]);
 -
--                startXtreamDailyUpdate(TestBed.inject(EnvironmentInjector));
--                await pass(10 * 60 * 1000);
--                expect(refresh.updateAccount).not.toHaveBeenCalled();
--
--                playing.playingNow.set([film]);
--                tick();
--                whenGameOver.mockResolvedValue(false);
--                over(true);
--                await pass(10 * 60 * 1000);
--                expect(refresh.updateAccount).not.toHaveBeenCalled();
--
--                playing.playingNow.set([]);
--                tick();
--                await pass(XTREAM_UPDATE_IDLE_SETTLE_MS);
--                expect(ids()).toEqual(['a', 'b']);
--            });
--
-             it('a channel started during an update: the day follows at once, the lists and the toast wait for its end', async () => {
-                 setUp(true);
-                 let finishA: (value: unknown) => void = () => undefined;
-diff --git a/apps/web/src/app/xtream-daily-update-runtime.ts b/apps/web/src/app/xtream-daily-update-runtime.ts
-index da085e17..0d059f09 100644
---- a/apps/web/src/app/xtream-daily-update-runtime.ts
-+++ b/apps/web/src/app/xtream-daily-update-runtime.ts
-@@ -451,13 +451,10 @@ export async function runXtreamDailyUpdate(
- /**
-  * Resolves once nothing has played for {@link XTREAM_UPDATE_IDLE_SETTLE_MS} —
-  * at once when nothing has played since —; a playback that starts meanwhile
-- * starts the wait again. Never, once the injector is destroyed. Nor while he
-- * plays a game (idea 148): a film may start before its end.
-+ * starts the wait again. Never, once the injector is destroyed.
+-        // DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026): whom one of them saw
+-        // on an account this evening, the other knows too, or its next start
+-        // could cut them. The phone's:
+-        const seenFor = async (except: string) => {
+-            const answer = await fetch(
+-                `${origin}/api/v1/aurora/playing?except=${except}`,
+-                {
+-                    headers: {
+-                        Authorization: `Bearer ${code}`,
+-                        'x-iptvnator-instance-id': instanceId,
+-                    },
+-                }
+-            );
+-            const { othersSeen = [] } = (await answer.json()) as {
+-                othersSeen?: AuroraOthersSeenAgo[];
+-            };
+-            return othersSeen.map(({ username }) => username).sort();
+-        };
+-        await tell([], [{ username: 'by-the-phone', agoMs: 60_000 }]);
+-        await expect
+-            .poll(() => inPage(page, AURORA_ELSEWHERE_SEEN_GLOBAL), {
+-                message: 'whom the phone saw never reached the page',
+-                timeout: 10_000,
+-            })
+-            .toBe(1);
+-        // The PC's, known again when Aurora opens again the same evening.
+-        await page.evaluate(
+-            (at) =>
+-                localStorage.setItem(
+-                    'aurora-others-seen',
+-                    JSON.stringify({ 'by-the-pc': at })
+-                ),
+-            Date.now() - 60_000
+-        );
+-        await page.reload();
+-        await expect
+-            .poll(() => seenFor('phone-e2e'), {
+-                message: 'whom the PC saw never reached its server',
+-                timeout: 20_000,
+-            })
+-            .toEqual(expect.arrayContaining(['by-the-pc', 'by-the-phone']));
+-        expect(await seenFor('pc')).toEqual(['by-the-phone']);
+     } finally {
+         await closeElectronApp(app);
+     }
+diff --git a/apps/electron-backend/src/app/services/hosted-pc-stops.ts b/apps/electron-backend/src/app/services/hosted-pc-stops.ts
+index 964eeec4..5802681d 100644
+--- a/apps/electron-backend/src/app/services/hosted-pc-stops.ts
++++ b/apps/electron-backend/src/app/services/hosted-pc-stops.ts
+@@ -3,10 +3,8 @@ import {
+     AURORA_PLAYING_MAX_STOPPED,
+     HOSTED_SERVER_PC_STOPS,
+     parseAuroraElsewhereStops,
+-    parseAuroraOthersSeen,
+     parseAuroraPlayingUrls,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+     type HostedServerParentMessage,
+ } from '@iptvnator/shared/interfaces';
+ import {
+@@ -39,15 +37,11 @@ interface PcStopsWorker {
+  * DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT (24 Dec 2026): with the page's
+  * stops, the downloads that ended: a film started on the phone just after one
+  * said « un autre appareil ». The page says its list again at each end.
+- *
+- * DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026): and who the page saw on an
+- * account this evening, or the phone's next start could cut them.
   */
--export async function whenNothingPlays(injector: Injector): Promise<void> {
--    const follower = await followPlayback(injector);
--    do await follower.whenQuiet();
--    while (await window.electron?.whenGameOver?.());
-+export function whenNothingPlays(injector: Injector): Promise<void> {
-+    return followPlayback(injector).then((follower) => follower.whenQuiet());
+ export function createHostedPcStops() {
+     let stops: AuroraElsewhereStop[] = [];
+     let playing: string[] = [];
+     let lost: AuroraElsewhereStop[] = [];
+-    let seen: AuroraOthersSeen[] = [];
+     let worker: PcStopsWorker | undefined;
+     const message = () =>
+         ({
+@@ -56,24 +50,20 @@ export function createHostedPcStops() {
+                 .slice(-AURORA_PLAYING_MAX_STOPPED),
+             ...(playing.length ? { pcPlaying: playing } : {}),
+             ...(lost.length ? { pcLost: lost } : {}),
+-            ...(seen.length ? { pcSeen: seen } : {}),
+         }) satisfies HostedServerParentMessage;
+     return {
+         /**
+          * From the PC page: its stops now, oldest first, what it reads and
+-         * lost; `players`, its players alone, said while a download runs too;
+-         * `saw`, whom it saw on an account this evening.
++         * lost; `players`, its players alone, said while a download runs too.
+          */
+         set(
+             value: unknown,
+             reading?: unknown,
+             losses?: unknown,
+-            players?: unknown,
+-            saw?: unknown
++            players?: unknown
+         ): void {
+             stops = parseAuroraElsewhereStops(value);
+             lost = parseAuroraElsewhereStops(losses);
+-            seen = parseAuroraOthersSeen(saw);
+             noteStops('pc', stops, lost);
+             playing = parseAuroraPlayingUrls(reading).slice(
+                 0,
+@@ -91,12 +81,7 @@ export function createHostedPcStops() {
+         attach(process: PcStopsWorker): void {
+             worker = process;
+             const now = message();
+-            if (
+-                now.pcStops.length ||
+-                playing.length ||
+-                lost.length ||
+-                seen.length
+-            )
++            if (now.pcStops.length || playing.length || lost.length)
+                 process.postMessage(now);
+         },
+         /** The server exited: the next one takes them when ready. */
+@@ -122,11 +107,10 @@ export function registerHostedPcStops(
+             value: unknown,
+             reading: unknown,
+             losses: unknown,
+-            players: unknown,
+-            saw: unknown
++            players: unknown
+         ) => {
+             checkSender(event);
+-            hostedPcStops.set(value, reading, losses, players, saw);
++            hostedPcStops.set(value, reading, losses, players);
+             return downloadsCut();
+         }
+     );
+diff --git a/apps/electron-backend/src/app/services/hosted-playing-relay.spec.ts b/apps/electron-backend/src/app/services/hosted-playing-relay.spec.ts
+index f42ab052..940a88d1 100644
+--- a/apps/electron-backend/src/app/services/hosted-playing-relay.spec.ts
++++ b/apps/electron-backend/src/app/services/hosted-playing-relay.spec.ts
+@@ -2,12 +2,9 @@ import {
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_EVENT,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     HOSTED_MIRROR_HEADER,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+-    type AuroraOthersSeenAgo,
+     type AuroraPlayingStop,
+ } from '@iptvnator/shared/interfaces';
+ import {
+@@ -32,7 +29,6 @@ function fakePage() {
+     const stops: AuroraElsewhereStop[][] = [];
+     const lost: string[][] = [];
+     const films: (AuroraPhoneFilm | null)[] = [];
+-    const seen: AuroraOthersSeen[][] = [];
+     const scripts: string[] = [];
+     const page = {
+         executeJavaScript: jest.fn(async (code: string) => {
+@@ -54,15 +50,12 @@ function fakePage() {
+                 window[AURORA_ELSEWHERE_STOPPED_GLOBAL] as AuroraElsewhereStop[]
+             );
+             lost.push(window[AURORA_ELSEWHERE_LOST_GLOBAL] as string[]);
+-            seen.push(
+-                window[AURORA_ELSEWHERE_SEEN_GLOBAL] as AuroraOthersSeen[]
+-            );
+             films.push(
+                 window[AURORA_PHONE_FILM_GLOBAL] as AuroraPhoneFilm | null
+             );
+         }),
+     };
+-    return { page, shown, stops, lost, films, seen, scripts };
++    return { page, shown, stops, lost, films, scripts };
  }
  
- /** Resolves once something plays — at once if something does. */
-diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index aed41ffa..b882b4e7 100644
---- a/apps/web/src/assets/i18n/en.json
-+++ b/apps/web/src/assets/i18n/en.json
-@@ -412,9 +412,6 @@
-             "ERROR_PASSWORD_TIMEOUT": "Firebase does not answer: nothing changed, your current password still works.",
-             "ERROR_UNKNOWN": "That did not work: try again."
-         },
--        "CARD_GAMES": "While you play",
--        "WAIT_DURING_GAMES": "Wait until your games are over",
--        "WAIT_DURING_GAMES_DESCRIPTION": "While you play, your downloads pause, then go on by themselves once the game is over; the update of your accounts and of your guide waits too.",
-         "PORTAL_CONNECTIONS": "Portal connections",
-         "PORTAL_CONNECTIVITY_GUARD": "Pause requests to unavailable portals",
-         "PORTAL_CONNECTIVITY_GUARD_DESCRIPTION": "After repeated connection failures, pause new account requests for 30 seconds. Try disabling this if a portal becomes unavailable intermittently. Applies after saving, without restarting.",
-@@ -2109,7 +2106,6 @@
-             "NOT_FOUND": "Your provider cannot find this file. Try again later.",
-             "NOT_A_FILM": "Your provider sent a message instead of the video. Check your account, then try again.",
-             "UNREACHABLE": "Your provider does not answer. Check your connection, then try again.",
--            "GAME_RUNNING": "You are playing: it will start once your game is over.",
-             "ACCOUNT_IN_USE": "Your account is in use, or still counts what you played last (some 5 min). It starts on its own.",
-             "ARCHIVE": "The archive did not arrive whole: connection cut, programme no longer available or disk full. Try again."
-         },
-diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index a65f4f0f..57eb561a 100644
---- a/apps/web/src/assets/i18n/fr.json
-+++ b/apps/web/src/assets/i18n/fr.json
-@@ -412,9 +412,6 @@
-             "ERROR_PASSWORD_TIMEOUT": "Firebase ne répond pas : rien n'a changé, ton mot de passe actuel reste le bon.",
-             "ERROR_UNKNOWN": "Ça n'a pas marché : réessaie."
-         },
--        "CARD_GAMES": "Pendant un jeu",
--        "WAIT_DURING_GAMES": "Attendre la fin de tes parties",
--        "WAIT_DURING_GAMES_DESCRIPTION": "Quand tu joues, tes téléchargements se mettent en pause, puis repartent seuls à la fin de la partie ; la mise à jour de tes comptes et de ton guide attend aussi.",
-         "PORTAL_CONNECTIONS": "Connexions aux portails",
-         "PORTAL_CONNECTIVITY_GUARD": "Suspendre les requêtes aux portails indisponibles",
-         "PORTAL_CONNECTIVITY_GUARD_DESCRIPTION": "Après plusieurs échecs de connexion, suspendre les nouvelles requêtes de tes comptes pendant 30 secondes. Essaie de désactiver cette option si un portail devient indisponible par intermittence. Prend effet après enregistrement, sans redémarrage.",
-@@ -2109,7 +2106,6 @@
-             "NOT_FOUND": "Ton fournisseur ne trouve pas ce fichier. Réessaie plus tard.",
-             "NOT_A_FILM": "Ton fournisseur a envoyé un message au lieu de la vidéo. Vérifie ton compte, puis réessaie.",
-             "UNREACHABLE": "Ton fournisseur ne répond pas. Vérifie ta connexion, puis réessaie.",
--            "GAME_RUNNING": "Tu joues : il partira à la fin de ta partie.",
-             "ACCOUNT_IN_USE": "Ton compte est occupé, ou il compte encore ta dernière lecture (environ 5 min). Il partira tout seul.",
-             "ARCHIVE": "L’archive n’est pas arrivée en entier : connexion coupée, émission plus disponible ou disque plein. Réessaie."
-         },
-diff --git a/libs/portal/downloads/feature/src/lib/download-failure-key.ts b/libs/portal/downloads/feature/src/lib/download-failure-key.ts
-index 20f89119..6761ba34 100644
---- a/libs/portal/downloads/feature/src/lib/download-failure-key.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-failure-key.ts
-@@ -31,7 +31,6 @@ const FAILURE_KEYS: readonly (readonly [RegExp, string])[] = [
-     [/^DOWNLOAD_UNREACHABLE\b/, 'DOWNLOADS.FAILURE.UNREACHABLE'],
-     // Not a failure: a queued row that says what it waits for.
-     [/^DOWNLOAD_WAITS_FOR_PLACE\b/, 'DOWNLOADS.FAILURE.ACCOUNT_IN_USE'],
--    [/^DOWNLOAD_WAITS_FOR_GAME\b/, 'DOWNLOADS.FAILURE.GAME_RUNNING'],
-     [/^Archive download failed:/, 'DOWNLOADS.FAILURE.ARCHIVE'],
- ];
- 
-diff --git a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-index 36fa574c..bafb9da8 100644
---- a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
-@@ -70,7 +70,6 @@ const TEST_TRANSLATIONS = {
-             NOT_A_FILM: 'Your provider sent a page',
-             UNREACHABLE: 'Your provider does not answer',
-             ACCOUNT_IN_USE: 'Your account is in use',
--            GAME_RUNNING: 'You are playing',
-             ARCHIVE: 'The archive came incomplete',
-         },
-         STATUS: {
-@@ -979,10 +978,6 @@ describe('DownloadQueueComponent', () => {
-         expect(
-             shown('queued', 'DOWNLOAD_WAITS_FOR_PLACE: The account is in use')
-         ).toEqual({ text: 'Your account is in use', waiting: true });
--        // Idea 148.
--        expect(
--            shown('queued', 'DOWNLOAD_WAITS_FOR_GAME: A game is running')
--        ).toEqual({ text: 'You are playing', waiting: true });
-         expect(shown('failed', 'DOWNLOAD_REFUSED (458): Retry')).toEqual({
-             text: 'Your provider refuses it',
-             waiting: false,
-diff --git a/libs/services/src/lib/runtime-capabilities.service.spec.ts b/libs/services/src/lib/runtime-capabilities.service.spec.ts
-index ebb11395..59e8dd3b 100644
---- a/libs/services/src/lib/runtime-capabilities.service.spec.ts
-+++ b/libs/services/src/lib/runtime-capabilities.service.spec.ts
-@@ -20,26 +20,6 @@ describe('RuntimeCapabilitiesService', () => {
-         expect(service.supportsPortalConnectivityGuard).toBe(false);
+ function setup(answers: (() => Response | Promise<Response>)[]) {
+@@ -76,7 +69,7 @@ function setup(answers: (() => Response | Promise<Response>)[]) {
+         if (!answer) throw new Error('no answer left');
+         return answer();
+     });
+-    const { page, shown, stops, lost, films, seen } = fakePage();
++    const { page, shown, stops, lost, films } = fakePage();
+     let session: ReturnType<PlayingRelayDeps['session']> = {
+         apiUrl: 'http://127.0.0.1:4333/api',
+         code: 'secret-code',
+@@ -116,7 +109,6 @@ function setup(answers: (() => Response | Promise<Response>)[]) {
+         stops,
+         lost,
+         films,
+-        seen,
+         page,
+         log,
+         timers,
+@@ -134,19 +126,11 @@ const state =
+         expiresInMs: number | null,
+         stopped?: AuroraPlayingStop[],
+         lost?: string[],
+-        phoneFilm?: unknown,
+-        othersSeen?: AuroraOthersSeenAgo[]
++        phoneFilm?: unknown
+     ) =>
+     () =>
+         new Response(
+-            JSON.stringify({
+-                urls,
+-                expiresInMs,
+-                stopped,
+-                lost,
+-                phoneFilm,
+-                othersSeen,
+-            }),
++            JSON.stringify({ urls, expiresInMs, stopped, lost, phoneFilm }),
+             { headers: { 'Content-Type': 'application/json' } }
+         );
+ const START = 1_000_000; // the fake clock's start
+@@ -197,19 +181,6 @@ describe('createPlayingRelay (T3, step 5: « le téléphone lit »)', () => {
+         expect(pc.lost).toEqual([[FILM], []]);
      });
  
--    // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
--    it('offers to wait during games on Windows only, with both bridge methods', () => {
--        const service = new RuntimeCapabilitiesService();
--        const bridge = {
--            platform: 'win32',
--            updateSettings: jest.fn(),
--            whenGameOver: jest.fn(),
+-    it('sets who the phone saw on an account, on the PC’s clock, though it plays nothing', async () => {
+-        const saw = [{ username: 'u', agoMs: 5_000 }];
+-        const pc = setup([
+-            state([], null, undefined, undefined, undefined, saw),
+-            state([TV], 45_000),
+-        ]);
+-        await pc.relay.refresh();
+-        await pc.relay.refresh();
+-        expect(pc.shown).toEqual([[], [TV]]);
+-        // An older server says nobody.
+-        expect(pc.seen).toEqual([[{ username: 'u', at: START - 5_000 }], []]);
+-    });
+-
+     it('sets the film it plays, alone too, until its report runs out unheard (idea 174)', async () => {
+         const film = { title: 'Le film', device: 'tel-1' };
+         const withFilm = (phoneFilm: unknown, stopped?: AuroraPlayingStop[]) =>
+diff --git a/apps/electron-backend/src/app/services/hosted-playing-relay.ts b/apps/electron-backend/src/app/services/hosted-playing-relay.ts
+index 98776484..87bf59d7 100644
+--- a/apps/electron-backend/src/app/services/hosted-playing-relay.ts
++++ b/apps/electron-backend/src/app/services/hosted-playing-relay.ts
+@@ -2,17 +2,14 @@ import {
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_EVENT,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     AURORA_PLAYING_EXCEPT_QUERY,
+     AURORA_PLAYING_PATH,
+     AURORA_PLAYING_PC_DEVICE,
+-    hearOthersSeen,
+     HOSTED_MIRROR_HEADER,
+     parseAuroraPlayingStopped,
+     parseAuroraPlayingUrls,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+ } from '@iptvnator/shared/interfaces';
+ import {
+     AURORA_PHONE_FILM_GLOBAL,
+@@ -29,7 +26,6 @@ import { noteReading, noteStops } from './streams-let-go';
+  * C407 D: with what the phone SAID it stopped, set on the PC's clock — the
+  * provider keeps its place ~5 min, which « Compte plein » counts as its own.
+  * 3R-TEL-PLACE-PERDUE-DITE-AU-PC-F1: and which of its streams hold no place.
+- * And who it saw on an account this evening (`aurora-others-seen.ts`).
+  * Idea 174, the other way: and the film it plays, for « Sur ton téléphone ».
+  */
+ 
+@@ -72,28 +68,20 @@ interface Elsewhere {
+     readonly stops: readonly AuroraElsewhereStop[];
+     readonly lost: readonly string[];
+     readonly film: AuroraPhoneFilm | null;
+-    readonly seen: readonly AuroraOthersSeen[];
+ }
+ 
+-const NOTHING: Elsewhere = {
+-    urls: [],
+-    stops: [],
+-    lost: [],
+-    film: null,
+-    seen: [],
+-};
+-const isNothing = ({ urls, stops, film, seen }: Elsewhere) =>
+-    !urls.length && !stops.length && !film && !seen.length;
++const NOTHING: Elsewhere = { urls: [], stops: [], lost: [], film: null };
++const isNothing = ({ urls, stops, film }: Elsewhere) =>
++    !urls.length && !stops.length && !film;
+ 
+ /** The script that sets what the phone reads, and said it stopped, in the page. */
+ export function elsewherePlayingScript(
+     urls: readonly string[],
+     stops: readonly AuroraElsewhereStop[],
+     lost: readonly string[] = [],
+-    film: AuroraPhoneFilm | null = null,
+-    seen: readonly AuroraOthersSeen[] = []
++    film: AuroraPhoneFilm | null = null
+ ): string {
+-    return `(() => { window[${JSON.stringify(AURORA_ELSEWHERE_PLAYING_GLOBAL)}] = ${JSON.stringify(urls)}; window[${JSON.stringify(AURORA_ELSEWHERE_STOPPED_GLOBAL)}] = ${JSON.stringify(stops)}; window[${JSON.stringify(AURORA_ELSEWHERE_LOST_GLOBAL)}] = ${JSON.stringify(lost)}; window[${JSON.stringify(AURORA_ELSEWHERE_SEEN_GLOBAL)}] = ${JSON.stringify(seen)}; window[${JSON.stringify(AURORA_PHONE_FILM_GLOBAL)}] = ${JSON.stringify(film)}; window.dispatchEvent(new CustomEvent(${JSON.stringify(AURORA_ELSEWHERE_PLAYING_EVENT)})); })()`;
++    return `(() => { window[${JSON.stringify(AURORA_ELSEWHERE_PLAYING_GLOBAL)}] = ${JSON.stringify(urls)}; window[${JSON.stringify(AURORA_ELSEWHERE_STOPPED_GLOBAL)}] = ${JSON.stringify(stops)}; window[${JSON.stringify(AURORA_ELSEWHERE_LOST_GLOBAL)}] = ${JSON.stringify(lost)}; window[${JSON.stringify(AURORA_PHONE_FILM_GLOBAL)}] = ${JSON.stringify(film)}; window.dispatchEvent(new CustomEvent(${JSON.stringify(AURORA_ELSEWHERE_PLAYING_EVENT)})); })()`;
+ }
+ 
+ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
+@@ -134,13 +122,7 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
+         const page = deps.page();
+         if (!page) return;
+         await page.executeJavaScript(
+-            elsewherePlayingScript(
+-                next.urls,
+-                next.stops,
+-                next.lost,
+-                next.film,
+-                next.seen
+-            )
++            elsewherePlayingScript(next.urls, next.stops, next.lost, next.film)
+         );
+         shown = next;
+     };
+@@ -167,7 +149,6 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
+             lost?: unknown;
+             expiresInMs?: unknown;
+             stopped?: unknown;
+-            othersSeen?: unknown;
+             phoneFilm?: unknown;
+         } | null;
+         const expiresInMs =
+@@ -185,7 +166,6 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
+         return {
+             urls: parseAuroraPlayingUrls(body?.urls),
+             lost: parseAuroraPlayingUrls(body?.lost),
+-            seen: hearOthersSeen(body?.othersSeen, at),
+             stops,
+             film: parseAuroraPhoneFilm(body?.phoneFilm),
+             expiresInMs,
+diff --git a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
+index 8ca019ee..05b2cde7 100644
+--- a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
++++ b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
+@@ -915,11 +915,6 @@ describe('desktop hosted server lifecycle', () => {
+             const lost = { url: FILM, at: 2 };
+             invoke(HOSTED_SERVER_PC_STOPS, stops, event, undefined, [lost, 42]);
+             expect(posted.pop()).toEqual({ pcStops: stops, pcLost: [lost] });
+-            // Who it saw on an account this evening, its fifth, for the phone.
+-            const pcSeen = [{ username: 'u', at: 5 }];
+-            const saw = [...pcSeen, 42];
+-            invoke(HOSTED_SERVER_PC_STOPS, stops, event, [], [lost], null, saw);
+-            expect(posted.pop()).toMatchObject({ pcStops: stops, pcSeen });
+             noteStops('phone', stops);
+             expect(streamsLetGo(account, 4)).toBe(2);
+             expect(placeLostLately(account, 4)).toBe(true);
+@@ -1324,12 +1319,5 @@ describe('the PC page’s stops, for its server (C407 D, the other way)', () =>
+             [{ pcStops: [], pcPlaying: [TV] }],
+             [{ pcStops: [{ url: TV, at: 5 }] }],
+         ]);
+-        // Whom it saw on an account, though nothing else is said.
+-        const pcSeen = [{ username: 'u', at: 5 }];
+-        const next = { postMessage: jest.fn() };
+-        stops.detach(server);
+-        stops.set([], [], [], undefined, pcSeen);
+-        stops.attach(next);
+-        expect(next.postMessage).toHaveBeenCalledWith({ pcStops: [], pcSeen });
+     });
+ });
+diff --git a/apps/web-backend/src/app/storage/aurora-playing-router.spec.ts b/apps/web-backend/src/app/storage/aurora-playing-router.spec.ts
+index 1782bd60..89d722cb 100644
+--- a/apps/web-backend/src/app/storage/aurora-playing-router.spec.ts
++++ b/apps/web-backend/src/app/storage/aurora-playing-router.spec.ts
+@@ -1,13 +1,10 @@
+ import express from 'express';
+ import {
+-    AURORA_OTHERS_SEEN_MS,
+     AURORA_PLAYING_MAX_STOPPED,
+     AURORA_PLAYING_PATH,
+     AURORA_PLAYING_STOPPED_MS,
+     AURORA_PLAYING_TTL_MS,
+     HOSTED_MIRROR_HEADER,
+-    type AuroraOthersSeen,
+-    type AuroraOthersSeenAgo,
+     type AuroraPlayingState,
+ } from '@iptvnator/shared/interfaces';
+ import {
+@@ -182,7 +179,7 @@ describe('the phone says what it plays (T3, step 5)', () => {
+             });
+         }));
+ 
+-    it('tells the places the PC lost a moment ago, and who it saw this evening, to the phone, never to the PC (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1)', () =>
++    it('tells the places the PC lost a moment ago to the phone, never to the PC (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1)', () =>
+         withTempStorage(async (storage) => {
+             const now = Date.now();
+             const app = createWebBackendApp({
+@@ -195,7 +192,6 @@ describe('the phone says what it plays (T3, step 5)', () => {
+                     { url: TV, at: now - 7 * 60_000 },
+                     { url: FILM, at: now - 60_000 },
+                 ],
+-                pcSeen: () => [{ username: 'u', at: now - 60_000 }],
+             });
+             await withServer(app, async (url) => {
+                 const id = storage.database.instanceId;
+@@ -206,11 +202,7 @@ describe('the phone says what it plays (T3, step 5)', () => {
+                             { headers: headers(id) }
+                         )
+                     ).json()) as AuroraPlayingState;
+-                const { pcLost, stopped, othersSeen } =
+-                    await readFor('phone-1');
+-                expect(othersSeen).toEqual([
+-                    { username: 'u', agoMs: expect.any(Number) },
+-                ]);
++                const { pcLost, stopped } = await readFor('phone-1');
+                 expect(pcLost?.map((loss) => loss.url)).toEqual([FILM]);
+                 expect(pcLost?.[0].agoMs).toBeGreaterThanOrEqual(60_000);
+                 expect(pcLost?.[0].agoMs).toBeLessThan(70_000);
+@@ -635,18 +627,12 @@ describe('the phone says what it plays (T3, step 5)', () => {
+ 
+         describe('the PC’s own stops, and what a reader leaves out (C407 D, the other way)', () => {
+             let pcList: { url: string; at: number }[] = [];
+-            let pcSeen: AuroraOthersSeen[] = [];
+             beforeEach(() => {
+                 pcList = [];
+-                pcSeen = [];
+             });
+             const withPc = (
+                 run: (
+-                    tell: (
+-                        device: string,
+-                        urls: string[],
+-                        seen?: AuroraOthersSeenAgo[]
+-                    ) => Promise<Response>,
++                    tell: (device: string, urls: string[]) => Promise<Response>,
+                     now: (except?: string) => Promise<AuroraPlayingState>
+                 ) => Promise<void>
+             ) =>
+@@ -657,11 +643,7 @@ describe('the phone says what it plays (T3, step 5)', () => {
+                             createAuroraPlayingRouter(
+                                 storage,
+                                 () => clock,
+-                                () => pcList,
+-                                undefined,
+-                                undefined,
+-                                undefined,
+-                                () => pcSeen
++                                () => pcList
+                             )
+                         )
+                         .use(storageErrorHandler(() => undefined));
+@@ -669,22 +651,14 @@ describe('the phone says what it plays (T3, step 5)', () => {
+                         pcApp as ReturnType<typeof createWebBackendApp>,
+                         async (url) => {
+                             const id = storage.database.instanceId;
+-                            const tell = (
+-                                device: string,
+-                                urls: string[],
+-                                seen?: AuroraOthersSeenAgo[]
+-                            ) =>
++                            const tell = (device: string, urls: string[]) =>
+                                 fetch(`${url}/v1/aurora/playing`, {
+                                     method: 'PUT',
+                                     headers: {
+                                         'content-type': 'application/json',
+                                         'x-iptvnator-instance-id': id,
+                                     },
+-                                    body: JSON.stringify({
+-                                        device,
+-                                        urls,
+-                                        seen,
+-                                    }),
++                                    body: JSON.stringify({ device, urls }),
+                                 });
+                             const now = async (except?: string) =>
+                                 (await (
+@@ -739,39 +713,6 @@ describe('the phone says what it plays (T3, step 5)', () => {
+                     expect(await now('a b')).toEqual(await now());
+                 }));
+ 
+-            // DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026): somebody the PC
+-            // saw was unknown to his phone, whose next start could cut them.
+-            it('tells who a device saw on an account this evening to the others, three hours; the PC’s own never to the PC', () =>
+-                withPc(async (tell, now) => {
+-                    pcSeen = [{ username: 'pc', at: clock - 60_000 }];
+-                    await tell('phone', [], [{ username: 'u', agoMs: 5_000 }]);
+-                    // Older than what is known: nothing to learn from it.
+-                    await tell(
+-                        'phone-2',
+-                        [],
+-                        [{ username: 'u', agoMs: 9_000 }]
+-                    );
+-                    // A report that says nobody takes nobody away.
+-                    await tell('phone', []);
+-                    expect(await now('phone-2')).toEqual({
+-                        urls: [],
+-                        expiresInMs: null,
+-                        othersSeen: [
+-                            { username: 'pc', agoMs: 60_000 },
+-                            { username: 'u', agoMs: 5_000 },
+-                        ],
+-                    });
+-                    expect((await now('pc')).othersSeen).toEqual([
+-                        { username: 'u', agoMs: 5_000 },
+-                    ]);
+-                    clock += AURORA_OTHERS_SEEN_MS - 5_001;
+-                    expect((await now('phone')).othersSeen).toEqual([
+-                        { username: 'u', agoMs: AURORA_OTHERS_SEEN_MS - 1 },
+-                    ]);
+-                    clock += 1;
+-                    expect((await now('phone')).othersSeen).toBeUndefined();
+-                }));
+-
+             it('forgets a PC stop six minutes after it, by the same clock', () =>
+                 withPc(async (_tell, now) => {
+                     pcList = [{ url: FILM, at: clock }];
+diff --git a/apps/web-backend/src/app/storage/aurora-playing-router.ts b/apps/web-backend/src/app/storage/aurora-playing-router.ts
+index b0e54ebb..4e636d9c 100644
+--- a/apps/web-backend/src/app/storage/aurora-playing-router.ts
++++ b/apps/web-backend/src/app/storage/aurora-playing-router.ts
+@@ -7,11 +7,7 @@ import {
+     AURORA_PLAYING_PC_DEVICE,
+     AURORA_PLAYING_STOPPED_MS,
+     AURORA_PLAYING_TTL_MS,
+-    hearOthersSeen,
+-    latestOthersSeen,
+-    sayOthersSeen,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+     type AuroraPlayingReport,
+     type AuroraPlayingState,
+ } from '@iptvnator/shared/interfaces';
+@@ -48,9 +44,6 @@ const MAX_DEVICES = 16;
+  * when it goes — never one of the stops, which the PC takes for Hugo's.
+  * 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1 (23 Dec 2026): and the other way, the
+  * places the PC lost (`pcLost`, from its page with its stops).
+- * DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026): and who a device saw on an
+- * account this evening, for the others — the PC's (`pcSeen`) to the phones,
+- * a phone's to all; the PC hears none of its own (`aurora-others-seen.ts`).
+  * Idea 174: and the film the PC plays (`pcFilm`), for its phone's Home; as
+  * `pc`, never to the PC. And the other way: the film a phone plays, to the
+  * PC alone (`phoneFilm`).
+@@ -61,8 +54,7 @@ export function createAuroraPlayingRouter(
+     pcStops: () => readonly AuroraElsewhereStop[] = () => [],
+     pcPlaying: () => readonly string[] = () => [],
+     pcLost: () => readonly AuroraElsewhereStop[] = () => [],
+-    pcFilm: () => AuroraPlayingFilm | null = () => null,
+-    pcSeen: () => readonly AuroraOthersSeen[] = () => []
++    pcFilm: () => AuroraPlayingFilm | null = () => null
+ ): Router {
+     const router = Router();
+     const json = express.json({ limit: '32kb' });
+@@ -80,8 +72,6 @@ export function createAuroraPlayingRouter(
+      * server's clock): the same film stopped twice held two places.
+      */
+     let stopped: { url: string; at: number; device: string }[] = [];
+-    /** Who the phones saw this evening, whichever did. */
+-    let seen: readonly AuroraOthersSeen[] = [];
+ 
+     /** Everything kept now, or what `except` did not read nor stop. */
+     const state = (except?: string): AuroraPlayingState => {
+@@ -126,10 +116,6 @@ export function createAuroraPlayingRouter(
+         const lost = [...urls].filter((url) => !held.has(url));
+         const pcLosses =
+             except === AURORA_PLAYING_PC_DEVICE ? [] : pcLost().filter(fresh);
+-        const othersSeen = sayOthersSeen(
+-            except === AURORA_PLAYING_PC_DEVICE ? seen : [...seen, ...pcSeen()],
+-            at
+-        );
+         const ago = ({ url, at: then }: AuroraElsewhereStop) => ({
+             url,
+             agoMs: Math.max(0, at - then),
+@@ -143,7 +129,6 @@ export function createAuroraPlayingRouter(
+             ...(pcLosses.length > 0 ? { pcLost: pcLosses.map(ago) } : {}),
+             // None: the PC reads nothing, or the answer an older server gave.
+             ...(pc.length > 0 ? { pc } : {}),
+-            ...(othersSeen.length > 0 ? { othersSeen } : {}),
+             ...(film ? { pcFilm: film } : {}),
+             ...(phoneFilm && except === AURORA_PLAYING_PC_DEVICE
+                 ? { phoneFilm }
+@@ -179,8 +164,6 @@ export function createAuroraPlayingRouter(
+                 stopped.push({ url, at, device });
+         // Full: the oldest go, the newest matter.
+         stopped = stopped.slice(-AURORA_PLAYING_MAX_STOPPED);
+-        const said = hearOthersSeen((req.body as ReportBody).seen, at);
+-        seen = latestOthersSeen([...seen, ...said], at);
+         if (!urls.length && !film) devices.delete(device);
+         else {
+             if (!devices.has(device) && devices.size >= MAX_DEVICES)
+@@ -208,12 +191,11 @@ interface ReportBody {
+     device?: unknown;
+     urls?: unknown;
+     lost?: unknown;
+-    seen?: unknown;
+     film?: unknown;
+ }
+ 
+ function requireReport(body: unknown): Required<
+-    Omit<AuroraPlayingReport, 'film' | 'seen'>
++    Omit<AuroraPlayingReport, 'film'>
+ > & {
+     film: AuroraPlayingFilm | null;
+ } {
+diff --git a/apps/web-backend/src/app/storage/mount-server-storage.ts b/apps/web-backend/src/app/storage/mount-server-storage.ts
+index dd22842a..ff115b43 100644
+--- a/apps/web-backend/src/app/storage/mount-server-storage.ts
++++ b/apps/web-backend/src/app/storage/mount-server-storage.ts
+@@ -1,8 +1,5 @@
+ import type { Express, RequestHandler } from 'express';
+-import type {
+-    AuroraElsewhereStop,
+-    AuroraOthersSeen,
+-} from '@iptvnator/shared/interfaces';
++import type { AuroraElsewhereStop } from '@iptvnator/shared/interfaces';
+ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
+ import { createAccessGuard } from './access-guard';
+ import { createInstanceRouter } from './instance-router';
+@@ -37,8 +34,6 @@ export interface ServerStorageMountOptions {
+     readonly pcPlaying?: () => readonly string[];
+     /** The places the PC knows lost, as its page gave them (the same). */
+     readonly pcLost?: () => readonly AuroraElsewhereStop[];
+-    /** Who the PC saw on an account this evening (the same). */
+-    readonly pcSeen?: () => readonly AuroraOthersSeen[];
+     /** Idea 174: the film the PC plays now, null when none. */
+     readonly pcFilm?: () => AuroraPlayingFilm | null;
+     /** The server stops: the requests it keeps open end at once. */
+@@ -82,8 +77,7 @@ export function mountServerStorage(
+                 options.pcStops,
+                 options.pcPlaying,
+                 options.pcLost,
+-                options.pcFilm,
+-                options.pcSeen
++                options.pcFilm
+             )
+         );
+         // Idea 174, the other way: « Continuer ici » on the PC.
+diff --git a/apps/web-backend/src/app/storage/parent-pc-stops.spec.ts b/apps/web-backend/src/app/storage/parent-pc-stops.spec.ts
+index 124a33e6..3d1c8b30 100644
+--- a/apps/web-backend/src/app/storage/parent-pc-stops.spec.ts
++++ b/apps/web-backend/src/app/storage/parent-pc-stops.spec.ts
+@@ -58,7 +58,7 @@ describe('createParentPcStops (C407 D, the other way)', () => {
+         expect(pc.playing()).toEqual([]);
+     });
+ 
+-    it('takes the places the PC lost with its stops, and who it saw; absent, none (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1)', () => {
++    it('takes the places the PC lost with its stops; absent, none (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1)', () => {
+         const pc = createParentPcStops();
+         expect(pc.lost()).toEqual([]);
+         pc.receive({
+@@ -69,13 +69,6 @@ describe('createParentPcStops (C407 D, the other way)', () => {
+         expect(pc.stops()).toEqual([]);
+         pc.receive({ pcStops: [] });
+         expect(pc.lost()).toEqual([]);
+-        // And who the PC saw on an account this evening.
+-        const seen = { username: 'u', at: 5 };
+-        expect(pc.seen()).toEqual([]);
+-        pc.receive({ pcStops: [], pcSeen: [seen, { username: 'u' }, 42] });
+-        expect(pc.seen()).toEqual([seen]);
+-        pc.receive({ pcStops: [] });
+-        expect(pc.seen()).toEqual([]);
+     });
+ 
+     it('leaves the PC’s other messages to their readers, and keeps its list', () => {
+diff --git a/apps/web-backend/src/app/storage/parent-pc-stops.ts b/apps/web-backend/src/app/storage/parent-pc-stops.ts
+index 61d7f206..70797682 100644
+--- a/apps/web-backend/src/app/storage/parent-pc-stops.ts
++++ b/apps/web-backend/src/app/storage/parent-pc-stops.ts
+@@ -1,10 +1,8 @@
+ import {
+     AURORA_PLAYING_MAX_STOPPED,
+     parseAuroraElsewhereStops,
+-    parseAuroraOthersSeen,
+     parseAuroraPlayingUrls,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+ } from '@iptvnator/shared/interfaces';
+ 
+ export interface ParentPcStops {
+@@ -16,8 +14,6 @@ export interface ParentPcStops {
+     playing(): readonly string[];
+     /** The places lost a moment ago; for `createWebBackendApp({ pcLost })`. */
+     lost(): readonly AuroraElsewhereStop[];
+-    /** Who the PC saw this evening; for `createWebBackendApp({ pcSeen })`. */
+-    seen(): readonly AuroraOthersSeen[];
+ }
+ 
+ /**
+@@ -34,7 +30,6 @@ export function createParentPcStops(): ParentPcStops {
+     let current: readonly AuroraElsewhereStop[] = [];
+     let playing: readonly string[] = [];
+     let lost: readonly AuroraElsewhereStop[] = [];
+-    let seen: readonly AuroraOthersSeen[] = [];
+     return {
+         receive(data) {
+             if (!data || typeof data !== 'object' || !('pcStops' in data))
+@@ -48,12 +43,10 @@ export function createParentPcStops(): ParentPcStops {
+             lost = parseAuroraElsewhereStops(
+                 (data as { pcLost?: unknown }).pcLost
+             );
+-            seen = parseAuroraOthersSeen((data as { pcSeen?: unknown }).pcSeen);
+             return true;
+         },
+         stops: () => current,
+         playing: () => playing,
+         lost: () => lost,
+-        seen: () => seen,
+     };
+ }
+diff --git a/apps/web-backend/src/app/web-backend-app.ts b/apps/web-backend/src/app/web-backend-app.ts
+index 8eedc1aa..11cecfc3 100644
+--- a/apps/web-backend/src/app/web-backend-app.ts
++++ b/apps/web-backend/src/app/web-backend-app.ts
+@@ -19,7 +19,6 @@ import {
+     normalizeXtreamServerUrl,
+     describeXtreamConnectionFailure,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+     type ParsedPlaylist,
+ } from '@iptvnator/shared/interfaces';
+ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
+@@ -102,8 +101,6 @@ export interface WebBackendAppOptions {
+     readonly pcPlaying?: () => readonly string[];
+     /** 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: the places lost, sent with them. */
+     readonly pcLost?: () => readonly AuroraElsewhereStop[];
+-    /** Who the PC saw on an account this evening, sent with them. */
+-    readonly pcSeen?: () => readonly AuroraOthersSeen[];
+     /** Idea 174: the film the PC plays now, for its phone's Home. */
+     readonly pcFilm?: () => AuroraPlayingFilm | null;
+     /** The server stops: the requests it keeps open end at once. */
+@@ -183,7 +180,6 @@ export function createWebBackendApp(
+         pcStops: options.pcStops,
+         pcPlaying: options.pcPlaying,
+         pcLost: options.pcLost,
+-        pcSeen: options.pcSeen,
+         pcFilm: options.pcFilm,
+         stopping: options.stopping,
+     });
+diff --git a/apps/web-backend/src/main.hosted.spec.ts b/apps/web-backend/src/main.hosted.spec.ts
+index 432709f1..45f9b308 100644
+--- a/apps/web-backend/src/main.hosted.spec.ts
++++ b/apps/web-backend/src/main.hosted.spec.ts
+@@ -268,7 +268,7 @@ describe('hosted web backend worker', () => {
+         expect(await exited).toBe(0);
+     });
+ 
+-    it("lends the PC's TMDB key to its phone, and tells it whom the PC saw on an account, from the PC's message only (3R-TEL-ACTEUR-TMDB-F5)", async () => {
++    it("lends the PC's TMDB key to its phone, from the PC's message only (3R-TEL-ACTEUR-TMDB-F5)", async () => {
+         await startWorker();
+         const { port } = servers[0].address() as AddressInfo;
+         const auth = { Authorization: 'Bearer synthetic-access-code' };
+@@ -289,21 +289,6 @@ describe('hosted web backend worker', () => {
+         // The PC took it back (key removed, or TMDB turned off there).
+         parent.emit('message', { data: { tmdbKey: null } });
+         expect((await status()).body).toEqual({ available: false });
+-        // DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026).
+-        const pcSeen = [{ username: 'u', at: Date.now() - 60_000 }];
+-        parent.emit('message', { data: { pcStops: [], pcSeen } });
+-        const plays = await fetch(
+-            `http://127.0.0.1:${port}/api/v1/aurora/playing`,
+-            {
+-                headers: {
+-                    ...auth,
+-                    'x-iptvnator-instance-id': `${database?.instanceId}`,
+-                },
+-            }
+-        );
+-        expect(await plays.json()).toMatchObject({
+-            othersSeen: [{ username: 'u' }],
+-        });
+         parent.emit('message', { data: 'stop' });
+         expect(await exited).toBe(0);
+     });
+diff --git a/apps/web-backend/src/main.ts b/apps/web-backend/src/main.ts
+index 9bb33afb..adab627a 100644
+--- a/apps/web-backend/src/main.ts
++++ b/apps/web-backend/src/main.ts
+@@ -79,7 +79,6 @@ async function start(): Promise<void> {
+         pcStops: pcStops.stops,
+         pcPlaying: pcStops.playing,
+         pcLost: pcStops.lost,
+-        pcSeen: pcStops.seen,
+         pcFilm: pcFilm.film,
+         stopping: stopping.signal,
+     });
+diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+index e958a3de..9698854c 100644
+--- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+@@ -155,23 +155,6 @@ async function telephone(
+     return { page, questions: () => questions };
+ }
+ 
+-/** Les comptes où le téléphone dit à son PC avoir vu quelqu'un, au dernier rapport. */
+-function ditesAuPc(page: Page): () => string[] {
+-    let vus: string[] = [];
+-    page.on('request', (demande) => {
+-        if (
+-            demande.method() !== 'PUT' ||
+-            !demande.url().endsWith('/v1/aurora/playing')
+-        )
+-            return;
+-        const { seen = [] } = demande.postDataJSON() as {
+-            seen?: { username: string }[];
 -        };
--        testWindow.electron = bridge;
--        expect(service.supportsWaitDuringGames).toBe(true);
--        for (const without of [
--            { platform: 'linux' },
--            { updateSettings: undefined },
--            { whenGameOver: undefined },
--        ]) {
--            testWindow.electron = { ...bridge, ...without };
--            expect(service.supportsWaitDuringGames).toBe(false);
+-        vus = seen.map(({ username }) => username);
+-    });
+-    return () => vus;
+-}
+-
+ /** Le téléphone joint au PC, comme par son QR. */
+ async function joindreLePc(page: Page): Promise<void> {
+     await page.goto(`/#c=${CODE}`);
+@@ -366,7 +349,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+         const pc = [flux];
+         const { page, questions } = await telephone(browser, pc);
+         try {
+-            const vus = ditesAuPc(page);
+             await joindreLePc(page);
+             await lireLaFiche(page, fiche);
+             // La capture d'abord : sur l'ancien code aussi (la fausse), pour
+@@ -421,12 +403,8 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+             );
+ 
+             // Le PC lit un autre compte : la feuille garde « un autre appareil ».
+-            // Quelqu'un est donc là : le téléphone le dit à son PC, qui
+-            // demandera aussi ce soir (DEFAUT-PARENT-COUPE-SIX-MINUTES).
+             pc.splice(0, pc.length, `${MOCK_SERVER}/movie/autre/autre/1.mkv`);
+-            expect(vus()).toEqual([]);
+             await lireLaFiche(page, fiche);
+-            await expect.poll(vus).toEqual([COMPTE.username]);
+             await expect(feuille(page)).toContainText(
+                 'Ce compte est déjà utilisé sur un autre appareil.'
+             );
+diff --git a/apps/web/src/app/services/aurora-playing-report.spec.ts b/apps/web/src/app/services/aurora-playing-report.spec.ts
+index 4fe14639..69cc0b93 100644
+--- a/apps/web/src/app/services/aurora-playing-report.spec.ts
++++ b/apps/web/src/app/services/aurora-playing-report.spec.ts
+@@ -2,7 +2,6 @@ import { Injector, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import {
+     AURORA_PLAYING_DEVICE_PATTERN,
+-    type AuroraOthersSeen,
+     type AuroraPlayingReport,
+     type SourceServerRequest,
+     type SourceServerResponse,
+@@ -48,7 +47,6 @@ function setup(
+     const sent: string[][] = [];
+     const lost: (string[] | undefined)[] = [];
+     const films: (AuroraPlayingFilm | undefined)[] = [];
+-    const seen: AuroraPlayingReport['seen'][] = [];
+     const request = jest.fn(
+         async (
+             sentRequest: SourceServerRequest
+@@ -61,7 +59,6 @@ function setup(
+             expect(report.device).toBe('phone-1');
+             sent.push(report.urls);
+             lost.push(report.lost);
+-            seen.push(report.seen);
+             films.push(report.film);
+             return options.answer ? options.answer(report) : { status: 200 };
+         }
+@@ -86,7 +83,6 @@ function setup(
+     const playingNow = signal<readonly string[]>([]);
+     const withoutPlaceNow = signal<readonly string[]>([]);
+     const filmNow = signal<AuroraPlayingFilm | null>(null);
+-    const seenHere = signal<readonly AuroraOthersSeen[]>([]);
+     let instance: string | null = options.joined === false ? null : 'pc-1';
+     const stop = startAuroraPlayingReport(win as unknown as Window, {
+         storage: localStorage,
+@@ -95,7 +91,6 @@ function setup(
+         playingNow,
+         withoutPlaceNow,
+         filmNow,
+-        seenHere,
+         injector: TestBed.inject(Injector),
+     });
+     return {
+@@ -103,8 +98,6 @@ function setup(
+         lost,
+         films,
+         filmNow,
+-        seen,
+-        seenHere,
+         later: () => later,
+         request,
+         win,
+@@ -200,29 +193,6 @@ describe('startAuroraPlayingReport (T3, step 5: « le téléphone lit »)', () =
+         expect(phone.lost).toEqual([undefined, [FILM], [FILM], undefined]);
+     });
+ 
+-    // DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026): the PC did not know
+-    // whom his phone saw on the account, and could cut them.
+-    it('says whom it saw on the account, playing or not: at once, by how long ago at each time', async () => {
+-        jest.spyOn(Date, 'now').mockReturnValue(100_000);
+-        try {
+-            const phone = setup();
+-            await settle();
+-            phone.seenHere.set([{ username: 'u', at: 95_000 }]);
+-            await settle();
+-            jest.mocked(Date.now).mockReturnValue(101_000);
+-            phone.playingNow.set([TV]);
+-            await settle();
+-            expect(phone.sent).toEqual([[], [], [TV]]);
+-            expect(phone.seen).toEqual([
+-                undefined,
+-                [{ username: 'u', agoMs: 5_000 }],
+-                [{ username: 'u', agoMs: 6_000 }],
+-            ]);
+-        } finally {
+-            jest.restoreAllMocks();
 -        }
 -    });
 -
-     // The parental lock left Aurora (Hugo, 17 Nov 2026 at 03:19).
-     it('has no parental lock worker filter capability any more', () => {
-         const service = new RuntimeCapabilitiesService();
-diff --git a/libs/services/src/lib/runtime-capabilities.service.ts b/libs/services/src/lib/runtime-capabilities.service.ts
-index 05e50287..f33c092e 100644
---- a/libs/services/src/lib/runtime-capabilities.service.ts
-+++ b/libs/services/src/lib/runtime-capabilities.service.ts
-@@ -86,15 +86,6 @@ export class RuntimeCapabilitiesService {
+     it('keeps the server rules: web addresses only, four at most', async () => {
+         const phone = setup();
+         await settle();
+@@ -349,7 +319,6 @@ describe('startAuroraPlayingReport (T3, step 5: « le téléphone lit »)', () =
+                 playingNow: signal<readonly string[]>([TV]),
+                 withoutPlaceNow: signal<readonly string[]>([]),
+                 filmNow: signal<AuroraPlayingFilm | null>(null),
+-                seenHere: signal<readonly AuroraOthersSeen[]>([]),
+                 injector: TestBed.inject(Injector),
+             }
          );
-     }
+diff --git a/apps/web/src/app/services/aurora-playing-report.ts b/apps/web/src/app/services/aurora-playing-report.ts
+index 68b08cec..06440f3a 100644
+--- a/apps/web/src/app/services/aurora-playing-report.ts
++++ b/apps/web/src/app/services/aurora-playing-report.ts
+@@ -7,8 +7,6 @@ import {
+     AURORA_PLAYING_RENEW_MS,
+     createRandomId,
+     parseAuroraPlayingUrls,
+-    sayOthersSeen,
+-    type AuroraOthersSeen,
+     type SourceServerRequest,
+     type SourceServerResponse,
+ } from '@iptvnator/shared/interfaces';
+@@ -23,8 +21,7 @@ import { listenForPc } from './aurora-phone-film';
+  * the house says nothing more: the server forgets it after 45 s. Its name
+  * lives in the interfaces (C407 D): the phone's read of its PC's stops
+  * leaves its own out by it. Idea 174: and the film its player holds open,
+- * which its PC may go on with (`listenForPc`). And who this phone saw on an
+- * account this evening, reading or not (`aurora-others-seen.ts`).
++ * which its PC may go on with (`listenForPc`).
+  */
+ export { AURORA_PLAYING_DEVICE_KEY };
  
--    /** Idea 148: only Windows says which program is in front of him. */
--    get supportsWaitDuringGames(): boolean {
--        return (
--            this.isWindows &&
--            this.hasElectronMethod('updateSettings') &&
--            this.hasElectronMethod('whenGameOver')
--        );
--    }
--
-     /**
-      * Desktop window mode at launch (normal / maximized / fullscreen) plus
-      * the F11 toggle. The mode reaches the main process through
-diff --git a/libs/services/src/lib/settings-opt-out.util.spec.ts b/libs/services/src/lib/settings-opt-out.util.spec.ts
-index 791c7f2c..ddcbc7ed 100644
---- a/libs/services/src/lib/settings-opt-out.util.spec.ts
-+++ b/libs/services/src/lib/settings-opt-out.util.spec.ts
-@@ -14,7 +14,6 @@ describe('default-on settings coercion', () => {
-             epgEnabled: true,
-             webPlayerSharedControls: false,
-             portalConnectivityGuard: true,
--            waitDuringGames: true,
-             seriesAutoplay: true,
-             showCoverTitles: true,
-             showFrenchContentOnly: true,
-diff --git a/libs/services/src/lib/settings-opt-out.util.ts b/libs/services/src/lib/settings-opt-out.util.ts
-index db80db59..1f46eb57 100644
---- a/libs/services/src/lib/settings-opt-out.util.ts
-+++ b/libs/services/src/lib/settings-opt-out.util.ts
-@@ -11,7 +11,6 @@ export const DEFAULT_ON_SETTINGS = [
-     'epgEnabled',
-     'webPlayerSharedControls',
-     'portalConnectivityGuard',
--    'waitDuringGames',
-     'seriesAutoplay',
-     'showCoverTitles',
-     'showFrenchContentOnly',
-diff --git a/libs/services/src/lib/settings-store.defaults.ts b/libs/services/src/lib/settings-store.defaults.ts
-index 04ff1c3e..93636ae6 100644
---- a/libs/services/src/lib/settings-store.defaults.ts
-+++ b/libs/services/src/lib/settings-store.defaults.ts
-@@ -58,7 +58,6 @@ export const DEFAULT_SETTINGS = {
-     epgUrl: [],
-     downloadFolder: '',
-     portalConnectivityGuard: true,
--    waitDuringGames: true,
-     showFrenchContentOnly: true,
-     // « Nouveautés » (C369 1 d): the hour, today's rhythm while in use.
-     xtreamUpdatePeriod: '1h',
-diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-index fe26ae53..918cd537 100644
---- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
-+++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-@@ -1004,11 +1004,6 @@ export interface ElectronBridgeApi
-      * if it must, while every database call waits for it.
-      */
-     databaseCheckRunning?: () => Promise<boolean>;
--    /**
--     * Idea 148 — resolves once he plays no game, at once when he does not;
--     * `true` when it had to wait.
--     */
--    whenGameOver?: () => Promise<boolean>;
-     /**
-      * 4b-1 b — the pin of the mini out of the app: its little window kept
-      * over the other windows (`true`) or let go behind them. Resolves with
-diff --git a/libs/shared/interfaces/src/lib/ipc-commands.ts b/libs/shared/interfaces/src/lib/ipc-commands.ts
-index 583e0991..0730ee64 100644
---- a/libs/shared/interfaces/src/lib/ipc-commands.ts
-+++ b/libs/shared/interfaces/src/lib/ipc-commands.ts
-@@ -181,6 +181,3 @@ export const FIREBASE_BACKUP_READ_LISTS = 'FIREBASE_BACKUP:READ_LISTS';
- // checked (and rebuilt if it must), asked by the startup screen that waits
- // for it; answered without the base.
- export const DATABASE_CHECK_RUNNING = 'DATABASE:CHECK_RUNNING';
--
--// Idea 148: answered once no game runs (`game-mode.ts`).
--export const GAME_WHEN_OVER = 'GAME:WHEN_OVER';
-diff --git a/libs/shared/interfaces/src/lib/settings.interface.ts b/libs/shared/interfaces/src/lib/settings.interface.ts
-index e44101fd..713c6d20 100644
---- a/libs/shared/interfaces/src/lib/settings.interface.ts
-+++ b/libs/shared/interfaces/src/lib/settings.interface.ts
-@@ -341,8 +341,6 @@ export interface Settings {
-     downloadFolder?: string;
-     /** Desktop Xtream/Stalker request cooldown. Default on; applies on Save. */
-     portalConnectivityGuard?: boolean;
--    /** Idea 148, Windows only: downloads and updates wait while he plays. Default on. */
--    waitDuringGames?: boolean;
-     /**
-      * Hide the categories and titles of another language from the catalog
-      * lists, the dashboard, the search and the recently added rails (Hugo,
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
-index a61369bd..5481671f 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
-@@ -92,24 +92,6 @@ export const GENERAL_SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-             'compte',
-         ],
-     },
--    {
--        // Idea 148.
--        id: 'wait-during-games',
--        section: 'general',
--        labelKey: 'SETTINGS.WAIT_DURING_GAMES',
--        descriptionKey: 'SETTINGS.WAIT_DURING_GAMES_DESCRIPTION',
--        keywords: [
--            'game',
--            'play',
--            'download',
--            'pause',
--            'jeu',
--            'partie',
--            'jouer',
--            'téléchargement',
--        ],
--        requires: ['wait-during-games'],
--    },
-     {
-         id: 'portal-connectivity-guard',
-         section: 'general',
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries.ts
-index 5b17a555..95439cef 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries.ts
-@@ -1,4 +1,3 @@
--import { EPG_SETTINGS_SEARCH_ENTRIES } from './settings-search-entries-epg';
- import { GENERAL_SETTINGS_SEARCH_ENTRIES } from './settings-search-entries-general';
- import { PLAYBACK_SETTINGS_SEARCH_ENTRIES } from './settings-search-entries-playback';
- import { SETTINGS_SERVER_PHONE_LABEL_KEY } from './settings-search-sections';
-@@ -80,7 +79,59 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-         requires: ['pc-layout'],
-     },
-     ...PLAYBACK_SETTINGS_SEARCH_ENTRIES,
--    ...EPG_SETTINGS_SEARCH_ENTRIES,
-+    {
-+        id: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.EPG_ENABLED',
-+        descriptionKey: 'SETTINGS.EPG_ENABLED_DESCRIPTION',
-+        keywords: ['epg', 'tv guide', 'disable', 'enable', 'programme'],
-+        requires: ['epg-display'],
-+    },
-+    {
-+        id: 'epg-view-mode',
-+        fallbackId: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.EPG_VIEW_MODE',
-+        descriptionKey: 'SETTINGS.EPG_VIEW_MODE_DESCRIPTION',
-+        keywords: ['epg', 'tv guide', 'timeline', 'grid', 'programme'],
-+        requires: ['epg-display'],
-+    },
-+    {
-+        id: 'epg-offset',
-+        fallbackId: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.EPG_OFFSET_TITLE',
-+        descriptionKey: 'SETTINGS.EPG_OFFSET_HINT',
-+        keywords: ['epg', 'timezone', 'time shift', 'offset', 'hours'],
-+        requires: ['epg-display'],
-+    },
-+    {
-+        id: 'epg-sources',
-+        fallbackId: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.EPG_SOURCE_LIST_TITLE',
-+        descriptionKey: 'SETTINGS.EPG_SOURCE_FORMATS_HINT',
-+        keywords: ['epg', 'xmltv', 'tv guide', 'url', 'refresh', 'add'],
-+        requires: ['epg'],
-+    },
-+    {
-+        id: 'prefer-uploaded-epg',
-+        fallbackId: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.PREFER_UPLOADED_EPG_TITLE',
-+        descriptionKey: 'SETTINGS.PREFER_UPLOADED_EPG_HINT',
-+        keywords: ['epg', 'xmltv', 'priority', 'provider'],
-+        requires: ['epg'],
-+    },
-+    {
-+        id: 'epg-clear-data',
-+        fallbackId: 'epg-enabled',
-+        section: 'epg',
-+        labelKey: 'SETTINGS.CLEAR_EPG_DATA',
-+        descriptionKey: 'SETTINGS.CLEAR_EPG_DATA_DESCRIPTION',
-+        keywords: ['epg', 'clear', 'delete', 'programme', 'cache', 'reset'],
-+        requires: ['epg'],
-+    },
-     {
-         id: 'show-dashboard',
-         section: 'dashboard',
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-tmdb-mention.spec.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-tmdb-mention.spec.ts
-index 6f0bbf75..d8732f4e 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-tmdb-mention.spec.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search-tmdb-mention.spec.ts
-@@ -50,7 +50,6 @@ function searchSettings(query: string): SettingsSearchEntry[] {
-                     supportsProviderEpg: true,
-                     supportsStartupWindowMode: true,
-                     supportsPortalConnectivityGuard: true,
--                    supportsWaitDuringGames: true,
-                 } satisfies Pick<
-                     RuntimeCapabilitiesService,
-                     | 'isElectron'
-@@ -60,7 +59,6 @@ function searchSettings(query: string): SettingsSearchEntry[] {
-                     | 'supportsProviderEpg'
-                     | 'supportsStartupWindowMode'
-                     | 'supportsPortalConnectivityGuard'
--                    | 'supportsWaitDuringGames'
-                 >,
-             },
-             {
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
-index ac0a20c1..069422a4 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.spec.ts
-@@ -28,7 +28,6 @@ type RuntimeStub = Pick<
-     | 'supportsProviderEpg'
-     | 'supportsStartupWindowMode'
-     | 'supportsPortalConnectivityGuard'
--    | 'supportsWaitDuringGames'
- >;
+@@ -37,8 +34,6 @@ export interface AuroraPlayingReportDeps {
+     playingNow: Signal<readonly string[]>;
+     /** Of those, what holds no place (3R-TEL-PLACE-PERDUE-DITE-AU-PC-F1). */
+     withoutPlaceNow: Signal<readonly string[]>;
+-    /** Who this phone saw itself (`SeenThisEveningService.seenHere`). */
+-    seenHere: Signal<readonly AuroraOthersSeen[]>;
+     /** The film its player holds open, read or not (idea 174). */
+     filmNow: Signal<AuroraPlayingFilm | null>;
+     injector: Injector;
+@@ -75,7 +70,6 @@ interface Told {
+     readonly urls: string[];
+     readonly lost: string[];
+     readonly film: AuroraPlayingFilm | null;
+-    readonly seen: readonly AuroraOthersSeen[];
+ }
  
- function setup(
-@@ -55,7 +54,6 @@ function setup(
-                     supportsProviderEpg: false,
-                     supportsStartupWindowMode: false,
-                     supportsPortalConnectivityGuard: false,
--                    supportsWaitDuringGames: false,
-                     ...runtime,
-                 } satisfies RuntimeStub,
-             },
-@@ -85,7 +83,6 @@ const DESKTOP: Partial<RuntimeStub> = {
-     supportsEpgDataManagement: true,
-     supportsStartupWindowMode: true,
-     supportsPortalConnectivityGuard: true,
--    supportsWaitDuringGames: true,
+ /** Starts telling; answers the stop. A server without the route stops it. */
+@@ -91,10 +85,9 @@ export function startAuroraPlayingReport(
+     let stopped = false;
+     // One request at a time, in order: a stop never overtakes its start.
+     let queue = Promise.resolve();
+-    const tell = ({ urls, lost, film, seen }: Told) => {
++    const tell = ({ urls, lost, film }: Told) => {
+         queue = queue.then(async () => {
+             if (stopped || !deps.instanceId()) return;
+-            const others = sayOthersSeen(seen, Date.now());
+             try {
+                 const response = await deps.request({
+                     operation: 'playing-report',
+@@ -102,7 +95,6 @@ export function startAuroraPlayingReport(
+                         device,
+                         urls,
+                         ...(lost.length > 0 ? { lost } : {}),
+-                        ...(others.length > 0 ? { seen: others } : {}),
+                         ...(film ? { film } : {}),
+                     },
+                 });
+@@ -120,12 +112,7 @@ export function startAuroraPlayingReport(
+             );
+             const without = deps.withoutPlaceNow();
+             const lost = urls.filter((url) => without.includes(url));
+-            const now: Told = {
+-                urls,
+-                lost,
+-                film: deps.filmNow(),
+-                seen: deps.seenHere(),
+-            };
++            const now: Told = { urls, lost, film: deps.filmNow() };
+             untracked(() => {
+                 if (JSON.stringify(told) === JSON.stringify(now)) return;
+                 told = now;
+diff --git a/apps/web/src/main.ts b/apps/web/src/main.ts
+index 35e59fca..bc6306f3 100644
+--- a/apps/web/src/main.ts
++++ b/apps/web/src/main.ts
+@@ -159,7 +159,6 @@ Promise.all([
+                         ...pc,
+                         playingNow: streams.playingNow,
+                         withoutPlaceNow: streams.withoutPlaceNow,
+-                        seenHere: streams.othersSeen.seenHere,
+                         filmNow: streams.filmNow,
+                         injector: appRef.injector,
+                     });
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+index b368d7af..9a57f63c 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+@@ -16,18 +16,12 @@ import {
+     AURORA_ELSEWHERE_PLAYING_EVENT,
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+-    AURORA_OTHERS_SEEN_MS,
+     AURORA_PLAYING_STOPPED_MS,
+-    type AuroraOthersSeen,
+ } from '@iptvnator/shared/interfaces';
+ import {
+-    OTHERS_SEEN_ELSEWHERE_KEY,
+-    OTHERS_SEEN_KEY,
+     PlayingAnywhereService,
+     PlayingStreamsService,
+-    SeenThisEveningService,
+ } from '@iptvnator/ui/playback';
+ import { of } from 'rxjs';
+ import {
+@@ -38,7 +32,11 @@ import {
+ import { AccountFullSheetComponent } from './account-full-sheet.component';
+ import { ACCOUNT_AHEAD_FRESH_MS } from './account-place-ahead';
+ import { CONNECTION_AHEAD_FRESH_MS } from './connection-ahead';
+-import { OTHERS_SEEN_DOUBTS_KEY } from './others-seen.service';
++import {
++    OTHERS_SEEN_KEY,
++    OTHERS_SEEN_MS,
++    OthersSeenService,
++} from './others-seen.service';
+ import { PlaybackDownloadPauseService } from './playback-download-pause.service';
+ 
+ const ACCOUNT = {
+@@ -78,8 +76,6 @@ function setup(
+     // reopened (that case: playing-streams.service.spec.ts).
+     localStorage.removeItem('aurora-stopped-streams');
+     localStorage.removeItem(OTHERS_SEEN_KEY);
+-    localStorage.removeItem(OTHERS_SEEN_ELSEWHERE_KEY);
+-    localStorage.removeItem(OTHERS_SEEN_DOUBTS_KEY);
+     const getAccountInfo = jest.fn().mockResolvedValue({
+         user_info: userInfo,
+     });
+@@ -118,20 +114,17 @@ const page = window as unknown as Record<string, unknown>;
+ const phoneSays = (
+     reads: string[],
+     stopped: { url: string; at: number }[],
+-    lost: string[] = [],
+-    seen: AuroraOthersSeen[] = []
++    lost: string[] = []
+ ) => {
+     page[AURORA_ELSEWHERE_PLAYING_GLOBAL] = reads;
+     page[AURORA_ELSEWHERE_STOPPED_GLOBAL] = stopped;
+     page[AURORA_ELSEWHERE_LOST_GLOBAL] = lost;
+-    page[AURORA_ELSEWHERE_SEEN_GLOBAL] = seen;
+     window.dispatchEvent(new CustomEvent(AURORA_ELSEWHERE_PLAYING_EVENT));
  };
  
- describe('SettingsSearchService', () => {
-@@ -441,7 +438,6 @@ describe('SettingsSearchService', () => {
-         expect(entries).not.toContain('epg-view-mode');
-         expect(entries).not.toContain('recording-folder');
-         expect(entries).not.toContain('startup-window-mode');
--        expect(entries).not.toContain('wait-during-games');
-         expect(entries).toContain('cover-size');
-         expect(service.search('guide')).toEqual([]);
+ describe('AccountFullCheckService (compte plein)', () => {
+     afterEach(() => {
+         jest.useRealTimers();
+-        delete page[AURORA_ELSEWHERE_SEEN_GLOBAL];
+         TestBed.resetTestingModule();
      });
-@@ -468,7 +464,6 @@ describe('SettingsSearchService', () => {
  
-         expect(entries).toContain('epg-view-mode');
-         expect(entries).toContain('startup-window-mode');
--        expect(entries).toContain('wait-during-games');
-         expect(entries).not.toContain('vod-auto-failover');
-         // The PC shares its library, it never joins another server (C572 A).
-         expect(entries).toContain('hosted-server');
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.ts
-index ba66687d..a743ee79 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search.service.ts
-@@ -59,7 +59,6 @@ export class SettingsSearchService {
-             'startup-window-mode': runtime.supportsStartupWindowMode,
-             'portal-connectivity-guard':
-                 runtime.supportsPortalConnectivityGuard,
--            'wait-during-games': runtime.supportsWaitDuringGames,
-             'vod-multi-source': this.vodSourceDiscovery.isAvailable,
-             'pc-layout': !this.phone(),
-             'hover-pointer': !this.fingerPhone(),
-diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search.types.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search.types.ts
-index aa450d4a..406d55c6 100644
---- a/libs/workspace/shell/util/src/lib/settings-search/settings-search.types.ts
-+++ b/libs/workspace/shell/util/src/lib/settings-search/settings-search.types.ts
-@@ -13,7 +13,6 @@ export type SettingsSearchRequirement =
-     | 'epg-display'
-     | 'startup-window-mode'
-     | 'portal-connectivity-guard'
--    | 'wait-during-games'
-     | 'vod-multi-source'
+@@ -340,7 +333,7 @@ describe('AccountFullCheckService (compte plein)', () => {
+ 
+         it('asks nothing more after three hours, however often he starts films meanwhile', async () => {
+             const { service, streams, open } = await seenThen(
+-                AURORA_OTHERS_SEEN_MS - 60_000
++                OTHERS_SEEN_MS - 60_000
+             );
+             // His own place, asked about: not somebody seen again.
+             closed(streams, 2 * 60_000);
+@@ -358,7 +351,7 @@ describe('AccountFullCheckService (compte plein)', () => {
+             const written = localStorage.getItem(OTHERS_SEEN_KEY) ?? '';
+             expect(JSON.parse(written)).toEqual({ u: expect.any(Number) });
+             const reopened = TestBed.runInInjectionContext(
+-                () => new SeenThisEveningService()
++                () => new OthersSeenService()
+             );
+             expect(reopened.lately(ACCOUNT)).toBe(true);
+             kept.streams.begin(
+@@ -374,34 +367,6 @@ describe('AccountFullCheckService (compte plein)', () => {
+             ).resolves.toBe(true);
+         });
+ 
+-        // Seen by one device alone, somebody was cut by the other.
+-        it('asks on the PC when his phone saw somebody there, not on another account', async () => {
+-            jest.useFakeTimers();
+-            const { service, streams, open } = setup(FULL);
+-            const at = Date.now() - 60 * 60_000;
+-            closed(streams, 2 * 60_000);
+-            phoneSays([], [], [], [{ username: 'someone', at }]);
+-            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(true);
+-            closed(streams, 2 * 60_000);
+-            phoneSays([], [], [], [{ username: ACCOUNT.username, at }]);
+-            await expect(service.confirmStart(ACCOUNT)).resolves.toBe(false);
+-            expect(open).toHaveBeenCalledTimes(1);
+-        });
+-
+-        // His own dead connection is forgotten by then: his phone is told.
+-        it('is sure at once of somebody still counted five and a half minutes after a cut', async () => {
+-            jest.useFakeTimers();
+-            const { service, streams } = setup(FULL);
+-            const close = streams.begin(MY_FILM);
+-            streams.placeLost(MY_FILM);
+-            close();
+-            jest.setSystemTime(Date.now() + 5.6 * 60_000);
+-            await looksAt(service);
+-            expect(streams.othersSeen.seenHere()).toEqual([
+-                { username: ACCOUNT.username, at: Date.now() },
+-            ]);
+-        });
+-
+         it('sees somebody on a fiche only looked at, on the PC', async () => {
+             jest.useFakeTimers();
+             const { service, streams, open } = setup(FULL);
+@@ -447,7 +412,6 @@ describe('AccountFullCheckService (compte plein)', () => {
+                     starts
+                 );
+                 expect(localStorage.getItem(OTHERS_SEEN_KEY)).toBeNull();
+-                expect(localStorage.getItem(OTHERS_SEEN_DOUBTS_KEY)).toBeNull();
+                 jest.setSystemTime(Date.now() + RELEASED_STREAM_GRACE_MS);
+             };
+             closed(streams, 60_000);
+@@ -679,24 +643,6 @@ describe('AccountFullCheckService (compte plein)', () => {
+                 }
+         });
+ 
+-        // DEFAUT-PARENT-COUPE-SIX-MINUTES: seen by his PC at eight, unknown
+-        // to his phone at nine, whose next start cut them.
+-        it.each([false, true])(
+-            'asks when its PC saw somebody there this evening: %s',
+-            async (saw) => {
+-                const { service, streams, open } = setup(FULL);
+-                streams.begin(MY_FILM, () => Date.now() - 60_000)();
+-                const at = Date.now() - 60 * 60_000;
+-                pcSays(true).mockImplementation(async () =>
+-                    TestBed.inject(SeenThisEveningService).learn(
+-                        saw ? [{ username: ACCOUNT.username, at }] : []
+-                    )
+-                );
+-                await expect(service.confirmStart(ACCOUNT)).resolves.toBe(!saw);
+-                expect(open).toHaveBeenCalledTimes(saw ? 1 : 0);
+-            }
+-        );
+-
+         // Out on 4G, his PC is not there: a film started a minute after
+         // another one waited two seconds for it.
+         it('waits 300 ms at most for a PC that does not answer, not at all on a free place (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1)', async () => {
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+index 01d6cb2b..42d66d4a 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+@@ -16,7 +16,6 @@ export const DOUBT_ASKED_AGAIN_MS = 5.5 * 60_000;
+  * {@link OthersSeenService}. A doubt goes with the first answer that counts
+  * nobody. When he left the film cut, no panel asks any more: one read — no
+  * place taken — settles it, or he would be asked for three hours about nobody.
+- * Sure, it is said to his other devices at once ({@link OthersSeenService}).
+  */
+ @Injectable({ providedIn: 'root' })
+ export class AccountOthersService {
+@@ -37,16 +36,16 @@ export class AccountOthersService {
+         if (since === null || this.timers.has(username)) return;
+         const delay = since + DOUBT_ASKED_AGAIN_MS - Date.now();
+         // Still counted that long after the cut: not his dead connection.
+-        if (delay <= 0) return this.seen.somebody(account);
++        if (delay <= 0) return;
+         this.timers.set(
+             username,
+             setTimeout(async () => {
+                 this.timers.delete(username);
+                 if (!this.seen.inDoubt(account)) return;
+-                const userInfo = await readAccountUserInfo(this.api, account);
+-                this.read(account, userInfo);
+-                if (Number(userInfo?.active_cons) > 0)
+-                    this.seen.somebody(account);
++                this.read(
++                    account,
++                    await readAccountUserInfo(this.api, account)
++                );
+             }, delay)
+         );
+     }
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts b/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
+index 397ee48a..abd455cb 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/others-seen.service.ts
+@@ -1,14 +1,16 @@
+ import { inject, Injectable } from '@angular/core';
+ import {
+-    AURORA_OTHERS_SEEN_MS,
+     AURORA_PLAYING_STOPPED_MS,
+     xtreamAccountOfStream,
+     type StreamAccount,
+ } from '@iptvnator/shared/interfaces';
+-import {
+-    PlayingStreamsService,
+-    SeenThisEveningService,
+-} from '@iptvnator/ui/playback';
++import { PlayingStreamsService } from '@iptvnator/ui/playback';
++
++/** The `localStorage` key: `{ "<user name>": <when, in ms> }`. */
++export const OTHERS_SEEN_KEY = 'aurora-others-seen';
++
++/** How long somebody seen on the account may still come back (C655 = 3). */
++export const OTHERS_SEEN_MS = 3 * 60 * 60_000;
+ 
+ /**
+  * A stream of his that stopped this lately is the place counted, whoever was
+@@ -20,18 +22,8 @@ export const JUST_STOPPED_MS = 10_000;
+ /** The account, told by its user name: its password is never written. */
+ type SeenAccount = { readonly username: string };
+ 
+-/** The `localStorage` key: `{ "<user name>": { since, at } }`. */
+-export const OTHERS_SEEN_DOUBTS_KEY = 'aurora-others-seen-doubts';
+-
+-/**
+- * `since`: the cut it comes from; `at`: when somebody was last counted;
+- * `reopened`: Aurora was closed on it, and asked nothing meanwhile.
+- */
+-type SeenInDoubt = {
+-    readonly since: number;
+-    readonly at: number;
+-    readonly reopened?: true;
+-};
++/** `since`: the cut it comes from; `at`: when somebody was last counted. */
++type SeenInDoubt = { readonly since: number; readonly at: number };
+ 
+ /**
+  * DEFAUT-PARENT-COUPE-SIX-MINUTES (C655 = 3, Hugo, 23 Dec 2026; C684 = A, 24
+@@ -47,18 +39,15 @@ type SeenInDoubt = {
+  * minutes: a parent who took the place is counted longer than that, whatever
+  * they do next. Not taken back, it is sure.
+  *
+- * What is sure is kept by {@link SeenThisEveningService}, which his phone and
+- * his PC say to each other; a doubt is never said. On disk, the doubts too,
+- * apart: Aurora closed and opened again is the same evening. One it was closed
+- * on still counts, never sure by itself: the password is not kept, so nothing
+- * asked again five minutes after the cut. The next answer tells.
++ * On disk, the doubts with the rest: Aurora closed and opened again is the
++ * same evening.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class OthersSeenService {
+     private readonly streams = inject(PlayingStreamsService);
+-    /** For sure, by this app or by his others. */
+-    private readonly sure = inject(SeenThisEveningService);
+-    private readonly doubts = readDoubts();
++    /** For sure, by user name. */
++    private readonly seen = readSeen();
++    private readonly doubts = new Map<string, SeenInDoubt>();
+ 
      /**
-      * Not a phone held upright (`TOUCH_PHONE_MEDIA`). There, in server mode,
-diff --git a/tools/packaging/electron-package-identity.test.mjs b/tools/packaging/electron-package-identity.test.mjs
-index b1f6920a..f62620c3 100644
---- a/tools/packaging/electron-package-identity.test.mjs
-+++ b/tools/packaging/electron-package-identity.test.mjs
-@@ -461,7 +461,6 @@ const LOADED_BY_NODE = [
-     'electron-conf',
-     'ffmpeg-static',
-     'iptv-playlist-parser',
--    'koffi',
-     'ms',
-     'proxy-from-env',
- ];
+      * Somebody has a place there. `cut`: said of a film of his just cut. The
+@@ -71,34 +60,20 @@ export class OthersSeenService {
+     ): number | null {
+         const { username } = account;
+         this.settle(nowMs);
+-        const known = this.doubts.get(username)?.since ?? 0;
+-        // One Aurora was closed on, long ago, says nothing of a cut since.
+         const since =
+-            (nowMs - known < AURORA_PLAYING_STOPPED_MS ? known : null) ??
++            this.doubts.get(username)?.since ??
+             this.lastLoss(account, nowMs) ??
+             (cut ? nowMs : null);
+-        if (since !== null) this.doubts.set(username, { since, at: nowMs });
+-        else {
+-            this.doubts.delete(username);
+-            this.sure.note(account, nowMs);
+-        }
+-        this.keepDoubts();
++        if (since === null) this.seen.set(username, nowMs);
++        else this.doubts.set(username, { since, at: nowMs });
++        this.write();
+         return since;
+     }
+ 
+-    /** Counted longer than his own dead connection is: no doubt any more. */
+-    somebody({ username }: SeenAccount, nowMs = Date.now()): void {
+-        const doubt = this.doubts.get(username);
+-        if (!doubt) return;
+-        this.doubts.delete(username);
+-        this.keepDoubts();
+-        this.sure.note({ username }, doubt.at, nowMs);
+-    }
+-
+     /** Nobody else was there: the doubt goes, what was sure before stays. */
+     nobody({ username }: SeenAccount, nowMs = Date.now()): void {
+         this.settle(nowMs);
+-        if (this.doubts.delete(username)) this.keepDoubts();
++        if (this.doubts.delete(username)) this.write();
+     }
+ 
+     inDoubt({ username }: SeenAccount, nowMs = Date.now()): boolean {
+@@ -106,22 +81,19 @@ export class OthersSeenService {
+         return this.doubts.has(username);
+     }
+ 
+-    lately(account: SeenAccount, nowMs = Date.now()): boolean {
+-        const doubt = this.doubts.get(account.username);
+-        return (
+-            (!!doubt && nowMs - doubt.at < AURORA_OTHERS_SEEN_MS) ||
+-            this.sure.lately(account, nowMs)
+-        );
++    lately({ username }: SeenAccount, nowMs = Date.now()): boolean {
++        const at = this.doubts.get(username)?.at ?? this.seen.get(username);
++        // The PC's clock went back: seen just now, at the latest.
++        return at !== undefined && nowMs - Math.min(at, nowMs) < OTHERS_SEEN_MS;
+     }
+ 
+     /** The doubts nothing took back in time are sure. */
+     private settle(nowMs: number): void {
+-        [...this.doubts]
+-            .filter(
+-                ([, { since, reopened }]) =>
+-                    !reopened && nowMs - since >= AURORA_PLAYING_STOPPED_MS
+-            )
+-            .forEach(([username]) => this.somebody({ username }, nowMs));
++        this.doubts.forEach(({ since, at }, username) => {
++            if (nowMs - since < AURORA_PLAYING_STOPPED_MS) return;
++            this.doubts.delete(username);
++            this.seen.set(username, at);
++        });
+     }
+ 
+     /** When a stream of his last lost its place there, minutes ago at most. */
+@@ -139,15 +111,14 @@ export class OthersSeenService {
+             .pop();
+     }
+ 
+-    private keepDoubts(): void {
++    private write(): void {
+         // No Object.fromEntries: the app's compile target lacks it.
+-        const kept: Record<string, SeenInDoubt> = {};
+-        this.doubts.forEach(
+-            ({ since, at }, username) => (kept[username] = { since, at })
+-        );
++        const kept: Record<string, number> = {};
++        this.seen.forEach((at, name) => (kept[name] = at));
++        this.doubts.forEach(({ at }, name) => (kept[name] = at));
+         try {
+             globalThis.localStorage.setItem(
+-                OTHERS_SEEN_DOUBTS_KEY,
++                OTHERS_SEEN_KEY,
+                 JSON.stringify(kept)
+             );
+         } catch {
+@@ -156,20 +127,18 @@ export class OthersSeenService {
+     }
+ }
+ 
+-/** The doubts Aurora was closed on. */
+-function readDoubts(): Map<string, SeenInDoubt> {
+-    const doubts = new Map<string, SeenInDoubt>();
++function readSeen(): Map<string, number> {
+     try {
+         const kept: unknown = JSON.parse(
+-            globalThis.localStorage.getItem(OTHERS_SEEN_DOUBTS_KEY) ?? '{}'
++            globalThis.localStorage.getItem(OTHERS_SEEN_KEY) ?? '{}'
++        );
++        return new Map(
++            Object.entries(kept ?? {}).filter(
++                (entry): entry is [string, number] =>
++                    typeof entry[1] === 'number' && Number.isFinite(entry[1])
++            )
+         );
+-        Object.entries(kept ?? {}).forEach(([username, doubt]) => {
+-            const { since, at } = (doubt ?? {}) as Partial<SeenInDoubt>;
+-            if (typeof since === 'number' && typeof at === 'number')
+-                doubts.set(username, { since, at, reopened: true });
+-        });
+     } catch {
+-        // Nothing readable: none.
++        return new Map();
+     }
+-    return doubts;
+ }
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
+index 3920d5ec..328fb958 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
+@@ -3,16 +3,11 @@ import { TestBed } from '@angular/core/testing';
+ import { XtreamApiService } from '@iptvnator/portal/xtream/data-access';
+ import { DownloadsService } from '@iptvnator/services';
+ import {
+-    OTHERS_SEEN_KEY,
+     PlayingAnywhereService,
+     PlayingStreamsService,
+-    SeenThisEveningService,
+ } from '@iptvnator/ui/playback';
+ import { DOUBT_ASKED_AGAIN_MS } from './account-others.service';
+-import {
+-    OTHERS_SEEN_DOUBTS_KEY,
+-    OthersSeenService,
+-} from './others-seen.service';
++import { OTHERS_SEEN_KEY, OthersSeenService } from './others-seen.service';
+ import { PlaceAfterCutService } from './place-after-cut.service';
+ 
+ const FILM = 'http://x.example:8080/movie/u/p%40ss/9.mkv';
+@@ -31,7 +26,6 @@ describe('PlaceAfterCutService', () => {
+ 
+     beforeEach(() => {
+         localStorage.removeItem(OTHERS_SEEN_KEY);
+-        localStorage.removeItem(OTHERS_SEEN_DOUBTS_KEY);
+         downloads.set([]);
+         getAccountInfo.mockReset();
+         stopped = [];
+@@ -112,44 +106,13 @@ describe('PlaceAfterCutService', () => {
+         const FULL = { active_cons: '1', max_connections: '1' };
+         const seen = () =>
+             TestBed.inject(OthersSeenService).lately({ username: 'u' });
+-        /** What his other devices are told. */
+-        const said = () => TestBed.inject(SeenThisEveningService).seenHere();
+         const later = (ms: number) => jest.setSystemTime(Date.now() + ms);
+ 
+         it('notes somebody, nobody on a free one', async () => {
+-            jest.useFakeTimers();
+             await ask(FREE);
+             expect(seen()).toBe(false);
+             await ask(FULL);
+             expect(seen()).toBe(true);
+-            // A doubt yet: his other devices are not told, nor once Aurora is
+-            // closed and opened again — this one still asks then.
+-            expect(said()).toEqual([]);
+-            const reopened = () =>
+-                TestBed.runInInjectionContext(() => new OthersSeenService());
+-            const [free, cutAgain, taken] = [
+-                reopened(),
+-                reopened(),
+-                reopened(),
+-            ];
+-            const account = {
+-                serverUrl: 'http://x.example:8080',
+-                username: 'u',
+-                password: 'p@ss',
+-            };
+-            later(60 * 60_000);
+-            expect(free.lately(account)).toBe(true);
+-            // Never sure by itself: the next answer tells.
+-            expect(free.inDoubt(account)).toBe(true);
+-            free.nobody(account);
+-            expect(free.lately(account)).toBe(false);
+-            // A film cut since: a doubt of its own.
+-            expect(cutAgain.note(account, true)).toBe(Date.now());
+-            expect(said()).toEqual([]);
+-            // Still counted that long after the cut: somebody.
+-            expect(taken.note(account)).toBeNull();
+-            expect(taken.inDoubt(account)).toBe(false);
+-            expect(said()).toEqual([{ username: 'u', at: Date.now() }]);
+         });
+ 
+         // His internet went: the provider counts his own dead connection for
+@@ -158,19 +121,16 @@ describe('PlaceAfterCutService', () => {
+             jest.useFakeTimers();
+             const before = { u: Date.now() - 60_000 };
+             localStorage.setItem(OTHERS_SEEN_KEY, JSON.stringify(before));
+-            const kept = (key = OTHERS_SEEN_KEY) =>
+-                JSON.parse(localStorage.getItem(key) ?? '{}');
+-            const doubts = () => kept(OTHERS_SEEN_DOUBTS_KEY);
+-            const since = Date.now();
++            const kept = () =>
++                JSON.parse(localStorage.getItem(OTHERS_SEEN_KEY) ?? '{}');
+             await ask(FULL);
+             later(4 * 60_000);
+             await ask(FULL);
+-            expect(doubts()).toEqual({ u: { since, at: Date.now() } });
++            expect(kept()).toEqual({ u: Date.now() });
+             later(70_000);
+             await ask({ max_connections: '1' });
+-            expect(doubts()).not.toEqual({});
++            expect(kept()).not.toEqual(before);
+             await ask(FREE);
+-            expect(doubts()).toEqual({});
+             // Whoever was there before the cut stays known, and no later.
+             expect(kept()).toEqual(before);
+             expect(seen()).toBe(true);
+@@ -193,7 +153,6 @@ describe('PlaceAfterCutService', () => {
+                 await ask(FULL);
+                 await jest.advanceTimersByTimeAsync(60_000);
+                 await ask(FULL);
+-                const at = Date.now();
+                 getAccountInfo.mockClear().mockResolvedValue({
+                     user_info: answer,
+                 });
+@@ -201,11 +160,8 @@ describe('PlaceAfterCutService', () => {
+                     DOUBT_ASKED_AGAIN_MS - 60_001
+                 );
+                 expect(getAccountInfo).not.toHaveBeenCalled();
+-                expect(said()).toEqual([]);
+                 await jest.advanceTimersByTimeAsync(1);
+                 expect(seen()).toBe(there);
+-                // Sure now: said at once, nothing else asked of him.
+-                expect(said()).toEqual(there ? [{ username: 'u', at }] : []);
+                 await jest.advanceTimersByTimeAsync(60 * 60_000);
+                 expect(getAccountInfo).toHaveBeenCalledTimes(1);
+                 expect(seen()).toBe(there);
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index 87989ada..f1c4766a 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -143,7 +143,6 @@ export * from './lib/aurora-sync-keys';
+ export * from './lib/aurora-list-keys';
+ export * from './lib/aurora-pc-downloads';
+ export * from './lib/aurora-pc-films';
+-export * from './lib/aurora-others-seen';
+ export * from './lib/aurora-playing';
+ export * from './lib/playback-cut';
+ export * from './lib/account-stream.util';
+diff --git a/libs/shared/interfaces/src/lib/aurora-playing.spec.ts b/libs/shared/interfaces/src/lib/aurora-playing.spec.ts
+index 76c5b24b..35860c0d 100644
+--- a/libs/shared/interfaces/src/lib/aurora-playing.spec.ts
++++ b/libs/shared/interfaces/src/lib/aurora-playing.spec.ts
+@@ -1,15 +1,6 @@
+-import {
+-    AURORA_OTHERS_SEEN_MAX,
+-    AURORA_OTHERS_SEEN_MS,
+-    hearOthersSeen,
+-    latestOthersSeen,
+-    parseAuroraOthersSeen,
+-    sayOthersSeen,
+-} from './aurora-others-seen';
+ import {
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     AURORA_PLAYING_DEVICE_KEY,
+     AURORA_PLAYING_DEVICE_PATTERN,
+@@ -39,15 +30,14 @@ describe('how long and how many said stops are kept (C407 D)', () => {
+         );
+     });
+ 
+-    it('the page’s four globals: named, and never the same one', () => {
++    it('the page’s three globals: named, and never the same one', () => {
+         const names = [
+             AURORA_ELSEWHERE_STOPPED_GLOBAL,
+             AURORA_ELSEWHERE_PLAYING_GLOBAL,
+             AURORA_ELSEWHERE_LOST_GLOBAL,
+-            AURORA_ELSEWHERE_SEEN_GLOBAL,
+         ];
+         for (const name of names) expect(name).toMatch(/^__aurora\w+$/);
+-        expect(new Set(names).size).toBe(4);
++        expect(new Set(names).size).toBe(3);
+     });
+ });
+ 
+@@ -175,69 +165,3 @@ describe('the said stops, read safely (C407 D)', () => {
+         expect(read[0].agoMs).toBe(0);
+     });
+ });
+-
+-describe('who was seen on an account this evening (C655 = 3)', () => {
+-    const T = AURORA_OTHERS_SEEN_MS + 1_000_000;
+-
+-    it('one per account, its latest; another evening’s gone, at its three hours', () => {
+-        expect(
+-            latestOthersSeen(
+-                [
+-                    { username: 'u', at: T - 7 },
+-                    { username: 'u', at: T - 5 },
+-                    { username: 'gone', at: T - AURORA_OTHERS_SEEN_MS },
+-                    { username: 'v', at: T - AURORA_OTHERS_SEEN_MS + 1 },
+-                    { username: 'u', at: T - 9 },
+-                ],
+-                T
+-            )
+-        ).toEqual([
+-            { username: 'v', at: T - AURORA_OTHERS_SEEN_MS + 1 },
+-            { username: 'u', at: T - 5 },
+-        ]);
+-        // The clock went back since: just now, at the latest.
+-        expect(
+-            latestOthersSeen([{ username: 'u', at: T + 60_000 }], T)
+-        ).toEqual([{ username: 'u', at: T }]);
+-        const many = Array.from(
+-            { length: AURORA_OTHERS_SEEN_MAX + 1 },
+-            (_, n) => ({ username: `u${n}`, at: T - 100 + n })
+-        );
+-        expect(latestOthersSeen(many, T)).toEqual(many.slice(1));
+-    });
+-
+-    it('two devices, each its own clock: how long ago is what they say', () => {
+-        const said = sayOthersSeen([{ username: 'u', at: T - 5_000 }], T);
+-        expect(said).toEqual([{ username: 'u', agoMs: 5_000 }]);
+-        expect(hearOthersSeen(said, 90_000_000)).toEqual([
+-            { username: 'u', at: 89_995_000 },
+-        ]);
+-    });
+-
+-    it('leaves out what is not one: its name, its time, the other key', () => {
+-        const wrong = [
+-            { username: '', at: 5, agoMs: 5 },
+-            { username: 'x'.repeat(257), at: 5, agoMs: 5 },
+-            { username: 7, at: 5, agoMs: 5 },
+-            { username: 'u', at: -1, agoMs: -1 },
+-            { username: 'u', at: '5', agoMs: Number.NaN },
+-            null,
+-            'u',
+-        ];
+-        expect(parseAuroraOthersSeen(wrong)).toEqual([]);
+-        expect(hearOthersSeen(wrong, T)).toEqual([]);
+-        expect(parseAuroraOthersSeen([{ username: 'u', agoMs: 5 }])).toEqual(
+-            []
+-        );
+-        expect(hearOthersSeen([{ username: 'u', at: 5 }], T)).toEqual([]);
+-        for (const value of [undefined, null, 'u', {}, 7])
+-            expect(parseAuroraOthersSeen(value)).toEqual([]);
+-        const many = Array(AURORA_OTHERS_SEEN_MAX + 5).fill({
+-            username: 'u',
+-            at: 5,
+-        });
+-        expect(parseAuroraOthersSeen(many)).toHaveLength(
+-            AURORA_OTHERS_SEEN_MAX
+-        );
+-    });
+-});
+diff --git a/libs/shared/interfaces/src/lib/aurora-playing.ts b/libs/shared/interfaces/src/lib/aurora-playing.ts
+index 102f28f1..87f76a9b 100644
+--- a/libs/shared/interfaces/src/lib/aurora-playing.ts
++++ b/libs/shared/interfaces/src/lib/aurora-playing.ts
+@@ -1,4 +1,3 @@
+-import type { AuroraOthersSeenAgo } from './aurora-others-seen';
+ import type { AuroraPlayingFilm, AuroraPhoneFilm } from './aurora-playing-film';
+ 
+ /**
+@@ -36,11 +35,6 @@ export interface AuroraPlayingReport {
+      * refused them. Absent: each holds one, or an older phone.
+      */
+     lost?: string[];
+-    /**
+-     * The accounts this device saw somebody else on this evening, itself
+-     * (`aurora-others-seen.ts`). Absent: nobody, or an older phone.
+-     */
+-    seen?: AuroraOthersSeenAgo[];
+     /**
+      * Idea 174, the other way: the film or episode its player holds open,
+      * read or not, for its PC's Home. Absent: none, or an older phone.
+@@ -83,12 +77,6 @@ export interface AuroraPlayingState {
+      * itself. Absent: none, or an older server.
+      */
+     pcLost?: AuroraPlayingStop[];
+-    /**
+-     * The accounts somebody else was seen on this evening, by a phone or, for
+-     * a phone, by the PC (`aurora-others-seen.ts`). Absent: nobody, or an
+-     * older server.
+-     */
+-    othersSeen?: AuroraOthersSeenAgo[];
+     /**
+      * Idea 174: the film or episode the PC plays now, for its phone's Home
+      * (« Sur ton PC »); never to the PC itself. Absent: none, or an older
+@@ -113,8 +101,6 @@ export const AURORA_ELSEWHERE_PLAYING_GLOBAL = '__auroraElsewherePlaying';
+ export const AURORA_ELSEWHERE_STOPPED_GLOBAL = '__auroraElsewhereStopped';
+ /** Of what the phone reads, what holds no place (`lost`), same event. */
+ export const AURORA_ELSEWHERE_LOST_GLOBAL = '__auroraElsewhereLost';
+-/** Who the phone saw on an account, `{ username, at }` (the PC's clock), same event. */
+-export const AURORA_ELSEWHERE_SEEN_GLOBAL = '__auroraElsewhereSeen';
+ 
+ /** A stop as the page keeps it: when, on the PC's clock. */
+ export interface AuroraElsewhereStop {
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index 909d20ed..2750d137 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -945,17 +945,14 @@ export interface ElectronBridgeApi
+      * left out when they read nothing), and the places it knows lost a
+      * moment ago (left out without any). `playing` holds the download that
+      * runs too: `players`, said with one, is the players' alone — no download
+-     * takes their place (idea 146). `seen`: the accounts the page saw
+-     * somebody else on this evening, left out without any. Answers the
+-     * downloads the provider cut a moment ago, and when
+-     * (3R-PLACE-PERDUE-ARRETS-D-AVANT-F1).
++     * takes their place (idea 146). Answers the downloads the provider cut a
++     * moment ago, and when (3R-PLACE-PERDUE-ARRETS-D-AVANT-F1).
+      */
+     hostedServerPcStops?: (
+         stops: import('./aurora-playing').AuroraElsewhereStop[],
+         playing?: string[],
+         lost?: import('./aurora-playing').AuroraElsewhereStop[],
+-        players?: string[],
+-        seen?: readonly import('./aurora-others-seen').AuroraOthersSeen[]
++        players?: string[]
+     ) => Promise<import('./aurora-playing').AuroraElsewhereStop[]>;
+     /**
+      * Idea 174: the film or episode the PC's player plays (null: none), kept
+diff --git a/libs/shared/interfaces/src/lib/hosted-server.interface.ts b/libs/shared/interfaces/src/lib/hosted-server.interface.ts
+index 58b8a4b8..6241e557 100644
+--- a/libs/shared/interfaces/src/lib/hosted-server.interface.ts
++++ b/libs/shared/interfaces/src/lib/hosted-server.interface.ts
+@@ -4,7 +4,6 @@ import type {
+     AuroraPcDownloadResult,
+ } from './aurora-pc-downloads';
+ import type { AuroraPcFilm } from './aurora-pc-films';
+-import type { AuroraOthersSeen } from './aurora-others-seen';
+ import type { AuroraPlayingFilm } from './aurora-playing-film';
+ import type { AuroraElsewhereStop } from './aurora-playing';
+ import type { SourceDefinition } from './source-sync.interface';
+@@ -101,8 +100,7 @@ export type HostedServerWorkerMessage =
+  * (3R-TEL-ACTEUR-TMDB-F5; null: none, or TMDB off on the PC), or its own
+  * stops (C407 D: the whole list each time, oldest first), with what its
+  * players read now (4-IDEE-13-COMPTE-PLEIN-DIT-TON-TELEPHONE-F1, 2/2: absent,
+- * they read nothing), who it saw on an account this evening
+- * (`aurora-others-seen.ts`: absent, nobody) and the places lost a moment ago
++ * they read nothing) and the places lost a moment ago
+  * (3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: absent, none); or the film it plays
+  * (idea 174; null: none).
+  */
+@@ -114,7 +112,6 @@ export type HostedServerParentMessage =
+           pcStops: AuroraElsewhereStop[];
+           pcPlaying?: string[];
+           pcLost?: AuroraElsewhereStop[];
+-          pcSeen?: AuroraOthersSeen[];
+       }
+     | { pcFilm: AuroraPlayingFilm | null };
+ 
+diff --git a/libs/ui/playback/src/index.ts b/libs/ui/playback/src/index.ts
+index 6dbe2bf6..a271266d 100644
+--- a/libs/ui/playback/src/index.ts
++++ b/libs/ui/playback/src/index.ts
+@@ -21,4 +21,3 @@ export * from './lib/web-player-view/web-player-view.component';
+ export * from './lib/web-player-view/downloads-just-ended.service';
+ export * from './lib/web-player-view/playing-anywhere.service';
+ export * from './lib/web-player-view/playing-streams.service';
+-export * from './lib/web-player-view/seen-this-evening.service';
+diff --git a/libs/ui/playback/src/lib/web-player-view/elsewhere-globals.ts b/libs/ui/playback/src/lib/web-player-view/elsewhere-globals.ts
+index 038c5922..91582556 100644
+--- a/libs/ui/playback/src/lib/web-player-view/elsewhere-globals.ts
++++ b/libs/ui/playback/src/lib/web-player-view/elsewhere-globals.ts
+@@ -1,11 +1,8 @@
+ import {
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     parseAuroraElsewhereStops,
+-    parseAuroraOthersSeen,
+     parseAuroraPlayingUrls,
+     type AuroraElsewhereStop,
+-    type AuroraOthersSeen,
+ } from '@iptvnator/shared/interfaces';
+ 
+ /**
+@@ -29,13 +26,3 @@ export function readElsewhereStops(): AuroraElsewhereStop[] {
+         ]
+     );
+ }
+-
+-/** Who the phone saw on an account this evening, on the PC's clock. */
+-export function readElsewhereSeen(): AuroraOthersSeen[] {
+-    if (typeof window === 'undefined') return [];
+-    return parseAuroraOthersSeen(
+-        (window as unknown as Record<string, unknown>)[
+-            AURORA_ELSEWHERE_SEEN_GLOBAL
+-        ]
+-    );
+-}
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.spec.ts
+index b84cd2d8..2e6c160a 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.spec.ts
+@@ -13,11 +13,9 @@ import {
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_EVENT,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    AURORA_ELSEWHERE_SEEN_GLOBAL,
+     AURORA_ELSEWHERE_STOPPED_GLOBAL,
+     AURORA_PLAYING_DEVICE_KEY,
+ } from '@iptvnator/shared/interfaces';
+-import { SeenThisEveningService } from './seen-this-evening.service';
+ import { PlayingStreamsService } from './playing-streams.service';
+ import {
+     PC_STOPS_READ_TIMEOUT_MS,
+@@ -47,31 +45,6 @@ describe('PlayingAnywhereService (T3, step 5: « le téléphone lit »)', () =>
+         delete (window as unknown as Record<string, unknown>)[
+             AURORA_ELSEWHERE_STOPPED_GLOBAL
+         ];
+-        delete (window as unknown as Record<string, unknown>)[
+-            AURORA_ELSEWHERE_SEEN_GLOBAL
+-        ];
+-    });
+-
+-    // DEFAUT-PARENT-COUPE-SIX-MINUTES (24 Dec 2026).
+-    it('learns whom the phone saw on an account, and never says it again as its own', () => {
+-        const seen = TestBed.inject(SeenThisEveningService);
+-        TestBed.inject(PlayingAnywhereService);
+-        expect(seen.lately({ username: 'u' })).toBe(false);
+-        (window as unknown as Record<string, unknown>)[
+-            AURORA_ELSEWHERE_SEEN_GLOBAL
+-        ] = [{ username: 'u', at: Date.now() - 60_000 }];
+-        tell([]);
+-        expect(seen.lately({ username: 'u' })).toBe(true);
+-        expect(seen.lately({ username: 'v' })).toBe(false);
+-        expect(seen.seenHere()).toEqual([]);
+-        // Said again every few seconds, some milliseconds off: written once.
+-        const written = jest.spyOn(Storage.prototype, 'setItem');
+-        (window as unknown as Record<string, unknown>)[
+-            AURORA_ELSEWHERE_SEEN_GLOBAL
+-        ] = [{ username: 'u', at: Date.now() - 59_990 }];
+-        tell([]);
+-        expect(written).not.toHaveBeenCalled();
+-        written.mockRestore();
+     });
+ 
+     it('adds what the phone reads to what this app reads, for the downloads’ pause', () => {
+@@ -292,16 +265,8 @@ describe('PlayingAnywhereService (T3, step 5: « le téléphone lit »)', () =>
+                     { url: FILM, agoMs: 1_000 },
+                     { url: 'file:///C:/x.mkv', agoMs: 5 },
+                 ],
+-                othersSeen: [{ username: 'u', agoMs: 40_000 }],
+             });
+             await read;
+-            // Whom the PC saw, on this phone's clock; not this phone's own.
+-            const seen = TestBed.inject(SeenThisEveningService);
+-            expect(seen.lately({ username: 'u' }, 100_000)).toBe(true);
+-            expect(
+-                seen.lately({ username: 'u' }, 60_000 + 3 * 60 * 60_000)
+-            ).toBe(false);
+-            expect(seen.seenHere()).toEqual([]);
+             // One per stop, as this app counts its own.
+             expect(anywhere.elsewhereStoppedWithin(60_001, 100_000)).toEqual([
+                 FILM,
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.ts
+index fe9bda5a..f8f8a882 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-anywhere.service.ts
+@@ -12,18 +12,12 @@ import {
+     AURORA_ELSEWHERE_LOST_GLOBAL,
+     AURORA_ELSEWHERE_PLAYING_EVENT,
+     AURORA_ELSEWHERE_PLAYING_GLOBAL,
+-    hearOthersSeen,
+     parseAuroraPlayingStopped,
+     parseAuroraPlayingUrls,
+     type AuroraElsewhereStop,
+ } from '@iptvnator/shared/interfaces';
+ import { firstValueFrom, timeout } from 'rxjs';
+-import {
+-    readElsewhereSeen,
+-    readElsewhereStops,
+-    readElsewhereUrls,
+-} from './elsewhere-globals';
+-import { SeenThisEveningService } from './seen-this-evening.service';
++import { readElsewhereStops, readElsewhereUrls } from './elsewhere-globals';
+ import { pcStopsUrl } from './pc-stops-url';
+ import { PlayingStreamsService } from './playing-streams.service';
+ 
+@@ -50,13 +44,11 @@ export const PC_STOPS_READ_TIMEOUT_MS = 2_000;
+  * ({@link elsewhereStoppedWithin}) — the place the provider keeps ~5 min
+  * after Hugo closed a film on his phone is his, not someone else's. And the
+  * other way, on the phone: the stops its PC said ({@link
+- * refreshElsewhereStops}), read only when « Compte plein » would show. Who
+- * either saw on an account this evening comes with them (`SeenThisEveningService`).
++ * refreshElsewhereStops}), read only when « Compte plein » would show.
+  */
+ @Injectable({ providedIn: 'root' })
+ export class PlayingAnywhereService {
+     private readonly streams = inject(PlayingStreamsService);
+-    private readonly othersSeen = inject(SeenThisEveningService);
+     /** The phone's read of its PC's stops, signed by the source interceptor. */
+     private readonly http = inject(HttpClient);
+     private readonly elsewhere = signal<readonly string[]>(
+@@ -117,7 +109,6 @@ export class PlayingAnywhereService {
+                 if (!known.includes(url)) this.streams.noteLoss(url);
+             this.elsewhereLost.set(lost);
+             this.elsewhereStops.set(readElsewhereStops());
+-            this.othersSeen.learn(readElsewhereSeen());
+         };
+         untracked(take);
+         window.addEventListener(AURORA_ELSEWHERE_PLAYING_EVENT, take);
+@@ -173,7 +164,6 @@ export class PlayingAnywhereService {
+                 stopped?: unknown;
+                 pc?: unknown;
+                 pcLost?: unknown;
+-                othersSeen?: unknown;
+             } | null;
+             this.elsewhereStops.set(
+                 parseAuroraPlayingStopped(answer?.stopped).map(
+@@ -185,7 +175,6 @@ export class PlayingAnywhereService {
+                 answer?.pcLost
+             ))
+                 this.streams.noteLoss(url, at - agoMs);
+-            this.othersSeen.learn(hearOthersSeen(answer?.othersSeen, at), at);
+         } catch {
+             // No answer in time, or a failure: what was read before stays;
+             // the PC's reading, never guessed, goes.
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+index 40cf55c8..f979ea9e 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+@@ -1013,28 +1013,6 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', ()
+             jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+             expect(send.mock.lastCall?.slice(1)).toEqual(said);
+         }
+-        // Whom this app saw on the account, for its phone: said at once, its
+-        // players apart only while a download runs.
+-        streams.othersSeen.note({ username: 'u' });
+-        const seen = [{ username: 'u', at: Date.now() }];
+-        TestBed.tick();
+-        jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+-        expect(send.mock.lastCall?.slice(1)).toEqual([
+-            [FILM],
+-            lost,
+-            undefined,
+-            seen,
+-        ]);
+-        const pulled = 'http://x/movie/u/p/5.mkv';
+-        downloads.set([{ url: pulled, status: 'downloading' }]);
+-        TestBed.tick();
+-        jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+-        expect(send.mock.lastCall?.slice(1)).toEqual([
+-            [FILM, pulled],
+-            lost,
+-            [FILM],
+-            seen,
+-        ]);
+     });
+ 
+     it('gives its downloads running with what its players read, each address once — none queued, paused or done, their progress waking nothing (4-IDEE-13 téléchargements)', () => {
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+index 701e2d4b..a1fe3890 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+@@ -23,7 +23,6 @@ import {
+ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
+ import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
+ import { DownloadsJustEndedService } from './downloads-just-ended.service';
+-import { SeenThisEveningService } from './seen-this-evening.service';
+ import { PlaceLosses } from './place-losses';
+ import { refusedAtFirstRequest } from './refused-at-first-request';
+ import {
+@@ -64,8 +63,6 @@ export const PC_STOPS_SEND_MS = 1_000;
+ @Injectable({ providedIn: 'root' })
+ export class PlayingStreamsService {
+     private readonly probes = inject(StreamProbeService);
+-    /** Whom this app saw on an account this evening: his others know too. */
+-    readonly othersSeen = inject(SeenThisEveningService);
+     private readonly playing = new Map<number, string>();
+     private readonly reading = signal<readonly string[]>([]);
+     private readonly withoutPlace = signal<readonly string[]>([], {
+@@ -186,7 +183,6 @@ export class PlayingStreamsService {
+         // 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: and the places lost, when
+         // there are any — the phone's own stops from before go too, and a
+         // download that starts counts none of them.
+-        // DEFAUT-PARENT-COUPE-SIX-MINUTES: and whom this app saw, the same.
+         const tellServer =
+             typeof window === 'undefined'
+                 ? undefined
+@@ -216,19 +212,15 @@ export class PlayingStreamsService {
+                     AURORA_PLAYING_STOPPED_MS,
+                     Date.now()
+                 );
+-                const seen = this.othersSeen.seenHere();
+-                const apart = running.length ? players : undefined;
+                 // The film playing may be the one downloading: one address.
+                 const cut = await (
+-                    seen.length
+-                        ? tellServer(stops, playing, lost, apart, seen)
+-                        : apart
+-                          ? tellServer(stops, playing, lost, apart)
+-                          : lost.length
+-                            ? tellServer(stops, playing, lost)
+-                            : playing.length
+-                              ? tellServer(stops, playing)
+-                              : tellServer(stops)
++                    running.length
++                        ? tellServer(stops, playing, lost, players)
++                        : lost.length
++                          ? tellServer(stops, playing, lost)
++                          : playing.length
++                            ? tellServer(stops, playing)
++                            : tellServer(stops)
+                 ).catch(() => undefined);
+                 // Its answer: the downloads the provider cut.
+                 parseAuroraElsewhereStops(cut).forEach(({ url, at }) =>
+@@ -249,7 +241,6 @@ export class PlayingStreamsService {
+                 this.probes.streamsOpened();
+                 heldKey();
+                 pullingKey();
+-                this.othersSeen.seenHere();
+                 untracked(() => {
+                     if (sending === null)
+                         sending = setTimeout(send, PC_STOPS_SEND_MS);

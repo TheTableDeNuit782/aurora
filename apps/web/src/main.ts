@@ -159,6 +159,8 @@ Promise.all([
                         ...pc,
                         playingNow: streams.playingNow,
                         withoutPlaceNow: streams.withoutPlaceNow,
+                        seenHere: streams.othersSeen.seenHere,
+                        filmNow: streams.filmNow,
                         injector: appRef.injector,
                     });
                 }

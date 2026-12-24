@@ -945,15 +945,32 @@ export interface ElectronBridgeApi
      * left out when they read nothing), and the places it knows lost a
      * moment ago (left out without any). `playing` holds the download that
      * runs too: `players`, said with one, is the players' alone — no download
-     * takes their place (idea 146). Answers the downloads the provider cut a
-     * moment ago, and when (3R-PLACE-PERDUE-ARRETS-D-AVANT-F1).
+     * takes their place (idea 146). `seen`: the accounts the page saw
+     * somebody else on this evening, left out without any. Answers the
+     * downloads the provider cut a moment ago, and when
+     * (3R-PLACE-PERDUE-ARRETS-D-AVANT-F1).
      */
     hostedServerPcStops?: (
         stops: import('./aurora-playing').AuroraElsewhereStop[],
         playing?: string[],
         lost?: import('./aurora-playing').AuroraElsewhereStop[],
-        players?: string[]
+        players?: string[],
+        seen?: readonly import('./aurora-others-seen').AuroraOthersSeen[]
     ) => Promise<import('./aurora-playing').AuroraElsewhereStop[]>;
+    /**
+     * Idea 174: the film or episode the PC's player plays (null: none), kept
+     * in memory by the main process for its server's phone.
+     */
+    hostedServerPcFilm?: (
+        film: import('./aurora-playing-film').AuroraPlayingFilm | null
+    ) => Promise<void>;
+    /**
+     * Idea 174, the other way: this phone closes its player and gives its
+     * film (null: it plays none any more). Null: the phone does not answer.
+     */
+    hostedServerTakePhoneFilm?: (device: string) => Promise<{
+        film: import('./phone-app-film').PhoneAppFilm | null;
+    } | null>;
     /** T3 (C245 b): accounts the phone added or changed on the PC's server. */
     onHostedMirrorIncoming?: (
         callback: (
@@ -1004,11 +1021,6 @@ export interface ElectronBridgeApi
      * if it must, while every database call waits for it.
      */
     databaseCheckRunning?: () => Promise<boolean>;
-    /**
-     * Idea 148 — resolves once he plays no game, at once when he does not;
-     * `true` when it had to wait.
-     */
-    whenGameOver?: () => Promise<boolean>;
     /**
      * 4b-1 b — the pin of the mini out of the app: its little window kept
      * over the other windows (`true`) or let go behind them. Resolves with

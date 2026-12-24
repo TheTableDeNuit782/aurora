@@ -18,7 +18,9 @@ import {
     HOSTED_MIRROR_HEADER,
     HOSTED_MIRROR_INCOMING,
     HOSTED_SERVER_ACCESS_CODE,
+    HOSTED_SERVER_PC_FILM,
     HOSTED_SERVER_PC_STOPS,
+    HOSTED_SERVER_TAKE_PHONE_FILM,
     HOSTED_SERVER_TMDB_KEY,
     HOSTED_SERVER_CONTROL,
     HOSTED_SERVER_PORT,
@@ -913,6 +915,11 @@ describe('desktop hosted server lifecycle', () => {
             const lost = { url: FILM, at: 2 };
             invoke(HOSTED_SERVER_PC_STOPS, stops, event, undefined, [lost, 42]);
             expect(posted.pop()).toEqual({ pcStops: stops, pcLost: [lost] });
+            // Who it saw on an account this evening, its fifth, for the phone.
+            const pcSeen = [{ username: 'u', at: 5 }];
+            const saw = [...pcSeen, 42];
+            invoke(HOSTED_SERVER_PC_STOPS, stops, event, [], [lost], null, saw);
+            expect(posted.pop()).toMatchObject({ pcStops: stops, pcSeen });
             noteStops('phone', stops);
             expect(streamsLetGo(account, 4)).toBe(2);
             expect(placeLostLately(account, 4)).toBe(true);
@@ -930,10 +937,35 @@ describe('desktop hosted server lifecycle', () => {
             noteDownloadCut(cut, now - 7 * 60_000);
             noteDownloadCut(cut, now);
             noteDownloadStop(ended, true, now);
-            noteDownloadStop('http://provider.test/movie/cut/p/5.mp4');
-            expect(invoke(HOSTED_SERVER_PC_STOPS, [])).toEqual([
+            const done = 'http://provider.test/movie/cut/p/5.mp4';
+            noteDownloadStop(done, false, now);
+            const film = { url: FILM, at: now + 1 };
+            expect(invoke(HOSTED_SERVER_PC_STOPS, [film])).toEqual([
                 { url: cut, at: now },
                 { url: ended, at: now },
+            ]);
+            // That one goes to the phone with the page's stops, his place too
+            // (DEFAUT-COMPTE-PLEIN-APRES-TELECHARGEMENT); six minutes, no more.
+            expect(posted.pop()).toEqual({
+                pcStops: [{ url: done, at: now }, film],
+            });
+            noteDownloadStop(ended, true, now + 6 * 60_000);
+            invoke(HOSTED_SERVER_PC_STOPS, []);
+            expect(posted.pop()).toEqual({ pcStops: [] });
+            // Idea 174: the film it plays, from its main page alone; null
+            // once closed.
+            expect(() =>
+                invoke(
+                    HOSTED_SERVER_PC_FILM,
+                    { title: 'Le film' },
+                    { sender: webContents, senderFrame: {} }
+                )
+            ).toThrow('Invalid hosted server request');
+            invoke(HOSTED_SERVER_PC_FILM, { title: 'Le film' });
+            invoke(HOSTED_SERVER_PC_FILM, null);
+            expect(posted.slice(-2)).toEqual([
+                { pcFilm: { title: 'Le film' } },
+                { pcFilm: null },
             ]);
             // Never in the store, never in the server's environment.
             expect(JSON.stringify([...settings.values()])).not.toContain(FILM);
@@ -958,12 +990,14 @@ describe('desktop hosted server lifecycle', () => {
                 { ...event, sender: { mainFrame } }
             )
         ).toThrow('Invalid hosted server request');
-        expect(() =>
-            invoke(HOSTED_SERVER_ACCESS_CODE, undefined, {
-                ...event,
-                senderFrame: {},
-            })
-        ).toThrow('Invalid hosted server request');
+        for (const asked of [
+            HOSTED_SERVER_ACCESS_CODE,
+            // Idea 174: a phone's film, closed there.
+            HOSTED_SERVER_TAKE_PHONE_FILM,
+        ])
+            expect(() =>
+                invoke(asked, undefined, { ...event, senderFrame: {} })
+            ).toThrow('Invalid hosted server request');
         expect(() => control('restart')).toThrow(
             'Invalid hosted server command'
         );
@@ -1290,5 +1324,12 @@ describe('the PC page’s stops, for its server (C407 D, the other way)', () => 
             [{ pcStops: [], pcPlaying: [TV] }],
             [{ pcStops: [{ url: TV, at: 5 }] }],
         ]);
+        // Whom it saw on an account, though nothing else is said.
+        const pcSeen = [{ username: 'u', at: 5 }];
+        const next = { postMessage: jest.fn() };
+        stops.detach(server);
+        stops.set([], [], [], undefined, pcSeen);
+        stops.attach(next);
+        expect(next.postMessage).toHaveBeenCalledWith({ pcStops: [], pcSeen });
     });
 });

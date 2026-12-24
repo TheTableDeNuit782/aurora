@@ -20,7 +20,10 @@ import {
     parseAuroraElsewhereStops,
     type AuroraElsewhereStop,
 } from '@iptvnator/shared/interfaces';
+import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
 import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
+import { DownloadsJustEndedService } from './downloads-just-ended.service';
+import { SeenThisEveningService } from './seen-this-evening.service';
 import { PlaceLosses } from './place-losses';
 import { refusedAtFirstRequest } from './refused-at-first-request';
 import {
@@ -61,6 +64,8 @@ export const PC_STOPS_SEND_MS = 1_000;
 @Injectable({ providedIn: 'root' })
 export class PlayingStreamsService {
     private readonly probes = inject(StreamProbeService);
+    /** Whom this app saw on an account this evening: his others know too. */
+    readonly othersSeen = inject(SeenThisEveningService);
     private readonly playing = new Map<number, string>();
     private readonly reading = signal<readonly string[]>([]);
     private readonly withoutPlace = signal<readonly string[]>([], {
@@ -87,6 +92,8 @@ export class PlayingStreamsService {
     /** One more at each stop counted (C407 D: the PC tells its server). */
     private readonly stopCount = signal(0);
     private nextId = 0;
+    /** On the PC alone: gives its server its stops ({@link tellStopsNow}). */
+    private sendStops: (() => Promise<void>) | null = null;
     /** Writes the streams still playing again, while one plays (C319 b). */
     private rewriting: ReturnType<typeof setInterval> | null = null;
     private destroyed = false;
@@ -119,6 +126,12 @@ export class PlayingStreamsService {
      * pause gives its place back only when something waits for it.
      */
     readonly awaited = signal<readonly string[]>([], { equal: sameUrls });
+
+    /**
+     * Idea 174, on a phone alone: the film its player holds open
+     * (`inline-player-pc-film.ts` sets it), told to its PC with what it reads.
+     */
+    readonly filmNow = signal<AuroraPlayingFilm | null>(null);
 
     constructor() {
         // C319 b: what was read goes back at once as it was kept (a time in
@@ -173,12 +186,15 @@ export class PlayingStreamsService {
         // 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: and the places lost, when
         // there are any — the phone's own stops from before go too, and a
         // download that starts counts none of them.
+        // DEFAUT-PARENT-COUPE-SIX-MINUTES: and whom this app saw, the same.
         const tellServer =
             typeof window === 'undefined'
                 ? undefined
                 : window.electron?.hostedServerPcStops;
         if (typeof tellServer === 'function') {
             const downloads = inject(DownloadsService);
+            // From the start: one may end before « Compte plein » is asked.
+            inject(DownloadsJustEndedService);
             const pulling = computed(() =>
                 downloads
                     .downloads()
@@ -186,7 +202,8 @@ export class PlayingStreamsService {
                     .map((item) => item.url)
             );
             let sending: ReturnType<typeof setTimeout> | null = null;
-            const send = () => {
+            const send = async () => {
+                if (sending !== null) clearTimeout(sending);
                 sending = null;
                 const stops = this.stopsWithin(
                     AURORA_PLAYING_STOPPED_MS,
@@ -199,24 +216,26 @@ export class PlayingStreamsService {
                     AURORA_PLAYING_STOPPED_MS,
                     Date.now()
                 );
+                const seen = this.othersSeen.seenHere();
+                const apart = running.length ? players : undefined;
                 // The film playing may be the one downloading: one address.
-                void (
-                    running.length
-                        ? tellServer(stops, playing, lost, players)
-                        : lost.length
-                          ? tellServer(stops, playing, lost)
-                          : playing.length
-                            ? tellServer(stops, playing)
-                            : tellServer(stops)
-                )
-                    // Its answer: the downloads the provider cut.
-                    .then((cut) =>
-                        parseAuroraElsewhereStops(cut).forEach(({ url, at }) =>
-                            this.noteLoss(url, at)
-                        )
-                    )
-                    .catch(() => undefined);
+                const cut = await (
+                    seen.length
+                        ? tellServer(stops, playing, lost, apart, seen)
+                        : apart
+                          ? tellServer(stops, playing, lost, apart)
+                          : lost.length
+                            ? tellServer(stops, playing, lost)
+                            : playing.length
+                              ? tellServer(stops, playing)
+                              : tellServer(stops)
+                ).catch(() => undefined);
+                // Its answer: the downloads the provider cut.
+                parseAuroraElsewhereStops(cut).forEach(({ url, at }) =>
+                    this.noteLoss(url, at)
+                );
             };
+            this.sendStops = send;
             // A place refused, lost or taken back is said too: the engine
             // starts no download on one it takes for held (idea 146).
             const heldKey = computed(() => {
@@ -230,6 +249,7 @@ export class PlayingStreamsService {
                 this.probes.streamsOpened();
                 heldKey();
                 pullingKey();
+                this.othersSeen.seenHere();
                 untracked(() => {
                     if (sending === null)
                         sending = setTimeout(send, PC_STOPS_SEND_MS);
@@ -266,6 +286,15 @@ export class PlayingStreamsService {
             if (!this.playing.size) this.stopRewriting();
             this.save();
         };
+    }
+
+    /**
+     * Idea 174: its phone goes on with the PC's film and asks the provider
+     * for the place at once: the PC's stop goes to its server now, not within
+     * the second ({@link PC_STOPS_SEND_MS}). On a phone, nothing to give.
+     */
+    async tellStopsNow(): Promise<void> {
+        await this.sendStops?.();
     }
 
     private tellReading(): void {
