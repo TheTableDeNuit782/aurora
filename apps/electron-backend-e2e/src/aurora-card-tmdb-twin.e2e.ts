@@ -5,7 +5,6 @@ import {
     closeElectronApp,
     expect,
     launchElectronApp,
-    openWorkspaceSection,
     resetMockServers,
     restPointerOffTheCards,
     test,
@@ -33,7 +32,7 @@ const POSTER_SVG =
     '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450">' +
     '<rect width="300" height="450" fill="#7a3b2e"/></svg>';
 
-async function createDeadPosterPortal(logoOf?: (index: number) => string) {
+async function createDeadPosterPortal() {
     const state = { broken: [] as string[] };
     let origin = '';
     const server = createServer(async (request, response) => {
@@ -69,24 +68,6 @@ async function createDeadPosterPortal(logoOf?: (index: number) => string) {
                     );
                 return;
             }
-            if (action === 'get_live_streams' && logoOf) {
-                const items = await result.json();
-                response
-                    .writeHead(result.status, {
-                        'content-type': 'application/json',
-                    })
-                    .end(
-                        JSON.stringify(
-                            Array.isArray(items)
-                                ? items.map((item, index) => ({
-                                      ...item,
-                                      stream_icon: logoOf(index),
-                                  }))
-                                : items
-                        )
-                    );
-                return;
-            }
             const payload = Buffer.from(await result.arrayBuffer());
             response
                 .writeHead(result.status, {
@@ -116,34 +97,6 @@ async function createDeadPosterPortal(logoOf?: (index: number) => string) {
     return {
         origin,
         state,
-        close: () =>
-            new Promise<void>((resolve, reject) => {
-                server.close((error) => (error ? reject(error) : resolve()));
-                server.closeAllConnections();
-            }),
-    };
-}
-
-/** A site of pictures of its own; a silent one takes the call and never answers. */
-async function createPictureSite(silent: boolean) {
-    const server = createServer((_request, response) => {
-        if (silent) return;
-        response
-            .writeHead(200, {
-                'content-type': 'image/svg+xml',
-                'timing-allow-origin': '*',
-            })
-            .end(POSTER_SVG);
-    });
-    await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', resolve);
-    });
-    const address = server.address();
-    if (!address || typeof address === 'string')
-        throw new Error('Missing fixture port');
-    return {
-        origin: `http://127.0.0.1:${address.port}`,
         close: () =>
             new Promise<void>((resolve, reject) => {
                 server.close((error) => (error ? reject(error) : resolve()));
@@ -249,127 +202,3 @@ test('@electron @aurora a film card whose poster breaks under a TMDB file name d
         await portal.close();
     }
 });
-
-// 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3, a measure: it fails on purpose,
-// its numbers in the message. Never to be taken.
-for (const places of [10, 60]) {
-    test(`@electron @aurora the logos of Direct, measured with ${places} places`, async ({
-        dataDir,
-        request,
-    }) => {
-        test.setTimeout(200_000);
-        await resetMockServers(request, ['xtream']);
-        const sites = [
-            await createPictureSite(true),
-            await createPictureSite(true),
-            await createPictureSite(false),
-        ];
-        const alive = sites[2].origin;
-        const portal = await createDeadPosterPortal(
-            (index) => `${sites[index % 3].origin}/${index}.svg`
-        );
-        const app = await launchElectronApp(dataDir, {
-            args:
-                places === 60
-                    ? []
-                    : [
-                          '--enable-features=ThrottleDelayable:MaxDelayableRequests1/10/EffectiveConnectionType1/4G',
-                      ],
-        });
-        const page = app.mainWindow;
-        const said: string[] = [];
-        try {
-            await page.setViewportSize({ width: 1600, height: 900 });
-            await addXtreamPortal(page, {
-                name: 'Silent logos',
-                serverUrl: portal.origin,
-                username: 'user1',
-                password: 'pass1',
-            });
-            await waitForXtreamWorkspaceReady(page);
-            await openWorkspaceSection(page, 'Live TV');
-            const tiles = page.locator(
-                'app-grid-list.live-all-items-grid mat-card.grid-card--tile'
-            );
-            await expect(tiles.first()).toBeVisible({ timeout: 30_000 });
-            const look = () =>
-                tiles.evaluateAll((all, origin) => {
-                    const shown = all
-                        .filter((tile) => {
-                            const { top, bottom } =
-                                tile.getBoundingClientRect();
-                            return bottom > 0 && top < innerHeight;
-                        })
-                        .map((tile) =>
-                            tile.querySelector<HTMLImageElement>(
-                                '.channel-tile-logo img'
-                            )
-                        );
-                    const images = shown.filter((img) => !!img);
-                    const wanted = images.filter((img) =>
-                        img.src.startsWith(origin)
-                    );
-                    const missing = wanted.filter((img) => !img.naturalWidth);
-                    return {
-                        tiles: all.length,
-                        shown: shown.length,
-                        silent: images.length - wanted.length,
-                        wanted: wanted.length,
-                        missing: missing.length,
-                        first: missing.slice(0, 3).map((img) => {
-                            const at = Math.round(
-                                img.getBoundingClientRect().top
-                            );
-                            const n = img.src.split('/').pop();
-                            const how = img.getAttribute('loading') ?? 'eager';
-                            return `${n}@${at} ${how} ${img.complete}`;
-                        }),
-                    };
-                }, alive);
-            /** Each live logo that came since `from`: how long it took. */
-            const took = (from: number) =>
-                page.evaluate(
-                    ([origin, since]) =>
-                        performance
-                            .getEntriesByType('resource')
-                            .filter(
-                                (entry) =>
-                                    entry.name.startsWith(String(origin)) &&
-                                    entry.startTime >= Number(since)
-                            )
-                            .map((entry) => Math.round(entry.duration))
-                            .sort((a, b) => a - b),
-                    [alive, from] as const
-                );
-            const measure = async (where: string, from: number) => {
-                const start = Date.now();
-                let seen = await look();
-                while (
-                    (seen.missing > 0 || seen.wanted === 0) &&
-                    Date.now() - start < 25_000
-                ) {
-                    await page.waitForTimeout(50);
-                    seen = await look();
-                }
-                const ms = Date.now() - start;
-                const times = await took(from);
-                said.push(
-                    `${where} ${ms} ms, ${JSON.stringify(seen)}, logos ${times.length}, milieu ${times[times.length >> 1]}, max ${times.at(-1)}`
-                );
-            };
-            await measure('HAUT', 0);
-            const from = await page.evaluate(() => performance.now());
-            await tiles.first().hover();
-            for (let turn = 0; turn < 8; turn++) {
-                await page.mouse.wheel(0, 400);
-                await page.waitForTimeout(100);
-            }
-            await measure('BAS', from);
-        } finally {
-            await closeElectronApp(app);
-            await portal.close();
-            await Promise.all(sites.map((site) => site.close()));
-        }
-        expect(false, `${places} PLACES : ${said.join(' ; ')}`).toBe(true);
-    });
-}
