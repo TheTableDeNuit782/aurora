@@ -1,616 +1,655 @@
 diff --git a/apps/electron-backend-e2e/src/epg.e2e.ts b/apps/electron-backend-e2e/src/epg.e2e.ts
-index 51ed24b3..e22c03a5 100644
+index 32505446..51ed24b3 100644
 --- a/apps/electron-backend-e2e/src/epg.e2e.ts
 +++ b/apps/electron-backend-e2e/src/epg.e2e.ts
-@@ -23,7 +23,6 @@ import {
+@@ -23,8 +23,7 @@ import {
      waitForM3uCatalog,
  } from './electron-test-fixtures';
  import { guideImports, watchGuideImports } from './guide-imports.helpers';
--import { letTimePass, watchPaintedText } from './painted-text.helpers';
+-import { watchPaintedText } from './painted-text.helpers';
+-import { laterWithASlowGuide, launchWithItsGuide } from './slow-guide.helpers';
++import { letTimePass, watchPaintedText } from './painted-text.helpers';
  
  const fallbackLogoSvg = Buffer.from(
      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#16436b"/><text x="48" y="58" text-anchor="middle" font-size="28" font-family="Arial" fill="#f5f7fb">GN</text></svg>`
-@@ -1007,36 +1006,6 @@ test.describe('Electron EPG', () => {
-             await expect(
-                 channelItem.locator('.epg-title, .channel-tile-now-title')
-             ).toContainText('Playlist Scoped Bulletin', { timeout: 30000 });
--
--            // The page opened again six minutes later, then the list its
--            // channel brings as it plays: each says it from its first
--            // picture. They came without, then filled
--            // (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
--            await goToDashboard(app.mainWindow);
--            await expect(channelItem).toHaveCount(0);
--            await letTimePass(app.mainWindow, 6 * 60_000);
--            const tile = await watchPaintedText(app.mainWindow, {
--                items: 'app-m3u-live-tiles mat-card.grid-card--tile',
--                named: 'Playlist Guide News',
--                text: '.channel-tile-now-title',
--            });
--            const row = await watchPaintedText(app.mainWindow, {
--                items: '[data-test-id="channel-item"]',
--                named: 'Playlist Guide News',
--                text: '.epg-title',
--            });
--            await openWorkspaceSection(app.mainWindow, 'Live TV');
--            await expect(channelItem).toBeVisible({ timeout: 20000 });
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('direct-m3u-revenu.png'),
--            });
--            await expect.poll(tile).toEqual(['Playlist Scoped Bulletin']);
--            await channelItem.click();
--            await expect.poll(row).toEqual(['Playlist Scoped Bulletin']);
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('direct-m3u-liste.png'),
--            });
--
-             await openSettings(app.mainWindow);
-             await openSettingsSection(app.mainWindow, 'epg');
-             await app.mainWindow
-@@ -1187,17 +1156,38 @@ test.describe('Electron EPG', () => {
+@@ -978,7 +977,7 @@ test.describe('Electron EPG', () => {
+             contentType: 'application/x-mpegurl; charset=utf-8',
+             resourcePath: '/playlist-with-epg.m3u',
+         });
+-        const app = await launchWithItsGuide(dataDir);
++        const app = await launchElectronApp(dataDir);
+ 
+         try {
+             await watchGuideImports(app.mainWindow);
+@@ -1015,7 +1014,7 @@ test.describe('Electron EPG', () => {
+             // (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+             await goToDashboard(app.mainWindow);
+             await expect(channelItem).toHaveCount(0);
+-            await laterWithASlowGuide(app);
++            await letTimePass(app.mainWindow, 6 * 60_000);
+             const tile = await watchPaintedText(app.mainWindow, {
+                 items: 'app-m3u-live-tiles mat-card.grid-card--tile',
+                 named: 'Playlist Guide News',
+@@ -1032,7 +1031,6 @@ test.describe('Electron EPG', () => {
+                 path: test.info().outputPath('direct-m3u-revenu.png'),
+             });
+             await expect.poll(tile).toEqual(['Playlist Scoped Bulletin']);
+-            await laterWithASlowGuide(app);
+             await channelItem.click();
+             await expect.poll(row).toEqual(['Playlist Scoped Bulletin']);
+             await app.mainWindow.screenshot({
+@@ -1128,7 +1126,7 @@ test.describe('Electron EPG', () => {
+                 resourcePath: '/guideless.m3u',
+             }
+         );
+-        const app = await launchWithItsGuide(dataDir);
++        const app = await launchElectronApp(dataDir);
+ 
+         try {
+             await watchGuideImports(app.mainWindow);
+@@ -1189,7 +1187,6 @@ test.describe('Electron EPG', () => {
              // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
              await openWorkspaceSection(app.mainWindow, 'Live TV');
              await expect(card).toHaveCount(0);
--            const said = await watchPaintedText(app.mainWindow, {
--                items: '[data-test-id="dashboard-live-favorites-rail-card"]',
--                named: 'Mirror News',
--                text: '.rail__channel-now',
-+            await app.mainWindow.evaluate(() => {
-+                const seen: string[] = [];
-+                new MutationObserver(() => {
-+                    const now = Array.from(
-+                        document.querySelectorAll(
-+                            '[data-test-id="dashboard-live-favorites-rail-card"]'
-+                        )
-+                    )
-+                        .find((each) =>
-+                            each.textContent?.includes('Mirror News')
-+                        )
-+                        ?.querySelector('.rail__channel-now')
-+                        ?.textContent?.trim();
-+                    if (now !== undefined && seen[seen.length - 1] !== now)
-+                        seen.push(now);
-+                }).observe(document.body, {
-+                    characterData: true,
-+                    childList: true,
-+                    subtree: true,
-+                });
-+                Object.assign(window, { homeCardNow: seen });
-             });
-             await goToDashboard(app.mainWindow);
-             await expect(card).toBeVisible({ timeout: 20000 });
-             await app.mainWindow.screenshot({
-                 path: test.info().outputPath('accueil-chaine-emission.png'),
-             });
--            await expect.poll(said).toEqual(['Other Playlist Bulletin']);
-+            const said = await app.mainWindow.evaluate(
-+                () =>
-+                    (window as unknown as { homeCardNow: string[] }).homeCardNow
-+            );
-+            expect(said).toEqual(['Other Playlist Bulletin']);
+-            await laterWithASlowGuide(app);
+             const said = await watchPaintedText(app.mainWindow, {
+                 items: '[data-test-id="dashboard-live-favorites-rail-card"]',
+                 named: 'Mirror News',
+@@ -1244,7 +1241,7 @@ test.describe('Electron EPG', () => {
+                 resourcePath: '/guide.xml',
+             }
+         );
+-        const app = await launchWithItsGuide(dataDir);
++        const app = await launchElectronApp(dataDir);
+ 
+         try {
+             await importM3uPlaylistFromUrl(
+@@ -1291,23 +1288,6 @@ test.describe('Electron EPG', () => {
+             await expect(
+                 channelItem.getByTestId('channel-tile-initials')
+             ).toHaveCount(0);
+-
+-            // The page opened again never shows the channel's letters: they
+-            // came first, at each visit (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
+-            await goToDashboard(app.mainWindow);
+-            await expect(channelItem).toHaveCount(0);
+-            await laterWithASlowGuide(app);
+-            const letters = await watchPaintedText(app.mainWindow, {
+-                items: 'app-m3u-live-tiles mat-card.grid-card--tile',
+-                named: 'Guide News Live',
+-                text: '[data-test-id="channel-tile-initials"]',
+-            });
+-            await openWorkspaceSection(app.mainWindow, 'Live TV');
+-            await expect(channelItem).toBeVisible();
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('direct-m3u-logo.png'),
+-            });
+-            await expect.poll(letters).toEqual(['']);
          } finally {
              await closeElectronApp(app);
-             await guidelessServer.close();
-diff --git a/libs/epg/data-access/src/lib/epg-program-cache.ts b/libs/epg/data-access/src/lib/epg-program-cache.ts
-index 4e98646c..12841180 100644
---- a/libs/epg/data-access/src/lib/epg-program-cache.ts
-+++ b/libs/epg/data-access/src/lib/epg-program-cache.ts
-@@ -33,10 +33,6 @@ function isSameMinute(askedAtMs: number, nowMs: number): boolean {
-     return Math.floor(askedAtMs / MINUTE_MS) === Math.floor(nowMs / MINUTE_MS);
+             await playlistServer.close();
+diff --git a/apps/electron-backend-e2e/src/painted-text.helpers.ts b/apps/electron-backend-e2e/src/painted-text.helpers.ts
+index 51fd0d08..0022d4f9 100644
+--- a/apps/electron-backend-e2e/src/painted-text.helpers.ts
++++ b/apps/electron-backend-e2e/src/painted-text.helpers.ts
+@@ -6,7 +6,7 @@ interface WatchedText {
+     items: string;
+     /** The one watched: its `title`, or a name written in it. */
+     named: string;
+-    /** The text's own selector, in the item; a logo's letters count as one. */
++    /** The text's own selector, in the item. */
+     text: string;
  }
  
--function isOnAt({ start, stop }: EpgProgram, clockMs: number): boolean {
--    return Date.parse(start) <= clockMs && clockMs < Date.parse(stop);
--}
--
- /**
-  * The one-minute "currently airing" memory behind every lookup in `EpgService`,
-  * plus the in-flight requests sharing one answer.
-@@ -74,18 +70,13 @@ export class EpgProgramCache {
- 
-     /** Cache and in-flight identity of a single-channel lookup. */
-     keyFor(channelId: string, sourceUrls: string[] = []): string {
--        return this.keysFor(sourceUrls)(channelId);
--    }
--
--    /** The same for any channel of a scope, read once: a list has thousands. */
--    private keysFor(sourceUrls: string[]): (channelId: string) => string {
-         const normalizedSourceUrls = normalizeEpgUrls(sourceUrls);
--        const scope = JSON.stringify(normalizedSourceUrls);
-+        const key =
-+            normalizedSourceUrls.length === 0
-+                ? channelId
-+                : `source:${channelId}:${JSON.stringify(normalizedSourceUrls)}`;
-         const offsetMinutes = this.offsetMinutes();
--        const offset = offsetMinutes === 0 ? '' : `|offset:${offsetMinutes}`;
--        return normalizedSourceUrls.length === 0
--            ? (channelId) => `${channelId}${offset}`
--            : (channelId) => `source:${channelId}:${scope}${offset}`;
-+        return offsetMinutes === 0 ? key : `${key}|offset:${offsetMinutes}`;
-     }
- 
-     /** Identity of a batch request; order-insensitive in the channel ids. */
-@@ -102,44 +93,22 @@ export class EpgProgramCache {
-         });
-     }
- 
--    /**
--     * A live entry, or `undefined` once it expired or the offset moved. An
--     * expired one stays for `lastOnAir`, until the next answer replaces it.
--     */
-+    /** A live entry, or `undefined` once it expired or the offset moved. */
-     get(cacheKey: string): CachedProgram | undefined {
--        const cached = this.getFresh(cacheKey, Date.now());
--        return cached?.offsetMinutes === this.offsetMinutes()
--            ? cached
--            : undefined;
--    }
-+        const cached = this.programs.get(cacheKey);
-+        if (!cached) {
-+            return undefined;
-+        }
- 
--    /**
--     * What was said last of a scope's channels, however long ago, where that
--     * programme is still on: what a page shows while it asks, never an answer.
--     */
--    lastOnAir(
--        channelIds: string[],
--        sourceUrls: string[],
--        clockMs: number
--    ): Map<string, EpgProgram | null> {
--        // Without a scope, a batch is remembered under the ids alone.
--        const keyOf =
--            sourceUrls.length > 0
--                ? this.keysFor(sourceUrls)
--                : (channelId: string) => channelId;
--        const offsetMinutes = this.offsetMinutes();
--        const programs = new Map<string, EpgProgram | null>();
--        for (const channelId of channelIds) {
--            const last = this.programs.get(keyOf(channelId));
--            if (
--                last?.program &&
--                last.offsetMinutes === offsetMinutes &&
--                isOnAt(last.program, clockMs)
--            ) {
--                programs.set(channelId, last.program);
--            }
-+        if (
-+            !isSameMinute(cached.askedAtMs, Date.now()) ||
-+            cached.offsetMinutes !== this.offsetMinutes()
-+        ) {
-+            this.programs.delete(cacheKey);
-+            return undefined;
-         }
--        return programs;
-+
-+        return cached;
-     }
- 
-     /** Call it before the request leaves, never when its answer lands. */
-diff --git a/libs/epg/data-access/src/lib/epg.service.spec.ts b/libs/epg/data-access/src/lib/epg.service.spec.ts
-index 47755282..a824f9af 100644
---- a/libs/epg/data-access/src/lib/epg.service.spec.ts
-+++ b/libs/epg/data-access/src/lib/epg.service.spec.ts
-@@ -927,27 +927,16 @@ describe('EpgService', () => {
-     });
- 
-     // 5-EMISSION-SUIVANTE-A-L-HEURE-F8: kept for 60 s, it hid what followed.
--    // 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: then thrown away, a
--    // page opened again had nothing to show while it asked.
-     it.each([
-         [
-             'one guide',
-             { sourceUrls: ['https://playlist.example.com/a.xml'] },
-             { sourceUrls: [' https://playlist.example.com/a.xml '] },
--            [],
--            0,
-         ],
--        ['the Settings', undefined, undefined, ['https://a.example/b.xml'], 0],
--        ['every guide', undefined, undefined, [], 60],
-+        ['every guide', undefined, undefined],
-     ])(
--        'asks %s again as the clock minute turns, and says the last answer while it is on',
--        async (_guide, options, sameGuide, epgUrl, offset) => {
--            settingsStore.getSettings.mockReturnValue({ epgUrl });
--            settingsStore.resolvedEpgOffsetMinutes.mockReturnValue(offset);
--            const said = () =>
--                service
--                    .lastProgramsForChannels(['guide-news'], sameGuide)
--                    .get('guide-news')?.title;
-+        'asks %s again as the clock minute turns, never within it',
-+        async (_guide, options, sameGuide) => {
-             const at = (time: string) => Date.parse(`2026-05-23T${time}Z`);
-             const bulletin = (title: string) => ({
-                 'guide-news': {
-@@ -977,16 +966,10 @@ describe('EpgService', () => {
-                 .mockResolvedValueOnce(bulletin('Third'));
-             jest.useFakeTimers();
-             try {
--                expect(said()).toBeUndefined();
-                 expect(await titleAt('10:59:00.040')).toBe('First');
-                 expect(await titleAt('10:59:59.900', sameGuide)).toBe('First');
-                 expect(await titleAt('11:00:00.000')).toBe('Second');
-                 expect(await titleAt('11:01:00.020')).toBe('Third');
--                const over = at('12:00:00.000') + offset * 60_000;
--                jest.setSystemTime(over - 1);
--                expect(said()).toBe('Third');
--                jest.setSystemTime(over);
--                expect(said()).toBeUndefined();
-             } finally {
-                 jest.useRealTimers();
-             }
+@@ -37,11 +37,7 @@ export async function watchPaintedText(
+                 isWatched
+             );
+             if (!item) return;
+-            const said = item.querySelector(text);
+-            const now =
+-                said?.getAttribute('data-initials') ??
+-                said?.textContent?.trim() ??
+-                '';
++            const now = item.querySelector(text)?.textContent?.trim() ?? '';
+             if (seen[seen.length - 1] !== now) seen.push(now);
+         };
+         // A message sent from a frame comes once that frame is painted.
 diff --git a/libs/epg/data-access/src/lib/epg.service.ts b/libs/epg/data-access/src/lib/epg.service.ts
-index c785a1ec..fa828258 100644
+index 2ff8dbc6..c785a1ec 100644
 --- a/libs/epg/data-access/src/lib/epg.service.ts
 +++ b/libs/epg/data-access/src/lib/epg.service.ts
-@@ -224,24 +224,6 @@ export class EpgService {
-         );
-     }
+@@ -19,7 +19,6 @@ import {
+     EpgRuntimeBridgeService,
+ } from './epg-runtime-bridge.service';
+ import { normalizeEpgPrograms } from './epg-program-normalization.util';
+-import { EpgChannelLogoMemory } from './epg-channel-logo-memory';
+ import { EpgProgramCache } from './epg-program-cache';
+ import { EpgLookupLoader } from './epg-lookup-loader';
+ import type { EpgLookupContext } from './epg-lookup-context';
+@@ -67,8 +66,6 @@ export class EpgService {
+         () => this.sourceSettings.guard()
+     );
  
--    /**
--     * What the guide said last of these channels and is still on, at once: a
--     * page opened again shows it in its first picture, and asks
--     * `getCurrentProgramsForChannels` all the same
--     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
--     */
--    lastProgramsForChannels(
--        channelIds: string[],
--        options?: EpgLookupOptions
--    ): Map<string, EpgProgram | null> {
--        const sourceUrls = normalizeLookupSourceUrls(options);
--        return this.programCache.lastOnAir(
--            channelIds,
--            sourceUrls.length > 0 ? sourceUrls : this.getGlobalEpgSourceUrls(),
--            this.epgClockMs()
--        );
+-    private readonly logoMemory = new EpgChannelLogoMemory();
+-
+     /** The whole "what is on air" scope ladder, single channel or batch. */
+     private readonly lookupContext: EpgLookupContext = {
+         bridge: this.epgBridge,
+@@ -261,33 +258,14 @@ export class EpgService {
+             return of(new Map());
+         }
+ 
+-        return this.lookups
+-            .run(
+-                ({ metadata }) =>
+-                    metadata.forChannels(
+-                        normalizedChannelIds,
+-                        normalizeLookupSourceUrls(options)
+-                    ),
+-                new Map<string, EpgChannelMetadata | null>()
+-            )
+-            .pipe(tap(this.logoMemory.asking(this.guidesAsked(options))));
 -    }
 -
-     getChannelMetadataForChannels(
-         channelIds: string[],
-         options?: EpgLookupOptions
+-    /**
+-     * The logos these guides gave last, at once: a page opened again shows
+-     * them in its first picture, and asks `getChannelMetadataForChannels` all
+-     * the same (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
+-     */
+-    lastChannelLogos(options?: EpgLookupOptions): ReadonlyMap<string, string> {
+-        return this.logoMemory.last(this.guidesAsked(options));
+-    }
+-
+-    /** The guides a logo is looked up in: the caller's own, then the Settings'. */
+-    private guidesAsked(options?: EpgLookupOptions): string {
+-        return JSON.stringify([
+-            normalizeLookupSourceUrls(options),
+-            this.getGlobalEpgSourceUrls(),
+-        ]);
++        return this.lookups.run(
++            ({ metadata }) =>
++                metadata.forChannels(
++                    normalizedChannelIds,
++                    normalizeLookupSourceUrls(options)
++                ),
++            new Map<string, EpgChannelMetadata | null>()
++        );
+     }
+ 
+     private getGlobalEpgSourceUrls(excluding: string[] = []): string[] {
+@@ -298,10 +276,9 @@ export class EpgService {
+     }
+ 
+     /**
+-     * Forgets the programmes and the logos (useful when EPG is refreshed)
++     * Clears the program cache (useful when EPG is refreshed)
+      */
+     clearCache(): void {
+         this.programCache.clear();
+-        this.logoMemory.clear();
+     }
+ }
 diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
-index 9aa1dfc5..7af9b5ff 100644
+index 03703376..9aa1dfc5 100644
 --- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
 +++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.spec.ts
-@@ -88,7 +88,6 @@ describe('M3uLiveTilesComponent', () => {
+@@ -73,7 +73,6 @@ describe('M3uLiveTilesComponent', () => {
+     const guides = signal<string[]>([]);
+     const offset = signal(0);
+     const available = new BehaviorSubject(false);
+-    const playlist = signal<{ _id: string; epgUrls?: string[] }>({ _id: '' });
+     const now = Date.parse('2026-12-19T12:00:00Z');
+     const program = {
+         title: 'Le journal',
+@@ -89,7 +88,6 @@ describe('M3uLiveTilesComponent', () => {
          getChannelMetadataForChannels: jest.fn(() =>
              of(new Map([['tf1.fr', { iconUrl: 'http://logo.test/tf1' }]]))
          ),
--        lastProgramsForChannels: jest.fn(),
+-        lastChannelLogos: jest.fn(),
+         lastProgramsForChannels: jest.fn(),
      };
      const dispatch = jest.fn();
- 
-@@ -109,7 +108,6 @@ describe('M3uLiveTilesComponent', () => {
-         epg.getCurrentProgramsForChannels.mockImplementation(() =>
+@@ -112,8 +110,6 @@ describe('M3uLiveTilesComponent', () => {
              of(new Map([['tf1.fr', program]]))
          );
--        epg.lastProgramsForChannels.mockReturnValue(new Map());
+         epg.lastProgramsForChannels.mockReturnValue(new Map());
+-        epg.lastChannelLogos.mockReturnValue(new Map());
+-        playlist.set({ _id: 'liste' });
          TestBed.configureTestingModule({
              imports: [M3uLiveTilesComponent],
              providers: [
-@@ -279,34 +277,6 @@ describe('M3uLiveTilesComponent', () => {
-         expect(page().tileOf()).toBe(known);
+@@ -140,7 +136,7 @@ describe('M3uLiveTilesComponent', () => {
+                 },
+                 {
+                     provide: PlaylistContextFacade,
+-                    useValue: { activePlaylist: playlist },
++                    useValue: { activePlaylist: signal({ _id: 'liste' }) },
+                 },
+             ],
+         }).overrideComponent(M3uLiveTilesComponent, {
+@@ -311,38 +307,6 @@ describe('M3uLiveTilesComponent', () => {
+         expect(shown()).toBeUndefined();
      });
  
--    // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the page
--    // opened again came without a programme, then filled.
--    it('opens on what the guide said last, its answer having the last word', () => {
--        const answer = new Subject<Map<string, EpgProgram | null>>();
--        epg.getCurrentProgramsForChannels.mockReturnValue(answer);
--        epg.lastProgramsForChannels.mockReturnValue(
--            new Map([['tf1.fr', { ...program, title: 'Dit avant' }]])
+-    // The lock of 5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4: the page opened again
+-    // came with the channels' letters, then took the guide's logos.
+-    it('opens with the logos its guides gave last, their answer having the last word', () => {
+-        epg.lastChannelLogos.mockImplementation(
+-            (scope?: { sourceUrls: string[] }) =>
+-                new Map([['tf1.fr', scope ? 'own.png' : 'last.png']])
 -        );
--        const shown = () => {
+-        const logo = () => {
 -            fixture.detectChanges();
--            const tile = page().tilePrograms()?.get(tf1.url);
--            return tile && [tile.program.title, tile.progress];
+-            return page().tileOf()?.(tf1)['stream_icon'];
 -        };
--        guides.set(['http://guide.test/xmltv']);
--        fixture.detectChanges();
+-        // No guide to read: nothing of it is shown.
+-        expect(logo()).toBe('');
 -
--        page().visibleRowsChange.emit([tf1, arte]);
--        expect(shown()).toEqual(['Dit avant', 25]);
--        expect(epg.lastProgramsForChannels).toHaveBeenLastCalledWith(
--            expect.arrayContaining(['tf1.fr']),
--            undefined
--        );
--        answer.next(new Map([['tf1.fr', program]]));
--        expect(shown()).toEqual(['Le journal', 25]);
--        answer.next(new Map([['tf1.fr', null]]));
--        expect(shown()).toBeUndefined();
+-        // Before any tile is known to be on screen.
+-        guides.set(['http://guide.test/xmltv']);
+-        expect(logo()).toBe('last.png');
+-        // The playlist's own guide, known after its channels.
+-        playlist.set({ _id: 'liste', epgUrls: ['http://guide.test/liste'] });
+-        expect(logo()).toBe('own.png');
+-        expect(epg.lastChannelLogos).toHaveBeenLastCalledWith({
+-            sourceUrls: ['http://guide.test/liste'],
+-        });
+-
+-        page().visibleRowsChange.emit([tf1]);
+-        expect(logo()).toBe('http://logo.test/tf1');
+-        // The next tiles' answer does not bring the old one back.
+-        epg.getChannelMetadataForChannels.mockReturnValueOnce(of(new Map()));
+-        page().visibleRowsChange.emit([arte, tf1]);
+-        expect(logo()).toBe('http://logo.test/tf1');
 -    });
 -
      // The lock of 5-M3U-TUILES-PROGRAMME-300-MS-F2: a tile a scroll passed over
      // never had its programme, it waited for the grid to stand still.
      it('gives the tiles a scroll passes over their programme, one read at a time', () => {
 diff --git a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
-index ea49c860..5d4672c1 100644
+index a0c23547..ea49c860 100644
 --- a/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
 +++ b/libs/playlist/m3u/feature-player/src/lib/live-tiles/m3u-live-tiles.component.ts
-@@ -291,43 +291,26 @@ export class M3uLiveTilesComponent {
+@@ -245,14 +245,12 @@ export class M3uLiveTilesComponent {
          ),
-         { initialValue: NO_METADATA }
+         { initialValue: 0 }
+     );
+-    private readonly scope = computed(() =>
+-        this.playlistGuides().length > 0
+-            ? { sourceUrls: this.playlistGuides() }
+-            : undefined
+-    );
+     private readonly reading = computed(() => ({
+         on: this.guide(),
+-        scope: this.scope(),
++        scope:
++            this.playlistGuides().length > 0
++                ? { sourceUrls: this.playlistGuides() }
++                : undefined,
+         // Read again at each of them: a minute gone, a guide just imported,
+         // the display offset changed.
+         again: [
+@@ -302,7 +300,7 @@ export class M3uLiveTilesComponent {
+         const channels = this.visible();
+         const programs = this.epg.lastProgramsForChannels(
+             lookupKeys(channels),
+-            this.scope()
++            this.reading().scope
+         );
+         return { channels, programs };
+     });
+@@ -335,36 +333,24 @@ export class M3uLiveTilesComponent {
+         return tiles;
+     });
+ 
+-    /**
+-     * The logos its guides gave last, for every tile at once: the page opened
+-     * again came with the channels' letters, then took its logos
+-     * (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
+-     */
+-    private readonly lastLogos = computed(() =>
+-        this.guide() ? this.epg.lastChannelLogos(this.scope()) : NO_LOGOS
+-    );
+     /** The guide's logos, kept as the tiles scroll: a tile is redrawn for a new one only. */
+     private readonly icons = linkedSignal<
+-        {
+-            last: ReadonlyMap<string, string>;
+-            found: ReadonlyMap<string, { iconUrl?: string | null } | null>;
+-        },
++        ReadonlyMap<string, { iconUrl?: string | null } | null>,
+         ReadonlyMap<string, string>
+     >({
+-        source: () => ({ last: this.lastLogos(), found: this.metadata() }),
+-        computation: ({ last, found }, previous) => {
+-            // Read once: what the guide answers after it is newer.
+-            let icons =
+-                previous?.source.last === last
+-                    ? previous.value
+-                    : new Map([...(previous?.value ?? NO_LOGOS), ...last]);
+-            for (const [key, channel] of found) {
++        source: this.metadata,
++        computation: (metadata, previous) => {
++            const kept = previous?.value ?? new Map<string, string>();
++            const next = new Map(kept);
++            let changed = false;
++            for (const [key, channel] of metadata) {
+                 const icon = channel?.iconUrl?.trim();
+-                if (icon && icons.get(key) !== icon) {
+-                    icons = new Map(icons).set(key, icon);
++                if (icon && kept.get(key) !== icon) {
++                    next.set(key, icon);
++                    changed = true;
+                 }
+             }
+-            return icons;
++            return changed ? next : kept;
+         },
+     });
+     readonly tileOf = computed(() => {
+@@ -428,7 +414,6 @@ export class M3uLiveTilesComponent {
+ 
+ const NO_PROGRAMS: ReadonlyMap<string, EpgProgram | null> = new Map();
+ const NO_METADATA: ReadonlyMap<string, EpgChannelMetadata | null> = new Map();
+-const NO_LOGOS: ReadonlyMap<string, string> = new Map();
+ 
+ function lookupKeys(channels: readonly Channel[]): string[] {
+     const keys = channels.map((channel) => resolveChannelEpgLookupKey(channel));
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+index f94d1b55..e3a4e2bb 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+@@ -184,7 +184,6 @@ describe('VideoPlayerComponent — M3U movie recognition gate', () => {
+                     useValue: {
+                         currentEpgPrograms$: epgPrograms$.asObservable(),
+                         getChannelMetadataForChannels: () => of(new Map()),
+-                        lastChannelLogos: () => new Map(),
+                     },
+                 },
+                 {
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+index 67e53986..0d8a27a9 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+@@ -221,7 +221,6 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+                     useValue: {
+                         currentEpgPrograms$: epgPrograms$.asObservable(),
+                         getChannelMetadataForChannels: () => of(new Map()),
+-                        lastChannelLogos: () => new Map(),
+                     },
+                 },
+                 {
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+index 4880c2e0..528cad0d 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+@@ -181,7 +181,6 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+                     useValue: {
+                         currentEpgPrograms$: of([] as EpgProgram[]),
+                         getChannelMetadataForChannels: () => of(new Map()),
+-                        lastChannelLogos: () => new Map(),
+                     },
+                 },
+                 {
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+index de2b2f6b..c5265924 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+@@ -8,7 +8,7 @@ import { StorageMap } from '@ngx-pwa/local-storage';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { OnTouchPipe } from '@iptvnator/pipes';
+ import { MockPipe } from 'ng-mocks';
+-import { of, Subject } from 'rxjs';
++import { of } from 'rxjs';
+ import { ChannelActions, EpgActions } from '@iptvnator/m3u-state';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+@@ -35,7 +35,6 @@ import {
+     activeEpgProgram,
+     buildAiringProgram,
+     activePlaybackUrl,
+-    activePlaylist,
+     channels,
+     channels$,
+     activeChannel$,
+@@ -480,45 +479,6 @@ describe('VideoPlayerComponent', () => {
+         expect(onAir()).toBeNull();
+     });
+ 
+-    // The lock of 5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4.
+-    it('shows the logo the guide gave last until it answers, never the previous channel’s', () => {
+-        const answer = new Subject<Map<string, { iconUrl: string } | null>>();
+-        jest.spyOn(
+-            epgServiceMock,
+-            'getChannelMetadataForChannels'
+-        ).mockReturnValue(answer);
+-        const last = jest
+-            .spyOn(epgServiceMock, 'lastChannelLogos')
+-            .mockReturnValue(new Map([['news', 'last.png']]));
+-        activePlaylist.set({ epgUrls: ['http://guide.test/liste'] });
+-        const logo = () => component.timelineChannelLogo();
+-        const play = (id: string) => {
+-            activeChannel.set({
+-                ...sampleChannel,
+-                tvg: { ...sampleChannel.tvg, id, logo: '' },
+-            });
+-            fixture.detectChanges();
+-        };
+-
+-        play('news');
+-        expect(logo()).toBe('last.png');
+-        expect(last).toHaveBeenLastCalledWith({
+-            sourceUrls: ['http://guide.test/liste'],
+-        });
+-        answer.next(new Map([['news', { iconUrl: ' new.png ' }]]));
+-        expect(logo()).toBe('new.png');
+-
+-        play('sport');
+-        expect(logo()).toBe('');
+-
+-        // The Settings' guides, asked here, may lack what its own guide gave.
+-        play('news');
+-        answer.next(new Map([['news', null]]));
+-        expect(logo()).toBe('last.png');
+-        activePlaylist.set(null);
+-        jest.restoreAllMocks();
+-    });
+-
+     it('disables the guide header action while nothing can host the guide', () => {
+         syncStoreState(null);
+         fixture.detectChanges();
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+index 487297df..de9f325d 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+@@ -73,7 +73,6 @@ import {
+     filter,
+     map,
+     of,
+-    startWith,
+     switchMap,
+     take,
+ } from 'rxjs';
+@@ -419,12 +418,7 @@ export class VideoPlayerComponent
+             this.settingsStore.stripCountryPrefix?.()
+         )
      );
 -    /**
--     * What the guide said last of the tiles on screen, under its answer: the
--     * page opened again came without a programme, then filled
--     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+-     * Channel logo from the EPG feed (M3U playlists often lack tvg-logo): the
+-     * one its tile or its row just showed, until the guide answers. It came
+-     * late, the previous channel's in its place meanwhile
+-     * (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
 -     */
--    private readonly known = computed(() => {
--        const channels = this.visible();
--        const programs = this.epg.lastProgramsForChannels(
--            lookupKeys(channels),
--            this.reading().scope
--        );
--        return { channels, programs };
--    });
-     /** By address, as the tiles; a progress is in the guide's own clock. */
-     readonly tilePrograms = computed<ReadonlyMap<
-         string,
-         GridTileProgram
-     > | null>(() => {
-         if (!this.guide()) return null;
-+        const { channels, programs } = this.answers();
-         const now = epgProviderClockMs(
-             Date.now(),
-             this.settings.resolvedEpgOffsetMinutes()
-         );
-         const tiles = new Map<string, GridTileProgram>();
--        for (const { channels, programs } of [this.known(), this.answers()]) {
--            for (const channel of channels) {
--                const key = resolveChannelEpgLookupKey(channel);
--                const program = programs.get(key);
--                if (program) {
--                    tiles.set(channel.url, {
--                        program,
--                        progress: calculateEpgProgress(program, now),
--                    });
--                } else if (program === null) {
--                    // Nothing on, says the answer: it has the last word.
--                    tiles.delete(channel.url);
--                }
-+        for (const channel of channels) {
-+            const key = resolveChannelEpgLookupKey(channel);
-+            const program = key ? programs.get(key) : null;
-+            if (program) {
-+                tiles.set(channel.url, {
-+                    program,
-+                    progress: calculateEpgProgress(program, now),
-+                });
-             }
-         }
-         return tiles;
++    /** Channel logo from the EPG feed (M3U playlists often lack tvg-logo). */
+     private readonly epgChannelLogo = toSignal(
+         toObservable(this.activeChannel).pipe(
+             switchMap((channel) => {
+@@ -432,19 +426,14 @@ export class VideoPlayerComponent
+                 if (!key) {
+                     return of('');
+                 }
+-                const sourceUrls = this.activePlaylistMeta()?.epgUrls ?? [];
+-                const last =
+-                    this.epgService.lastChannelLogos({ sourceUrls }).get(key) ??
+-                    '';
+                 return this.epgService
+                     .getChannelMetadataForChannels([key])
+                     .pipe(
+                         map(
+                             (metadata) =>
+-                                metadata.get(key)?.iconUrl?.trim() || last
++                                metadata.get(key)?.iconUrl?.trim() || ''
+                         ),
+-                        catchError(() => of(last)),
+-                        startWith(last)
++                        catchError(() => of(''))
+                     );
+             })
+         ),
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+index 15f8298a..d45e8409 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+@@ -4,7 +4,6 @@ import {
+     selectActive,
+     selectActiveEpgProgram,
+     selectActivePlaybackUrl,
+-    selectActivePlaylist,
+     selectChannels,
+     selectChannelsLoading,
+     selectCurrentEpgProgram,
+@@ -22,7 +21,6 @@ import { BehaviorSubject, EMPTY, of } from 'rxjs';
+ export const playlistId = signal('playlist-1');
+ export const activeChannel = signal<Channel | null>(null);
+ export const activePlaybackUrl = signal<string | null>(null);
+-export const activePlaylist = signal<{ epgUrls: string[] } | null>(null);
+ export const channels = signal<Channel[]>([]);
+ export const channelsLoading = signal(false);
+ export const currentEpgProgram = signal<EpgProgram | null>(null);
+@@ -36,8 +34,6 @@ export const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
+ export const epgServiceMock = {
+     currentEpgPrograms$: epgPrograms$.asObservable(),
+     getChannelMetadataForChannels: () => of(new Map()),
+-    lastChannelLogos: (_options?: { sourceUrls: string[] }) =>
+-        new Map<string, string>(),
+ };
+ 
+ export const player = signal<VideoPlayer>(VideoPlayer.Html5Player);
+@@ -53,8 +49,6 @@ export const storeMock = {
+                 return activeChannel;
+             case selectActivePlaybackUrl:
+                 return activePlaybackUrl;
+-            case selectActivePlaylist:
+-                return activePlaylist;
+             case selectChannels:
+                 return channels;
+             case selectChannelsLoading:
 diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
-index c433104d..e1247901 100644
+index 9cfa6c2f..c433104d 100644
 --- a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
 +++ b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.spec.ts
-@@ -67,15 +67,6 @@ function createTrackedUrlChannel(
-     return channel;
- }
- 
--const createProgram = (title: string): EpgProgram => ({
--    start: '2026-04-11T10:00:00.000Z',
--    stop: '2026-04-11T11:00:00.000Z',
--    channel: 'guide-news',
--    title,
--    desc: null,
--    category: null,
--});
--
- describe('ChannelListContainerComponent', () => {
-     let fixture: ComponentFixture<ChannelListContainerComponent>;
-     let dispatch: jest.Mock;
-@@ -84,7 +75,6 @@ describe('ChannelListContainerComponent', () => {
+@@ -84,7 +84,6 @@ describe('ChannelListContainerComponent', () => {
          epgAvailable$: BehaviorSubject<boolean>;
          getChannelMetadataForChannels: jest.Mock;
          getCurrentProgramsForChannels: jest.Mock;
--        lastProgramsForChannels: jest.Mock;
+-        lastChannelLogos: jest.Mock;
+         lastProgramsForChannels: jest.Mock;
      };
      let favoriteChannelIds$: BehaviorSubject<string[]>;
-     let runtimeCapabilities: { supportsEpg: boolean };
-@@ -109,7 +99,6 @@ describe('ChannelListContainerComponent', () => {
+@@ -110,7 +109,6 @@ describe('ChannelListContainerComponent', () => {
              getCurrentProgramsForChannels: jest
                  .fn()
                  .mockReturnValue(of(new Map())),
--            lastProgramsForChannels: jest.fn().mockReturnValue(new Map()),
+-            lastChannelLogos: jest.fn().mockReturnValue(new Map()),
+             lastProgramsForChannels: jest.fn().mockReturnValue(new Map()),
          };
          activePlaylistSignal = signal<PlaylistMeta | null>({
-             _id: 'playlist-1',
-@@ -360,61 +349,22 @@ describe('ChannelListContainerComponent', () => {
-         );
+@@ -363,8 +361,7 @@ describe('ChannelListContainerComponent', () => {
      });
  
--    // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the rows
--    // came without their programme, then waited for the logos too.
--    it('opens on what the guide said last, then takes its answer, before the logos', () => {
--        const answer = new Subject<Map<string, EpgProgram | null>>();
--        const logos = new Subject<Map<string, { iconUrl: string }>>();
--        epgService.getCurrentProgramsForChannels.mockReturnValue(answer);
--        epgService.getChannelMetadataForChannels.mockReturnValue(logos);
--        const last = (title: string) =>
--            epgService.lastProgramsForChannels.mockReturnValue(
--                new Map([['guide-news', createProgram(title)]])
--            );
--        const component = fixture.componentInstance;
--        const title = () => component.channelEpgMap().get('guide-news')?.title;
--        fixture.detectChanges();
--
--        last('Said before');
--        component.channelList = [
--            createChannel('guide-news', 'https://example.com/news.m3u8'),
--        ];
--        expect(title()).toBe('Said before');
--        answer.next(new Map([['guide-news', createProgram('On air')]]));
--        expect(title()).toBe('On air');
--        logos.next(new Map([['guide-news', { iconUrl: ' logo.png ' }]]));
--        expect(component.channelIconMap().get('guide-news')).toBe('logo.png');
--
--        // The list read again: nothing it shows goes while it asks.
--        epgService.lastProgramsForChannels.mockReturnValue(new Map());
--        component.channelList = [...component.channelList];
--        expect(title()).toBe('On air');
--        // The guide found nothing on: it has the last word.
--        answer.next(new Map([['guide-news', null]]));
--        expect(title()).toBeUndefined();
--
--        // The playlist's own guide, known after the channels.
--        last('Said by its own guide');
--        activePlaylistSignal.update((playlist) => ({
--            ...(playlist as PlaylistMeta),
--            epgUrls: ['https://playlist.example.com/guide.xml'],
--        }));
--        fixture.detectChanges();
--        expect(epgService.lastProgramsForChannels).toHaveBeenLastCalledWith(
--            ['guide-news'],
--            { sourceUrls: ['https://playlist.example.com/guide.xml'] }
--        );
--        expect(title()).toBe('Said by its own guide');
--    });
--
-     it('drops a superseded EPG refresh that completes after the newer one', () => {
-         runtimeCapabilities.supportsEpg = true;
-         globalEpgUrls.set(['https://example.test/epg.xml']);
-         const first = new Subject<Map<string, EpgProgram | null>>();
-+        const program = (title: string): EpgProgram => ({
-+            start: '2026-04-11T10:00:00.000Z',
-+            stop: '2026-04-11T11:00:00.000Z',
-+            channel: 'guide-news',
-+            title,
-+            desc: null,
-+            category: null,
-+        });
-         epgService.getCurrentProgramsForChannels
-             .mockReturnValueOnce(first.asObservable())
-             .mockReturnValueOnce(
--                of(new Map([['guide-news', createProgram('Fresh')]]))
-+                of(new Map([['guide-news', program('Fresh')]]))
+     // The lock of 5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4: the rows
+-    // came without their programme, then waited for the logos too. And the lock
+-    // of 5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4: they came without the guide's.
++    // came without their programme, then waited for the logos too.
+     it('opens on what the guide said last, then takes its answer, before the logos', () => {
+         const answer = new Subject<Map<string, EpgProgram | null>>();
+         const logos = new Subject<Map<string, { iconUrl: string }>>();
+@@ -376,36 +373,28 @@ describe('ChannelListContainerComponent', () => {
              );
- 
+         const component = fixture.componentInstance;
+         const title = () => component.channelEpgMap().get('guide-news')?.title;
+-        const logo = () => component.channelIconMap().get('guide-news');
+-        const lastLogo = (address: string) =>
+-            epgService.lastChannelLogos.mockReturnValue(
+-                new Map([['guide-news', address]])
+-            );
          fixture.detectChanges();
-@@ -429,7 +379,7 @@ describe('ChannelListContainerComponent', () => {
-         ).toBe('Fresh');
  
-         // The stale first fetch lands last and must not overwrite the map.
--        first.next(new Map([['guide-news', createProgram('Stale')]]));
-+        first.next(new Map([['guide-news', program('Stale')]]));
-         first.complete();
+         last('Said before');
+-        lastLogo('before.png');
+         component.channelList = [
+             createChannel('guide-news', 'https://example.com/news.m3u8'),
+         ];
+-        expect([title(), logo()]).toEqual(['Said before', 'before.png']);
++        expect(title()).toBe('Said before');
+         answer.next(new Map([['guide-news', createProgram('On air')]]));
+-        expect([title(), logo()]).toEqual(['On air', 'before.png']);
++        expect(title()).toBe('On air');
+         logos.next(new Map([['guide-news', { iconUrl: ' logo.png ' }]]));
+-        expect(logo()).toBe('logo.png');
++        expect(component.channelIconMap().get('guide-news')).toBe('logo.png');
  
-         expect(
-@@ -487,7 +437,6 @@ describe('ChannelListContainerComponent', () => {
-                 createChannel('guide-news', 'https://example.com/news.m3u8'),
-             ];
-             epgService.getCurrentProgramsForChannels.mockClear();
--            epgService.lastProgramsForChannels.mockClear();
+         // The list read again: nothing it shows goes while it asks.
+         epgService.lastProgramsForChannels.mockReturnValue(new Map());
+-        epgService.lastChannelLogos.mockReturnValue(new Map());
+         component.channelList = [...component.channelList];
+-        expect([title(), logo()]).toEqual(['On air', 'logo.png']);
++        expect(title()).toBe('On air');
+         // The guide found nothing on: it has the last word.
+         answer.next(new Map([['guide-news', null]]));
+         expect(title()).toBeUndefined();
  
-             epgService.epgAvailable$.next(true);
-             epgService.epgAvailable$.next(true);
-@@ -507,8 +456,6 @@ describe('ChannelListContainerComponent', () => {
-             ).toHaveBeenCalledWith(['guide-news'], {
-                 sourceUrls: ['https://playlist.example.com/guide.xml'],
-             });
--            // Its rows already show it: only an opening list looks back.
--            expect(epgService.lastProgramsForChannels).not.toHaveBeenCalled();
-         } finally {
-             fixture.destroy();
-             jest.useRealTimers();
+         // The playlist's own guide, known after the channels.
+         last('Said by its own guide');
+-        lastLogo('own.png');
+         activePlaylistSignal.update((playlist) => ({
+             ...(playlist as PlaylistMeta),
+             epgUrls: ['https://playlist.example.com/guide.xml'],
+@@ -415,10 +404,7 @@ describe('ChannelListContainerComponent', () => {
+             ['guide-news'],
+             { sourceUrls: ['https://playlist.example.com/guide.xml'] }
+         );
+-        expect(epgService.lastChannelLogos).toHaveBeenLastCalledWith({
+-            sourceUrls: ['https://playlist.example.com/guide.xml'],
+-        });
+-        expect([title(), logo()]).toEqual(['Said by its own guide', 'own.png']);
++        expect(title()).toBe('Said by its own guide');
+     });
+ 
+     it('drops a superseded EPG refresh that completes after the newer one', () => {
 diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
-index 809d36cb..ccb04d1c 100644
+index 420cfefd..809d36cb 100644
 --- a/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
 +++ b/libs/ui/components/src/lib/channel-list-container/channel-list-container.component.ts
-@@ -34,6 +34,7 @@ import {
-     combineLatest,
-     debounceTime,
-     filter,
-+    forkJoin,
-     firstValueFrom,
-     map,
-     Subscription,
-@@ -254,7 +255,7 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+@@ -446,9 +446,8 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+     /**
+      * Fetches EPG data for all channels. A list just opened, or read in
+      * another guide, shows meanwhile what that guide said last: its rows came
+-     * without their programme nor their logo, then filled
+-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4, 5-DIRECT-M3U-REVENU-
+-     * LOGOS-DU-GUIDE-F4).
++     * without their programme, then filled
++     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+      */
+     private fetchEpgForChannels(channels: Channel[], opening = false): void {
+         // A fetch started for a previous channel list, EPG scope or display
+@@ -476,10 +475,6 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
+                 epgLookupOptions
+             );
+             this.channelEpgMap.update((shown) => new Map([...shown, ...last]));
+-            const logos = this.epgService.lastChannelLogos(epgLookupOptions);
+-            this.channelIconMap.update(
+-                (shown) => new Map([...shown, ...logos])
+-            );
          }
  
-         untracked(() => {
--            this.fetchEpgForChannels(this._channelList, true);
-+            this.fetchEpgForChannels(this._channelList);
-         });
-     });
-     private appliedEpgOffsetMinutes: number | null = null;
-@@ -290,7 +291,7 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
-         this._channelList = safeValue;
-         this.channelListSignal.set(safeValue);
-         this.channelList$.next(safeValue);
--        this.fetchEpgForChannels(safeValue, true);
-+        this.fetchEpgForChannels(safeValue);
-     }
- 
-     readonly hiddenGroupTitles = computed(() => {
-@@ -444,12 +445,9 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
-     }
- 
-     /**
--     * Fetches EPG data for all channels. A list just opened, or read in
--     * another guide, shows meanwhile what that guide said last: its rows came
--     * without their programme, then filled
--     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
-+     * Fetches EPG data for all channels
-      */
--    private fetchEpgForChannels(channels: Channel[], opening = false): void {
-+    private fetchEpgForChannels(channels: Channel[]): void {
-         // A fetch started for a previous channel list, EPG scope or display
-         // offset must not install its map after this one: cancel it first.
-         this.epgFetchSubscription?.unsubscribe();
-@@ -469,35 +467,29 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
- 
-         const epgLookupOptions = this.getPlaylistEpgLookupOptions();
- 
--        if (opening) {
--            const last = this.epgService.lastProgramsForChannels(
-+        this.epgFetchSubscription = forkJoin({
-+            epgMap: this.epgService.getCurrentProgramsForChannels(
-                 channelIds,
-                 epgLookupOptions
--            );
--            this.channelEpgMap.update((shown) => new Map([...shown, ...last]));
--        }
--
--        // Each as it comes: the programmes never wait for the logos.
--        this.epgFetchSubscription = this.epgService
--            .getCurrentProgramsForChannels(channelIds, epgLookupOptions)
--            .subscribe((epgMap) => this.channelEpgMap.set(epgMap));
--        this.epgFetchSubscription.add(
--            this.epgService
--                .getChannelMetadataForChannels(channelIds, epgLookupOptions)
--                .subscribe((metadataMap) =>
--                    this.channelIconMap.set(
--                        new Map(
--                            Array.from(
--                                metadataMap.entries(),
--                                ([channelId, metadata]) => [
--                                    channelId,
--                                    metadata?.iconUrl?.trim() || '',
--                                ]
--                            )
--                        )
-+            ),
-+            metadataMap: this.epgService.getChannelMetadataForChannels(
-+                channelIds,
-+                epgLookupOptions
-+            ),
-+        }).subscribe(({ epgMap, metadataMap }) => {
-+            this.channelEpgMap.set(epgMap);
-+            this.channelIconMap.set(
-+                new Map(
-+                    Array.from(
-+                        metadataMap.entries(),
-+                        ([channelId, metadata]) => [
-+                            channelId,
-+                            metadata?.iconUrl?.trim() || '',
-+                        ]
-                     )
-                 )
--        );
-+            );
-+        });
-     }
- 
-     private getPlaylistEpgLookupOptions():
+         // Each as it comes: the programmes never wait for the logos.

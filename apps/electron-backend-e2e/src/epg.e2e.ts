@@ -23,7 +23,8 @@ import {
     waitForM3uCatalog,
 } from './electron-test-fixtures';
 import { guideImports, watchGuideImports } from './guide-imports.helpers';
-import { letTimePass, watchPaintedText } from './painted-text.helpers';
+import { watchPaintedText } from './painted-text.helpers';
+import { laterWithASlowGuide, launchWithItsGuide } from './slow-guide.helpers';
 
 const fallbackLogoSvg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="20" fill="#16436b"/><text x="48" y="58" text-anchor="middle" font-size="28" font-family="Arial" fill="#f5f7fb">GN</text></svg>`
@@ -977,7 +978,7 @@ test.describe('Electron EPG', () => {
             contentType: 'application/x-mpegurl; charset=utf-8',
             resourcePath: '/playlist-with-epg.m3u',
         });
-        const app = await launchElectronApp(dataDir);
+        const app = await launchWithItsGuide(dataDir);
 
         try {
             await watchGuideImports(app.mainWindow);
@@ -1014,7 +1015,7 @@ test.describe('Electron EPG', () => {
             // (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
             await goToDashboard(app.mainWindow);
             await expect(channelItem).toHaveCount(0);
-            await letTimePass(app.mainWindow, 6 * 60_000);
+            await laterWithASlowGuide(app);
             const tile = await watchPaintedText(app.mainWindow, {
                 items: 'app-m3u-live-tiles mat-card.grid-card--tile',
                 named: 'Playlist Guide News',
@@ -1031,6 +1032,7 @@ test.describe('Electron EPG', () => {
                 path: test.info().outputPath('direct-m3u-revenu.png'),
             });
             await expect.poll(tile).toEqual(['Playlist Scoped Bulletin']);
+            await laterWithASlowGuide(app);
             await channelItem.click();
             await expect.poll(row).toEqual(['Playlist Scoped Bulletin']);
             await app.mainWindow.screenshot({
@@ -1126,7 +1128,7 @@ test.describe('Electron EPG', () => {
                 resourcePath: '/guideless.m3u',
             }
         );
-        const app = await launchElectronApp(dataDir);
+        const app = await launchWithItsGuide(dataDir);
 
         try {
             await watchGuideImports(app.mainWindow);
@@ -1187,6 +1189,7 @@ test.describe('Electron EPG', () => {
             // (5-ACCUEIL-M3U-EN-COURS-DES-LA-1RE-IMAGE-F4).
             await openWorkspaceSection(app.mainWindow, 'Live TV');
             await expect(card).toHaveCount(0);
+            await laterWithASlowGuide(app);
             const said = await watchPaintedText(app.mainWindow, {
                 items: '[data-test-id="dashboard-live-favorites-rail-card"]',
                 named: 'Mirror News',
@@ -1241,7 +1244,7 @@ test.describe('Electron EPG', () => {
                 resourcePath: '/guide.xml',
             }
         );
-        const app = await launchElectronApp(dataDir);
+        const app = await launchWithItsGuide(dataDir);
 
         try {
             await importM3uPlaylistFromUrl(
@@ -1288,6 +1291,23 @@ test.describe('Electron EPG', () => {
             await expect(
                 channelItem.getByTestId('channel-tile-initials')
             ).toHaveCount(0);
+
+            // The page opened again never shows the channel's letters: they
+            // came first, at each visit (5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4).
+            await goToDashboard(app.mainWindow);
+            await expect(channelItem).toHaveCount(0);
+            await laterWithASlowGuide(app);
+            const letters = await watchPaintedText(app.mainWindow, {
+                items: 'app-m3u-live-tiles mat-card.grid-card--tile',
+                named: 'Guide News Live',
+                text: '[data-test-id="channel-tile-initials"]',
+            });
+            await openWorkspaceSection(app.mainWindow, 'Live TV');
+            await expect(channelItem).toBeVisible();
+            await app.mainWindow.screenshot({
+                path: test.info().outputPath('direct-m3u-logo.png'),
+            });
+            await expect.poll(letters).toEqual(['']);
         } finally {
             await closeElectronApp(app);
             await playlistServer.close();

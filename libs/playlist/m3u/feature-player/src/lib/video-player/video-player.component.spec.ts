@@ -8,7 +8,7 @@ import { StorageMap } from '@ngx-pwa/local-storage';
 import { TranslatePipe } from '@ngx-translate/core';
 import { OnTouchPipe } from '@iptvnator/pipes';
 import { MockPipe } from 'ng-mocks';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { ChannelActions, EpgActions } from '@iptvnator/m3u-state';
 import { EpgService } from '@iptvnator/epg/data-access';
 import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
@@ -35,6 +35,7 @@ import {
     activeEpgProgram,
     buildAiringProgram,
     activePlaybackUrl,
+    activePlaylist,
     channels,
     channels$,
     activeChannel$,
@@ -477,6 +478,45 @@ describe('VideoPlayerComponent', () => {
 
         expect(stripProgram()).toBeNull();
         expect(onAir()).toBeNull();
+    });
+
+    // The lock of 5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4.
+    it('shows the logo the guide gave last until it answers, never the previous channel’s', () => {
+        const answer = new Subject<Map<string, { iconUrl: string } | null>>();
+        jest.spyOn(
+            epgServiceMock,
+            'getChannelMetadataForChannels'
+        ).mockReturnValue(answer);
+        const last = jest
+            .spyOn(epgServiceMock, 'lastChannelLogos')
+            .mockReturnValue(new Map([['news', 'last.png']]));
+        activePlaylist.set({ epgUrls: ['http://guide.test/liste'] });
+        const logo = () => component.timelineChannelLogo();
+        const play = (id: string) => {
+            activeChannel.set({
+                ...sampleChannel,
+                tvg: { ...sampleChannel.tvg, id, logo: '' },
+            });
+            fixture.detectChanges();
+        };
+
+        play('news');
+        expect(logo()).toBe('last.png');
+        expect(last).toHaveBeenLastCalledWith({
+            sourceUrls: ['http://guide.test/liste'],
+        });
+        answer.next(new Map([['news', { iconUrl: ' new.png ' }]]));
+        expect(logo()).toBe('new.png');
+
+        play('sport');
+        expect(logo()).toBe('');
+
+        // The Settings' guides, asked here, may lack what its own guide gave.
+        play('news');
+        answer.next(new Map([['news', null]]));
+        expect(logo()).toBe('last.png');
+        activePlaylist.set(null);
+        jest.restoreAllMocks();
     });
 
     it('disables the guide header action while nothing can host the guide', () => {

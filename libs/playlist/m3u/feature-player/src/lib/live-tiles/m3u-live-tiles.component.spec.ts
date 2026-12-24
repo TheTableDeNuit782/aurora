@@ -73,6 +73,7 @@ describe('M3uLiveTilesComponent', () => {
     const guides = signal<string[]>([]);
     const offset = signal(0);
     const available = new BehaviorSubject(false);
+    const playlist = signal<{ _id: string; epgUrls?: string[] }>({ _id: '' });
     const now = Date.parse('2026-12-19T12:00:00Z');
     const program = {
         title: 'Le journal',
@@ -88,6 +89,7 @@ describe('M3uLiveTilesComponent', () => {
         getChannelMetadataForChannels: jest.fn(() =>
             of(new Map([['tf1.fr', { iconUrl: 'http://logo.test/tf1' }]]))
         ),
+        lastChannelLogos: jest.fn(),
         lastProgramsForChannels: jest.fn(),
     };
     const dispatch = jest.fn();
@@ -110,6 +112,8 @@ describe('M3uLiveTilesComponent', () => {
             of(new Map([['tf1.fr', program]]))
         );
         epg.lastProgramsForChannels.mockReturnValue(new Map());
+        epg.lastChannelLogos.mockReturnValue(new Map());
+        playlist.set({ _id: 'liste' });
         TestBed.configureTestingModule({
             imports: [M3uLiveTilesComponent],
             providers: [
@@ -136,7 +140,7 @@ describe('M3uLiveTilesComponent', () => {
                 },
                 {
                     provide: PlaylistContextFacade,
-                    useValue: { activePlaylist: signal({ _id: 'liste' }) },
+                    useValue: { activePlaylist: playlist },
                 },
             ],
         }).overrideComponent(M3uLiveTilesComponent, {
@@ -305,6 +309,38 @@ describe('M3uLiveTilesComponent', () => {
         expect(shown()).toEqual(['Le journal', 25]);
         answer.next(new Map([['tf1.fr', null]]));
         expect(shown()).toBeUndefined();
+    });
+
+    // The lock of 5-DIRECT-M3U-REVENU-LOGOS-DU-GUIDE-F4: the page opened again
+    // came with the channels' letters, then took the guide's logos.
+    it('opens with the logos its guides gave last, their answer having the last word', () => {
+        epg.lastChannelLogos.mockImplementation(
+            (scope?: { sourceUrls: string[] }) =>
+                new Map([['tf1.fr', scope ? 'own.png' : 'last.png']])
+        );
+        const logo = () => {
+            fixture.detectChanges();
+            return page().tileOf()?.(tf1)['stream_icon'];
+        };
+        // No guide to read: nothing of it is shown.
+        expect(logo()).toBe('');
+
+        // Before any tile is known to be on screen.
+        guides.set(['http://guide.test/xmltv']);
+        expect(logo()).toBe('last.png');
+        // The playlist's own guide, known after its channels.
+        playlist.set({ _id: 'liste', epgUrls: ['http://guide.test/liste'] });
+        expect(logo()).toBe('own.png');
+        expect(epg.lastChannelLogos).toHaveBeenLastCalledWith({
+            sourceUrls: ['http://guide.test/liste'],
+        });
+
+        page().visibleRowsChange.emit([tf1]);
+        expect(logo()).toBe('http://logo.test/tf1');
+        // The next tiles' answer does not bring the old one back.
+        epg.getChannelMetadataForChannels.mockReturnValueOnce(of(new Map()));
+        page().visibleRowsChange.emit([arte, tf1]);
+        expect(logo()).toBe('http://logo.test/tf1');
     });
 
     // The lock of 5-M3U-TUILES-PROGRAMME-300-MS-F2: a tile a scroll passed over

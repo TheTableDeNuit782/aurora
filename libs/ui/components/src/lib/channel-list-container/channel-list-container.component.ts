@@ -446,8 +446,9 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
     /**
      * Fetches EPG data for all channels. A list just opened, or read in
      * another guide, shows meanwhile what that guide said last: its rows came
-     * without their programme, then filled
-     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
+     * without their programme nor their logo, then filled
+     * (5-DIRECT-M3U-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4, 5-DIRECT-M3U-REVENU-
+     * LOGOS-DU-GUIDE-F4).
      */
     private fetchEpgForChannels(channels: Channel[], opening = false): void {
         // A fetch started for a previous channel list, EPG scope or display
@@ -475,6 +476,10 @@ export class ChannelListContainerComponent implements OnInit, OnDestroy {
                 epgLookupOptions
             );
             this.channelEpgMap.update((shown) => new Map([...shown, ...last]));
+            const logos = this.epgService.lastChannelLogos(epgLookupOptions);
+            this.channelIconMap.update(
+                (shown) => new Map([...shown, ...logos])
+            );
         }
 
         // Each as it comes: the programmes never wait for the logos.

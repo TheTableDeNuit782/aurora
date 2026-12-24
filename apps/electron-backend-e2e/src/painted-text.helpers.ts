@@ -6,7 +6,7 @@ interface WatchedText {
     items: string;
     /** The one watched: its `title`, or a name written in it. */
     named: string;
-    /** The text's own selector, in the item. */
+    /** The text's own selector, in the item; a logo's letters count as one. */
     text: string;
 }
 
@@ -37,7 +37,11 @@ export async function watchPaintedText(
                 isWatched
             );
             if (!item) return;
-            const now = item.querySelector(text)?.textContent?.trim() ?? '';
+            const said = item.querySelector(text);
+            const now =
+                said?.getAttribute('data-initials') ??
+                said?.textContent?.trim() ??
+                '';
             if (seen[seen.length - 1] !== now) seen.push(now);
         };
         // A message sent from a frame comes once that frame is painted.
