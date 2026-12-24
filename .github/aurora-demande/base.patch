@@ -1,427 +1,534 @@
-diff --git a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
-index e4ce4e94..3eaedab8 100644
---- a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.spec.ts
-@@ -99,7 +99,6 @@ describe('CategoryManagementDialogComponent', () => {
-         db.setAppState.mockResolvedValue(true);
-         settings.showFrenchContentOnly.set(false);
-         data.contentType = 'live';
--        data.known = null;
-         await createDialog(true);
-     });
- 
-@@ -202,74 +201,6 @@ describe('CategoryManagementDialogComponent', () => {
-             expect(contentLanguageRevision()).toBe(before);
-         });
- 
--        // 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the page under the
--        // dialog had read the list to count it; the dialog opened on a
--        // spinner and read it again.
--        describe('on the list its page has read', () => {
--            let answer: (read: XCategoryFromDb[]) => void;
--            const checked = () =>
--                component.categories().map((c) => [c.id, c.selected]);
--            const rows = () =>
--                fixture.nativeElement.querySelectorAll('.category-item').length;
--
--            async function openKnown(sqlite: boolean): Promise<void> {
--                TestBed.resetTestingModule();
--                dataSource.getAllCategories.mockReturnValue(
--                    new Promise((resolve) => (answer = resolve))
--                );
--                data.known = { categories: mixed, shown: new Set([21, 23]) };
--                await createDialog(sqlite);
--            }
--
--            it('opens on it, then the base has the last word, but for the boxes changed meanwhile', async () => {
--                await openKnown(true);
--                expect(rows()).toBe(4);
--                expect(
--                    fixture.nativeElement.querySelector('mat-spinner')
--                ).toBeNull();
--                expect(checked()).toEqual([
--                    [21, true],
--                    [22, false],
--                    [23, true],
--                    [24, false],
--                ]);
--
--                component.toggleCategory(component.categories()[1]); // DE: shown
--                const saved = component.save();
--                await new Promise((resolve) => setTimeout(resolve));
--                expect(db.setAppState).not.toHaveBeenCalled();
--                expect(db.updateCategoryVisibility).not.toHaveBeenCalled();
--
--                // Hidden from another PC, and one more at the provider.
--                answer([
--                    { ...mixed[0], hidden: true },
--                    ...mixed.slice(1),
--                    { ...mixed[0], id: 25, xtream_id: 205, name: 'FR | Kids' },
--                ]);
--                await saved;
--                expect(checked()).toEqual([
--                    [21, false],
--                    [22, true],
--                    [23, true],
--                    [24, false],
--                    [25, true],
--                ]);
--                expect(db.updateCategoryVisibility.mock.calls).toEqual([
--                    [[21, 24], true, true],
--                    [[22, 23, 25], false, true],
--                ]);
--            });
--
--            it("reads first where the PC's base is not at hand", async () => {
--                await openKnown(false);
--                expect(rows()).toBe(0);
--                answer(mixed);
--                await new Promise((resolve) => setTimeout(resolve));
--                fixture.detectChanges();
--                expect(rows()).toBe(4);
--            });
--        });
--
-         // The worker applies a category shown by hand at once; the rows the
-         // stores keep, and the home page's country index, were read under
-         // the old list: every screen reads them again, as when the option
-diff --git a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
-index 14a7f6ff..53f9392e 100644
---- a/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/category-management-dialog/category-management-dialog.component.ts
-@@ -25,9 +25,13 @@ import {
-     DatabaseService,
+diff --git a/apps/web/src/app/services/portal-playback-positions.service.spec.ts b/apps/web/src/app/services/portal-playback-positions.service.spec.ts
+index 3c2d75c2..f6fdf4f0 100644
+--- a/apps/web/src/app/services/portal-playback-positions.service.spec.ts
++++ b/apps/web/src/app/services/portal-playback-positions.service.spec.ts
+@@ -11,14 +11,12 @@ import {
+     PlaybackPositionRuntimeBridgeService,
      RuntimeCapabilitiesService,
-     SettingsStore,
-+    XCategoryFromDb,
  } from '@iptvnator/services';
- import { createLogger } from '@iptvnator/portal/shared/util';
--import { foldSearchText } from '@iptvnator/shared/interfaces';
-+import {
-+    foldSearchText,
-+    isForeignLanguageCategory,
-+} from '@iptvnator/shared/interfaces';
- import {
-     parseXtreamCategoryLanguageExceptions,
-     serializeXtreamCategoryLanguageExceptions,
-@@ -47,12 +51,6 @@ import {
-     visibilityChange,
-     type CategoryWithSelection,
- } from './category-pc-list';
--import {
--    categoryRows,
--    confirmedRows,
--    waitForCategories,
--    type KnownCategories,
--} from './category-rows';
- import {
-     firstOfGroups,
-     groupByTag,
-@@ -63,11 +61,6 @@ export interface CategoryManagementDialogData {
-     playlistId: string;
-     contentType: 'live' | 'vod' | 'series';
-     itemCounts: Map<number, number>;
--    /**
--     * In Electron, what the page under the dialog already knows of the list:
--     * drawn at once, then the base has the last word. None: read first.
--     */
--    known?: KnownCategories | null;
+-import { prepareSourceConnection } from '@iptvnator/services/source-sync/connection';
+ import type { PlaybackPositionData } from '@iptvnator/shared/interfaces';
+ import { AppPortalPlaybackPositionsService } from './portal-playback-positions.service';
+ 
+ interface PersistenceMocks {
+     clearDataSource: jest.Mock;
+     clearRuntime: jest.Mock;
+-    knownRuntime: jest.Mock;
+     saveDataSource: jest.Mock;
+     saveRuntime: jest.Mock;
  }
+@@ -44,7 +42,6 @@ describe('AppPortalPlaybackPositionsService strict persistence', () => {
+         const mocks: PersistenceMocks = {
+             clearDataSource: jest.fn().mockResolvedValue(undefined),
+             clearRuntime: jest.fn().mockResolvedValue(undefined),
+-            knownRuntime: jest.fn(),
+             saveDataSource: jest.fn().mockResolvedValue(undefined),
+             saveRuntime: jest.fn().mockResolvedValue(undefined),
+         };
+@@ -64,7 +61,6 @@ describe('AppPortalPlaybackPositionsService strict persistence', () => {
+                     provide: PlaybackPositionRuntimeBridgeService,
+                     useValue: {
+                         clearPlaybackPositionOrThrow: mocks.clearRuntime,
+-                        knownPlaybackPositions: mocks.knownRuntime,
+                         savePlaybackPositionOrThrow: mocks.saveRuntime,
+                     },
+                 },
+@@ -82,13 +78,18 @@ describe('AppPortalPlaybackPositionsService strict persistence', () => {
  
- @Component({
-@@ -190,37 +183,11 @@ export class CategoryManagementDialogComponent implements OnInit {
-     /** A failed save, said above the footer until the next try. */
-     readonly saveFailureKey = signal<string | null>(null);
- 
--    /** The base's answer: a save waits for it. */
--    private loaded: Promise<void> = Promise.resolve();
--
-     async ngOnInit(): Promise<void> {
--        this.drawKnown();
--        this.loaded = this.loadCategories();
--        await this.loaded;
--    }
--
--    /**
--     * 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the first image has its
--     * rows. The dialog opened on a spinner, and read again the list its page
--     * had read to count it.
--     */
--    private drawKnown(): void {
--        const known = this.data.known;
--        if (
--            !known?.categories.length ||
--            !this.runtime.supportsXtreamSqliteDataSource
--        )
--            return;
--        this.categories.set(
--            categoryRows(known.categories, this.filtersLanguage(), (category) =>
--                known.shown.has(category.id)
--            )
--        );
--        this.isLoading.set(false);
-+        await this.loadCategories();
-     }
- 
-     private async loadCategories(): Promise<void> {
--        const drawn = this.categories();
-         try {
-             const type = this.getDbType();
-             // In Electron, not one wait more than before: its base is the PC.
-@@ -239,14 +206,7 @@ export class CategoryManagementDialogComponent implements OnInit {
-                 );
-                 return;
-             }
--            const allCategories = await waitForCategories(
--                () =>
--                    this.dataSource.getAllCategories(
--                        this.data.playlistId,
--                        type
--                    ),
--                this.data.itemCounts.size
--            );
-+            const allCategories = await this.waitForCategories(type);
-             const frenchOnly = this.filtersLanguage();
-             const shownByHand = frenchOnly
-                 ? new Set(
-@@ -255,10 +215,21 @@ export class CategoryManagementDialogComponent implements OnInit {
-                           .map((row) => row.xtreamId)
-                   )
-                 : new Set<number>();
--            const read = categoryRows(allCategories, frenchOnly, (category) =>
--                shownByHand.has(category.xtream_id)
-+            this.categories.set(
-+                allCategories.map((c) => {
-+                    const foreign =
-+                        frenchOnly && isForeignLanguageCategory(c.name);
-+                    return {
-+                        ...c,
-+                        foreign,
-+                        // Checked means on screen: a foreign category is
-+                        // only while it is shown by hand.
-+                        selected:
-+                            !c.hidden &&
-+                            (!foreign || shownByHand.has(c.xtream_id)),
-+                    };
-+                })
-             );
--            this.categories.update((now) => confirmedRows(drawn, now, read));
-         } catch (error) {
-             this.logger.error('Error loading categories', error);
-         } finally {
-@@ -279,6 +250,30 @@ export class CategoryManagementDialogComponent implements OnInit {
-         }
-     }
- 
-+    private async waitForCategories(
-+        type: 'live' | 'movies' | 'series'
-+    ): Promise<XCategoryFromDb[]> {
-+        const retryDeadlineMs = Date.now() + 10000;
-+        const expectedCategoryCount = this.data.itemCounts.size;
-+
-+        while (true) {
-+            const categories = await this.dataSource.getAllCategories(
-+                this.data.playlistId,
-+                type
-+            );
-+
-+            if (
-+                categories.length > 0 ||
-+                expectedCategoryCount === 0 ||
-+                Date.now() >= retryDeadlineMs
-+            ) {
-+                return categories;
-+            }
-+
-+            await new Promise((resolve) => setTimeout(resolve, 250));
-+        }
-+    }
-+
-     /** Another search: the note of « All » spoke of the list before it. */
-     search(term: string): void {
-         if (term !== this.searchTerm()) this.foreignNote.clear();
-@@ -347,7 +342,6 @@ export class CategoryManagementDialogComponent implements OnInit {
-         this.isSaving.set(true);
-         this.saveFailureKey.set(null);
-         try {
--            await this.loaded;
-             const categories = this.categories();
-             try {
-                 await this.saveVisibility(categories);
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-index 264561cd..608c3f0c 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
-@@ -37,7 +37,6 @@ import {
-     isSunkLiveCategoryName,
-     mostlySunkLiveCategoryIds,
-     sinkStreamingPlatforms,
--    type XtreamCategoryFromDb,
- } from '@iptvnator/portal/xtream/data-access';
- import { injectTranslationTick } from '@iptvnator/services';
- import {
-@@ -254,15 +253,9 @@ export class WorkspaceContextPanelComponent {
-                   : 'series';
-         return { key: `${playlistId}\n${type}`, playlistId, type };
+     describe.each([
+         {
+-            dataSourceMock: (mocks: PersistenceMocks) => mocks.saveDataSource,
++            dataSourceMock: (mocks: PersistenceMocks) =>
++                mocks.saveDataSource,
+             invoke: (service: AppPortalPlaybackPositionsService) =>
+-                service.savePlaybackPositionOrThrow('playlist-1', position),
++                service.savePlaybackPositionOrThrow(
++                    'playlist-1',
++                    position
++                ),
+             runtimeMock: (mocks: PersistenceMocks) => mocks.saveRuntime,
+         },
+         {
+-            dataSourceMock: (mocks: PersistenceMocks) => mocks.clearDataSource,
++            dataSourceMock: (mocks: PersistenceMocks) =>
++                mocks.clearDataSource,
+             invoke: (service: AppPortalPlaybackPositionsService) =>
+                 service.clearPlaybackPositionOrThrow(
+                     'playlist-1',
+@@ -124,41 +125,4 @@ describe('AppPortalPlaybackPositionsService strict persistence', () => {
+             expect(operation.runtimeMock(mocks)).not.toHaveBeenCalled();
+         });
      });
--    /**
--     * What it gave: the button counts them, and the manage dialog opens on
--     * them (5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3) while the column
--     * still shows the list they were read with, `shown`.
--     */
--    private readonly xtreamEveryCategory = signal<{
-+    private readonly xtreamCategoryTotal = signal<{
-         readonly key: string;
--        readonly categories: readonly XtreamCategoryFromDb[];
--        readonly shown: readonly XtreamCategoryLike[] | null;
-+        readonly total: number;
-     } | null>(null);
-     /**
-      * The old « Catégories (N) » (C69 A, Hugo 18 Nov 2026 at 14:00;
-@@ -272,14 +265,14 @@ export class WorkspaceContextPanelComponent {
-      */
-     readonly xtreamShownCategoryCount = computed(() => {
-         const request = this.xtreamCategoryTotalRequest();
--        const every = this.xtreamEveryCategory();
--        if (!request || every?.key !== request.key) {
-+        const total = this.xtreamCategoryTotal();
-+        if (!request || total?.key !== request.key) {
-             return null;
-         }
-         const shown = this.xtreamCategories().filter(
-             (category) => !this.isAllCategory(category)
-         ).length;
--        return every.categories.length > shown ? shown : null;
-+        return total.total > shown ? shown : null;
-     });
-     readonly xtreamStatusText = computed(() => {
-         this.languageTick();
-@@ -561,7 +554,7 @@ export class WorkspaceContextPanelComponent {
-         // one; the button lights a turn later.
-         effect((onCleanup) => {
-             const request = this.xtreamCategoryTotalRequest();
--            const shown = this.xtreamCategories();
-+            this.xtreamCategories();
-             const dataSource = this.xtreamDataSource;
-             if (
-                 !request ||
-@@ -576,12 +569,11 @@ export class WorkspaceContextPanelComponent {
-                 dataSource
-                     .getAllCategories(request.playlistId, request.type)
-                     .then(
--                        (categories) => {
-+                        (every) => {
-                             if (current) {
--                                this.xtreamEveryCategory.set({
-+                                this.xtreamCategoryTotal.set({
-                                     key: request.key,
--                                    categories,
--                                    shown,
-+                                    total: every.length,
-                                 });
-                             }
-                         },
-@@ -649,27 +641,6 @@ export class WorkspaceContextPanelComponent {
-             (module) => module.CategoryManagementDialogComponent
-         );
- 
--    /** What the manage dialog draws at once; null, and it reads first. */
--    private knownXtreamCategories() {
--        const every = this.xtreamEveryCategory();
--        const shown = this.xtreamCategories();
--        if (
--            !every ||
--            every.shown !== shown ||
--            every.key !== this.xtreamCategoryTotalRequest()?.key
--        ) {
--            return null;
--        }
--        return {
--            categories: every.categories,
--            shown: new Set(
--                shown.map((category) =>
--                    Number(category.category_id ?? category.id)
--                )
--            ),
--        };
--    }
 -
-     async openManageCategories(): Promise<void> {
-         if (!this.canManageXtreamCategories()) {
-             return;
-@@ -700,7 +671,6 @@ export class WorkspaceContextPanelComponent {
-                 playlistId: context.playlistId,
-                 contentType,
-                 itemCounts: this.xtreamStore.getCategoryItemCounts(),
--                known: this.knownXtreamCategories(),
-             },
-             // The old `.modalBox` (films.md § 5.5).
-             width: '480px',
-@@ -713,10 +683,6 @@ export class WorkspaceContextPanelComponent {
-             .pipe(takeUntilDestroyed(this.destroyRef))
-             .subscribe((result) => {
-                 if (result) {
--                    // Saved: the list kept is the one before.
--                    this.xtreamEveryCategory.update(
--                        (every) => every && { ...every, shown: null }
--                    );
-                     this.xtreamStore.reloadCategories();
-                 }
-             });
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-index 1a17fd09..6e0381b5 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-@@ -174,52 +174,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
-         expect(fixture.componentInstance.xtreamShownCategoryCount()).toBe(4);
-     });
- 
--    // 5-CATEGORIES-OUVRE-SUR-LA-LISTE-DEJA-LUE-F3: the dialog read this same
--    // list again before it drew a row.
--    it('hands the manage dialog the list it read, while the column shows what it was read with', async () => {
--        const every = [1, 2, 3, 4, 5].map((id) => ({ id }));
--        everyCategory.mockResolvedValue(every);
--        const panel = fixture.componentInstance;
--        panel.loadXtreamCategoryDialog = async () => class DialogStub {};
--        const open = TestBed.inject(MatDialog).open as jest.Mock;
--        const known = async (closedWith = false) => {
--            open.mockReturnValueOnce({ afterClosed: () => of(closedWith) });
--            await panel.openManageCategories();
--            return open.mock.lastCall?.[1].data.known;
--        };
--        fixture.componentRef.setInput('showcase', true);
--        fixture.detectChanges();
--        // Not read yet: the dialog reads it itself.
--        expect(await known()).toBeNull();
--        await settle();
+-    it('knows the storage’s own rows at the PC only, never under the shared activity', async () => {
+-        const browser = createHarness(false);
+-        browser.mocks.knownRuntime.mockReturnValue([position]);
+-        expect(
+-            browser.service.knownPlaybackPositions('playlist-1')
+-        ).toBeUndefined();
+-        injector.destroy();
 -
--        const { categories, shown: onScreen } = await known(true);
--        expect(categories).toBe(every);
--        expect(every.filter(({ id }) => onScreen.has(id))).toEqual([
--            { id: 1 },
--            { id: 2 },
--            { id: 3 },
+-        const { mocks, service } = createHarness(true);
+-        mocks.knownRuntime.mockReturnValue([position]);
+-        expect(service.knownPlaybackPositions('playlist-1')).toEqual([
+-            position,
 -        ]);
+-        expect(mocks.knownRuntime).toHaveBeenCalledWith('playlist-1');
 -
--        // Saved: the list kept is the one before, until the next read. The
--        // count stays meanwhile.
--        expect(await known()).toBeNull();
--        expect(panel.xtreamShownCategoryCount()).toBe(3);
--        shown.update((list) => list.slice(0, -1));
--        expect(await known()).toBeNull();
--        await settle();
--        expect((await known()).shown.has(3)).toBe(false);
+-        localStorage.setItem(
+-            'iptvnator:source-server',
+-            JSON.stringify({
+-                apiUrl: 'http://synthetic.invalid/api',
+-                instanceId: 'synthetic-nas',
+-            })
+-        );
+-        localStorage.setItem(
+-            'iptvnator-server:synthetic-nas:activity-consent-v1',
+-            JSON.stringify({ enabled: true })
+-        );
+-        try {
+-            await prepareSourceConnection();
+-            expect(
+-                service.knownPlaybackPositions('playlist-1')
+-            ).toBeUndefined();
+-        } finally {
+-            localStorage.clear();
+-            await prepareSourceConnection();
+-        }
+-    });
+ });
+diff --git a/apps/web/src/app/services/portal-playback-positions.service.ts b/apps/web/src/app/services/portal-playback-positions.service.ts
+index cbffafe5..aa8aca49 100644
+--- a/apps/web/src/app/services/portal-playback-positions.service.ts
++++ b/apps/web/src/app/services/portal-playback-positions.service.ts
+@@ -74,15 +74,6 @@ export class AppPortalPlaybackPositionsService implements PortalPlaybackPosition
+         return this.dataSource.getAllPlaybackPositions(playlistId);
+     }
+ 
+-    /** None under the shared activity: its rows are not the storage's own. */
+-    knownPlaybackPositions(
+-        playlistId: string
+-    ): readonly PlaybackPositionData[] | undefined {
+-        return this.useRuntimePersistence && !activityEnabled()
+-            ? this.runtimeBridge.knownPlaybackPositions(playlistId)
+-            : undefined;
+-    }
 -
--        // Another section, or the column changed under it: read again first.
--        fixture.componentRef.setInput('section', 'series');
+     async clearPlaybackPosition(
+         playlistId: string,
+         contentXtreamId: number,
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.spec.ts
+index 81fa230f..6dd20f06 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.spec.ts
+@@ -501,7 +501,6 @@ describe('UnifiedHistoryDaysComponent — « Reprendre »', () => {
+             positionsByAccount[playlistId] ?? []
+     );
+     const askSheet = jest.fn();
+-    const known = jest.fn();
+ 
+     const ALIEN = row('Alien', 'movie', at(50), { xtreamId: 1 });
+     const DARK = row('Dark', 'series', at(40), { xtreamId: 900 });
+@@ -529,10 +528,7 @@ describe('UnifiedHistoryDaysComponent — « Reprendre »', () => {
+         await configureBed([
+             {
+                 provide: PORTAL_PLAYBACK_POSITIONS,
+-                useValue: {
+-                    getAllPlaybackPositions: read,
+-                    knownPlaybackPositions: known,
+-                },
++                useValue: { getAllPlaybackPositions: read },
+             },
+             {
+                 provide: PORTAL_SHEET_PREFETCH,
+@@ -540,7 +536,6 @@ describe('UnifiedHistoryDaysComponent — « Reprendre »', () => {
+             },
+         ]);
+         askSheet.mockReset();
+-        known.mockReset();
+     });
+ 
+     /** Lets the positions' read end and the page draw what it brought. */
+@@ -631,37 +626,6 @@ describe('UnifiedHistoryDaysComponent — « Reprendre »', () => {
+         expect(checked).toHaveBeenCalled();
+     });
+ 
+-    it('opens on the cards and bars already known, then the storage has the last word', async () => {
+-        const stored = positionsByAccount['p1'];
+-        known.mockReturnValue(stored);
+-        let answer: (rows: PlaybackPositionData[]) => void = () => undefined;
+-        read.mockReturnValue(
+-            new Promise((resolve) => {
+-                answer = resolve;
+-            })
+-        );
+-        fixture = TestBed.createComponent(UnifiedHistoryDaysComponent);
+-        fixture.componentRef.setInput('items', [ALIEN, DARK]);
+-        const host = fixture.nativeElement as HTMLElement;
+-
+-        // The first image, the storage not heard yet: nothing moves after.
 -        fixture.detectChanges();
--        expect(await known()).toBeNull();
+-        expect(known).toHaveBeenCalledWith('p1');
+-        expect(texts(host, '.hist-resume__name')).toEqual(['Alien', 'Dark']);
+-        expect(host.querySelectorAll('.hist-progress').length).toBe(2);
+-
+-        // Alien was finished elsewhere since: the storage says so.
+-        answer([vod(1, 7000, 7200), ...stored.slice(1)]);
 -        await settle();
--        expect(await known()).not.toBeNull();
--        shown.update((list) => [...list]);
--        expect(await known()).toBeNull();
+-        expect(texts(host, '.hist-resume__name')).toEqual(['Dark']);
+-        expect(host.querySelectorAll('.hist-progress').length).toBe(1);
+-
+-        // A failed read leaves what was known.
+-        read.mockRejectedValue(new Error('base fermée'));
+-        const failed = await render({ items: [ALIEN, DARK] });
+-        expect(texts(failed, '.hist-resume__name')).toEqual(['Alien', 'Dark']);
 -    });
 -
-     it('reads the series of the account on Series, the channels on Direct', async () => {
-         fixture.componentRef.setInput('showcase', true);
-         fixture.componentRef.setInput('section', 'series');
+     it('shows four cards at most, the newest', async () => {
+         positionsByAccount = {
+             p1: [1, 2, 3, 4, 5, 6].map((id) => vod(id, 1200, 6000)),
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.ts
+index 5bd1d211..0a4b0cbc 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-history-days.component.ts
+@@ -426,11 +426,6 @@ export class UnifiedHistoryDaysComponent {
+         for (const playlistId of accounts) {
+             if (this.askedAccounts.has(playlistId)) continue;
+             this.askedAccounts.add(playlistId);
+-            // The home read them at launch: « Reprendre » is there with the
+-            // list, instead of pushing it down once the storage answers
+-            // (5-HISTORIQUE-REPRENDRE-DES-LA-1RE-IMAGE-F3).
+-            const known = playback.knownPlaybackPositions?.(playlistId);
+-            if (known) this.showPositions(playlistId, known);
+             void this.readAccount(playback, playlistId);
+         }
+     }
+@@ -443,17 +438,11 @@ export class UnifiedHistoryDaysComponent {
+         try {
+             positions = await playback.getAllPlaybackPositions(playlistId);
+         } catch {
+-            // A failed read leaves this account's cards and bars as they
+-            // are, none if none were known; the history itself stays too.
++            // A failed read leaves this account without cards or bars; the
++            // history itself stays as it is.
+             return;
+         }
+-        if (!this.destroyed) this.showPositions(playlistId, positions);
+-    }
+-
+-    private showPositions(
+-        playlistId: string,
+-        positions: readonly PlaybackPositionData[]
+-    ): void {
++        if (this.destroyed) return;
+         const index = indexHistoryPositions(positions);
+         this.positionIndexes.update((indexes) =>
+             new Map(indexes).set(playlistId, index)
+diff --git a/libs/portal/shared/util/src/lib/portal-playback-positions.ts b/libs/portal/shared/util/src/lib/portal-playback-positions.ts
+index d4180704..da570f51 100644
+--- a/libs/portal/shared/util/src/lib/portal-playback-positions.ts
++++ b/libs/portal/shared/util/src/lib/portal-playback-positions.ts
+@@ -22,14 +22,6 @@ export interface PortalPlaybackPositions {
+     getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]>;
+-    /**
+-     * An account's positions already held in memory, for a page's first
+-     * image: the read above still has the last word. Undefined, or absent
+-     * from a host, when none are held.
+-     */
+-    knownPlaybackPositions?(
+-        playlistId: string
+-    ): readonly PlaybackPositionData[] | undefined;
+     clearPlaybackPosition(
+         playlistId: string,
+         contentXtreamId: number,
+diff --git a/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts b/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
+index b98c19d4..47d59c7f 100644
+--- a/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
++++ b/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
+@@ -273,158 +273,6 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         );
+     });
+ 
+-    describe('positions known without asking the storage', () => {
+-        const film = createPosition();
+-        const episode = createPosition({
+-            contentXtreamId: 101,
+-            contentType: 'episode',
+-            seriesXtreamId: 200,
+-        });
+-        const read = jest.fn();
+-        const write = jest.fn();
+-
+-        beforeEach(() => {
+-            read.mockReset().mockResolvedValue([film, episode]);
+-            write.mockReset().mockResolvedValue({ success: true });
+-            runtimeCapabilities.supportsPlaybackPositionStorage = true;
+-            window.electron = {
+-                dbGetAllPlaybackPositions: read,
+-                dbSavePlaybackPosition: write,
+-                dbSavePlaybackPositionsBatch: write,
+-                dbClearPlaybackPosition: write,
+-                dbClearPlaybackPositionsBatch: write,
+-                dbReplaceAllPlaybackPositions: write,
+-            } as unknown as typeof window.electron;
+-        });
+-
+-        const known = (playlistId = 'playlist-1') =>
+-            service
+-                .knownPlaybackPositions(playlistId)
+-                ?.map((row) => [row.contentXtreamId, row.positionSeconds]);
+-
+-        it('are the last whole read, each account apart', async () => {
+-            expect(known()).toBeUndefined();
+-
+-            await service.getAllPlaybackPositions('playlist-1');
+-            expect(service.knownPlaybackPositions('playlist-1')).toEqual([
+-                film,
+-                episode,
+-            ]);
+-            expect(known('playlist-2')).toBeUndefined();
+-
+-            read.mockResolvedValue([episode]);
+-            await service.getAllPlaybackPositionsOrThrow('playlist-1');
+-            expect(known()).toEqual([[101, 42]]);
+-
+-            // A failed read leaves them as they are.
+-            read.mockRejectedValue(new Error('database is locked'));
+-            await expect(
+-                service.getAllPlaybackPositions('playlist-1')
+-            ).rejects.toThrow('locked');
+-            expect(known()).toEqual([[101, 42]]);
+-        });
+-
+-        it.each([
+-            [
+-                'a save',
+-                (row: PlaybackPositionData) =>
+-                    service.savePlaybackPosition('playlist-1', row),
+-            ],
+-            [
+-                'a strict save',
+-                (row: PlaybackPositionData) =>
+-                    service.savePlaybackPositionOrThrow('playlist-1', row),
+-            ],
+-            [
+-                'a batch',
+-                (row: PlaybackPositionData) =>
+-                    service.savePlaybackPositionsBatch('playlist-1', [row]),
+-            ],
+-        ])('carry %s once confirmed, as the storage does', async (_, save) => {
+-            await service.getAllPlaybackPositions('playlist-1');
+-            const later = createPosition({
+-                positionSeconds: 900,
+-                durationSeconds: undefined,
+-            });
+-
+-            write.mockResolvedValue({ success: false });
+-            await save(later).catch(() => undefined);
+-            expect(known()).toEqual([
+-                [100, 42],
+-                [101, 42],
+-            ]);
+-
+-            write.mockResolvedValue({ success: true });
+-            await save(later);
+-            expect(known()).toEqual([
+-                [100, 900],
+-                [101, 42],
+-            ]);
+-            // Its duration, left out by the write, stays; it is the newest.
+-            const row = service.knownPlaybackPositions('playlist-1')?.[0];
+-            expect(row?.durationSeconds).toBe(5400);
+-            expect(Date.parse(row?.updatedAt ?? '')).not.toBeNaN();
+-        });
+-
+-        it.each([
+-            [
+-                'a clear',
+-                () => service.clearPlaybackPosition('playlist-1', 100, 'vod'),
+-            ],
+-            [
+-                'a strict clear',
+-                () =>
+-                    service.clearPlaybackPositionOrThrow(
+-                        'playlist-1',
+-                        100,
+-                        'vod'
+-                    ),
+-            ],
+-            [
+-                'a batch clear',
+-                () =>
+-                    service.clearPlaybackPositionsBatch('playlist-1', [
+-                        { contentXtreamId: 100, contentType: 'vod' },
+-                    ]),
+-            ],
+-        ])('lose a row to %s', async (_, clear) => {
+-            await service.getAllPlaybackPositions('playlist-1');
+-            await clear();
+-            expect(known()).toEqual([[101, 42]]);
+-        });
+-
+-        it('are unknown again once everything was replaced', async () => {
+-            await service.getAllPlaybackPositions('playlist-1');
+-            await service.replaceAllPlaybackPositions('playlist-1', [film]);
+-            expect(known()).toBeUndefined();
+-        });
+-
+-        it('keep a write that a read answered without', async () => {
+-            await service.getAllPlaybackPositions('playlist-1');
+-            let answer: (rows: PlaybackPositionData[]) => void = () =>
+-                undefined;
+-            read.mockReturnValue(
+-                new Promise((resolve) => {
+-                    answer = resolve;
+-                })
+-            );
+-
+-            const crossed = service.getAllPlaybackPositions('playlist-1');
+-            await service.savePlaybackPosition(
+-                'playlist-1',
+-                createPosition({ positionSeconds: 900 })
+-            );
+-            answer([film, episode]);
+-
+-            // Its caller gets it as it came; it is not what is known.
+-            await expect(crossed).resolves.toEqual([film, episode]);
+-            expect(known()).toEqual([
+-                [100, 900],
+-                [101, 42],
+-            ]);
+-        });
+-    });
+-
+     it('subscribes to playback-position updates only when update events are supported', () => {
+         const unsubscribe = jest.fn();
+         const onPlaybackPositionUpdate = jest.fn(() => unsubscribe);
+diff --git a/libs/services/src/lib/playback-position-runtime-bridge.service.ts b/libs/services/src/lib/playback-position-runtime-bridge.service.ts
+index e6b23fcb..7a3d3119 100644
+--- a/libs/services/src/lib/playback-position-runtime-bridge.service.ts
++++ b/libs/services/src/lib/playback-position-runtime-bridge.service.ts
+@@ -1,6 +1,5 @@
+ import { inject, Injectable } from '@angular/core';
+ import { PlaybackPositionData } from '@iptvnator/shared/interfaces';
+-import { KeptPlaybackPositions } from './kept-playback-positions';
+ import { RuntimeCapabilitiesService } from './runtime-capabilities.service';
+ 
+ type PlaybackPositionContentType = 'vod' | 'episode';
+@@ -58,7 +57,6 @@ type PlaybackPositionRuntimeWindow = Window & {
+ @Injectable({ providedIn: 'root' })
+ export class PlaybackPositionRuntimeBridgeService {
+     private readonly runtime = inject(RuntimeCapabilitiesService);
+-    private readonly kept = new KeptPlaybackPositions();
+ 
+     get supportsStorage(): boolean {
+         return this.runtime.supportsPlaybackPositionStorage;
+@@ -76,11 +74,7 @@ export class PlaybackPositionRuntimeBridgeService {
+             return;
+         }
+ 
+-        const result = await this.bridge?.dbSavePlaybackPosition?.(
+-            playlistId,
+-            data
+-        );
+-        if (result?.success === true) this.kept.saved(playlistId, [data]);
++        await this.bridge?.dbSavePlaybackPosition?.(playlistId, data);
+     }
+ 
+     async savePlaybackPositionOrThrow(
+@@ -100,7 +94,6 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (result?.success !== true) {
+             throw new Error('Playback position save did not succeed');
+         }
+-        this.kept.saved(playlistId, [data]);
+     }
+ 
+     getPlaybackPosition(
+@@ -158,21 +151,10 @@ export class PlaybackPositionRuntimeBridgeService {
+             return Promise.resolve([]);
+         }
+ 
+-        const answer = this.bridge?.dbGetAllPlaybackPositions?.(playlistId);
+-        return answer
+-            ? this.kept.read(playlistId, answer)
+-            : Promise.resolve([]);
+-    }
+-
+-    /**
+-     * An account's positions as last read here, the writes since included:
+-     * for a first image only, the read that follows has the last word.
+-     * Undefined while none was read.
+-     */
+-    knownPlaybackPositions(
+-        playlistId: string
+-    ): readonly PlaybackPositionData[] | undefined {
+-        return this.kept.of(playlistId);
++        return (
++            this.bridge?.dbGetAllPlaybackPositions?.(playlistId) ??
++            Promise.resolve([])
++        );
+     }
+ 
+     async getAllPlaybackPositionsOrThrow(
+@@ -185,10 +167,7 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (typeof bridge?.dbGetAllPlaybackPositions !== 'function') {
+             throw new Error('Playback position read method is unavailable');
+         }
+-        const result = await this.kept.read(
+-            playlistId,
+-            bridge.dbGetAllPlaybackPositions(playlistId)
+-        );
++        const result = await bridge.dbGetAllPlaybackPositions(playlistId);
+         if (!Array.isArray(result)) {
+             throw new Error('Playback position read did not succeed');
+         }
+@@ -227,7 +206,6 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (result?.success !== true) {
+             throw new Error('Playback position replacement did not succeed');
+         }
+-        this.kept.replaced(playlistId);
+     }
+ 
+     async clearPlaybackPosition(
+@@ -239,14 +217,11 @@ export class PlaybackPositionRuntimeBridgeService {
+             return;
+         }
+ 
+-        const result = await this.bridge?.dbClearPlaybackPosition?.(
++        await this.bridge?.dbClearPlaybackPosition?.(
+             playlistId,
+             contentXtreamId,
+             contentType
+         );
+-        if (result?.success === true) {
+-            this.kept.cleared(playlistId, [{ contentXtreamId, contentType }]);
+-        }
+     }
+ 
+     async clearPlaybackPositionOrThrow(
+@@ -271,7 +246,6 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (result?.success !== true) {
+             throw new Error('Playback position clear did not succeed');
+         }
+-        this.kept.cleared(playlistId, [{ contentXtreamId, contentType }]);
+     }
+ 
+     async savePlaybackPositionsBatch(
+@@ -296,7 +270,6 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (result?.success !== true) {
+             throw new Error('Playback position batch save did not succeed');
+         }
+-        this.kept.saved(playlistId, items);
+     }
+ 
+     async clearPlaybackPositionsBatch(
+@@ -324,7 +297,6 @@ export class PlaybackPositionRuntimeBridgeService {
+         if (result?.success !== true) {
+             throw new Error('Playback position batch clear did not succeed');
+         }
+-        this.kept.cleared(playlistId, items);
+     }
+ 
+     onPlaybackPositionUpdate(
