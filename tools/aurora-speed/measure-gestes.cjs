@@ -508,6 +508,16 @@ function gesteDansLaPage({
             element.focus();
             element.value = texte;
             element.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (par === 'Entree') {
+            element.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'Enter',
+                    code: 'Enter',
+                    keyCode: 13,
+                    bubbles: true,
+                    cancelable: true,
+                })
+            );
         } else element.click();
         requestAnimationFrame(tour);
     });

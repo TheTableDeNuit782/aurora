@@ -70,6 +70,18 @@ module.exports = [
     },
     { va: T('workspace-header-back'), jusqua: ETOILE_D_UN_FILM },
     { prepare: 'films-par-date' },
+    // 62 (la 3, 24 déc. 2026, 5-RECHERCHE-GROUPE-FAVORIS-DES-LA-1RE-IMAGE-F3) : de Favoris, la loupe et Entrée, jusqu'au groupe « Favoris », en
+    // tête. Avant elle, il attendait la base et poussait les résultats. Le film mis en étoile plus haut y est.
+    { va: onglet('favorites'), jusqua: '.fav-pill' },
+    { va: '.fav-pill[data-pill="movie"]', jusqua: 'app-content-card' },
+    { prepare: 'mot-d-un-favori' },
+    {
+        geste: 'recherche-ouvrir-favoris',
+        ligne: 62,
+        sur: '#workspace-shell-search-input',
+        par: 'Entree',
+        vu: T('search-group-favorites'),
+    },
     // 69 (la 3, 24 déc. 2026, 5-DIRECT-ETOILES-RETOUR-VIDES-F3) : revenir sur Direct jusqu'à « · 4 dans tes favoris » : avant elle, il arrivait après
     // le reste de la ligne, comme les étoiles de la liste des chaînes. La copie du profil a des chaînes en favori.
     { va: onglet('live'), jusqua: T('live-page-favorites') },

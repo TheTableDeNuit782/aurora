@@ -19,9 +19,15 @@ import {
     xtreamMockServer,
 } from './electron-test-fixtures';
 import { guideImports, watchGuideImports } from './guide-imports.helpers';
+import {
+    holdIpcChannel,
+    launchElectronWithChannelHolds,
+} from './ipc-channel-hold';
 import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
 
 const term = 'Orbite';
+/** The programmes of the M3U favourites, asked of the guide's base. */
+const PROGRAMMES = 'EPG_GET_PROGRAMS_FOR_CHANNELS';
 /** The bar's loupe: the only search field left (R3, C215 a). */
 const barSearchFieldSelector =
     'app-workspace-shell-header .search-field input[type="search"]';
@@ -334,7 +340,7 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
             resourcePath: '/ce-soir.m3u',
         }
     );
-    const app = await launchElectronApp(dataDir);
+    const app = await launchElectronWithChannelHolds(dataDir, [PROGRAMMES]);
     const page = app.mainWindow;
     try {
         await page.route('https://example.com/**', (route) => route.abort());
@@ -496,8 +502,25 @@ test('@electron @epg @xtream the old global search address leads an M3U list to 
         await expect(guidePage).toHaveCount(0);
         await page.goBack();
         await expect(programmes).toHaveText(['Déjà commencé']);
+
+        // The page opened again seven minutes later: the evening is there
+        // before the guide answers (5-RECHERCHE-CE-SOIR-REVENUE-VIDE-F3).
+        await page.clock.setFixedTime(tomorrowAt(19, 12));
+        const programmesRead = await holdIpcChannel(app, PROGRAMMES);
         await fillWorkspaceSearch(page, '');
-        await expect(rows).toHaveCount(3);
+        await expect(before).toBeVisible();
+        await programmesRead.waitUntilHeld();
+        await page.locator(barSearchFieldSelector).blur();
+        await page.screenshot({
+            path: test.info().outputPath('recherche-ce-soir-revenue.png'),
+        });
+        expect(await rows.count()).toBe(3);
+        await programmesRead.release();
+        await expect(rows.locator('.soir__quand .meta')).toHaveText([
+            'in 1 h 53',
+            'in 3 h 28',
+            'in 4 h 03',
+        ]);
 
         // A line opens its channel, as the home page's favourite card does.
         await rows.nth(0).click();
