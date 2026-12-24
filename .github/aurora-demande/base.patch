@@ -1,141 +1,304 @@
-diff --git a/apps/electron-backend-e2e/src/search-card-language.e2e.ts b/apps/electron-backend-e2e/src/search-card-language.e2e.ts
-index d940483a..125c222c 100644
---- a/apps/electron-backend-e2e/src/search-card-language.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search-card-language.e2e.ts
-@@ -25,13 +25,6 @@ async function openAccountSearch(page: Page): Promise<void> {
- // several accounts to search, the closing country stays as written (D798).
- // ---------------------------------------------------------------------------
+diff --git a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
+index 556bd93b..d67f38d0 100644
+--- a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
++++ b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
+@@ -44,65 +44,6 @@ async function expectSettledStrip(page: Page, strip: Locator) {
+     expect(stripColors.actual).toBe(stripColors.expected);
+ }
  
--/** A wide logo, as « M6 MUSIC »: three times wider than high. */
--const WIDE_LOGO =
--    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100">' +
--    '<rect width="300" height="100" fill="#c8102e"/>' +
--    '<text x="150" y="68" font-size="52" font-family="sans-serif" ' +
--    'text-anchor="middle" fill="#fff">M6 MUSIC</text></svg>';
+-/**
+- * The title at the top of the grid (or the one of that key) and its distance
+- * to the line the cards scroll under: the sticky header's bottom, the grid's
+- * own top while the header stands above it.
+- */
+-async function titleAtTop(grid: Locator, key: string | null = null) {
+-    return grid.evaluate((el, wanted) => {
+-        const header = el.querySelector('.catalog-showcase-header');
+-        const line = header
+-            ? header.getBoundingClientRect().bottom
+-            : el.getBoundingClientRect().top;
+-        const keyOf = (card: Element) =>
+-            card.getAttribute('data-catalog-focus-key');
+-        const card = Array.from(
+-            el.querySelectorAll('mat-card[role="button"]')
+-        ).find((each) =>
+-            wanted
+-                ? keyOf(each) === wanted
+-                : each.getBoundingClientRect().bottom > line + 1
+-        );
+-        if (!card) throw new Error(`No card at the top (${wanted})`);
+-        return {
+-            key: keyOf(card) ?? '',
+-            fromLine: card.getBoundingClientRect().top - line,
+-        };
+-    }, key);
+-}
 -
- test.describe('Aurora: a search result is named as Films names it', () => {
-     test('writes the name without « FR - » and frames « FR » on the poster', async ({
-         dataDir,
-@@ -46,14 +39,6 @@ test.describe('Aurora: a search result is named as Films names it', () => {
+-/**
+- * C676 A (Hugo, 24 Dec 2026): the strip gone, the showcase comes back above
+- * the cards, and the title at the top stays there — at its place, or on the
+- * line when the cards take another width. Its offset kept instead, as before,
+- * the cards went down by the showcase's whole height.
+- */
+-async function expectTitleKept(
+-    page: Page,
+-    grid: Locator,
+-    before: { key: string; fromLine: number },
+-    shot: string
+-) {
+-    await expect(grid.locator('lib-catalog-hero')).toHaveCount(1);
+-    // What the browser lays out by itself afterwards counts too.
+-    await page.evaluate(
+-        () =>
+-            new Promise((done) =>
+-                requestAnimationFrame(() => requestAnimationFrame(done))
+-            )
+-    );
+-    await page.screenshot({ path: test.info().outputPath(`${shot}.png`) });
+-    const { fromLine } = await titleAtTop(grid, before.key);
+-    const moved = Math.min(
+-        Math.abs(fromLine),
+-        Math.abs(fromLine - before.fromLine)
+-    );
+-    expect
+-        .soft(moved, `${shot}: ${fromLine}px from the line`)
+-        .toBeLessThanOrEqual(2);
+-}
+-
+ test('keeps cached portal statuses and scroll ownership consistent across all portal screens', async ({
+     dataDir,
+     request,
+@@ -317,18 +258,15 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
+         const firstCardKey = await cards
+             .first()
+             .getAttribute('data-catalog-focus-key');
+-        // Recovery must keep the title at the top from a real nonzero offset;
+-        // a grid reset to the top must not accidentally pass.
++        // Recovery must preserve a real nonzero offset; a grid reset to the
++        // top must not accidentally pass because the snapshot was already 0.
+         await grid.evaluate((el) => {
+             el.scrollTop = 400;
+         });
+         await expect
+             .poll(() => grid.evaluate((el) => el.scrollTop))
+             .toBeGreaterThan(100);
+-        const titleBefore = await titleAtTop(grid);
+-        await page.screenshot({
+-            path: testInfo.outputPath('recovery-list-before.png'),
+-        });
++        const scrollBeforeRecovery = await grid.evaluate((el) => el.scrollTop);
+         pendingCheck = new Promise<void>((resolve) => {
+             finishCheck = resolve;
+         });
+@@ -351,7 +289,9 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
+             'data-catalog-focus-key',
+             firstCardKey ?? ''
          );
-         try {
-             await page.setViewportSize({ width: 1600, height: 900 });
--            await page.route(
--                (url) => /\/seed\/live-/u.test(url.pathname),
--                (route) =>
--                    route.fulfill({
--                        contentType: 'image/svg+xml',
--                        body: WIDE_LOGO,
--                    })
--            );
-             await addXtreamPortal(page, { username: 'pays', password: 'pays' });
-             await waitForXtreamWorkspaceReady(page);
-             // The global search page left the app (R3, C215 a): the
-@@ -108,40 +93,6 @@ test.describe('Aurora: a search result is named as Films names it', () => {
-             await page.screenshot({
-                 path: test.info().outputPath('recherche-noms-et-langue.png'),
+-        await expectTitleKept(page, grid, titleBefore, 'recovery-list-after');
++        expect(await grid.evaluate((el) => el.scrollTop)).toBe(
++            scrollBeforeRecovery
++        );
+         expect(
+             catalogRequests,
+             `catalog requests during the checks: ${catalogActions
+@@ -370,32 +310,6 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
+                     .evaluate((el) => el.scrollHeight - el.clientHeight)
+             )
+             .toBeLessThanOrEqual(1);
+-
+-        // The provider cut and back once more, the list at its very top: the
+-        // first card stays there too, the showcase waiting above it.
+-        status = 'unavailable';
+-        app = await restartElectronApp(app, dataDir);
+-        page = app.mainWindow;
+-        await enterAccountFirstSection(page, 'Cached status portal');
+-        await waitForXtreamCatalog(page);
+-        await openWorkspaceSection(page, 'Movies');
+-        const stripAgain = page.getByTestId('xtream-offline-warning');
+-        await expect(stripAgain).toHaveAttribute('data-status', 'unavailable');
+-        const topGrid = page.locator('app-category-content-view app-grid-list');
+-        await expect(
+-            topGrid.locator('mat-card[role="button"]').first()
+-        ).toBeVisible();
+-        expect(await topGrid.evaluate((el) => el.scrollTop)).toBe(0);
+-        const firstTitle = await titleAtTop(topGrid);
+-        await page.screenshot({
+-            path: testInfo.outputPath('recovery-top-before.png'),
+-        });
+-        status = 'active';
+-        await stripAgain
+-            .getByRole('button', { name: 'Check again', exact: true })
+-            .click();
+-        await expect(stripAgain).toHaveCount(0);
+-        await expectTitleKept(page, topGrid, firstTitle, 'recovery-top-after');
+     } finally {
+         await closeElectronApp(app);
+         server.closeAllConnections();
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
+index 9ae1dbe9..8cf08fd6 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.ts
+@@ -59,7 +59,6 @@ import { createCatalogPhoneSheets } from './catalog-phone-sheets';
+ import { type CategoryContentItem } from './category-content-item';
+ import { createCatalogListPlace } from './catalog-list-place';
+ import { createCatalogListBack } from './catalog-list-back';
+-import { keepCatalogPlaceUnderNotice } from './catalog-notice-place';
+ 
+ @Component({
+     selector: 'app-category-content-view',
+@@ -267,7 +266,6 @@ export class CategoryContentViewComponent implements OnInit, OnDestroy {
+     } | null = null;
+ 
+     constructor() {
+-        keepCatalogPlaceUnderNotice(() => this.gridList());
+         effect(() => {
+             const category = this.routeCategory();
+             if (!category || this.catalog.routeReady?.() === false) {
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
+index 6182c1e9..9ee89580 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-showcase.cases.ts
+@@ -20,7 +20,6 @@ import { registerCountryScopeCases } from './category-country-scope.cases';
+ import { registerHiddenTitlesCases } from './category-hidden-titles.cases';
+ import { registerOldPageFinishCases } from './category-old-page-finish.cases';
+ import { registerShowcaseLoadingCases } from './category-showcase-loading.cases';
+-import { registerShowcaseStripCases } from './category-showcase-strip.cases';
+ import { registerShowcaseToolbarCases } from './category-showcase-toolbar.cases';
+ import { registerShowcaseTopCases } from './category-showcase-top.cases';
+ 
+@@ -299,7 +298,34 @@ export function registerShowcaseCases({
+                 ).not.toBeNull();
              });
--            await expect(us.locator('img.poster')).toHaveCSS(
--                'object-fit',
--                'cover'
--            );
--
--            // DEFAUT-LOGO-CHAINE-RECHERCHE (24 Dec 2026): a channel's logo
--            // filled the 2/3 poster and was cut (« W9 » without its 9).
--            await fillWorkspaceSearch(page, 'TF1');
--            const channel = cards.filter({
--                has: page.locator('h3', { hasText: /TF1 \(FR\)/u }),
--            });
--            const logo = channel.locator('img.poster');
--            await expect(logo).toHaveCount(1, { timeout: 30_000 });
--            await expect
--                .poll(() =>
--                    logo.evaluate(
--                        (image: HTMLImageElement) => image.naturalWidth
--                    )
--                )
--                .toBe(300);
--            // Soft: the picture is taken even when it is cut, to compare.
--            await expect.soft(logo).toHaveCSS('object-fit', 'contain');
--            // The card keeps the poster's 2/3 frame, the logo inside it.
--            const card = await channel
--                .locator('.thumbnail-wrapper')
--                .boundingBox();
--            expect(card).not.toBeNull();
--            if (card) {
--                expect(card.height / card.width).toBeCloseTo(1.5, 1);
--            }
--            await page.mouse.move(0, 0);
--            await page.screenshot({
--                path: test.info().outputPath('recherche-logo-chaine.png'),
--            });
-         } finally {
-             await closeElectronApp(app);
-         }
-diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
-index 9cda1253..05dc2faf 100644
---- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
-+++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.html
-@@ -15,11 +15,7 @@
-         (keydown.enter)="onCardKey($event)"
-         (keydown.space)="onCardKey($event)"
-     >
--        <!-- A channel's logo is shown whole, as on Home; a poster fills. -->
--        <div
--            class="thumbnail-wrapper"
--            [class.thumbnail-wrapper--channel]="type() === 'live' && !!poster()"
--        >
-+        <div class="thumbnail-wrapper">
-             @if (poster(); as src) {
-                 <!-- One <img> per address, as Films' cards: a broken one is
-                      hidden, the next one is drawn by its own. -->
-diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
-index 1f3d0d0e..3632c90f 100644
---- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
-+++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.scss
-@@ -41,18 +41,6 @@
-         .content-card__language {
-             @include language.frame;
-         }
--
--        // A channel's logo, whole on the card's own ground, as on Home
--        // (`.rail__art--live`): filling the 2/3 poster cut « W9 » to « W ».
--        &.thumbnail-wrapper--channel {
--            background: var(--app-widget-bg, #1e2330);
--
--            .poster {
--                box-sizing: border-box;
--                padding: 26% 18%;
--                object-fit: contain;
--            }
--        }
+ 
+-            registerShowcaseStripCases(page);
++            // The account's "saved catalog" strip heads the page: under the
++            // bar it would hide, so the page stays IPTVnator's meanwhile.
++            it("keeps IPTVnator's page while the account's warning strip shows", async () => {
++                const layout = TestBed.inject(CatalogShowcaseLayoutService);
++                const strip = {};
++                layout.showNotice(strip, true);
++                try {
++                    await render();
++                    expect(
++                        query('[data-test-id="catalog-showcase-lead"]')
++                    ).toBeNull();
++                    expect(
++                        query(
++                            '.category-content-layout > .category-content-header'
++                        )
++                    ).not.toBeNull();
++                    expect(layout.active()).toBe(false);
++
++                    layout.showNotice(strip, false);
++                    await render();
++                    expect(
++                        query('[data-test-id="catalog-showcase-lead"]')
++                    ).not.toBeNull();
++                    expect(layout.active()).toBe(true);
++                } finally {
++                    layout.showNotice(strip, false);
++                }
++            });
+ 
+             registerOldPageFinishCases({
+                 render,
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/testing/mock-grid-list.test-stubs.ts b/libs/portal/catalog/feature/src/lib/category-content-view/testing/mock-grid-list.test-stubs.ts
+index f382e016..80560d16 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/testing/mock-grid-list.test-stubs.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/testing/mock-grid-list.test-stubs.ts
+@@ -56,7 +56,7 @@ export class MockGridListComponent {
+             this.keptTopTitles += 1;
+             change();
+         },
+-        anchor: (_first = false) => this.reportedTopTitle,
++        anchor: () => this.reportedTopTitle,
+         restore: (anchor: object): boolean => {
+             this.restoredTopTitles.push(anchor);
+             return this.titleDrawn;
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.top-title.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.top-title.spec.ts
+index efb77eee..0fe7c901 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.top-title.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.top-title.spec.ts
+@@ -30,7 +30,7 @@ const rect = (top: number, height: number) =>
+ describe('GridListComponent keeps the title at the top (C123 2)', () => {
+     let fixture: ComponentFixture<GridListComponent>;
+     let host: HTMLElement;
+-    const layout = { columns: 4, offset: GRID_OFFSET };
++    const layout = { columns: 4 };
+     const size = signal(4);
+ 
+     const cards = () =>
+@@ -69,14 +69,12 @@ describe('GridListComponent keeps the title at the top (C123 2)', () => {
+                 grid.querySelectorAll(':scope > mat-card')
+             ).indexOf(this);
+             const row = Math.floor(index / layout.columns);
+-            const top = layout.offset + row * PITCH - host.scrollTop;
+-            return rect(top, PITCH - 16);
++            return rect(GRID_OFFSET + row * PITCH - host.scrollTop, PITCH - 16);
+         });
      }
  
-     .card-info {
-diff --git a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
-index d2b48b0e..3653d5a9 100644
---- a/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/content-card/content-card.component.spec.ts
-@@ -104,22 +104,6 @@ describe('ContentCardComponent', () => {
-         expect(overlay()).toBeNull();
+     beforeEach(async () => {
+         layout.columns = 4;
+-        layout.offset = GRID_OFFSET;
+         size.set(4);
+         await TestBed.configureTestingModule({
+             imports: [GridListComponent],
+@@ -243,23 +241,4 @@ describe('GridListComponent keeps the title at the top (C123 2)', () => {
+         expect(layout.columns).toBe(7);
+         expect(host.scrollTop).toBe(0);
      });
- 
--    it('shows a channel’s logo whole, a poster still fills its card', () => {
--        const wrapper = () =>
--            fixture.nativeElement.querySelector('.thumbnail-wrapper');
--        fixture.detectChanges();
--        expect(wrapper().classList).not.toContain('thumbnail-wrapper--channel');
 -
--        fixture.componentRef.setInput('type', 'live');
--        fixture.detectChanges();
--        expect(wrapper().classList).toContain('thumbnail-wrapper--channel');
+-    it('holds the first title at the top of the page when asked, as the showcase comes back above it (C676 A)', () => {
+-        // Under the account's strip: no showcase, the cards 16px down.
+-        layout.offset = LINE + 16;
+-        const { topTitle } = fixture.componentInstance;
+-        expect(topTitle.anchor()).toBeNull();
+-        const first = topTitle.anchor(true);
+-        expect(first).toMatchObject({ key: '1000', fromLine: 16 });
 -
--        // Without a logo, the icon keeps its own ground.
--        fixture.componentRef.setInput('posterUrl', undefined);
--        fixture.detectChanges();
--        expect(wrapper().classList).not.toContain('thumbnail-wrapper--channel');
+-        layout.offset += 400;
+-        expect(topTitle.restore(first as GridTopTitleAnchor)).toBe(true);
+-        expect(cards()[0].getBoundingClientRect().top).toBe(LINE + 16);
+-        expect(host.scrollTop).toBe(400);
+-
+-        // Down the page, the title at the top, asked or not.
+-        host.scrollTop = 400 + 16 + 5 * PITCH + 40;
+-        expect(topTitle.anchor(true)).toEqual(topTitle.anchor());
+-        expect(topTitle.anchor(true)?.key).toBe('1020');
 -    });
--
-     it('has no radio card any more — Aurora has no radio', () => {
-         // Aurora has no radio (Hugo, 17 Nov 2026 at 03:28): 'radio' is no
-         // longer a channel-like type, so it gets no label rule nor icon.
+ });
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-keeper.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-keeper.ts
+index 0ef1bc40..3f862e6c 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-keeper.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-keeper.ts
+@@ -21,11 +21,9 @@ export interface GridTopTitleKeeper {
+     keep(change: () => void): void;
+     /**
+      * 4-12-RETOUR-REGLAGES-F4: the title at the top and the layout it is
+-     * there in, for the page to keep past its own end; null at the top —
+-     * or, `orFirst`, the first title there: what comes above it is about to
+-     * push it down (C676 A).
++     * there in, for the page to keep past its own end; null at the top.
+      */
+-    anchor(orFirst?: boolean): GridTopTitleAnchor | null;
++    anchor(): GridTopTitleAnchor | null;
+     /**
+      * That title back at the top — on the line when the layout changed since
+      * (a cover size chosen in Settings, a wider window), at its very place
+@@ -102,13 +100,9 @@ export function createGridTopTitleKeeper(
+                 { injector }
+             );
+         },
+-        anchor(orFirst = false) {
++        anchor() {
+             const grid = host.querySelector<HTMLElement>('.grid-list__grid');
+-            if (!grid) return null;
+-            const first = orFirst
+-                ? grid.querySelector<HTMLElement>(':scope > mat-card')
+-                : null;
+-            return gridTopTitleAnchor(host, grid, topCard(grid) ?? first);
++            return grid ? gridTopTitleAnchor(host, grid, topCard(grid)) : null;
+         },
+         restore(anchor) {
+             rows().showKey(anchor.key);
