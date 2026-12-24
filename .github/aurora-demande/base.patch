@@ -1,24 +1,225 @@
-diff --git a/tools/aurora-speed/refresh-click-speed.mts b/tools/aurora-speed/refresh-click-speed.mts
-index 7d4d6b15..59aee651 100644
---- a/tools/aurora-speed/refresh-click-speed.mts
-+++ b/tools/aurora-speed/refresh-click-speed.mts
-@@ -132,9 +132,16 @@ const { getContentByXtreamId } = await import(
+diff --git a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
+index dad872d3..d7e6b16d 100644
+--- a/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-card-tmdb-twin.e2e.ts
+@@ -129,10 +129,7 @@ async function createPictureSite(silent: boolean) {
+     const server = createServer((_request, response) => {
+         if (silent) return;
+         response
+-            .writeHead(200, {
+-                'content-type': 'image/svg+xml',
+-                'timing-allow-origin': '*',
+-            })
++            .writeHead(200, { 'content-type': 'image/svg+xml' })
+             .end(POSTER_SVG);
+     });
+     await new Promise<void>((resolve, reject) => {
+@@ -250,126 +247,88 @@ test('@electron @aurora a film card whose poster breaks under a TMDB file name d
+     }
+ });
  
- const db = await connection.getWorkerDatabase();
- const sqlite = connection.getWorkerSqlite();
--// As the app makes its own, indexes included: a star put falls without the unique one of `favorites`.
--hooks.createTables(sqlite);
--hooks.runMigrations(sqlite);
-+for (const statement of [
-+    ...hooks.createTableStatements,
-+    ...hooks.columnMigrationStatements,
-+]) {
+-// 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3, a measure: it fails on purpose,
+-// its numbers in the message. Never to be taken.
+-for (const places of [10, 60]) {
+-    test(`@electron @aurora the logos of Direct, measured with ${places} places`, async ({
+-        dataDir,
+-        request,
+-    }) => {
+-        test.setTimeout(200_000);
+-        await resetMockServers(request, ['xtream']);
+-        const sites = [
+-            await createPictureSite(true),
+-            await createPictureSite(true),
+-            await createPictureSite(false),
+-        ];
+-        const alive = sites[2].origin;
+-        const portal = await createDeadPosterPortal(
+-            (index) => `${sites[index % 3].origin}/${index}.svg`
+-        );
+-        const app = await launchElectronApp(dataDir, {
+-            args:
+-                places === 60
+-                    ? []
+-                    : [
+-                          '--enable-features=ThrottleDelayable:MaxDelayableRequests1/10/EffectiveConnectionType1/4G',
+-                      ],
++// 5-LOGOS-SERVEUR-MUET-RETIENT-LES-AUTRES-F3: Chromium asks for 10 pictures at
++// once, 6 a site, and a site that no longer answers keeps its places. Two of
++// them held all ten: do the logos of the site that answers still come?
++test('@electron @aurora the logos of Direct come while two sites of logos stay silent', async ({
++    dataDir,
++    request,
++}) => {
++    test.setTimeout(150_000);
++    await resetMockServers(request, ['xtream']);
++    const sites = [
++        await createPictureSite(true),
++        await createPictureSite(true),
++        await createPictureSite(false),
++    ];
++    const alive = sites[2].origin;
++    const portal = await createDeadPosterPortal(
++        (index) => `${sites[index % 3].origin}/${index}.svg`
++    );
++    const app = await launchElectronApp(dataDir);
++    const page = app.mainWindow;
 +    try {
-+        sqlite.exec(statement);
-+    } catch (error) {
-+        if (!String(error).includes('duplicate column name')) throw error;
++        await page.setViewportSize({ width: 1600, height: 900 });
++        await addXtreamPortal(page, {
++            name: 'Silent logos',
++            serverUrl: portal.origin,
++            username: 'user1',
++            password: 'pass1',
+         });
+-        const page = app.mainWindow;
+-        const said: string[] = [];
+-        try {
+-            await page.setViewportSize({ width: 1600, height: 900 });
+-            await addXtreamPortal(page, {
+-                name: 'Silent logos',
+-                serverUrl: portal.origin,
+-                username: 'user1',
+-                password: 'pass1',
+-            });
+-            await waitForXtreamWorkspaceReady(page);
+-            await openWorkspaceSection(page, 'Live TV');
+-            const tiles = page.locator(
+-                'app-grid-list.live-all-items-grid mat-card.grid-card--tile'
+-            );
+-            await expect(tiles.first()).toBeVisible({ timeout: 30_000 });
+-            const look = () =>
+-                tiles.evaluateAll((all, origin) => {
+-                    const shown = all
+-                        .filter((tile) => {
+-                            const { top, bottom } =
+-                                tile.getBoundingClientRect();
+-                            return bottom > 0 && top < innerHeight;
+-                        })
+-                        .map((tile) =>
+-                            tile.querySelector<HTMLImageElement>(
+-                                '.channel-tile-logo img'
+-                            )
+-                        );
+-                    const images = shown.filter((img) => !!img);
+-                    const wanted = images.filter((img) =>
+-                        img.src.startsWith(origin)
+-                    );
+-                    const missing = wanted.filter((img) => !img.naturalWidth);
+-                    return {
+-                        tiles: all.length,
+-                        shown: shown.length,
+-                        silent: images.length - wanted.length,
+-                        wanted: wanted.length,
+-                        missing: missing.length,
+-                        first: missing.slice(0, 3).map((img) => {
+-                            const at = Math.round(
+-                                img.getBoundingClientRect().top
+-                            );
+-                            const n = img.src.split('/').pop();
+-                            const how = img.getAttribute('loading') ?? 'eager';
+-                            return `${n}@${at} ${how} ${img.complete}`;
+-                        }),
+-                    };
+-                }, alive);
+-            /** Each live logo that came since `from`: how long it took. */
+-            const took = (from: number) =>
+-                page.evaluate(
+-                    ([origin, since]) =>
+-                        performance
+-                            .getEntriesByType('resource')
+-                            .filter(
+-                                (entry) =>
+-                                    entry.name.startsWith(String(origin)) &&
+-                                    entry.startTime >= Number(since)
+-                            )
+-                            .map((entry) => Math.round(entry.duration))
+-                            .sort((a, b) => a - b),
+-                    [alive, from] as const
+-                );
+-            const measure = async (where: string, from: number) => {
+-                const start = Date.now();
+-                let seen = await look();
+-                while (
+-                    (seen.missing > 0 || seen.wanted === 0) &&
+-                    Date.now() - start < 25_000
+-                ) {
+-                    await page.waitForTimeout(50);
+-                    seen = await look();
+-                }
+-                const ms = Date.now() - start;
+-                const times = await took(from);
+-                said.push(
+-                    `${where} ${ms} ms, ${JSON.stringify(seen)}, logos ${times.length}, milieu ${times[times.length >> 1]}, max ${times.at(-1)}`
++        await waitForXtreamWorkspaceReady(page);
++        await openWorkspaceSection(page, 'Live TV');
++        const tiles = page.locator(
++            'app-grid-list.live-all-items-grid mat-card.grid-card--tile'
++        );
++        await expect(tiles.first()).toBeVisible({ timeout: 30_000 });
++        /** On screen now: how many logos of the live site, and how many drawn. */
++        const logos = () =>
++            tiles.evaluateAll((all, origin) => {
++                const shown = all
++                    .filter((tile) => {
++                        const { top, bottom } = tile.getBoundingClientRect();
++                        return bottom > 0 && top < innerHeight;
++                    })
++                    .flatMap((tile) => [
++                        ...tile.querySelectorAll<HTMLImageElement>(
++                            '.channel-tile-logo img'
++                        ),
++                    ]);
++                const wanted = shown.filter((img) =>
++                    img.src.startsWith(origin)
+                 );
+-            };
+-            await measure('HAUT', 0);
+-            const from = await page.evaluate(() => performance.now());
+-            await tiles.first().hover();
+-            for (let turn = 0; turn < 8; turn++) {
+-                await page.mouse.wheel(0, 400);
+-                await page.waitForTimeout(100);
+-            }
+-            await measure('BAS', from);
+-        } finally {
+-            await closeElectronApp(app);
+-            await portal.close();
+-            await Promise.all(sites.map((site) => site.close()));
++                return {
++                    silent: shown.length - wanted.length,
++                    wanted: wanted.length,
++                    drawn: wanted.filter((img) => img.naturalWidth > 0).length,
++                };
++            }, alive);
++        const allCame = async (where: string) => {
++            const start = Date.now();
++            await expect
++                .poll(
++                    async () => {
++                        const { wanted, drawn } = await logos();
++                        return wanted > 0 && drawn === wanted;
++                    },
++                    { message: where, timeout: 8_000, intervals: [50] }
++                )
++                .toBe(true);
++            const seen = JSON.stringify(await logos());
++            console.log(`LOGOS ${where} ${seen} ${Date.now() - start} ms`);
++        };
++        await allCame('at the top');
++        expect((await logos()).silent).toBeGreaterThan(11);
++        // Further down, the logos were asked for before they were on screen.
++        await tiles.first().hover();
++        for (let turn = 0; turn < 8; turn++) {
++            await page.mouse.wheel(0, 400);
++            await page.waitForTimeout(100);
+         }
+-        expect(false, `${places} PLACES : ${said.join(' ; ')}`).toBe(true);
+-    });
+-}
++        await allCame('further down');
++    } finally {
++        await closeElectronApp(app);
++        await portal.close();
++        await Promise.all(sites.map((site) => site.close()));
 +    }
-+}
- db.insert(schema.playlists)
-     .values({ id: 'p', name: 'Synthetic source', type: 'xtream' })
-     .run();
++});

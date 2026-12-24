@@ -15,7 +15,10 @@ import {
     ActorProfile,
     CatalogTitleMatchService,
     DownloadsService,
+    TmdbEnrichmentService,
     groupTitleMatchesByKey,
+    mapPersonFilmography,
+    mapPersonProfile,
     matchQueryTitles,
     onContentLanguageChange,
     pickTitleMatch,
@@ -34,7 +37,6 @@ import {
 } from '@iptvnator/portal/shared/util';
 import {
     ACTOR_ORIGIN_PARAM,
-    ActorPagePlaces,
     ActorViewComponent,
     ActorViewItem,
     ActorViewScope,
@@ -45,7 +47,6 @@ import {
     buildCatalogTitleIndex,
     lookupCatalogTitle,
 } from '../tmdb-similar.util';
-import { ActorPeopleKept, type ActorPerson } from './actor-people-kept';
 import { addedById, savedAtMs } from './actor-title-dates.util';
 
 /** Where a title's sheet is: this account, or another one that has it. */
@@ -92,7 +93,7 @@ export class XtreamActorRouteComponent {
     private readonly router = inject(Router);
     private readonly backNavigation = inject(WorkspaceBackNavigationService);
     private readonly xtreamStore = inject(XtreamStore);
-    private readonly people = inject(ActorPeopleKept);
+    private readonly tmdbEnrichment = inject(TmdbEnrichmentService);
     private readonly titleMatch = inject(CatalogTitleMatchService);
     private readonly downloads = inject(DownloadsService);
     private readonly openedSheets = inject(OpenedSheetsService);
@@ -122,9 +123,7 @@ export class XtreamActorRouteComponent {
     readonly isLoading = signal(true);
 
     readonly showScopeToggle = this.titleMatch.isAvailable;
-    readonly scope = signal<ActorViewScope>(
-        inject(ActorPagePlaces).back?.scope ?? 'portal'
-    );
+    readonly scope = signal<ActorViewScope>('portal');
     readonly isMatchingGlobal = signal(false);
     private readonly globalMatches = signal<CatalogTitleMatch[] | null>(null);
     private readonly matchRequest = createLatestRequestGuard();
@@ -436,9 +435,9 @@ export class XtreamActorRouteComponent {
         // followed by its original title.
         const titles = matchQueryTitles(sortByFame(this.filmography()));
         const matchToken = this.matchRequest.start();
-        this.showFound(requestedPersonId);
+        this.isMatchingGlobal.set(true);
         try {
-            const matches = await this.people.find(requestedPersonId, titles);
+            const matches = await this.titleMatch.matchTitles(titles);
             if (
                 this.matchRequest.isLatest(matchToken) &&
                 this.personId() === requestedPersonId
@@ -455,34 +454,22 @@ export class XtreamActorRouteComponent {
         }
     }
 
-    /** The matches shown, or found last, stay until new ones come; else the spinner. */
-    private showFound(personId: number): void {
-        const found = this.globalMatches() ?? this.people.lastFound(personId);
-        this.globalMatches.set(found);
-        this.isMatchingGlobal.set(found === null);
-    }
-
     private async loadPerson(personId: number): Promise<void> {
-        const last = this.people.last(personId);
-        this.show(last);
-        this.isLoading.set(!last);
+        this.isLoading.set(true);
         this.globalMatches.set(null);
-        untracked(() => {
-            if (last && this.scope() === 'global') this.showFound(personId);
-        });
-        const answer = await this.people.read(personId);
+        const person = await this.tmdbEnrichment.getPersonDetails(personId);
         if (personId !== this.personId()) {
             return;
         }
-        this.show(answer);
+        this.profile.set(person ? mapPersonProfile(person) : null);
+        // « tout les films et series qu'il a fait » (Hugo, 17 Nov 2026 at
+        // 13:22): every credit, not the 80 newest.
+        this.filmography.set(
+            person ? mapPersonFilmography(person, Number.POSITIVE_INFINITY) : []
+        );
         this.isLoading.set(false);
         if (this.scope() === 'global') {
             void this.loadGlobalMatches();
         }
-    }
-
-    private show(person: ActorPerson | null): void {
-        this.profile.set(person?.profile ?? null);
-        this.filmography.set(person?.filmography ?? []);
     }
 }
