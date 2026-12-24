@@ -1,241 +1,882 @@
+diff --git a/apps/electron-backend/src/app/events/database/download-catchup-recover-completion.ts b/apps/electron-backend/src/app/events/database/download-catchup-recover-completion.ts
+index 1235cca9..28435c74 100644
+--- a/apps/electron-backend/src/app/events/database/download-catchup-recover-completion.ts
++++ b/apps/electron-backend/src/app/events/database/download-catchup-recover-completion.ts
+@@ -7,7 +7,6 @@ import {
+     verifiedArchiveSize,
+ } from './download-catchup-journal';
+ import { removeJournaledCatchupPartial } from './download-catchup-removal';
+-import { askDisk, filesOfDownload } from './download-disk-asleep';
+ import type { DownloadsDatabase } from './download-task';
+ 
+ /** Restore a proven final before a user request can detach it or transfer again. */
+@@ -17,7 +16,6 @@ export async function recoverStoredCatchupCompletion(
+     isBusy: () => boolean
+ ): Promise<boolean> {
+     if (item.contentType !== 'catchup' || !item.filePath) return false;
+-    await askDisk(filesOfDownload(item.filePath));
+     const proof = (await readArchiveFinalizations(db, [item.id])).get(item.id);
+     const assertIdle = () => {
+         if (isBusy()) throw new Error('Download already in progress');
+diff --git a/apps/electron-backend/src/app/events/database/download-catchup-recovery.spec.ts b/apps/electron-backend/src/app/events/database/download-catchup-recovery.spec.ts
+index e67d996f..8151477b 100644
+--- a/apps/electron-backend/src/app/events/database/download-catchup-recovery.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-catchup-recovery.spec.ts
+@@ -19,18 +19,13 @@ import {
+     recordArchiveCleanupPath,
+     parseArchiveFinalization,
+ } from './download-catchup-journal';
+-import { recoverStoredCatchupCompletion } from './download-catchup-recover-completion';
+ import { resetStaleDownloads } from './download-recovery';
+ import type { DownloadsDatabase } from './download-task';
+ 
+ jest.mock('../../database/connection', () => ({ getDatabase: jest.fn() }));
+ jest.mock('node:fs/promises', () => {
+     const actual = jest.requireActual('node:fs/promises');
+-    return {
+-        ...actual,
+-        link: jest.fn(actual.link),
+-        lstat: jest.fn(actual.lstat),
+-    };
++    return { ...actual, link: jest.fn(actual.link) };
+ });
+ let directory: string;
+ let filePath: string;
+@@ -251,25 +246,6 @@ it('does not remove a valid journaled final when a retry was queued at shutdown'
+     expect(updates).toContainEqual(
+         expect.objectContaining({ status: 'paused' })
+     );
+-
+-    // Its hand on « Reprendre » then finds it whole; its disk, which may be
+-    // asleep, is asked before what holds the app
+-    // (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+-    jest.mocked(lstat).mockClear();
+-    const isBusy = () => {
+-        expect(jest.mocked(lstat).mock.calls).toEqual([
+-            [filePath],
+-            [filePath + '.part'],
+-        ]);
+-        return false;
+-    };
+-    await expect(
+-        recoverStoredCatchupCompletion(
+-            db,
+-            { id: 1, contentType: 'catchup', filePath, status: 'paused' },
+-            isBusy
+-        )
+-    ).resolves.toBe(true);
+ });
+ 
+ it.each(['downloading', 'queued'])(
 diff --git a/apps/electron-backend/src/app/events/database/download-file-availability.ts b/apps/electron-backend/src/app/events/database/download-file-availability.ts
-index b04b3488..b67f449b 100644
+index 4c20306b..b04b3488 100644
 --- a/apps/electron-backend/src/app/events/database/download-file-availability.ts
 +++ b/apps/electron-backend/src/app/events/database/download-file-availability.ts
-@@ -5,7 +5,6 @@ import {
- } from '@iptvnator/shared/interfaces';
- import { lstatSync, type Stats } from 'node:fs';
- import { lstat } from 'node:fs/promises';
--import { broadcastDownloadUpdate } from './download-broadcast';
- import { decodeDownloadMetadataSnapshot } from './download-metadata-snapshot';
+@@ -28,13 +28,7 @@ type DownloadFileAvailabilityProbe = (
+     filePath: string
+ ) => Promise<DownloadFileAvailabilityProbeResult>;
  
- interface DownloadFileRow {
-@@ -30,8 +29,6 @@ type DownloadFileAvailabilityProbe = (
- 
- const DEFAULT_MAX_CONCURRENT_FILE_PROBES = 4;
- const DEFAULT_FILE_PROBE_TIMEOUT_MS = 1_000;
--/** What a list waits for the disk, before it goes with what is known. */
--const LIST_PROBE_TIMEOUT_MS = 200;
- 
- export type BoundedDownloadFileAvailability =
-     ElectronDownloadFileAvailability | 'unknown';
-@@ -161,55 +158,6 @@ export function isAvailableDownloadFile(
-     }
- }
- 
--/** Whether each file was there, the last time the disk said. */
--const lastSaid = new Map<string, boolean>();
--/** The files a list went without the disk's word on, still to come. */
--let lateAnswers = 0;
--/** One of them was shown otherwise than the disk says. */
--let shownWrong = false;
--
 -/**
-- * Whether the file is there, as far as can be told without holding the list.
-- * A hard disk asleep takes seconds to wake, a hundred files on one a second to
-- * be found: the list goes with what the disk said last — there, when it never
-- * said, for its row is that of a film written whole — and the window asks
-- * again only if the disk says otherwise, once for them all. Taken for missing
-- * meanwhile, films on the disk left Home until the next change of any download
-- * (5-TELECHARGEMENTS-DISQUE-LENT-F4).
+- * Two at once, whatever the length of the list: Node has four threads for every
+- * disk and for the names of the servers. Four films asked of a disk asleep took
+- * them all, and no provider answered until it woke
+- * (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
 - */
--async function isThere(
--    filePath: string,
--    probe: DownloadFileAvailabilityProbe
--): Promise<boolean> {
--    const asked = probe(filePath).then(
--        (answer) => answer === true,
--        () => false
--    );
--    let timeout: ReturnType<typeof setTimeout> | undefined;
--    const late = new Promise<'late'>((resolve) => {
--        timeout = setTimeout(() => resolve('late'), LIST_PROBE_TIMEOUT_MS);
--    });
--    const said = await Promise.race([asked, late]);
--    clearTimeout(timeout);
--    if (said !== 'late') {
--        lastSaid.set(filePath, said);
--        return said;
--    }
+-const DEFAULT_MAX_CONCURRENT_FILE_PROBES = 2;
++const DEFAULT_MAX_CONCURRENT_FILE_PROBES = 4;
+ const DEFAULT_FILE_PROBE_TIMEOUT_MS = 1_000;
+ /** What a list waits for the disk, before it goes with what is known. */
+ const LIST_PROBE_TIMEOUT_MS = 200;
+diff --git a/apps/electron-backend/src/app/events/database/download-file-deletion.spec.ts b/apps/electron-backend/src/app/events/database/download-file-deletion.spec.ts
+index 1f396402..0973de1f 100644
+--- a/apps/electron-backend/src/app/events/database/download-file-deletion.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-file-deletion.spec.ts
+@@ -364,19 +364,9 @@ describe('deleteDownloadFilesRequest — against SQLite', () => {
+         jest.doMock('./download-removal-requests', () => ({
+             removeDownloadRequest,
+         }));
+-        const asked: string[] = [];
+-        jest.doMock('./download-disk-asleep', () => ({
+-            ...jest.requireActual('./download-disk-asleep'),
+-            askDisk: async (paths: string[]) => void asked.push(...paths),
+-        }));
+         jest.doMock('./download-catchup-journal', () => ({
+             readArchiveFinalizations: jest.fn(async () => new Map()),
+-            // In one go: a disk asleep would hold the app, unless asked before
+-            // (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+-            verifiedArchiveSize: jest.fn((path: string) => {
+-                expect(asked).toContain(path);
+-                return archiveSize;
+-            }),
++            verifiedArchiveSize: jest.fn(() => archiveSize),
+         }));
+         return (await import('./download-file-deletion'))
+             .deleteDownloadFilesRequest;
+diff --git a/apps/electron-backend/src/app/events/database/download-file-deletion.ts b/apps/electron-backend/src/app/events/database/download-file-deletion.ts
+index 0a9c44dd..d9c2f511 100644
+--- a/apps/electron-backend/src/app/events/database/download-file-deletion.ts
++++ b/apps/electron-backend/src/app/events/database/download-file-deletion.ts
+@@ -11,7 +11,6 @@ import {
+     readArchiveFinalizations,
+     verifiedArchiveSize,
+ } from './download-catchup-journal';
+-import { askDisk, filesOfDownload } from './download-disk-asleep';
+ import { isDownloadMediaFile } from './download-media-file';
+ import { isFileOnTheWay } from './download-relocate-journal';
+ import { removeDownloadRequest } from './download-removal-requests';
+@@ -274,12 +273,9 @@ export async function readDeletableRows(
+                   })
+                   .from(schema.downloads)
+                   .where(inArray(schema.downloads.id, [...wanted]));
+-    const archives = found.filter((row) => row.contentType === 'catchup');
+-    // Their size is asked in one go below (`verifiedArchiveSize`).
+-    await askDisk(archives.flatMap((row) => filesOfDownload(row.filePath)));
+     const proofs = await readArchiveFinalizations(
+         db,
+-        archives.map((row) => row.id)
++        found.filter((row) => row.contentType === 'catchup').map((r) => r.id)
+     );
+     const rows = new Map<number, DeletableDownload>();
+     for (const row of found) {
+diff --git a/apps/electron-backend/src/app/events/database/download-recovery.spec.ts b/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
+index 26af6329..aec87001 100644
+--- a/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-recovery.spec.ts
+@@ -1,6 +1,3 @@
+-import type { SQL } from 'drizzle-orm';
+-import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 -
--    const shown = lastSaid.get(filePath) ?? true;
--    lateAnswers += 1;
--    void asked.then((there) => {
--        lateAnswers -= 1;
--        lastSaid.set(filePath, there);
--        shownWrong ||= there !== shown;
--        if (shownWrong && lateAnswers === 0) {
--            shownWrong = false;
--            broadcastDownloadUpdate();
+ type StatSyncStub = (path: string) => { isFile: () => boolean; size: number };
+ let statSyncOverride: StatSyncStub | null = null;
+ jest.mock('node:fs', () => ({
+@@ -11,39 +8,6 @@ jest.mock('node:fs', () => ({
+             : jest.requireActual('node:fs').statSync(path),
+ }));
+ 
+-/** What the disk was asked without holding the app, and what it has. */
+-const asked: string[] = [];
+-let onDisk: string[] = [];
+-jest.mock('node:fs/promises', () => ({
+-    ...jest.requireActual('node:fs/promises'),
+-    lstat: async (path: string) => {
+-        asked.push(path);
+-        if (!onDisk.includes(path)) {
+-            throw Object.assign(new Error('missing'), { code: 'ENOENT' });
 -        }
--    });
--    return shown;
+-        return {};
+-    },
+-}));
+-
+-/** The rows a request asks for: by their state, and their number if it says. */
+-function rowsAskedFor<T extends { id: number; status: string }>(
+-    rows: T[],
+-    which: SQL
+-): T[] {
+-    const { params } = new SQLiteSyncDialect().sqlToQuery(which);
+-    const ids = params.filter((param) => typeof param === 'number');
+-    return rows.filter(
+-        (row) =>
+-            params.includes(row.status) &&
+-            (ids.length === 0 || ids.includes(row.id))
+-    );
 -}
 -
- export async function getDownloadFileAvailabilityAsync(
-     download: DownloadFileRow,
-     probe: DownloadFileAvailabilityProbe = probeDownloadFileAvailability
-@@ -222,7 +170,12 @@ export async function getDownloadFileAvailabilityAsync(
-         return 'missing';
-     }
- 
--    return (await isThere(download.filePath, probe)) ? 'available' : 'missing';
-+    const available = await probeDownloadFileAvailabilityWithTimeout(
-+        download.filePath,
-+        DEFAULT_FILE_PROBE_TIMEOUT_MS,
-+        probe
-+    );
-+    return available === true ? 'available' : 'missing';
- }
- 
- export async function getDownloadFileAvailabilityWithTimeoutAsync(
-diff --git a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-index 3bfd6de4..19d13b37 100644
---- a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
-@@ -13,13 +13,6 @@ function regularFile() {
-     };
- }
- 
--/** How many times the window is told to read the list again, from now on. */
--async function listAskedAgain(): Promise<jest.Mock> {
--    const told = jest.fn();
--    (await import('./download-broadcast')).onDownloadUpdate(told);
--    return told;
--}
+-beforeEach(() => {
+-    asked.length = 0;
+-    onDisk = [];
+-});
 -
- function nextEventLoopTurn(): Promise<void> {
-     return new Promise((resolve) => setImmediate(resolve));
- }
-@@ -120,8 +113,7 @@ describe('downloads events: file availability', () => {
-         await expect(response).resolves.toHaveLength(2);
+ describe('resetStaleDownloads', () => {
+     it('keeps interrupted partial downloads as paused and pauses queued rows', async () => {
+         jest.resetModules();
+@@ -79,11 +43,7 @@ describe('resetStaleDownloads', () => {
+             getDatabase: jest.fn().mockResolvedValue(db),
+         }));
+         jest.doMock('./download-file-path', () => ({
+-            // Read in one go: its disk, which may sleep, was asked before
+-            // without holding the app (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+-            getPartialDownloadSize: jest.fn((path: string) =>
+-                asked.includes(`${path}.part`) ? 64 : 0
+-            ),
++            getPartialDownloadSize: jest.fn(() => 64),
+             removePartialDownloadFile,
+         }));
+ 
+@@ -339,27 +299,23 @@ describe('resetStaleDownloads', () => {
+     it('removes leftover partial files for completed downloads without changing their status', async () => {
+         jest.resetModules();
+ 
+-        const downloads = [1, 2, 3].map((id) => ({
+-            filePath: `/downloads/movie-${id}.mp4`,
+-            id,
+-            status: 'completed',
+-        }));
+-        // The second left none: its disk is never asked in one go for it.
+-        onDisk = ['/downloads/movie-1.mp4.part', '/downloads/movie-3.mp4.part'];
++        const downloads = [
++            {
++                filePath: '/downloads/movie.mp4',
++                id: 1,
++                status: 'completed',
++                totalBytes: 100,
++            },
++        ];
+         const set = jest.fn(() => ({
+             where: jest.fn().mockResolvedValue(undefined),
+         }));
+         const db = {
+-            select: jest.fn(() => {
+-                // The third is asked for anew while the disk answers.
+-                if (asked.length > 0) downloads[2].status = 'queued';
+-                return {
+-                    from: jest.fn(() => ({
+-                        where: async (which: SQL) =>
+-                            rowsAskedFor(downloads, which),
+-                    })),
+-                };
+-            }),
++            select: jest.fn(() => ({
++                from: jest.fn(() => ({
++                    where: jest.fn().mockResolvedValue(downloads),
++                })),
++            })),
+             update: jest.fn(() => ({ set })),
+         };
+         const removePartialDownloadFile = jest.fn();
+@@ -372,13 +328,13 @@ describe('resetStaleDownloads', () => {
+             removePartialDownloadFile,
+         }));
+ 
+-        const { removeLeftPartials } = await import('./download-recovery');
++        const { resetStaleDownloads } = await import('./download-recovery');
+ 
+-        await removeLeftPartials();
++        await resetStaleDownloads();
+ 
+-        expect(removePartialDownloadFile.mock.calls).toEqual([
+-            ['/downloads/movie-1.mp4'],
+-        ]);
++        expect(removePartialDownloadFile).toHaveBeenCalledWith(
++            '/downloads/movie.mp4'
++        );
+         expect(set).not.toHaveBeenCalled();
      });
  
--    // 5-TELECHARGEMENTS-DISQUE-LENT-F4: a hard disk asleep takes seconds.
--    it('goes on without a disk that is slow to answer, never probed twice at once', async () => {
-+    it('bounds each refresh without duplicating an unresponsive filesystem probe', async () => {
-         jest.useFakeTimers();
+@@ -404,7 +360,6 @@ describe('resetStaleDownloads', () => {
+             })),
+             update: jest.fn(() => ({ set })),
+         };
+-        onDisk = ['/downloads/movie.mp4.part'];
+         const cleanupError = new Error('locked');
+         const removePartialDownloadFile = jest.fn(() => {
+             throw cleanupError;
+@@ -421,10 +376,10 @@ describe('resetStaleDownloads', () => {
+             removePartialDownloadFile,
+         }));
+ 
+-        const { removeLeftPartials } = await import('./download-recovery');
++        const { resetStaleDownloads } = await import('./download-recovery');
+ 
          try {
-             const row = {
-@@ -146,35 +138,31 @@ describe('downloads events: file availability', () => {
-                 )
-                 .mockResolvedValueOnce(regularFile());
+-            await removeLeftPartials();
++            await resetStaleDownloads();
  
--            const told = await listAskedAgain();
+             expect(removePartialDownloadFile).toHaveBeenCalledWith(
+                 '/downloads/movie.mp4'
+@@ -471,7 +426,7 @@ describe('resetStaleDownloads', () => {
+         const db = {
+             select: jest.fn(() => ({
+                 from: jest.fn(() => ({
+-                    where: async (which: SQL) => rowsAskedFor(rows, which),
++                    where: jest.fn().mockResolvedValue(rows),
+                 })),
+             })),
+             update: jest.fn(() => ({ set })),
+diff --git a/apps/electron-backend/src/app/events/database/download-recovery.ts b/apps/electron-backend/src/app/events/database/download-recovery.ts
+index f267ff5e..3c87e3f2 100644
+--- a/apps/electron-backend/src/app/events/database/download-recovery.ts
++++ b/apps/electron-backend/src/app/events/database/download-recovery.ts
+@@ -10,11 +10,10 @@ import {
+     verifiedArchiveSize,
+     type ArchiveDownloadProof,
+ } from './download-catchup-journal';
+-import { and, eq, inArray, sql } from 'drizzle-orm';
++import { inArray, sql } from 'drizzle-orm';
+ import { statSync } from 'node:fs';
+ import { getDatabase } from '../../database/connection';
+ import * as schema from '../../database/schema';
+-import { askDisk, filesOfDownload } from './download-disk-asleep';
+ import {
+     getPartialDownloadSize,
+     removePartialDownloadFile,
+@@ -124,7 +123,7 @@ async function removeFailedPartial(
+ 
+ async function removeCompletedPartial(
+     db: DownloadsDatabase,
+-    download: Pick<StaleDownload, 'contentType' | 'filePath' | 'id'>
++    download: StaleDownload
+ ): Promise<void> {
+     if (download.contentType === 'catchup') {
+         await cleanupStoredCatchupPartial(db, download.id, download.filePath);
+@@ -145,52 +144,6 @@ async function removeCompletedPartial(
+     }
+ }
+ 
+-/**
+- * The `.part` a finished download left beside its film, deleted. Every film on
+- * the disk is asked for, at each start: never to be waited for, and never in
+- * one go — a disk asleep held the whole app
+- * (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+- */
+-export async function removeLeftPartials(): Promise<void> {
+-    try {
+-        const db = await getDatabase();
+-        const finished = eq(schema.downloads.status, 'completed');
+-        const files = await db
+-            .select({
+-                filePath: schema.downloads.filePath,
+-                id: schema.downloads.id,
+-            })
+-            .from(schema.downloads)
+-            .where(finished);
+-        const there = await askDisk(
+-            files.flatMap((row) => filesOfDownload(row.filePath).slice(1))
+-        );
+-        const left = files.filter((row) => there.has(`${row.filePath}.part`));
+-        if (left.length === 0) return;
 -
-             const timedOutRefresh = getHandler('DOWNLOADS_GET_LIST')(null);
--            await jest.advanceTimersByTimeAsync(200);
-+            await jest.advanceTimersByTimeAsync(1_000);
+-        // Read again: one asked for anew meanwhile is writing its own `.part`.
+-        const rows = await db
+-            .select({
+-                contentType: schema.downloads.contentType,
+-                filePath: schema.downloads.filePath,
+-                id: schema.downloads.id,
+-            })
+-            .from(schema.downloads)
+-            .where(
+-                and(
+-                    finished,
+-                    inArray(
+-                        schema.downloads.id,
+-                        left.map((row) => row.id)
+-                    )
+-                )
+-            );
+-        await Promise.all(rows.map((row) => removeCompletedPartial(db, row)));
+-    } catch (error) {
+-        console.error('[Downloads] Error removing leftover partials:', error);
+-    }
+-}
+-
+ /**
+  * The startup pass. Returns the downloads the quit (or a crash) cut off and
+  * that were written paused here, so that they can start again on their own
+@@ -201,15 +154,6 @@ export async function removeLeftPartials(): Promise<void> {
+ export async function resetStaleDownloads(): Promise<number[]> {
+     try {
+         const db = await getDatabase();
+-        const cutOff = inArray(schema.downloads.status, [
+-            'queued',
+-            'downloading',
+-        ]);
+-        const files = await db
+-            .select({ filePath: schema.downloads.filePath })
+-            .from(schema.downloads)
+-            .where(cutOff);
+-        await askDisk(files.flatMap((row) => filesOfDownload(row.filePath)));
+         const rows = await db
+             .select({
+                 filePath: schema.downloads.filePath,
+@@ -219,20 +163,32 @@ export async function resetStaleDownloads(): Promise<number[]> {
+                 totalBytes: schema.downloads.totalBytes,
+             })
+             .from(schema.downloads)
+-            .where(cutOff);
++            .where(
++                inArray(schema.downloads.status, [
++                    'queued',
++                    'downloading',
++                    'completed',
++                ])
++            );
+         const proofs = await readArchiveFinalizations(
+             db,
+             rows
+                 .filter((row) => row.contentType === 'catchup')
+                 .map((row) => row.id)
+         );
+-        const staleDownloads = rows.map((row) => {
++        const downloads = rows.map((row) => {
+             const proof = proofs.get(row.id);
+             return {
+                 ...row,
+                 proof: proof?.filePath === row.filePath ? proof : undefined,
+             };
+         });
++        const completedDownloads = downloads.filter(
++            (download) => download.status === 'completed'
++        );
++        const staleDownloads = downloads.filter(
++            (download) => download.status !== 'completed'
++        );
+         const finalizedDownloads = staleDownloads
+             .map((download) => ({
+                 ...download,
+@@ -300,6 +256,12 @@ export async function resetStaleDownloads(): Promise<number[]> {
+             .filter((download) => !download.partialRemoved)
+             .map((download) => download.id);
  
-             await expect(timedOutRefresh).resolves.toEqual([
-                 {
-                     ...row,
-                     metadataSnapshot: undefined,
--                    fileAvailability: 'available',
-+                    fileAvailability: 'missing',
-                 },
++        await Promise.all(
++            completedDownloads.map((download) =>
++                removeCompletedPartial(db, download)
++            )
++        );
++
+         for (const download of finalizedDownloads) {
+             // The interrupted commit may also have left the .part behind.
+             await removeCompletedPartial(db, download);
+diff --git a/apps/electron-backend/src/app/events/database/download-redownload.spec.ts b/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
+index a8a18e40..c55a6e22 100644
+--- a/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-redownload.spec.ts
+@@ -33,13 +33,10 @@ async function setup(options: SetupOptions = {}) {
+     const where = jest.fn().mockResolvedValue(options.claim ?? { changes: 1 });
+     const set = jest.fn(() => ({ where }));
+     const db = {
+-        select: jest.fn((selection?: object) => ({
++        select: jest.fn((selection?: unknown) => ({
+             from: jest.fn(() => ({
+                 where: jest.fn(() => ({
+-                    limit:
+-                        selection && 'type' in selection
+-                            ? playlistLimit
+-                            : downloadLimit,
++                    limit: selection ? playlistLimit : downloadLimit,
+                 })),
+             })),
+         })),
+@@ -50,11 +47,7 @@ async function setup(options: SetupOptions = {}) {
+             throw options.accessError;
+         }
+     });
+-    /** What the disk was asked without holding the app. */
+-    const asked: string[] = [];
+-    const lstatSync = jest.fn((path: string) => {
+-        // In one go: a disk asleep would hold the app, unless asked before.
+-        expect(asked).toContain(path);
++    const lstatSync = jest.fn(() => {
+         if (!options.fileReappeared) {
+             throw new Error('ENOENT');
+         }
+@@ -85,12 +78,6 @@ async function setup(options: SetupOptions = {}) {
+         accessSync,
+         lstatSync,
+     }));
+-    jest.doMock('node:fs/promises', () => ({
+-        ...jest.requireActual<typeof import('node:fs/promises')>(
+-            'node:fs/promises'
+-        ),
+-        lstat: async (path: string) => void asked.push(path),
+-    }));
+     jest.doMock('../../database/connection', () => ({
+         getDatabase: jest.fn().mockResolvedValue(db),
+     }));
+diff --git a/apps/electron-backend/src/app/events/database/download-redownload.ts b/apps/electron-backend/src/app/events/database/download-redownload.ts
+index 7b6a77b0..17adc5ad 100644
+--- a/apps/electron-backend/src/app/events/database/download-redownload.ts
++++ b/apps/electron-backend/src/app/events/database/download-redownload.ts
+@@ -10,7 +10,6 @@ import { basename, dirname } from 'node:path';
+ import { getDatabase } from '../../database/connection';
+ import * as schema from '../../database/schema';
+ import { assertRemoteUrlAllowed } from '../url-safety';
+-import { askDiskOfDownload } from './download-disk-asleep';
+ import { isAvailableDownloadFile } from './download-file-availability';
+ import { removePartialDownloadFile } from './download-file-path';
+ import { resolveStoredDownloadHeaders } from './download-request-headers';
+@@ -46,7 +45,6 @@ export async function redownloadMissingRequest(
+     downloadId: number
+ ): Promise<RedownloadMissingResult> {
+     const db = await getDatabase();
+-    await askDiskOfDownload(db, downloadId);
+     const rows = await db
+         .select()
+         .from(schema.downloads)
+diff --git a/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts b/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
+index a042146a..d8efd044 100644
+--- a/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-removal-requests.spec.ts
+@@ -3,7 +3,6 @@ import {
+     getHandler,
+     mockBroadcastDownloadUpdate,
+     mockDownloadRow,
+-    mockLstat,
+     mockLstatSync,
+     mockRemoveDownloadFromRuntime,
+     mockRemovePartialDownloadFile,
+@@ -104,40 +103,4 @@ describe('downloads events: « Effacer les échoués » never takes a file on th
+         expect(deleteWhere).toHaveBeenCalledTimes(1);
+         expect(mockBroadcastDownloadUpdate).toHaveBeenCalledTimes(1);
+     });
+-
+-    // 5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4: asked in one go, it held the app.
+-    it.each(['DOWNLOADS_REMOVE', 'DOWNLOADS_CLEAR_COMPLETED'])(
+-        '%s waits for a disk asleep without holding the app, then reads the row',
+-        async (channel) => {
+-            const row = createDownloadRow('failed');
+-            const { db } =
+-                channel === 'DOWNLOADS_REMOVE'
+-                    ? mockDownloadRow(row)
+-                    : mockTerminalRows([row]);
+-            let wake!: () => void;
+-            mockLstat.mockReturnValue(
+-                new Promise<void>((resolve) => {
+-                    wake = resolve;
+-                })
+-            );
+-
+-            const answer = getHandler(channel)(null, 42);
+-            await new Promise((resolve) => setImmediate(resolve));
+-
+-            // One file at a time, and nothing in one go yet.
+-            expect(mockLstat.mock.calls).toEqual([['/downloads/resume.mp4']]);
+-            expect(mockRemovePartialDownloadFile).not.toHaveBeenCalled();
+-            expect(db.select).toHaveBeenCalledTimes(1);
+-
+-            wake();
+-            await expect(answer).resolves.toEqual({ success: true });
+-            expect(mockLstat).toHaveBeenLastCalledWith(
+-                '/downloads/resume.mp4.part'
+-            );
+-            expect(db.select).toHaveBeenCalledTimes(2);
+-            expect(mockRemovePartialDownloadFile).toHaveBeenCalledWith(
+-                '/downloads/resume.mp4'
+-            );
+-        }
+-    );
+ });
+diff --git a/apps/electron-backend/src/app/events/database/download-removal-requests.ts b/apps/electron-backend/src/app/events/database/download-removal-requests.ts
+index 81ed93fa..37f2c074 100644
+--- a/apps/electron-backend/src/app/events/database/download-removal-requests.ts
++++ b/apps/electron-backend/src/app/events/database/download-removal-requests.ts
+@@ -12,11 +12,6 @@ import {
+     type DownloadLstat,
+     isAvailableDownloadFile,
+ } from './download-file-availability';
+-import {
+-    askDisk,
+-    askDiskOfDownload,
+-    filesOfDownload,
+-} from './download-disk-asleep';
+ import { removePartialDownloadFile } from './download-file-path';
+ import {
+     broadcastDownloadUpdate,
+@@ -62,7 +57,6 @@ export async function removeDownloadRequest(downloadId: number) {
+             };
+         console.log('[Downloads] Remove download:', downloadId);
+         const db = await getDatabase();
+-        await askDiskOfDownload(db, downloadId);
+         const rows = await db
+             .select({
+                 filePath: schema.downloads.filePath,
+@@ -159,11 +153,6 @@ export async function clearCompletedDownloadsRequest(playlistId?: string) {
+         const terminalFilter = playlistId
+             ? and(eq(schema.downloads.playlistId, playlistId), terminalStatus)
+             : terminalStatus;
+-        const files = await db
+-            .select({ filePath: schema.downloads.filePath })
+-            .from(schema.downloads)
+-            .where(terminalFilter);
+-        await askDisk(files.flatMap((row) => filesOfDownload(row.filePath)));
+         const rows = await db
+             .select({
+                 id: schema.downloads.id,
+diff --git a/apps/electron-backend/src/app/events/database/download-runtime.spec.ts b/apps/electron-backend/src/app/events/database/download-runtime.spec.ts
+index cba10f0a..50b37c3c 100644
+--- a/apps/electron-backend/src/app/events/database/download-runtime.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-runtime.spec.ts
+@@ -1,6 +1,5 @@
+ jest.setTimeout(20_000);
+ 
+-import { join } from 'node:path';
+ import { PassThrough, Readable } from 'node:stream';
+ import {
+     requestDownloadCancellation,
+@@ -41,19 +40,6 @@ describe('download task interruption', () => {
+     });
+ });
+ 
+-/**
+- * What the disk is asked without holding the app: always before what asks it in
+- * one go, which a disk asleep held (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+- */
+-function whatTheDiskIsAsked(): string[] {
+-    const asked: string[] = [];
+-    jest.doMock('node:fs/promises', () => ({
+-        ...jest.requireActual('node:fs/promises'),
+-        lstat: async (path: string) => void asked.push(path),
+-    }));
+-    return asked;
+-}
+-
+ describe('download runtime pause and resume', () => {
+     it('persists active pause without deleting the partial file', async () => {
+         jest.resetModules();
+@@ -217,10 +203,7 @@ describe('download runtime pause and resume', () => {
+         const db = {
+             update: jest.fn(() => ({ set })),
+         };
+-        const asked = whatTheDiskIsAsked();
+-        const removePartialDownloadFile = jest.fn((filePath: string) => {
+-            expect(asked).toContain(`${filePath}.part`);
+-        });
++        const removePartialDownloadFile = jest.fn();
+         const activeStream = new PassThrough();
+         const requestWithValidatedRedirects = jest.fn(
+             async (_url: string, options: { signal?: AbortSignal }) => {
+@@ -251,15 +234,11 @@ describe('download runtime pause and resume', () => {
+             getPartialDownloadSize: jest.fn(() => 0),
+             removePartialDownloadFile,
+             reserveAvailablePartialDownloadFile: jest.fn(
+-                (directory: string, filename: string) => {
+-                    const path = join(directory, filename);
+-                    expect(asked).toEqual([path, `${path}.part`]);
+-                    return {
+-                        filename,
+-                        partialPath: `${directory}/${filename}.part`,
+-                        path: `${directory}/${filename}`,
+-                    };
+-                }
++                (directory: string, filename: string) => ({
++                    filename,
++                    partialPath: `${directory}/${filename}.part`,
++                    path: `${directory}/${filename}`,
++                })
+             ),
+         }));
+ 
+@@ -394,13 +373,8 @@ describe('download runtime pause and resume', () => {
+             })),
+             update: jest.fn(() => ({ set })),
+         };
+-        const asked = whatTheDiskIsAsked();
+-        const removePartialDownloadFile = jest.fn((filePath: string) => {
+-            throw new Error(
+-                asked.includes(`${filePath}.part`)
+-                    ? 'EPERM: locked'
+-                    : 'asked in one go'
+-            );
++        const removePartialDownloadFile = jest.fn(() => {
++            throw new Error('EPERM: locked');
+         });
+ 
+         jest.doMock('../../database/connection', () => ({
+@@ -425,10 +399,6 @@ describe('download runtime pause and resume', () => {
+ 
+             await expect(runtime.cancelDownload(77)).resolves.toBe(true);
+ 
+-            expect(consoleError).toHaveBeenCalledWith(
+-                '[Downloads] Failed to delete partial file:',
+-                new Error('EPERM: locked')
+-            );
+             expect(removePartialDownloadFile).toHaveBeenCalledWith(
+                 '/downloads/paused.mp4'
+             );
+diff --git a/apps/electron-backend/src/app/events/database/download-runtime.ts b/apps/electron-backend/src/app/events/database/download-runtime.ts
+index 7309b659..bc9b24d1 100644
+--- a/apps/electron-backend/src/app/events/database/download-runtime.ts
++++ b/apps/electron-backend/src/app/events/database/download-runtime.ts
+@@ -15,11 +15,6 @@ import { eq, sql } from 'drizzle-orm';
+ import { getDatabase } from '../../database/connection';
+ import * as schema from '../../database/schema';
+ import { broadcastDownloadUpdate } from './download-broadcast';
+-import {
+-    askDisk,
+-    askDiskOfDownload,
+-    filesOfDownload,
+-} from './download-disk-asleep';
+ import type { ReservedPartialDownloadFile } from './download-file-path';
+ import {
+     completeDownloadFromPartial,
+@@ -38,7 +33,7 @@ import {
+     type DownloadTask,
+ } from './download-task';
+ import { describeError } from './download-transfer';
+-import { basename, dirname, join } from 'node:path';
++import { basename, dirname } from 'node:path';
+ 
+ export { broadcastDownloadUpdate, setMainWindow } from './download-broadcast';
+ 
+@@ -105,8 +100,6 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
+     if (queueIndex !== -1) {
+         const [queuedTask] = downloadQueue.splice(queueIndex, 1);
+         const db = await getDatabase();
+-        // Out of the queue already: nothing starts it meanwhile.
+-        await askDisk(filesOfDownload(queuedTask?.filePath));
+         const removed = queuedTask?.catchup
+             ? await cleanupStoredCatchupPartial(
+                   db,
+@@ -125,7 +118,6 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
+     }
+ 
+     const db = await getDatabase();
+-    await askDiskOfDownload(db, downloadId);
+     const rows = await db
+         .select({
+             filePath: schema.downloads.filePath,
+@@ -348,11 +340,6 @@ async function startDownload(task: DownloadTask): Promise<void> {
+ 
+     let reservation: ReservedPartialDownloadFile | undefined;
+     try {
+-        await askDisk(
+-            filesOfDownload(
+-                task.filePath ?? join(task.directory, task.fileName)
+-            )
+-        );
+         if (await settleStop(db, task)) return;
+ 
+         if (task.catchup) {
+diff --git a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
+index d58bd325..3bfd6de4 100644
+--- a/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
++++ b/apps/electron-backend/src/app/events/database/downloads-file-availability.events.spec.ts
+@@ -236,15 +236,14 @@ describe('downloads events: file availability', () => {
+                 'available',
+                 'available',
              ]);
+-            // Two at once: the third is asked for when the first has answered.
+-            await jest.advanceTimersByTimeAsync(3_000);
++            await jest.advanceTimersByTimeAsync(2_000);
+             expect(told).not.toHaveBeenCalled();
+             await jest.advanceTimersByTimeAsync(1_000);
+             expect(told).toHaveBeenCalledTimes(1);
  
-             const secondTimedOutRefresh =
-                 getHandler('DOWNLOADS_GET_LIST')(null);
--            await jest.advanceTimersByTimeAsync(200);
-+            await jest.advanceTimersByTimeAsync(1_000);
-             await expect(secondTimedOutRefresh).resolves.toEqual([
-                 {
-                     ...row,
-                     metadataSnapshot: undefined,
--                    fileAvailability: 'available',
-+                    fileAvailability: 'missing',
-                 },
-             ]);
-             expect(mockLstat).toHaveBeenCalledTimes(1);
+             // Asleep again: what it said last is shown, and stays right.
+             expect(await shown()).toEqual(['missing', 'missing', 'available']);
+-            await jest.advanceTimersByTimeAsync(4_000);
++            await jest.advanceTimersByTimeAsync(3_000);
+             expect(told).toHaveBeenCalledTimes(1);
+         } finally {
+             jest.useRealTimers();
+@@ -268,7 +267,7 @@ describe('downloads events: file availability', () => {
+             mockLstat.mockImplementation(
+                 () =>
+                     new Promise(() => {
+-                        // Keep both shared filesystem slots occupied.
++                        // Keep all four shared filesystem slots occupied.
+                     })
+             );
  
-             finishFirstProbe(regularFile());
-             await jest.advanceTimersByTimeAsync(0);
--            // Shown as the disk says: nothing to read again.
--            expect(told).not.toHaveBeenCalled();
- 
-             await expect(
-                 getHandler('DOWNLOADS_GET_LIST')(null)
-@@ -191,65 +179,6 @@ describe('downloads events: file availability', () => {
+@@ -282,14 +281,13 @@ describe('downloads events: file availability', () => {
+                     fileAvailability: 'available',
+                 }))
+             );
+-            expect(mockLstat).toHaveBeenCalledTimes(2);
++            expect(mockLstat).toHaveBeenCalledTimes(4);
+         } finally {
+             jest.useRealTimers();
          }
      }, 500);
  
--    it('has the list read again once, when a slow disk says otherwise than it showed', async () => {
--        jest.useFakeTimers();
--        try {
--            const rows = [1, 2, 3].map((id) => ({
--                filePath: `/downloads/asleep/movie-${id}.mp4`,
--                id,
--                status: 'completed',
--            }));
--            mockGetDatabase.mockResolvedValue({
--                select: jest.fn(() => ({
--                    from: jest.fn(() => ({
--                        orderBy: jest.fn().mockResolvedValue(rows),
--                    })),
--                })),
--            });
--            const gone = Object.assign(new Error('gone'), { code: 'ENOENT' });
--            // The last one alone is still on it.
--            const wakes = (after: number) =>
--                mockLstat.mockImplementation(
--                    (filePath: string) =>
--                        new Promise((resolve, reject) => {
--                            setTimeout(
--                                () =>
--                                    filePath === rows[2].filePath
--                                        ? resolve(regularFile())
--                                        : reject(gone),
--                                after * Number(/(\d)\.mp4/.exec(filePath)?.[1])
--                            );
--                        })
--                );
--            const shown = async () => {
--                const list = getHandler('DOWNLOADS_GET_LIST')(null) as Promise<
--                    { fileAvailability: string }[]
--                >;
--                await jest.advanceTimersByTimeAsync(200);
--                return (await list).map((row) => row.fileAvailability);
--            };
--            const told = await listAskedAgain();
--
--            wakes(1_000);
--            expect(await shown()).toEqual([
--                'available',
--                'available',
--                'available',
--            ]);
--            await jest.advanceTimersByTimeAsync(2_000);
--            expect(told).not.toHaveBeenCalled();
--            await jest.advanceTimersByTimeAsync(1_000);
--            expect(told).toHaveBeenCalledTimes(1);
--
--            // Asleep again: what it said last is shown, and stays right.
--            expect(await shown()).toEqual(['missing', 'missing', 'available']);
--            await jest.advanceTimersByTimeAsync(3_000);
--            expect(told).toHaveBeenCalledTimes(1);
--        } finally {
--            jest.useRealTimers();
+-    // Never Node's four threads at once: the servers' names wait for them too.
+-    it('starts at most two completed-file probes concurrently', async () => {
++    it('starts at most four completed-file probes concurrently', async () => {
+         const rows = Array.from({ length: 6 }, (_, index) => ({
+             filePath: `/downloads/network/movie-${index}.mp4`,
+             id: index + 1,
+@@ -312,11 +310,13 @@ describe('downloads events: file availability', () => {
+         );
+ 
+         const response = getHandler('DOWNLOADS_GET_LIST')(null);
+-        for (const started of [2, 4, 6]) {
+-            await nextEventLoopTurn();
+-            expect(mockLstat).toHaveBeenCalledTimes(started);
+-            finishProbes.splice(0).forEach((finish) => finish(regularFile()));
 -        }
--    }, 500);
--
-     it('starts the list deadline before a completed-file probe waits for a slot', async () => {
-         jest.useFakeTimers();
-         try {
-@@ -272,13 +201,13 @@ describe('downloads events: file availability', () => {
-             );
++        await nextEventLoopTurn();
++
++        expect(mockLstat).toHaveBeenCalledTimes(4);
++        finishProbes.slice(0, 4).forEach((finish) => finish(regularFile()));
++        await nextEventLoopTurn();
++        expect(mockLstat).toHaveBeenCalledTimes(6);
++        finishProbes.slice(4).forEach((finish) => finish(regularFile()));
+         await expect(response).resolves.toHaveLength(6);
+     });
  
-             const refresh = getHandler('DOWNLOADS_GET_LIST')(null);
--            await jest.advanceTimersByTimeAsync(200);
-+            await jest.advanceTimersByTimeAsync(1_000);
+diff --git a/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts b/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
+index f45ec2aa..57e178ef 100644
+--- a/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
++++ b/apps/electron-backend/src/app/events/database/downloads.events.startup-resume.spec.ts
+@@ -5,7 +5,6 @@ import {
+     mockGetDatabase,
+     mockIsOnline,
+     mockRecoverStaleDownloads,
+-    mockRemoveLeftPartials,
+     mockResumeDownloadRequest,
+     mockResumeDownloadsCutByRestart,
+     setupDownloadsEventsHarness,
+@@ -35,12 +34,9 @@ describe('downloads events — the startup resume', () => {
+         mockResumeDownloadsCutByRestart.mockReturnValue(
+             new Promise(() => undefined)
+         );
+-        // Nor for the films' disk, which may be asleep, or gone for long.
+-        mockRemoveLeftPartials.mockReturnValue(new Promise(() => undefined));
  
-             await expect(refresh).resolves.toEqual(
-                 rows.map((row) => ({
-                     ...row,
-                     metadataSnapshot: undefined,
--                    fileAvailability: 'available',
-+                    fileAvailability: 'missing',
-                 }))
-             );
-             expect(mockLstat).toHaveBeenCalledTimes(4);
+         await startupPass();
+ 
+-        expect(mockRemoveLeftPartials).toHaveBeenCalledTimes(1);
+         expect(mockRecoverStaleDownloads).toHaveBeenCalledTimes(1);
+         expect(mockResumeDownloadsCutByRestart).toHaveBeenCalledWith(
+             [4, 2],
+diff --git a/apps/electron-backend/src/app/events/database/downloads.events.ts b/apps/electron-backend/src/app/events/database/downloads.events.ts
+index 724cdec9..ac966dd8 100644
+--- a/apps/electron-backend/src/app/events/database/downloads.events.ts
++++ b/apps/electron-backend/src/app/events/database/downloads.events.ts
+@@ -35,10 +35,7 @@ import {
+ import { redownloadMissingRequest } from './download-redownload';
+ import { moveDownloadRequest } from './download-move-request';
+ import { isMovePlacement, readQueueOrder } from './download-queue-order';
+-import {
+-    removeLeftPartials,
+-    resetStaleDownloads as recoverStaleDownloads,
+-} from './download-recovery';
++import { resetStaleDownloads as recoverStaleDownloads } from './download-recovery';
+ import {
+     forgetStartupResume,
+     resumeDownloadsCutByRestart,
+@@ -381,8 +378,6 @@ ipcMain.handle('DOWNLOADS_CLEAR_COMPLETED', (_event, playlistId?: string) =>
+  */
+ async function resetStaleDownloads(): Promise<void> {
+     const cutByRestart = await recoverStaleDownloads();
+-    // Not waited for: it asks the disk for every film it has.
+-    void removeLeftPartials();
+     if (!Array.isArray(cutByRestart) || cutByRestart.length === 0) return;
+     void resumeDownloadsCutByRestart(cutByRestart, {
+         isOnline: () => net.isOnline(),
+diff --git a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
+index 412bcc59..d5371058 100644
+--- a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
++++ b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
+@@ -32,7 +32,6 @@ export const mockShowItemInFolder = jest.fn();
+ export const mockEq = jest.fn();
+ // 4-40: the startup pass and its automatic resume.
+ export const mockRecoverStaleDownloads = jest.fn();
+-export const mockRemoveLeftPartials = jest.fn();
+ export const mockResumeDownloadsCutByRestart = jest.fn();
+ export const mockForgetStartupResume = jest.fn();
+ export const mockIsOnline = jest.fn();
+@@ -87,7 +86,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
+     mockShowItemInFolder.mockReset();
+     mockEq.mockReset();
+     mockRecoverStaleDownloads.mockReset().mockResolvedValue([]);
+-    mockRemoveLeftPartials.mockReset().mockResolvedValue(undefined);
+     mockResumeDownloadsCutByRestart.mockReset().mockResolvedValue([]);
+     mockForgetStartupResume.mockReset();
+     mockIsOnline.mockReset().mockReturnValue(true);
+@@ -169,7 +167,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
+         startDownloadRequest: jest.fn(),
+     }));
+     jest.doMock('./download-recovery', () => ({
+-        removeLeftPartials: mockRemoveLeftPartials,
+         resetStaleDownloads: mockRecoverStaleDownloads,
+     }));
+     jest.doMock('./download-startup-resume', () => ({

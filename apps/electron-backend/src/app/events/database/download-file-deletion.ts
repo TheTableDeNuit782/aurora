@@ -11,6 +11,7 @@ import {
     readArchiveFinalizations,
     verifiedArchiveSize,
 } from './download-catchup-journal';
+import { askDisk, filesOfDownload } from './download-disk-asleep';
 import { isDownloadMediaFile } from './download-media-file';
 import { isFileOnTheWay } from './download-relocate-journal';
 import { removeDownloadRequest } from './download-removal-requests';
@@ -273,9 +274,12 @@ export async function readDeletableRows(
                   })
                   .from(schema.downloads)
                   .where(inArray(schema.downloads.id, [...wanted]));
+    const archives = found.filter((row) => row.contentType === 'catchup');
+    // Their size is asked in one go below (`verifiedArchiveSize`).
+    await askDisk(archives.flatMap((row) => filesOfDownload(row.filePath)));
     const proofs = await readArchiveFinalizations(
         db,
-        found.filter((row) => row.contentType === 'catchup').map((r) => r.id)
+        archives.map((row) => row.id)
     );
     const rows = new Map<number, DeletableDownload>();
     for (const row of found) {

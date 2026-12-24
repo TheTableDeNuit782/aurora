@@ -10,6 +10,7 @@ import { basename, dirname } from 'node:path';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
 import { assertRemoteUrlAllowed } from '../url-safety';
+import { askDiskOfDownload } from './download-disk-asleep';
 import { isAvailableDownloadFile } from './download-file-availability';
 import { removePartialDownloadFile } from './download-file-path';
 import { resolveStoredDownloadHeaders } from './download-request-headers';
@@ -45,6 +46,7 @@ export async function redownloadMissingRequest(
     downloadId: number
 ): Promise<RedownloadMissingResult> {
     const db = await getDatabase();
+    await askDiskOfDownload(db, downloadId);
     const rows = await db
         .select()
         .from(schema.downloads)

@@ -10,10 +10,11 @@ import {
     verifiedArchiveSize,
     type ArchiveDownloadProof,
 } from './download-catchup-journal';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { statSync } from 'node:fs';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
+import { askDisk, filesOfDownload } from './download-disk-asleep';
 import {
     getPartialDownloadSize,
     removePartialDownloadFile,
@@ -123,7 +124,7 @@ async function removeFailedPartial(
 
 async function removeCompletedPartial(
     db: DownloadsDatabase,
-    download: StaleDownload
+    download: Pick<StaleDownload, 'contentType' | 'filePath' | 'id'>
 ): Promise<void> {
     if (download.contentType === 'catchup') {
         await cleanupStoredCatchupPartial(db, download.id, download.filePath);
@@ -145,6 +146,52 @@ async function removeCompletedPartial(
 }
 
 /**
+ * The `.part` a finished download left beside its film, deleted. Every film on
+ * the disk is asked for, at each start: never to be waited for, and never in
+ * one go — a disk asleep held the whole app
+ * (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+ */
+export async function removeLeftPartials(): Promise<void> {
+    try {
+        const db = await getDatabase();
+        const finished = eq(schema.downloads.status, 'completed');
+        const files = await db
+            .select({
+                filePath: schema.downloads.filePath,
+                id: schema.downloads.id,
+            })
+            .from(schema.downloads)
+            .where(finished);
+        const there = await askDisk(
+            files.flatMap((row) => filesOfDownload(row.filePath).slice(1))
+        );
+        const left = files.filter((row) => there.has(`${row.filePath}.part`));
+        if (left.length === 0) return;
+
+        // Read again: one asked for anew meanwhile is writing its own `.part`.
+        const rows = await db
+            .select({
+                contentType: schema.downloads.contentType,
+                filePath: schema.downloads.filePath,
+                id: schema.downloads.id,
+            })
+            .from(schema.downloads)
+            .where(
+                and(
+                    finished,
+                    inArray(
+                        schema.downloads.id,
+                        left.map((row) => row.id)
+                    )
+                )
+            );
+        await Promise.all(rows.map((row) => removeCompletedPartial(db, row)));
+    } catch (error) {
+        console.error('[Downloads] Error removing leftover partials:', error);
+    }
+}
+
+/**
  * The startup pass. Returns the downloads the quit (or a crash) cut off and
  * that were written paused here, so that they can start again on their own
  * (4-40, download-startup-resume.ts): never a download paused by hand — that
@@ -154,6 +201,15 @@ async function removeCompletedPartial(
 export async function resetStaleDownloads(): Promise<number[]> {
     try {
         const db = await getDatabase();
+        const cutOff = inArray(schema.downloads.status, [
+            'queued',
+            'downloading',
+        ]);
+        const files = await db
+            .select({ filePath: schema.downloads.filePath })
+            .from(schema.downloads)
+            .where(cutOff);
+        await askDisk(files.flatMap((row) => filesOfDownload(row.filePath)));
         const rows = await db
             .select({
                 filePath: schema.downloads.filePath,
@@ -163,32 +219,20 @@ export async function resetStaleDownloads(): Promise<number[]> {
                 totalBytes: schema.downloads.totalBytes,
             })
             .from(schema.downloads)
-            .where(
-                inArray(schema.downloads.status, [
-                    'queued',
-                    'downloading',
-                    'completed',
-                ])
-            );
+            .where(cutOff);
         const proofs = await readArchiveFinalizations(
             db,
             rows
                 .filter((row) => row.contentType === 'catchup')
                 .map((row) => row.id)
         );
-        const downloads = rows.map((row) => {
+        const staleDownloads = rows.map((row) => {
             const proof = proofs.get(row.id);
             return {
                 ...row,
                 proof: proof?.filePath === row.filePath ? proof : undefined,
             };
         });
-        const completedDownloads = downloads.filter(
-            (download) => download.status === 'completed'
-        );
-        const staleDownloads = downloads.filter(
-            (download) => download.status !== 'completed'
-        );
         const finalizedDownloads = staleDownloads
             .map((download) => ({
                 ...download,
@@ -255,12 +299,6 @@ export async function resetStaleDownloads(): Promise<number[]> {
         const failedIdsWithRetainedPartials = cleanupResult
             .filter((download) => !download.partialRemoved)
             .map((download) => download.id);
-
-        await Promise.all(
-            completedDownloads.map((download) =>
-                removeCompletedPartial(db, download)
-            )
-        );
 
         for (const download of finalizedDownloads) {
             // The interrupted commit may also have left the .part behind.

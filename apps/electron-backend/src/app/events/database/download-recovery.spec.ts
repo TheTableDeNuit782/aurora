@@ -1,3 +1,6 @@
+import type { SQL } from 'drizzle-orm';
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
+
 type StatSyncStub = (path: string) => { isFile: () => boolean; size: number };
 let statSyncOverride: StatSyncStub | null = null;
 jest.mock('node:fs', () => ({
@@ -7,6 +10,39 @@ jest.mock('node:fs', () => ({
             ? statSyncOverride(path)
             : jest.requireActual('node:fs').statSync(path),
 }));
+
+/** What the disk was asked without holding the app, and what it has. */
+const asked: string[] = [];
+let onDisk: string[] = [];
+jest.mock('node:fs/promises', () => ({
+    ...jest.requireActual('node:fs/promises'),
+    lstat: async (path: string) => {
+        asked.push(path);
+        if (!onDisk.includes(path)) {
+            throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        }
+        return {};
+    },
+}));
+
+/** The rows a request asks for: by their state, and their number if it says. */
+function rowsAskedFor<T extends { id: number; status: string }>(
+    rows: T[],
+    which: SQL
+): T[] {
+    const { params } = new SQLiteSyncDialect().sqlToQuery(which);
+    const ids = params.filter((param) => typeof param === 'number');
+    return rows.filter(
+        (row) =>
+            params.includes(row.status) &&
+            (ids.length === 0 || ids.includes(row.id))
+    );
+}
+
+beforeEach(() => {
+    asked.length = 0;
+    onDisk = [];
+});
 
 describe('resetStaleDownloads', () => {
     it('keeps interrupted partial downloads as paused and pauses queued rows', async () => {
@@ -43,7 +79,11 @@ describe('resetStaleDownloads', () => {
             getDatabase: jest.fn().mockResolvedValue(db),
         }));
         jest.doMock('./download-file-path', () => ({
-            getPartialDownloadSize: jest.fn(() => 64),
+            // Read in one go: its disk, which may sleep, was asked before
+            // without holding the app (5-DISQUE-ENDORMI-BLOQUE-LE-MOTEUR-F4).
+            getPartialDownloadSize: jest.fn((path: string) =>
+                asked.includes(`${path}.part`) ? 64 : 0
+            ),
             removePartialDownloadFile,
         }));
 
@@ -299,23 +339,27 @@ describe('resetStaleDownloads', () => {
     it('removes leftover partial files for completed downloads without changing their status', async () => {
         jest.resetModules();
 
-        const downloads = [
-            {
-                filePath: '/downloads/movie.mp4',
-                id: 1,
-                status: 'completed',
-                totalBytes: 100,
-            },
-        ];
+        const downloads = [1, 2, 3].map((id) => ({
+            filePath: `/downloads/movie-${id}.mp4`,
+            id,
+            status: 'completed',
+        }));
+        // The second left none: its disk is never asked in one go for it.
+        onDisk = ['/downloads/movie-1.mp4.part', '/downloads/movie-3.mp4.part'];
         const set = jest.fn(() => ({
             where: jest.fn().mockResolvedValue(undefined),
         }));
         const db = {
-            select: jest.fn(() => ({
-                from: jest.fn(() => ({
-                    where: jest.fn().mockResolvedValue(downloads),
-                })),
-            })),
+            select: jest.fn(() => {
+                // The third is asked for anew while the disk answers.
+                if (asked.length > 0) downloads[2].status = 'queued';
+                return {
+                    from: jest.fn(() => ({
+                        where: async (which: SQL) =>
+                            rowsAskedFor(downloads, which),
+                    })),
+                };
+            }),
             update: jest.fn(() => ({ set })),
         };
         const removePartialDownloadFile = jest.fn();
@@ -328,13 +372,13 @@ describe('resetStaleDownloads', () => {
             removePartialDownloadFile,
         }));
 
-        const { resetStaleDownloads } = await import('./download-recovery');
+        const { removeLeftPartials } = await import('./download-recovery');
 
-        await resetStaleDownloads();
+        await removeLeftPartials();
 
-        expect(removePartialDownloadFile).toHaveBeenCalledWith(
-            '/downloads/movie.mp4'
-        );
+        expect(removePartialDownloadFile.mock.calls).toEqual([
+            ['/downloads/movie-1.mp4'],
+        ]);
         expect(set).not.toHaveBeenCalled();
     });
 
@@ -360,6 +404,7 @@ describe('resetStaleDownloads', () => {
             })),
             update: jest.fn(() => ({ set })),
         };
+        onDisk = ['/downloads/movie.mp4.part'];
         const cleanupError = new Error('locked');
         const removePartialDownloadFile = jest.fn(() => {
             throw cleanupError;
@@ -376,10 +421,10 @@ describe('resetStaleDownloads', () => {
             removePartialDownloadFile,
         }));
 
-        const { resetStaleDownloads } = await import('./download-recovery');
+        const { removeLeftPartials } = await import('./download-recovery');
 
         try {
-            await resetStaleDownloads();
+            await removeLeftPartials();
 
             expect(removePartialDownloadFile).toHaveBeenCalledWith(
                 '/downloads/movie.mp4'
@@ -426,7 +471,7 @@ describe('resetStaleDownloads', () => {
         const db = {
             select: jest.fn(() => ({
                 from: jest.fn(() => ({
-                    where: jest.fn().mockResolvedValue(rows),
+                    where: async (which: SQL) => rowsAskedFor(rows, which),
                 })),
             })),
             update: jest.fn(() => ({ set })),

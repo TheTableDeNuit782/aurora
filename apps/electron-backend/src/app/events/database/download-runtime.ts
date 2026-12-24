@@ -15,6 +15,11 @@ import { eq, sql } from 'drizzle-orm';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
 import { broadcastDownloadUpdate } from './download-broadcast';
+import {
+    askDisk,
+    askDiskOfDownload,
+    filesOfDownload,
+} from './download-disk-asleep';
 import type { ReservedPartialDownloadFile } from './download-file-path';
 import {
     completeDownloadFromPartial,
@@ -33,7 +38,7 @@ import {
     type DownloadTask,
 } from './download-task';
 import { describeError } from './download-transfer';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export { broadcastDownloadUpdate, setMainWindow } from './download-broadcast';
 
@@ -100,6 +105,8 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
     if (queueIndex !== -1) {
         const [queuedTask] = downloadQueue.splice(queueIndex, 1);
         const db = await getDatabase();
+        // Out of the queue already: nothing starts it meanwhile.
+        await askDisk(filesOfDownload(queuedTask?.filePath));
         const removed = queuedTask?.catchup
             ? await cleanupStoredCatchupPartial(
                   db,
@@ -118,6 +125,7 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
     }
 
     const db = await getDatabase();
+    await askDiskOfDownload(db, downloadId);
     const rows = await db
         .select({
             filePath: schema.downloads.filePath,
@@ -340,6 +348,11 @@ async function startDownload(task: DownloadTask): Promise<void> {
 
     let reservation: ReservedPartialDownloadFile | undefined;
     try {
+        await askDisk(
+            filesOfDownload(
+                task.filePath ?? join(task.directory, task.fileName)
+            )
+        );
         if (await settleStop(db, task)) return;
 
         if (task.catchup) {

@@ -35,7 +35,10 @@ import {
 import { redownloadMissingRequest } from './download-redownload';
 import { moveDownloadRequest } from './download-move-request';
 import { isMovePlacement, readQueueOrder } from './download-queue-order';
-import { resetStaleDownloads as recoverStaleDownloads } from './download-recovery';
+import {
+    removeLeftPartials,
+    resetStaleDownloads as recoverStaleDownloads,
+} from './download-recovery';
 import {
     forgetStartupResume,
     resumeDownloadsCutByRestart,
@@ -378,6 +381,8 @@ ipcMain.handle('DOWNLOADS_CLEAR_COMPLETED', (_event, playlistId?: string) =>
  */
 async function resetStaleDownloads(): Promise<void> {
     const cutByRestart = await recoverStaleDownloads();
+    // Not waited for: it asks the disk for every film it has.
+    void removeLeftPartials();
     if (!Array.isArray(cutByRestart) || cutByRestart.length === 0) return;
     void resumeDownloadsCutByRestart(cutByRestart, {
         isOnline: () => net.isOnline(),
