@@ -58,7 +58,6 @@ final class PhoneScreen extends PhonePart {
      */
     private boolean standing;
     private boolean locked;
-    private boolean wasLocked;
 
     PhoneScreen(MainActivity app) {
         super(app);
@@ -113,7 +112,6 @@ final class PhoneScreen extends PhonePart {
     /** The player's lock, closed or open. */
     void lock(boolean on) {
         locked = on;
-        wasLocked |= on;
         apply();
     }
 
@@ -176,7 +174,7 @@ final class PhoneScreen extends PhonePart {
             // The big player keeps the bar at the bottom: without it Android drops the first Back
             // gesture, the one that makes the player small. Locked, no Back is wanted, and without that bar
             // the first gesture towards Home is dropped too.
-            if (fullscreen || locked || wasLocked) bars.hide(Type.navigationBars());
+            if (fullscreen) bars.hide(Type.navigationBars());
             else bars.show(Type.navigationBars());
         }
         frame.requestApplyInsets();
