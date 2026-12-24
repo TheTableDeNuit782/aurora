@@ -31,8 +31,8 @@ import {
  *
  * Nothing is kept between two launches: the first pass reads the server's
  * lists whole, and a merge done twice changes nothing. An account the server
- * does not hold yet keeps its titles here; the pass after it is shared starts
- * over, so they leave then.
+ * does not hold yet keeps its titles here, and one the PC does not hold leaves
+ * its own there; the pass after it is shared starts over, so they move then.
  */
 export interface HostedTitleListsDeps extends Pick<
     HostedHomeHiddenDeps,
@@ -93,7 +93,20 @@ export function hostedTitleLists(deps: HostedTitleListsDeps): HomeHiddenLane {
             if (!response.ok) throw new Error(`${response.status}`);
             const state = parseAuroraTitleListsState(await response.json());
             if (!state) throw new Error('unreadable answer');
-            return state;
+            // Without the titles of an account the PC does not hold: each pass
+            // would find them missing here, and send everything again.
+            const known = new Map([...toPc.keys()].map((id) => [id, id]));
+            return state.lists === null
+                ? state
+                : {
+                      ...state,
+                      lists: auroraTitleListsText(
+                          withAccounts(
+                              parseAuroraTitleLists(state.lists),
+                              known
+                          )
+                      ),
+                  };
         };
         // The text as the pass read it: the write starts from it.
         let read: string | null = null;

@@ -502,6 +502,10 @@ describe('idea 122 — the PC’s lists of titles with its server', () => {
         await lists.run();
         expect(titles(server.text)).toEqual(['srv-3/5', 'srv-1/1']);
         expect(titles(pc.items.get(LISTS))).toEqual(['pc-2/9', 'pc-1/1']);
+        // The server's title he cannot have here: sent once, told nothing.
+        await lists.run();
+        expect(server.sent()).toBe(1);
+        expect(pc.events).toEqual([]);
 
         accounts.push({ pcId: 'pc-2', remoteId: 'srv-2' });
         await lists.run();
