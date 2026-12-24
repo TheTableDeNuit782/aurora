@@ -15,10 +15,7 @@ import {
     ActorProfile,
     CatalogTitleMatchService,
     DownloadsService,
-    TmdbEnrichmentService,
     groupTitleMatchesByKey,
-    mapPersonFilmography,
-    mapPersonProfile,
     matchQueryTitles,
     onContentLanguageChange,
     pickTitleMatch,
@@ -47,6 +44,7 @@ import {
     buildCatalogTitleIndex,
     lookupCatalogTitle,
 } from '../tmdb-similar.util';
+import { ActorPeopleKept, type ActorPerson } from './actor-people-kept';
 import { addedById, savedAtMs } from './actor-title-dates.util';
 
 /** Where a title's sheet is: this account, or another one that has it. */
@@ -93,7 +91,7 @@ export class XtreamActorRouteComponent {
     private readonly router = inject(Router);
     private readonly backNavigation = inject(WorkspaceBackNavigationService);
     private readonly xtreamStore = inject(XtreamStore);
-    private readonly tmdbEnrichment = inject(TmdbEnrichmentService);
+    private readonly people = inject(ActorPeopleKept);
     private readonly titleMatch = inject(CatalogTitleMatchService);
     private readonly downloads = inject(DownloadsService);
     private readonly openedSheets = inject(OpenedSheetsService);
@@ -455,21 +453,23 @@ export class XtreamActorRouteComponent {
     }
 
     private async loadPerson(personId: number): Promise<void> {
-        this.isLoading.set(true);
+        const last = this.people.last(personId);
+        this.show(last);
+        this.isLoading.set(!last);
         this.globalMatches.set(null);
-        const person = await this.tmdbEnrichment.getPersonDetails(personId);
+        const answer = await this.people.read(personId);
         if (personId !== this.personId()) {
             return;
         }
-        this.profile.set(person ? mapPersonProfile(person) : null);
-        // « tout les films et series qu'il a fait » (Hugo, 17 Nov 2026 at
-        // 13:22): every credit, not the 80 newest.
-        this.filmography.set(
-            person ? mapPersonFilmography(person, Number.POSITIVE_INFINITY) : []
-        );
+        this.show(answer);
         this.isLoading.set(false);
         if (this.scope() === 'global') {
             void this.loadGlobalMatches();
         }
+    }
+
+    private show(person: ActorPerson | null): void {
+        this.profile.set(person?.profile ?? null);
+        this.filmography.set(person?.filmography ?? []);
     }
 }

@@ -15,6 +15,11 @@ import {
     waitForXtreamWorkspaceReady,
 } from './electron-test-fixtures';
 import {
+    delayIpcChannel,
+    launchElectronWithChannelHolds,
+} from './ipc-channel-hold';
+import { watchPaintedText } from './painted-text.helpers';
+import {
     fetchXtreamSeriesFixture,
     fetchXtreamVodFixture,
     getXtreamTitle,
@@ -205,6 +210,9 @@ async function openActorSheet(
     });
     await page.mouse.move(1, 1);
 }
+
+/** What the page asks the database: TMDB's answers kept there. */
+const TMDB_ROW = 'DB_GET_TMDB_METADATA';
 
 test('@electron @aurora draws the head of an actor sheet, then the IPTV row and the whole filmography, like the validated mock-up', async ({
     dataDir,
@@ -656,7 +664,7 @@ test('@electron @aurora plays from the actor sheet: « Reprendre » and « Lire 
         poster_path: null,
         popularity: 30,
     };
-    const app = await launchElectronApp(dataDir);
+    const app = await launchElectronWithChannelHolds(dataDir, [TMDB_ROW]);
     const page = app.mainWindow;
     try {
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -787,8 +795,23 @@ test('@electron @aurora plays from the actor sheet: « Reprendre » and « Lire 
         await expect(
             page.locator('app-portal-inline-player app-web-player-view')
         ).toHaveCount(0);
+        // The actor is in the first picture, not the spinner
+        // (5-ACTEUR-REVENU-DES-LA-1RE-IMAGE-F4). TMDB's row two seconds away:
+        // a test's small one is read before the first picture is painted.
+        await delayIpcChannel(app, TMDB_ROW, 2_000);
+        const named = await watchPaintedText(page, {
+            items: 'app-actor-view',
+            named: '',
+            text: 'h1',
+        });
         await page.goBack();
         await expect(page).toHaveURL(new RegExp(`/actor/${PERSON_ID}`));
+        await expect(view.locator('h1')).toHaveText('Mara Delvaux');
+        await page.screenshot({
+            path: test.info().outputPath('acteur-revenu.png'),
+        });
+        await expect.poll(named).toEqual(['Mara Delvaux']);
+        await delayIpcChannel(app, TMDB_ROW, 0);
         await startAndConfirmPlayback(
             page,
             () =>

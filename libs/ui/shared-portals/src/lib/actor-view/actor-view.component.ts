@@ -212,13 +212,14 @@ export class ActorViewComponent {
         filmographyCounts(this.iptvCards().map((card) => card.item))
     );
 
+    private readonly personId = computed(() => this.profile()?.tmdbId);
     /** Each row's pill; back to « Tout » for another person. */
-    readonly allKind = linkedSignal<ActorProfile | null, ActorKindFilter>({
-        source: this.profile,
+    readonly allKind = linkedSignal<number | undefined, ActorKindFilter>({
+        source: this.personId,
         computation: () => 'all',
     });
-    readonly iptvKind = linkedSignal<ActorProfile | null, ActorKindFilter>({
-        source: this.profile,
+    readonly iptvKind = linkedSignal<number | undefined, ActorKindFilter>({
+        source: this.personId,
         computation: () => 'all',
     });
 

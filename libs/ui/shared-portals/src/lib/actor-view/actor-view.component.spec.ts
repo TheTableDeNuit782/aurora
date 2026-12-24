@@ -216,6 +216,14 @@ describe('ActorViewComponent', () => {
             expect(clicked).toHaveBeenCalledWith(
                 expect.objectContaining({ tmdbId: 2 })
             );
+
+            // A newer answer about her leaves the pill; somebody else: « Tout ».
+            const kept = [7701, 7702].map((tmdbId) => {
+                fixture.componentRef.setInput('profile', { ...mara, tmdbId });
+                fixture.detectChanges();
+                return kinds[2].getAttribute('aria-pressed');
+            });
+            expect(kept).toEqual(['true', 'false']);
         });
 
         it('says nothing of the IPTV while it is not known', () => {

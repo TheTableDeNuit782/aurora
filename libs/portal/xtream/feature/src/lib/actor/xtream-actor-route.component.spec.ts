@@ -12,10 +12,12 @@ import {
     CatalogTitleMatchService,
     type DownloadItem,
     DownloadsService,
+    TmdbCacheService,
     TmdbEnrichmentService,
     announceContentLanguageChange,
 } from '@iptvnator/services';
 import type { CatalogTitleMatch } from '@iptvnator/shared/interfaces';
+import { ActorPeopleKept } from './actor-people-kept';
 import { XtreamActorRouteComponent } from './xtream-actor-route.component';
 
 const person = {
@@ -109,6 +111,8 @@ describe('XtreamActorRouteComponent', () => {
                 {
                     provide: TmdbEnrichmentService,
                     useValue: {
+                        isEnabled: () => true,
+                        language: () => 'fr-FR',
                         getPersonDetails: jest.fn().mockResolvedValue(details),
                     },
                 },
@@ -678,6 +682,90 @@ describe('XtreamActorRouteComponent', () => {
         expect(asked).toHaveLength(85);
         // The oldest, but the best known.
         expect(asked[0]).toBe('Film 1');
+    });
+
+    // 5-ACTEUR-REVENU-DES-LA-1RE-IMAGE-F4: a Back from a film showed the
+    // spinner, then the page.
+    describe('opened again', () => {
+        const tmdb = (changes: object) =>
+            Object.assign(TestBed.inject(TmdbEnrichmentService), changes);
+        const answers = (answer: object | null) =>
+            tmdb({ getPersonDetails: jest.fn().mockResolvedValue(answer) });
+        const reopen = (personId = '287'): XtreamActorRouteComponent => {
+            const params = { personId };
+            Object.assign(TestBed.inject(ActivatedRoute), {
+                params: of(params),
+                snapshot: { params, queryParams: {} },
+            });
+            const fixture = TestBed.createComponent(XtreamActorRouteComponent);
+            fixture.detectChanges();
+            return fixture.componentInstance;
+        };
+        const drawn = (page: XtreamActorRouteComponent) => [
+            page.isLoading(),
+            page.profile()?.name,
+            page
+                .items()
+                .map(({ title }) => title)
+                .sort(),
+        ];
+
+        beforeEach(async () => {
+            create();
+            await settle();
+        });
+
+        it('draws at once what it showed last, and TMDB has the last word', async () => {
+            const before = [false, 'Test Actor', ['Synthetic Film']];
+            answers(JSON.parse(JSON.stringify(person)));
+            const same = reopen();
+            const first = [same.profile(), same.items()];
+            expect(drawn(same)).toEqual(before);
+            await settle();
+            // The same answer: nothing is drawn again.
+            expect(same.profile()).toBe(first[0]);
+            expect(same.items()).toBe(first[1]);
+
+            answers(null);
+            const silent = reopen();
+            await settle();
+            expect(drawn(silent)).toEqual(before);
+
+            const [film] = person.combined_credits.cast;
+            const cast = [film, { ...film, id: 551, title: 'A Newer Film' }];
+            answers({ ...person, combined_credits: { cast } });
+            const newer = reopen();
+            expect(drawn(newer)).toEqual(before);
+            await settle();
+            const after = [
+                false,
+                'Test Actor',
+                ['A Newer Film', 'Synthetic Film'],
+            ];
+            expect(drawn(newer)).toEqual(after);
+            expect(drawn(reopen())).toEqual(after);
+        });
+
+        it('waits for TMDB when it is not what it showed last', () => {
+            const waits = (personId?: string) => reopen(personId).isLoading();
+            const said = [waits('288')];
+            tmdb({ language: () => 'de-DE' });
+            said.push(waits());
+            tmdb({ language: () => 'fr-FR', isEnabled: () => false });
+            said.push(waits());
+            tmdb({ isEnabled: () => true });
+            said.push(waits());
+            TestBed.inject(TmdbCacheService).clears.update((n) => n + 1);
+            said.push(waits());
+            expect(said).toEqual([true, true, true, false, true]);
+        });
+
+        it('keeps five people, the one shown longest ago leaves', async () => {
+            const people = TestBed.inject(ActorPeopleKept);
+            for (const id of [1, 2, 3, 4, 287, 5]) await people.read(id);
+            const kept = [287, 1, 2].map((id) => people.last(id) !== null);
+            expect(kept).toEqual([true, false, true]);
+        });
     });
 
     it('reads nothing on a change before any library match', async () => {
