@@ -2515,7 +2515,7 @@ index cc5ac94f..4740ab12 100644
  
      let routerEvents: Subject<unknown>;
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-index 0582e2f3..46319eea 100644
+index c5998d9e..46319eea 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
 @@ -69,7 +69,6 @@ import {
@@ -2636,7 +2636,7 @@ index 0582e2f3..46319eea 100644
          }
          this.activeLiveItemId.set(item.xtream_id);
          this.activeGuideItem.set(item);
-@@ -1292,53 +1262,6 @@ export class LiveStreamLayoutComponent
+@@ -1292,75 +1262,9 @@ export class LiveStreamLayoutComponent
              }));
      });
  
@@ -2645,9 +2645,13 @@ index 0582e2f3..46319eea 100644
 -     * one already playing goes on, as under a click on its tile
 -     * (`onLiveTileClick`): the provider is not asked again. A copy of one
 -     * very same name that took over is that version too; one of another name
--     * starts as itself: its line then says it.
+-     * starts as itself: its line then says it. `queue`: picked in the
+-     * player, what ⏮ ⏭ go on with; the list open meanwhile stays.
 -     */
--    chooseLiveVersion(choice: LiveVersionChoice): void {
+-    chooseLiveVersion(
+-        choice: LiveVersionChoice,
+-        queue?: readonly XtreamLiveChannelItem[]
+-    ): void {
 -        const row = choice.row as XtreamLiveChannelItem;
 -        this.channelVersions.choose(row);
 -        const playing = this.playingLiveCopy();
@@ -2665,7 +2669,7 @@ index 0582e2f3..46319eea 100644
 -            return;
 -        }
 -        this.versionAsked = choice;
--        this.playLive(row);
+-        this.playLive(row, true, queue, !!queue);
 -    }
 -
 -    /** The player's « Version »; none under a programme replayed. */
@@ -2682,15 +2686,35 @@ index 0582e2f3..46319eea 100644
 -    playVersion(id: number): void {
 -        const line = this.activeGuideItem();
 -        const playing = this.playingLiveRow();
--        const choice =
--            line && playing && this.channelVersions.choiceOf(line, playing, id);
--        if (choice) this.chooseLiveVersion(choice);
+-        if (!line || !playing) return;
+-        const choice = this.channelVersions.choiceOf(line, playing, id);
+-        if (!choice) return;
+-        const row = choice.row as XtreamLiveChannelItem;
+-        this.chooseLiveVersion(
+-            choice,
+-            this.channelNavigation.queueWithVersion(line, row)
+-        );
 -    }
 -
-     /** A version from the bar: it plays as itself, under its own tile. */
+-    /**
+-     * A version from the bar: it plays as itself, under its own tile, and
+-     * ⏮ ⏭ go on from the place of the channel that failed.
+-     */
++    /** A version from the bar: it plays as itself, under its own tile. */
      playLiveVersion(row: XtreamLiveChannelItem): void {
-         this.playLive(row, true);
-@@ -1876,22 +1799,9 @@ export class LiveStreamLayoutComponent
+-        const line = this.activeGuideItem();
+-        this.playLive(
+-            row,
+-            true,
+-            line
+-                ? this.channelNavigation.queueWithVersion(line, row)
+-                : undefined
+-        );
++        this.playLive(row, true);
+     }
+ 
+     /**
+@@ -1895,22 +1799,9 @@ export class LiveStreamLayoutComponent
          return [...this.channelNavigation.remoteChannels()];
      }
  
@@ -2717,7 +2741,7 @@ index 0582e2f3..46319eea 100644
          }
      }
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-index f6840a8c..e369992b 100644
+index 79911f9d..e369992b 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
 @@ -1,10 +1,7 @@
@@ -2731,7 +2755,30 @@ index f6840a8c..e369992b 100644
  import { LiveStreamLayoutComponent } from './live-stream-layout.component';
  import { setupLiveStreamLayoutNativeFixture } from './live-stream-layout-native.test-fixture';
  import {
-@@ -101,54 +98,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+@@ -25,7 +22,6 @@ const channel = (xtream_id: number, name: string, epg_channel_id?: string) => ({
+     xtream_id,
+     name,
+     epg_channel_id,
+-    category_id: 1,
+ });
+ // Hugo's provider's names (a copy of his base, read only, 30 Nov 2026).
+ const france2 = channel(101, 'FR - FRANCE 2 FHD ◉', 'France2.fr');
+@@ -49,13 +45,7 @@ describe('Direct plays the version that plays, for a channel that just failed',
+         xtreamStore,
+     } = setupLiveStreamLayoutNativeFixture();
+ 
+-    afterEach(() => {
+-        restoreElectron();
+-        xtreamStore.selectItemsFromSelectedCategory.mockReturnValue([]);
+-        xtreamStore.getCategoriesBySelectedType.set([
+-            { category_id: 1, category_name: 'News' },
+-        ]);
+-    });
++    afterEach(restoreElectron);
+ 
+     function open(rows: readonly unknown[]) {
+         emptyList.set([...rows]);
+@@ -108,54 +98,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
          expect(xtreamStore.constructStreamUrl).toHaveBeenCalledWith(france2);
          // It plays: no bar.
          expect(bar(fixture)).toEqual([]);
@@ -2786,7 +2833,7 @@ index f6840a8c..e369992b 100644
      });
  
      it('starts France’s version on its guide for a Belgian channel that just failed, under the channel’s tile (C330 b)', () => {
-@@ -169,85 +118,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+@@ -176,101 +118,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
          expect(bar(fixture)).toEqual([]);
      });
  
@@ -2795,6 +2842,14 @@ index f6840a8c..e369992b 100644
 -        localStorage.removeItem('aurora-live-versions');
 -        const fhd = { ...france2, category_id: 1 };
 -        const hd = { ...france2Hd, category_id: 2 };
+-        xtreamStore.getCategoriesBySelectedType.set([
+-            { category_id: 1, category_name: 'FRANCE' },
+-            { category_id: 2, category_name: 'FRANCE HD' },
+-        ]);
+-        const browsed = signal<unknown[]>([hd, tf1]);
+-        xtreamStore.selectItemsFromSelectedCategory.mockImplementation(() =>
+-            browsed()
+-        );
 -        xtreamStore.liveLines.mockReturnValue(
 -            eachRowItsLine({
 -                oneLine: signal(true),
@@ -2845,7 +2900,15 @@ index f6840a8c..e369992b 100644
 -        );
 -        expect([...(starredIds() ?? [])]).toEqual(['211', '101']);
 -
+-        // Another category open meanwhile: ⏮ ⏭ go on from the version picked
+-        // in the player, and that list stays, as after a zap.
+-        const zapped = () => component.channelNavigation.remoteChannels();
+-        expect(zapped()).toEqual([hd, tf1]);
+-        browsed.set([belgian]);
+-        xtreamStore.setSelectedCategory.mockClear();
 -        component.playVersion(fhd.xtream_id);
+-        expect(zapped()).toEqual([fhd, tf1]);
+-        expect(xtreamStore.setSelectedCategory).not.toHaveBeenCalled();
 -        expect(component.activePlayback()?.streamUrl).toBe(
 -            urlOf(fhd.xtream_id)
 -        );
@@ -2872,6 +2935,32 @@ index f6840a8c..e369992b 100644
      it('hands a refused Belgian channel to France’s on its guide, under its tile (C330 b)', async () => {
          const { fixture, component } = open([belgian, france2Hd]);
          component.playLive(belgian, true);
+@@ -370,11 +217,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+     it('offers the other versions under the player while the stream playing is one that failed', () => {
+         knownToFail(france2.xtream_id, france2Hevc.xtream_id);
+         knownToPlay(belgian.xtream_id);
+-        xtreamStore.selectItemsFromSelectedCategory.mockReturnValue([
+-            france2,
+-            france2Hd,
+-            tf1,
+-        ]);
+         const { fixture, component } = open([
+             african,
+             france2,
+@@ -407,13 +249,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+             urlOf(belgian.xtream_id)
+         );
+         expect(bar(fixture)).toEqual([]);
+-
+-        // ⏮ ⏭ go on from the place of the channel that failed; a version
+-        // already on their list keeps its own.
+-        const zapped = () => component.channelNavigation.remoteChannels();
+-        expect(zapped()).toEqual([belgian, france2Hd, tf1]);
+-        component.playLiveVersion(france2Hd);
+-        expect(zapped()).toEqual([belgian, france2Hd, tf1]);
+     });
+ 
+     it('shows the bar once the channel has failed', () => {
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts
 index baefa32a..5b5c443b 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.sidebar-levels.spec.ts
@@ -3930,7 +4019,7 @@ index 1fc50be9..5f04ccd3 100644
      // the names once too, not at each letter typed in the list beside it.
      it('reads each channel once, however many letters are typed', () => {
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-index cad2e450..a573b2d7 100644
+index 9a50f396..a573b2d7 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
 @@ -20,7 +20,6 @@ import {
@@ -4020,6 +4109,32 @@ index cad2e450..a573b2d7 100644
      }
  
      capture(
+@@ -319,25 +295,6 @@ export class XtreamLiveChannelNavigationService {
+         this.capture(item, replaceXtreamQueuedCopy(saved, item), 'replace');
+     }
+ 
+-    /**
+-     * What ⏮ ⏭ follow, `row` in the place of `line`: a version picked in
+-     * the player goes on from there, whatever list is open meanwhile
+-     * (idea 44). A row already on it keeps its own place.
+-     */
+-    queueWithVersion(
+-        line: XtreamLiveChannelItem,
+-        row: XtreamLiveChannelItem
+-    ): readonly XtreamLiveChannelItem[] | undefined {
+-        const queue = this.remoteChannels();
+-        const place = [row, line].find(({ xtream_id }) =>
+-            queue.some((own) => own.xtream_id === xtream_id)
+-        );
+-        return (
+-            place &&
+-            queue.map((own) => (own.xtream_id === place.xtream_id ? row : own))
+-        );
+-    }
+-
+     queueFor(
+         item: XtreamLiveChannelItem,
+         items: readonly XtreamLiveChannelItem[],
 diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts
 index dfce99c2..3c9ab268 100644
 --- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-refresh-coordinator.service.ts

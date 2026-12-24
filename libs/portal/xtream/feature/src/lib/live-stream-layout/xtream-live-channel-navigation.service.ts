@@ -319,6 +319,25 @@ export class XtreamLiveChannelNavigationService {
         this.capture(item, replaceXtreamQueuedCopy(saved, item), 'replace');
     }
 
+    /**
+     * What ⏮ ⏭ follow, `row` in the place of `line`: a version picked in
+     * the player goes on from there, whatever list is open meanwhile
+     * (idea 44). A row already on it keeps its own place.
+     */
+    queueWithVersion(
+        line: XtreamLiveChannelItem,
+        row: XtreamLiveChannelItem
+    ): readonly XtreamLiveChannelItem[] | undefined {
+        const queue = this.remoteChannels();
+        const place = [row, line].find(({ xtream_id }) =>
+            queue.some((own) => own.xtream_id === xtream_id)
+        );
+        return (
+            place &&
+            queue.map((own) => (own.xtream_id === place.xtream_id ? row : own))
+        );
+    }
+
     queueFor(
         item: XtreamLiveChannelItem,
         items: readonly XtreamLiveChannelItem[],

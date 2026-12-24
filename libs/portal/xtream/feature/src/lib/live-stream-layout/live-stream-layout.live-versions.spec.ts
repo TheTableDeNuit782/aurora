@@ -25,6 +25,7 @@ const channel = (xtream_id: number, name: string, epg_channel_id?: string) => ({
     xtream_id,
     name,
     epg_channel_id,
+    category_id: 1,
 });
 // Hugo's provider's names (a copy of his base, read only, 30 Nov 2026).
 const france2 = channel(101, 'FR - FRANCE 2 FHD ◉', 'France2.fr');
@@ -48,7 +49,13 @@ describe('Direct plays the version that plays, for a channel that just failed', 
         xtreamStore,
     } = setupLiveStreamLayoutNativeFixture();
 
-    afterEach(restoreElectron);
+    afterEach(() => {
+        restoreElectron();
+        xtreamStore.selectItemsFromSelectedCategory.mockReturnValue([]);
+        xtreamStore.getCategoriesBySelectedType.set([
+            { category_id: 1, category_name: 'News' },
+        ]);
+    });
 
     function open(rows: readonly unknown[]) {
         emptyList.set([...rows]);
@@ -174,6 +181,14 @@ describe('Direct plays the version that plays, for a channel that just failed', 
         localStorage.removeItem('aurora-live-versions');
         const fhd = { ...france2, category_id: 1 };
         const hd = { ...france2Hd, category_id: 2 };
+        xtreamStore.getCategoriesBySelectedType.set([
+            { category_id: 1, category_name: 'FRANCE' },
+            { category_id: 2, category_name: 'FRANCE HD' },
+        ]);
+        const browsed = signal<unknown[]>([hd, tf1]);
+        xtreamStore.selectItemsFromSelectedCategory.mockImplementation(() =>
+            browsed()
+        );
         xtreamStore.liveLines.mockReturnValue(
             eachRowItsLine({
                 oneLine: signal(true),
@@ -224,7 +239,15 @@ describe('Direct plays the version that plays, for a channel that just failed', 
         );
         expect([...(starredIds() ?? [])]).toEqual(['211', '101']);
 
+        // Another category open meanwhile: ⏮ ⏭ go on from the version picked
+        // in the player, and that list stays, as after a zap.
+        const zapped = () => component.channelNavigation.remoteChannels();
+        expect(zapped()).toEqual([hd, tf1]);
+        browsed.set([belgian]);
+        xtreamStore.setSelectedCategory.mockClear();
         component.playVersion(fhd.xtream_id);
+        expect(zapped()).toEqual([fhd, tf1]);
+        expect(xtreamStore.setSelectedCategory).not.toHaveBeenCalled();
         expect(component.activePlayback()?.streamUrl).toBe(
             urlOf(fhd.xtream_id)
         );
@@ -347,6 +370,11 @@ describe('Direct plays the version that plays, for a channel that just failed', 
     it('offers the other versions under the player while the stream playing is one that failed', () => {
         knownToFail(france2.xtream_id, france2Hevc.xtream_id);
         knownToPlay(belgian.xtream_id);
+        xtreamStore.selectItemsFromSelectedCategory.mockReturnValue([
+            france2,
+            france2Hd,
+            tf1,
+        ]);
         const { fixture, component } = open([
             african,
             france2,
@@ -379,6 +407,13 @@ describe('Direct plays the version that plays, for a channel that just failed', 
             urlOf(belgian.xtream_id)
         );
         expect(bar(fixture)).toEqual([]);
+
+        // ⏮ ⏭ go on from the place of the channel that failed; a version
+        // already on their list keeps its own.
+        const zapped = () => component.channelNavigation.remoteChannels();
+        expect(zapped()).toEqual([belgian, france2Hd, tf1]);
+        component.playLiveVersion(france2Hd);
+        expect(zapped()).toEqual([belgian, france2Hd, tf1]);
     });
 
     it('shows the bar once the channel has failed', () => {

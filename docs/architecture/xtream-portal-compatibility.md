@@ -1207,6 +1207,10 @@ turned off) gives back a row per name (idea 3).
   same name that took over. One of another name that took over a channel that
   failed starts as itself, so its line says it. In the player's settings the
   arrow keys only move over the versions, Enter plays one.
+- A version picked in the player, in « Version » or in the bar under a channel
+  that failed, takes the channel's place in what ⏮ ⏭ follow
+  (`queueWithVersion`), whatever category is open meanwhile; « Version »
+  leaves that list where it is, as a zap does.
 - Favorites, History, Home and Search keep their exact version. M3U and
   Stalker lists are not joined.
 

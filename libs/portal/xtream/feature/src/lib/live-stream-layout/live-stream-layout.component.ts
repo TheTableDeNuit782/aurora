@@ -1297,9 +1297,13 @@ export class LiveStreamLayoutComponent
      * one already playing goes on, as under a click on its tile
      * (`onLiveTileClick`): the provider is not asked again. A copy of one
      * very same name that took over is that version too; one of another name
-     * starts as itself: its line then says it.
+     * starts as itself: its line then says it. `queue`: picked in the
+     * player, what ⏮ ⏭ go on with; the list open meanwhile stays.
      */
-    chooseLiveVersion(choice: LiveVersionChoice): void {
+    chooseLiveVersion(
+        choice: LiveVersionChoice,
+        queue?: readonly XtreamLiveChannelItem[]
+    ): void {
         const row = choice.row as XtreamLiveChannelItem;
         this.channelVersions.choose(row);
         const playing = this.playingLiveCopy();
@@ -1317,7 +1321,7 @@ export class LiveStreamLayoutComponent
             return;
         }
         this.versionAsked = choice;
-        this.playLive(row);
+        this.playLive(row, true, queue, !!queue);
     }
 
     /** The player's « Version »; none under a programme replayed. */
@@ -1334,14 +1338,29 @@ export class LiveStreamLayoutComponent
     playVersion(id: number): void {
         const line = this.activeGuideItem();
         const playing = this.playingLiveRow();
-        const choice =
-            line && playing && this.channelVersions.choiceOf(line, playing, id);
-        if (choice) this.chooseLiveVersion(choice);
+        if (!line || !playing) return;
+        const choice = this.channelVersions.choiceOf(line, playing, id);
+        if (!choice) return;
+        const row = choice.row as XtreamLiveChannelItem;
+        this.chooseLiveVersion(
+            choice,
+            this.channelNavigation.queueWithVersion(line, row)
+        );
     }
 
-    /** A version from the bar: it plays as itself, under its own tile. */
+    /**
+     * A version from the bar: it plays as itself, under its own tile, and
+     * ⏮ ⏭ go on from the place of the channel that failed.
+     */
     playLiveVersion(row: XtreamLiveChannelItem): void {
-        this.playLive(row, true);
+        const line = this.activeGuideItem();
+        this.playLive(
+            row,
+            true,
+            line
+                ? this.channelNavigation.queueWithVersion(line, row)
+                : undefined
+        );
     }
 
     /**
