@@ -60,9 +60,10 @@ export class OthersSeenService {
     ): number | null {
         const { username } = account;
         this.settle(nowMs);
+        // Cut twice, it is his last dead connection that is still counted.
         const since =
-            this.doubts.get(username)?.since ??
             this.lastLoss(account, nowMs) ??
+            this.doubts.get(username)?.since ??
             (cut ? nowMs : null);
         if (since === null) this.seen.set(username, nowMs);
         else this.doubts.set(username, { since, at: nowMs });
@@ -101,14 +102,15 @@ export class OthersSeenService {
         { username, password }: StreamAccount,
         nowMs: number
     ): number | undefined {
-        return this.streams.losses
+        const there = this.streams.losses
             .within(AURORA_PLAYING_STOPPED_MS, nowMs)
             .filter(({ url }) => {
                 const its = xtreamAccountOfStream({ streamUrl: url });
                 return its?.username === username && its.password === password;
             })
-            .map(({ at }) => at)
-            .pop();
+            .map(({ at }) => at);
+        // Not the last one told: a download's cut is told after the fact.
+        return there.length ? Math.max(...there) : undefined;
     }
 
     private write(): void {
