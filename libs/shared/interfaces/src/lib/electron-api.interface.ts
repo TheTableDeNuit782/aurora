@@ -273,6 +273,21 @@ export interface ElectronBridgeDialogFilter {
     extensions: string[];
 }
 
+/** Idea 3: where the picture is in its window, in shares of its size. */
+export interface ElectronBridgePicturePlace {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
+/** Idea 3: a photo of it, four bytes a pixel, the colours first. */
+export interface ElectronBridgePictureStill {
+    data: Uint8Array;
+    width: number;
+    height: number;
+}
+
 export interface ElectronBridgeWindowState {
     isMaximized: boolean;
     isFullScreen: boolean;
@@ -1005,11 +1020,6 @@ export interface ElectronBridgeApi
      */
     databaseCheckRunning?: () => Promise<boolean>;
     /**
-     * Idea 148 — resolves once he plays no game, at once when he does not;
-     * `true` when it had to wait.
-     */
-    whenGameOver?: () => Promise<boolean>;
-    /**
      * 4b-1 b — the pin of the mini out of the app: its little window kept
      * over the other windows (`true`) or let go behind them. Resolves with
      * the state the little window is in (`false` when there is none).
@@ -1021,6 +1031,13 @@ export interface ElectronBridgeApi
      * Returns the unsubscribe.
      */
     onMiniFloatPointer?: (callback: (over: boolean) => void) => () => void;
+    /**
+     * Idea 3: a photo of the calling page at that place, for the black bars
+     * of a film it shows but may not read; null when there is none.
+     */
+    photographPicture?: (
+        place: ElectronBridgePicturePlace
+    ) => Promise<ElectronBridgePictureStill | null>;
     /**
      * Platform Back gestures the window receives, forwarded from the main
      * process. Subscribe-only: the renderer runs the workspace Back (or

@@ -11,7 +11,7 @@ import {
     parseAuroraPlayingUrls,
     type AuroraElsewhereStop,
 } from '@iptvnator/shared/interfaces';
-import { noteReading } from './streams-let-go';
+import { noteReading, noteStops } from './streams-let-go';
 
 /**
  * T3, step 5 (« le téléphone lit »), the PC's side: when the phone tells its
@@ -178,6 +178,7 @@ export function createPlayingRelay(deps: PlayingRelayDeps): PlayingRelay {
                 instanceId: session.instanceId,
             });
             if (gen !== generation) return;
+            noteStops('phone', state.stops);
             // Cut there for somebody else, a film holds no place.
             noteReading(
                 'phone',
