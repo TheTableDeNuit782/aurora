@@ -95,6 +95,19 @@ module.exports = [
         sur: onglet('live'),
         vu: T('live-page-favorites'),
     },
+    // 28 encore (la 3, 24 déc. 2026, 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3) : revenir de l'Accueil à Films, jusqu'à la ligne « ⊘ 122 d'une autre
+    // langue ». Avant elle, la base relisait les catégories d'abord, et la ligne poussait la liste vers le bas. Direct a la sienne : de l'Accueil.
+    {
+        va: onglet('movies'),
+        jusqua: `body:has(app-grid-list mat-card[data-poster-flight]) ${T('context-foreign-hidden-chip')}`,
+    },
+    { va: T('bar-brand'), jusqua: '.rails-page img' },
+    {
+        geste: 'films-retour-autre-langue',
+        ligne: 28,
+        sur: onglet('movies'),
+        vu: T('context-foreign-hidden-chip'),
+    },
 
     // 63 (la 3, 24 déc. 2026, 5-RECHERCHE-TELE-ET-PERSONNE-TARD-F3) : d'un mot tapé au bouton « À la télé », sous des titres trouvés. La copie n'a
     // aucun guide : une émission de ce nom y est posée. Avant elle, 300 ms sans rien faire après les titres ; la photo de l'acteur attend pareil.
