@@ -15,6 +15,7 @@ import {
     test,
     waitForXtreamWorkspaceReady,
 } from './electron-test-fixtures';
+import { letTimePass, watchPaintedText } from './painted-text.helpers';
 import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
 
 // ---------------------------------------------------------------------------
@@ -35,50 +36,6 @@ const DIRECT_TILES =
     'app-grid-list.live-all-items-grid mat-card.grid-card--tile';
 const FAVORITE_TILES =
     'app-unified-favorites-families mat-card.grid-card--tile';
-
-/** What a tile says is on, each time it changes, from its first picture. */
-async function watchTile(
-    page: Page,
-    tiles: string,
-    title: string
-): Promise<() => Promise<string[]>> {
-    await page.evaluate(
-        ([selector, wanted]) => {
-            const seen: string[] = [];
-            new MutationObserver(() => {
-                const tile = Array.from(
-                    document.querySelectorAll(selector)
-                ).find((each) => each.getAttribute('title') === wanted);
-                if (!tile) return;
-                const shown =
-                    tile
-                        .querySelector('.channel-tile-now-title')
-                        ?.textContent?.trim() ?? '';
-                if (seen[seen.length - 1] !== shown) seen.push(shown);
-            }).observe(document.body, {
-                characterData: true,
-                childList: true,
-                subtree: true,
-            });
-            Object.assign(window, { [selector]: seen });
-        },
-        [tiles, title]
-    );
-    return () =>
-        page.evaluate(
-            (selector) =>
-                (window as unknown as Record<string, string[]>)[selector],
-            tiles
-        );
-}
-
-/** The page's clock, that much later: no answer of its guide is good any more. */
-async function letTimePass(page: Page, ms: number): Promise<void> {
-    await page.evaluate((later) => {
-        const now = Date.now.bind(Date);
-        Date.now = () => now() + later;
-    }, ms);
-}
 
 /**
  * The category survives a visit elsewhere (`xtream-epg.e2e.ts`); a click on
@@ -202,23 +159,31 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
             // came empty, then filled, just the same.
             await letTimePass(page, 6 * 60_000);
             await expect(tiles).toHaveCount(0);
-            const direct = await watchTile(page, DIRECT_TILES, name);
+            const direct = await watchPaintedText(page, {
+                items: DIRECT_TILES,
+                named: name,
+                text: '.channel-tile-now-title',
+            });
             await openWorkspaceSection(page, 'Live TV');
             await keepCategory(page, fixture.categoryName);
             await expect(tile).toBeVisible({ timeout: 20_000 });
             await page.screenshot({
                 path: test.info().outputPath('direct-revenu.png'),
             });
-            expect(await direct()).toEqual([current.title]);
+            await expect.poll(direct).toEqual([current.title]);
 
             await expect(favorite).toHaveCount(0);
-            const shown = await watchTile(page, FAVORITE_TILES, name);
+            const shown = await watchPaintedText(page, {
+                items: FAVORITE_TILES,
+                named: name,
+                text: '.channel-tile-now-title',
+            });
             await openGlobalFavorites(page);
             await expect(favorite).toBeVisible({ timeout: 20_000 });
             await page.screenshot({
                 path: test.info().outputPath('favoris-tuile-emission.png'),
             });
-            expect(await shown()).toEqual([current.title]);
+            await expect.poll(shown).toEqual([current.title]);
 
             // The guide turned off: no programme on any tile.
             await openSettings(page);
