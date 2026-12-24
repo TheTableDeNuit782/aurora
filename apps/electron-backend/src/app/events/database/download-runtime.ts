@@ -15,11 +15,6 @@ import { eq, sql } from 'drizzle-orm';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
 import { broadcastDownloadUpdate } from './download-broadcast';
-import {
-    askDisk,
-    askDiskOfDownload,
-    filesOfDownload,
-} from './download-disk-asleep';
 import type { ReservedPartialDownloadFile } from './download-file-path';
 import {
     completeDownloadFromPartial,
@@ -31,7 +26,6 @@ import { leavePlace, waitForPlaceToStart } from './download-place';
 import { transferWithReconnects } from './download-reconnect';
 import { readQueueOrder, RUNNING_QUEUE_POSITION } from './download-queue-order';
 import {
-    hasNoChanges,
     requestDownloadCancellation,
     requestDownloadPause,
     requestDownloadYield,
@@ -39,7 +33,7 @@ import {
     type DownloadTask,
 } from './download-task';
 import { describeError } from './download-transfer';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname } from 'node:path';
 
 export { broadcastDownloadUpdate, setMainWindow } from './download-broadcast';
 
@@ -106,8 +100,6 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
     if (queueIndex !== -1) {
         const [queuedTask] = downloadQueue.splice(queueIndex, 1);
         const db = await getDatabase();
-        // Out of the queue already: nothing starts it meanwhile.
-        await askDisk(filesOfDownload(queuedTask?.filePath));
         const removed = queuedTask?.catchup
             ? await cleanupStoredCatchupPartial(
                   db,
@@ -126,7 +118,6 @@ export async function cancelDownload(downloadId: number): Promise<boolean> {
     }
 
     const db = await getDatabase();
-    await askDiskOfDownload(db, downloadId);
     const rows = await db
         .select({
             filePath: schema.downloads.filePath,
@@ -335,7 +326,7 @@ function finishTask(task: DownloadTask): void {
 
 async function startDownload(task: DownloadTask): Promise<void> {
     const db = await getDatabase();
-    const started = await db
+    await db
         .update(schema.downloads)
         .set({
             errorMessage: null,
@@ -345,22 +336,10 @@ async function startDownload(task: DownloadTask): Promise<void> {
             updatedAt: sql`CURRENT_TIMESTAMP`,
         })
         .where(eq(schema.downloads.id, task.id));
-    // Taken off the list while its request waited for a disk asleep: with no
-    // row, it would run unseen on the account's one place
-    // (5-DISQUE-ENDORMI-TELECHARGEMENT-FANTOME-F4).
-    if (hasNoChanges(started)) {
-        finishTask(task);
-        return;
-    }
     broadcastDownloadUpdate();
 
     let reservation: ReservedPartialDownloadFile | undefined;
     try {
-        await askDisk(
-            filesOfDownload(
-                task.filePath ?? join(task.directory, task.fileName)
-            )
-        );
         if (await settleStop(db, task)) return;
 
         if (task.catchup) {
