@@ -34,10 +34,14 @@ export const RELAY_SOURCE_END_BYTES = 8 * 1024 * 1024;
 export const RELAY_SOURCE_FILMS = 2;
 /**
  * ffmpeg often leaves the kept head for another place: what follows it is
- * asked of the provider only if ffmpeg is still there after so long. What is
- * kept is over a second of film: the picture does not wait for this.
+ * asked of the provider only if ffmpeg is still there after so long. The
+ * listing keeps as little as 128 KB, less than a start needs: a film played
+ * from 0 waits for this, all of it. Measured on 24 Dec 2026: ffmpeg left
+ * within 14 ms in 180 jumps out of 180; from 0, the first byte comes at 174
+ * ms with 20, 204 with 60, 266 with 120. Without it, a resume asked for what
+ * follows for nothing one time in three.
  */
-export const RELAY_SOURCE_FOLLOW_MS = 60;
+export const RELAY_SOURCE_FOLLOW_MS = 20;
 /**
  * What follows the kept head, refused — by a panel still holding the
  * connection before, most likely — is asked again after these: the element
