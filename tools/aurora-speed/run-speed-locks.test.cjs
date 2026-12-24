@@ -19,8 +19,10 @@ const BENCHES = {
     'pass.sh': 'passage',
     'audio-relay-start.sh': 'son',
     'lecteur-passages.sh': 'passages-lecteur',
+    'fiches-rouvertes-passages.sh': 'passages-rouvertes',
     'chaine-passages.sh': 'passages-chaine',
     'defile-passages.sh': 'passages-defile',
+    'programmes-passages.sh': 'passages-programmes',
     'chargement-passages.sh': 'passages-chargement',
     'live-list-speed.sh': 'liste',
     'telephone-gestes.sh': 'telephone',
@@ -39,9 +41,11 @@ const SIX_PASSES = Array(6).fill('passage');
 const THREE_PASSES = Array(3).fill('passage-series');
 const PLAYER = ['passages-lecteur', 'juge-lecteur'];
 const GESTURES = [...Array(6).fill('passage-gestes'), 'juge-gestes'];
+const REOPENED = ['passages-rouvertes', 'juge-rouvertes'];
 const DIRECT = [...Array(6).fill('passage-direct'), 'juge-direct'];
 const CHANNEL = ['passages-chaine', 'juge-chaine'];
 const SCROLLED = ['passages-defile', 'juge-defile'];
+const PROGRAMMES = ['passages-programmes', 'juge-programmes'];
 const LOADED = ['passages-chargement', 'juge-chargement'];
 const EVERYTHING = [
     ...SIX_PASSES,
@@ -58,9 +62,11 @@ const EVERYTHING = [
     'clic',
     'guide',
     ...GESTURES,
+    ...REOPENED,
     ...DIRECT,
     ...CHANNEL,
     ...SCROLLED,
+    ...PROGRAMMES,
     ...LOADED,
     'noms',
     'moteur',
@@ -74,10 +80,12 @@ const CEILINGS = [
     'card-titles-ceilings-f5.json',
     'phone-page-ceilings-f4.json',
     'lecteur-ceilings-f5.json',
+    'fiches-rouvertes-ceilings-f2.json',
     'chaine-ceilings-f5.json',
     'engine-ceilings-f5.json',
     'base-ceilings-f6.json',
     'defile-ceilings-f3.json',
+    'programmes-ceilings-f2.json',
     'chargement-ceilings-f1.json',
     'refresh-click-ceilings-f3.json',
     'background-click-ceilings-f3.json',
@@ -105,12 +113,15 @@ function run(args, codes = {}, ceilings = CEILINGS) {
             fs.writeFileSync(
                 path.join(speed, file),
                 `nom=${name}\n[ -n "\${PASS_MALGRE:-}" ] || nom=$nom-qui-s-arrete\n[ -n "\${MESURE_SERIES_D_ABORD:-}" ] && nom=$nom-series\n` +
+                    `[ "\${MESURE_DIRECT_D_ABORD:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-abord-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                    `[ "\${MESURE_HORS_ACCUEIL:-}\${SPEED_PROBE:-}" = 1measure.cjs ] && nom=$nom-hors-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = measure-m3u.cjssemer-m3u.cjs ] && nom=$nom-m3u-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-4.cjsgestures-f6/semer.cjs ] && nom=$nom-cadre-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}\${SPEED_BEFORE_EXE:-}" = gestures-f6/measure-suite-5.cjs ] && nom=$nom-colonne-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}" = measure-gestes.cjs ] && nom=$nom-gestes\n` +
                     `[ -n "\${GESTES_SUITE:-}" ] && nom=$nom-suite-$GESTES_SUITE\${SPEED_BEFORE_EXE:+-seme}-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}" = measure-pages.cjs ] && nom=$nom-pages-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
+                    `[ "\${SPEED_PROBE:-}" = gestures-f4/gestes-fiche/measure-fiches.cjs ] && nom=$nom-fiche-$FICHES_SUITE-\${SANS_ANIMATIONS:-0}-$(basename "$2")\n` +
                     `[ "\${SPEED_PROBE:-}\${GUIDE_IMPORTE:-}\${SPEED_BEFORE_EXE:-}" = measure-direct-guide.cjs1guide-importe.cjs ] && nom=$nom-direct\n` +
                     `echo "$nom" >> "$TRACE"\nexit ${codes[name] || 0}\n`
             );
@@ -118,7 +129,7 @@ function run(args, codes = {}, ceilings = CEILINGS) {
         fs.writeFileSync(
             path.join(speed, 'check-speed-locks.mjs'),
             `import fs from 'node:fs';\nconst p = process.argv[4] ?? '';\n` +
-                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-.|pages)-ceilings/.test(p) ? 'juge-' + /(gestes-.|pages)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
+                `const nom = p.endsWith('gestes-ceilings-f1.json') ? 'juge-gestes' : p.endsWith('fiches-rouvertes-ceilings-f2.json') ? 'juge-rouvertes' : p.endsWith('m3u-ceilings-f8.json') ? 'juge-m3u' : p.endsWith('telephone-ceilings-f8.json') ? 'juge-telephone' : p.endsWith('direct-guide-ceilings-f5.json') ? 'juge-direct' : p.endsWith('lecteur-ceilings-f5.json') ? 'juge-lecteur' : p.endsWith('cadre-ceilings-f6.json') ? 'juge-cadre' : p.endsWith('colonne-ceilings-f6.json') ? 'juge-colonne' : p.endsWith('chaine-ceilings-f5.json') ? 'juge-chaine' : p.endsWith('defile-ceilings-f3.json') ? 'juge-defile' : p.endsWith('programmes-ceilings-f2.json') ? 'juge-programmes' : p.endsWith('chargement-ceilings-f1.json') ? 'juge-chargement' : /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.test(p) ? 'juge-' + /(gestes-[^-]+|direct-abord|hors-accueil|pages|fiches|vu|lecture|telechargement|places)-ceilings/.exec(p)[1] : p ? 'juge-series' : 'juge-ecrans';\n` +
                 `fs.appendFileSync(process.env.TRACE, nom + '\\n');\n` +
                 `process.exit((${JSON.stringify(codes)})[nom] || 0);\n`
         );
@@ -163,12 +174,16 @@ test('with --parties, only the parts asked for run', () => {
     assert.deepEqual(ecrans.ran, [...SIX_PASSES, 'juge-ecrans'], ecrans.out);
     const gestes = run(['--parties=gestes']);
     assert.deepEqual(gestes.ran, GESTURES, gestes.out);
+    const rouvertes = run(['--parties=fiches-rouvertes']);
+    assert.deepEqual(rouvertes.ran, REOPENED, rouvertes.out);
     const direct = run(['--parties=direct']);
     assert.deepEqual(direct.ran, DIRECT, direct.out);
     const chaine = run(['--parties=chaine']);
     assert.deepEqual(chaine.ran, CHANNEL, chaine.out);
     const defile = run(['--parties=defile']);
     assert.deepEqual(defile.ran, SCROLLED, defile.out);
+    const programmes = run(['--parties=programmes']);
+    assert.deepEqual(programmes.ran, PROGRAMMES, programmes.out);
     const chargement = run(['--parties=chargement']);
     assert.deepEqual(chargement.ran, LOADED, chargement.out);
 });
@@ -179,11 +194,21 @@ test('the code of a part that fell comes out, alone or among all', () => {
     assert.equal(run(['--parties=series'], { 'juge-series': 3 }).code, 3);
     assert.equal(run([], { 'juge-ecrans': 1, guide: 5 }).code, 1);
     assert.equal(run([], { 'juge-gestes': 1 }).code, 1);
+    assert.equal(run([], { 'juge-rouvertes': 1 }).code, 1);
+    assert.equal(
+        run(['--parties=fiches-rouvertes'], { 'passages-rouvertes': 1 }).code,
+        4
+    );
     assert.equal(run([], { 'juge-direct': 1 }).code, 1);
     assert.equal(run([], { 'juge-chaine': 1 }).code, 1);
     assert.equal(run(['--parties=chaine'], { 'passages-chaine': 1 }).code, 4);
     assert.equal(run([], { 'juge-defile': 1 }).code, 1);
     assert.equal(run(['--parties=defile'], { 'passages-defile': 1 }).code, 4);
+    assert.equal(run([], { 'juge-programmes': 1 }).code, 1);
+    assert.equal(
+        run(['--parties=programmes'], { 'passages-programmes': 1 }).code,
+        4
+    );
     assert.equal(run([], { 'juge-chargement': 1 }).code, 1);
     assert.equal(
         run(['--parties=chargement'], { 'passages-chargement': 1 }).code,
@@ -203,6 +228,7 @@ test('the code of a part that fell comes out, alone or among all', () => {
 test('a part without its ceilings says so, measures nothing and holds no other part back', () => {
     for (const part of [
         'gestes',
+        'fiches-rouvertes',
         'direct',
         'chaine',
         'noms',
@@ -210,6 +236,7 @@ test('a part without its ceilings says so, measures nothing and holds no other p
         'moteur',
         'base',
         'defile',
+        'programmes',
         'chargement',
         'ouverture',
     ]) {
@@ -325,13 +352,20 @@ test('« fond » : the click made during the background work is judged once the 
     );
 });
 
-test("the other suites of window 1's gestures, and the pages: each its own suite and ceilings; without them, nothing measured", () => {
+test("the other suites of window 1's gestures, the pages, window 4's sheets, Live first and Series after a change: each its own suite and ceilings; without them, nothing measured", () => {
     const parts = {
         'gestes-2': ['gestes-2-ceilings-f1.json', 'gestes-suite-2'],
         'gestes-3': ['gestes-3-ceilings-f1.json', 'gestes-suite-3-seme'],
         'gestes-4': ['gestes-4-ceilings-f1.json', 'gestes-suite-4-f1'],
         'gestes-5': ['gestes-5-ceilings-f1.json', 'gestes-suite-5-f1-seme'],
+        'gestes-rouvrir': [
+            'gestes-rouvrir-ceilings-f4.json',
+            'gestes-suite-rouvrir-seme',
+        ],
         pages: ['pages-ceilings-f2.json', 'pages'],
+        fiches: ['fiches-ceilings-f4.json', 'fiche-cases'],
+        'direct-abord': ['direct-abord-ceilings-f4.json', 'abord'],
+        'hors-accueil': ['hors-accueil-ceilings-f4.json', 'hors'],
     };
     for (const [part, [file, probe]] of Object.entries(parts)) {
         const r = run([`--parties=${part}`], {}, [file]);
@@ -355,7 +389,7 @@ test("the other suites of window 1's gestures, and the pages: each its own suite
         const all = run([], fell, [file]);
         assert.equal(
             all.ran.filter((x) => x.startsWith('juge-gestes')).length,
-            part === 'pages' ? 0 : 1,
+            part.startsWith('gestes') ? 1 : 0,
             all.out
         );
         assert.equal(all.code, 1);
@@ -371,7 +405,7 @@ test("the other suites of window 1's gestures, and the pages: each its own suite
 
 test("every suite of the gestures' probe loads from this folder, each with its own gestures", () => {
     const seen = new Set();
-    for (const suite of ['', '2', '3', '4-f1', '5-f1']) {
+    for (const suite of ['', '2', '3', '4-f1', '5-f1', 'rouvrir']) {
         const r = spawnSync(
             process.execPath,
             [path.join(__dirname, 'measure-gestes.cjs'), '--liste'],
@@ -520,6 +554,54 @@ test("the pages' probe refuses a content already there before the click: it woul
     });
     assert.match(r.erreur, /déjà là avant le clic/);
     assert.equal(clicks, 0);
+});
+
+test("a sheet's gestures (window 4): every one has its ceiling or the reason it has none, and no profile but the bench's own is opened", (t) => {
+    const probe = path.join(
+        __dirname,
+        'gestures-f4',
+        'gestes-fiche',
+        'measure-fiches.cjs'
+    );
+    const played = (args, env) =>
+        spawnSync(process.execPath, [probe, ...args], {
+            encoding: 'utf8',
+            windowsHide: true,
+            env: { ...process.env, FICHES_SUITE: 'cases', ...env },
+        });
+    const list = played(['--liste']);
+    assert.equal(list.status, 0, list.stderr);
+    const gestures = list.stdout
+        .trim()
+        .split('\n')
+        .map((line) => line.trim().split(/\s+/)[1]);
+    const { temoin, verrous, sansPlafond } = JSON.parse(
+        fs.readFileSync(path.join(__dirname, 'fiches-ceilings-f4.json'), 'utf8')
+    );
+    const held = new Set(verrous.map((lock) => lock.ecran));
+    assert.ok(gestures.includes(temoin.ecran), list.stdout);
+    for (const screen of held) assert.ok(gestures.includes(screen), screen);
+    for (const { ecran, raison } of sansPlafond) {
+        assert.ok(gestures.includes(ecran), ecran);
+        assert.ok(raison.length > 40, `${ecran}: no reason`);
+        held.add(ecran);
+    }
+    held.add(temoin.ecran);
+    assert.deepEqual([...held].sort(), [...gestures].sort());
+    assert.equal(played(['--liste'], { FICHES_SUITE: 'case' }).status, 2);
+
+    // A missing copy of the profile, then one still tied to the online backup: refused before any page is touched.
+    const main = fs.mkdtempSync(path.join(os.tmpdir(), 'fiches-f4-'));
+    t.after(() => fs.rmSync(main, { recursive: true, force: true }));
+    const env = { AURORA_MAIN: main, SPEED_WINDOW: 'essai' };
+    const measure = () => played(['1', path.join(main, 'out.json')], env);
+    assert.equal(measure().status, 4);
+    const profile = path.join(main, '.aurora', 'profil-mesure-speed-essai');
+    fs.mkdirSync(profile, { recursive: true });
+    fs.writeFileSync(path.join(profile, 'firebase-backup.json'), '{}');
+    const tied = measure();
+    assert.equal(tied.status, 4, tied.stderr);
+    assert.match(tied.stderr, /REFUS/);
 });
 
 test('an unknown or an empty part runs nothing', () => {

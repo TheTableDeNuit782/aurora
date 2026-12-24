@@ -15,6 +15,7 @@ import {
     test,
     waitForXtreamWorkspaceReady,
 } from './electron-test-fixtures';
+import { letTimePass, watchPaintedText } from './painted-text.helpers';
 import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
 
 // ---------------------------------------------------------------------------
@@ -24,43 +25,37 @@ import { fetchXtreamEpgFixture } from './portal-mock-fixtures';
 // in « Tout » and in a category, asked through the channel list's guide queue
 // for the tiles on screen; nothing once the guide is off in the settings.
 // The same tile in the Favourites says it too, from its first picture once
-// the page was seen (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4).
+// the page was seen (5-FAVORIS-DIRECT-EN-COURS-DES-LA-1RE-IMAGE-F4). So does
+// Direct's own, opened again when its guide is too old to be asked for no more
+// (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4).
 // ---------------------------------------------------------------------------
 
 const credentials = { username: 'epg', password: 'epg' };
 
-/** What a Favourites tile says is on, each time it changes, from its first picture. */
-async function watchFavoriteTile(
-    page: Page,
-    title: string
-): Promise<() => Promise<string[]>> {
-    await page.evaluate((wanted) => {
-        const seen: string[] = [];
-        new MutationObserver(() => {
-            const tile = Array.from(
-                document.querySelectorAll(
-                    'app-unified-favorites-families mat-card.grid-card--tile'
-                )
-            ).find((each) => each.getAttribute('title') === wanted);
-            if (!tile) return;
-            const shown =
-                tile
-                    .querySelector('.channel-tile-now-title')
-                    ?.textContent?.trim() ?? '';
-            if (seen[seen.length - 1] !== shown) seen.push(shown);
-        }).observe(document.body, {
-            characterData: true,
-            childList: true,
-            subtree: true,
-        });
-        Object.assign(window, { favoriteTileShown: seen });
-    }, title);
-    return () =>
-        page.evaluate(
-            () =>
-                (window as unknown as { favoriteTileShown: string[] })
-                    .favoriteTileShown
-        );
+const DIRECT_TILES =
+    'app-grid-list.live-all-items-grid mat-card.grid-card--tile';
+const FAVORITE_TILES =
+    'app-unified-favorites-families mat-card.grid-card--tile';
+
+/**
+ * The category survives a visit elsewhere (`xtream-epg.e2e.ts`); a click on
+ * it again would clear it.
+ */
+async function keepCategory(page: Page, name: string): Promise<void> {
+    const selected = page.locator(
+        'app-workspace-context-panel .category-item[aria-current="true"]'
+    );
+    await expect(
+        page
+            .locator('app-workspace-context-panel .category-item:visible')
+            .first()
+    ).toBeVisible({ timeout: 20_000 });
+    if (
+        (await selected.count()) === 0 ||
+        !(await selected.first().textContent())?.includes(name)
+    ) {
+        await clickCategoryByNameExact(page, name);
+    }
 }
 
 test.describe("Aurora: the programme on air under Direct's tiles", () => {
@@ -87,9 +82,7 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
             await openWorkspaceSection(page, 'Live TV');
             await expect(page).toHaveURL(/\/live(\?|$)/);
 
-            const tiles = page.locator(
-                'app-grid-list.live-all-items-grid mat-card.grid-card--tile'
-            );
+            const tiles = page.locator(DIRECT_TILES);
             const tileOf = (title: string) =>
                 tiles.and(page.getByTitle(title, { exact: true })).first();
             const tile = tileOf(name);
@@ -154,23 +147,43 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
             await star.click();
             await expect(star).toHaveAttribute('aria-pressed', 'true');
             const favorite = page
-                .locator(
-                    'app-unified-favorites-families mat-card.grid-card--tile'
-                )
+                .locator(FAVORITE_TILES)
                 .and(page.getByTitle(name, { exact: true }));
             await openGlobalFavorites(page);
             await expect(
                 favorite.locator('.channel-tile-now-title')
             ).toHaveText(current.title, { timeout: 20_000 });
+
+            // Direct again, more than five minutes later (a film, here the
+            // Favourites): its tile says it from its first picture too, and
+            // came empty, then filled, just the same.
+            await letTimePass(page, 6 * 60_000);
+            await expect(tiles).toHaveCount(0);
+            const direct = await watchPaintedText(page, {
+                items: DIRECT_TILES,
+                named: name,
+                text: '.channel-tile-now-title',
+            });
             await openWorkspaceSection(page, 'Live TV');
+            await keepCategory(page, fixture.categoryName);
+            await expect(tile).toBeVisible({ timeout: 20_000 });
+            await page.screenshot({
+                path: test.info().outputPath('direct-revenu.png'),
+            });
+            await expect.poll(direct).toEqual([current.title]);
+
             await expect(favorite).toHaveCount(0);
-            const shown = await watchFavoriteTile(page, name);
+            const shown = await watchPaintedText(page, {
+                items: FAVORITE_TILES,
+                named: name,
+                text: '.channel-tile-now-title',
+            });
             await openGlobalFavorites(page);
             await expect(favorite).toBeVisible({ timeout: 20_000 });
             await page.screenshot({
                 path: test.info().outputPath('favoris-tuile-emission.png'),
             });
-            expect(await shown()).toEqual([current.title]);
+            await expect.poll(shown).toEqual([current.title]);
 
             // The guide turned off: no programme on any tile.
             await openSettings(page);
@@ -181,26 +194,7 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
             );
             await saveSettings(page);
             await openWorkspaceSection(page, 'Live TV');
-            // The category survives the settings visit (`xtream-epg.e2e.ts`);
-            // a click on it again would clear it.
-            const selected = page.locator(
-                'app-workspace-context-panel .category-item[aria-current="true"]'
-            );
-            await expect(
-                page
-                    .locator(
-                        'app-workspace-context-panel .category-item:visible'
-                    )
-                    .first()
-            ).toBeVisible({ timeout: 20_000 });
-            if (!(
-                (await selected.count()) > 0 &&
-                (await selected.first().textContent())?.includes(
-                    fixture.categoryName
-                )
-            )) {
-                await clickCategoryByNameExact(page, fixture.categoryName);
-            }
+            await keepCategory(page, fixture.categoryName);
             await expect(tile).toBeVisible({ timeout: 20_000 });
             await expect(tiles.locator('.channel-tile-now-title')).toHaveCount(
                 0

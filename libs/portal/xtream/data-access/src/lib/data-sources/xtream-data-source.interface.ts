@@ -372,6 +372,22 @@ export interface IXtreamDataSource {
         type: StreamType
     ): Promise<XtreamContentItem[]>;
 
+    /**
+     * 5-FILMS-F3: reads a type's saved lists now, for the next
+     * `getCachedCategories` and `getCachedContent` to give without a wait.
+     * Only where a read costs one (the PC's database).
+     */
+    readAhead?(playlistId: string, type: StreamType): Promise<void>;
+
+    /**
+     * The pointer reaches a page's tab: whether the lists read ahead are
+     * still true is asked now, its click then waits for no answer.
+     */
+    askAhead?(): Promise<void>;
+
+    /** Whether the lists given on that answer are true now. */
+    aheadStillTrue?(): Promise<boolean>;
+
     // =========================================================================
     // Search Operations
     // =========================================================================

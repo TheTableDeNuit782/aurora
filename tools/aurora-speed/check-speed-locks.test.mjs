@@ -847,14 +847,24 @@ test('measure.cjs reads the window once after the launch: the page in CSS px, it
 
 // 5-LANCEMENT-INTRO-PART-TARD-F1 (window 1, 24 Dec 2026): the probe may plug in before the intro is on the page, and read its end there
 // (270 and 324 ms in two series of 23 Dec, where the others say 3.4 to 3.7 s). Its end counts only once it was seen.
-test('measure.cjs reads the end of the intro only once it saw the intro; never seen, it says nothing and ends', async () => {
+test('measure.cjs reads when the intro moves, and its end only once it saw it; never seen, it says nothing and ends', async () => {
     const src = fs.readFileSync(path.join(HERE, 'measure.cjs'), 'utf8');
     const fn = src.match(/^function demarrageDansLaPage\(\) \{[\s\S]*?^\}/m);
     assert.ok(fn, 'demarrageDansLaPage in measure.cjs');
-    /** A page of five posters already there, whose intro is up from `de` to `a` ms; one frame every 100 ms from 200 ms. */
-    const launch = async (de, a) => {
+    /**
+     * A page of five posters already there, whose intro is up from `de` to `a` ms, its scene drawn frozen 200 ms after and moving from
+     * `part` ms; one frame every 100 ms from 200 ms.
+     */
+    const launch = async (de, a, part) => {
         let now = 200;
         const frames = [];
+        const intro = {
+            classList: {
+                contains: (c) =>
+                    now >= de + 200 &&
+                    (c === 'is-ready' || (c === 'is-warming' && now < part)),
+            },
+        };
         const poster = {
             isConnected: true,
             complete: true,
@@ -875,7 +885,7 @@ test('measure.cjs reads the end of the intro only once it saw the intro; never s
             `return (${fn[0]})();`
         )(
             {
-                querySelector: () => (now >= de && now < a ? {} : null),
+                querySelector: () => (now >= de && now < a ? intro : null),
                 querySelectorAll: () => Array(5).fill(poster),
             },
             { now: () => now },
@@ -889,12 +899,16 @@ test('measure.cjs reads the end of the intro only once it saw the intro; never s
         }
         return { ...(await read), lue: now };
     };
-    const seen = await launch(400, 3500);
+    const seen = await launch(400, 3500, 900);
+    assert.equal(seen.introPartie, 900);
     assert.equal(seen.introFinie, 3500);
     assert.equal(seen.accueilContenu, 300);
-    // Already up when the probe plugs in: the same end.
-    assert.equal((await launch(0, 3500)).introFinie, 3500);
-    const never = await launch(Infinity, Infinity);
+    // Already moving when the probe plugs in: its first look, and the same end.
+    const late = await launch(0, 3500, 100);
+    assert.equal(late.introPartie, 300);
+    assert.equal(late.introFinie, 3500);
+    const never = await launch(Infinity, Infinity, Infinity);
+    assert.equal(never.introPartie, null);
     assert.equal(never.introFinie, null);
     assert.ok(never.lue < 6000, `read at ${never.lue}`);
 });

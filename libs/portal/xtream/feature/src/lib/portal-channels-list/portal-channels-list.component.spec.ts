@@ -89,7 +89,9 @@ describe('PortalChannelsListComponent', () => {
     };
     const epgQueueService = {
         epgResult$: epgResults$,
+        enterAccount: jest.fn(),
         getCached: jest.fn().mockReturnValue(null),
+        recall: jest.fn().mockReturnValue(null),
         showFromThisPc: jest.fn().mockResolvedValue(new Map()),
         awaitsProvider: () => false,
         enqueue: jest.fn().mockResolvedValue(undefined),
