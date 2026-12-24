@@ -1,0 +1,577 @@
+diff --git a/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts b/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
+index 9b47e453..8bce4efe 100644
+--- a/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
++++ b/apps/electron-backend-e2e/src/performance/m3u-import-report.test-helpers.ts
+@@ -169,7 +169,7 @@ export function createTestMainCapture(): MainCaptureMetrics {
+                                 12,
+                                 'db-request-2',
+                                 {
+-                                    itemCount: 0,
++                                    itemCount: TEST_M3U_CHANNEL_COUNT,
+                                 }
+                             ),
+                         ],
+diff --git a/apps/electron-backend-e2e/src/performance/m3u-import-report.ts b/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
+index 678bd2ac..9fb2fe9a 100644
+--- a/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
++++ b/apps/electron-backend-e2e/src/performance/m3u-import-report.ts
+@@ -183,7 +183,11 @@ function deriveM3uImportPhaseMetricsStrict(
+             request.playlistId === playlistId &&
+             request.success
+     );
+-    if (gets.length !== 1 || !gets[0] || databaseWorker.requests.length !== 2) {
++    if (
++        gets.length !== 1 ||
++        !gets[0] ||
++        databaseWorker.requests.length !== 2
++    ) {
+         throw new Error('database-get-correlation');
+     }
+     const get = gets[0];
+@@ -231,11 +235,10 @@ function deriveM3uImportPhaseMetricsStrict(
+         APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST
+     );
+     requireMetadataCount(sqliteRead, 'itemCount', 1, 'sqlite-read-row-count');
+-    // The page decodes the channels (5-M3U-OUVRIR-LISTE-RECOPIEE-F1).
+     requireMetadataCount(
+         deserializePlaylist,
+         'itemCount',
+-        0,
++        input.channelCount,
+         'deserialization-items'
+     );
+ 
+diff --git a/apps/electron-backend/src/app/api/main.preload.spec-data.ts b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+index 474bfabc..a3f71ef0 100644
+--- a/apps/electron-backend/src/app/api/main.preload.spec-data.ts
++++ b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+@@ -131,12 +131,6 @@ export const dbPreloadCases: PreloadInvokeCase[] = [
+         channel: 'DB_GET_APP_PLAYLIST',
+         forwardedArgs: [playlistId],
+     },
+-    {
+-        method: 'dbGetAppPlaylist',
+-        args: [playlistId, undefined, true],
+-        channel: 'DB_GET_APP_PLAYLIST',
+-        forwardedArgs: [playlistId, true],
+-    },
+     {
+         method: 'dbGetAppPlaylistFavoriteChannels',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index 371909f0..d1de1b3b 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -809,14 +809,8 @@ const electronApi: ElectronBridgeApi = {
+     dbGetAppPlaylists: () => ipcRenderer.invoke('DB_GET_APP_PLAYLISTS'),
+     dbGetAppPlaylistMetas: () =>
+         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_METAS'),
+-    dbGetAppPlaylist: (
+-        playlistId: string,
+-        _operationId?: string,
+-        asStored?: boolean
+-    ) =>
+-        asStored
+-            ? ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId, true)
+-            : ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
++    dbGetAppPlaylist: (playlistId: string, _operationId?: string) =>
++        ipcRenderer.invoke('DB_GET_APP_PLAYLIST', playlistId),
+     dbGetAppPlaylistFavoriteChannels: (playlistId: string) =>
+         ipcRenderer.invoke('DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS', playlistId),
+     dbUpdatePlaylist: (
+diff --git a/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts b/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
+index 6b1fad6d..d4b6d49b 100644
+--- a/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/playlist-get-performance.spec.ts
+@@ -2,14 +2,12 @@ import type {
+     AppPlaylistGetPerformancePhase,
+     PerformancePhaseMetadata,
+ } from '@iptvnator/shared/interfaces';
+-import { APP_PLAYLIST_GET_PERFORMANCE_PHASE } from '@iptvnator/shared/interfaces';
++import {
++    APP_PLAYLIST_GET_PERFORMANCE_PHASE,
++} from '@iptvnator/shared/interfaces';
+ 
+ import type { AppDatabase } from '../database.types';
+-import {
+-    getAppPlaylist,
+-    getStoredAppPlaylist,
+-    parseAppPlaylist,
+-} from './playlist.operations';
++import { getAppPlaylist } from './playlist.operations';
+ 
+ type TestGetPhaseCapture = {
+     captureAsync: <TResult>(
+@@ -54,31 +52,13 @@ const playlistRow = {
+     recentlyViewed: null,
+ } as never;
+ 
+-function recordingCapture() {
+-    const phases: Array<{
+-        metadata: PerformancePhaseMetadata | undefined;
+-        phase: AppPlaylistGetPerformancePhase;
+-    }> = [];
+-    const capture: TestGetPhaseCapture = {
+-        async captureAsync(phase, execute, metadata) {
+-            const result = await execute();
+-            phases.push({ metadata: metadata?.(result), phase });
+-            return result;
+-        },
+-        captureSync(phase, execute, metadata) {
+-            const result = execute();
+-            phases.push({ metadata: metadata?.(result), phase });
+-            return result;
+-        },
+-    };
+-    return { capture, phases };
+-}
+-
+ describe('app playlist GET performance boundaries', () => {
+     it('keeps the default read and parse path unchanged', async () => {
+         const { db, limit, select } = createDatabaseMock([playlistRow]);
+ 
+-        await expect(getAppPlaylist(db, 'synthetic-playlist')).resolves.toEqual(
++        await expect(
++            getAppPlaylist(db, 'synthetic-playlist')
++        ).resolves.toEqual(
+             expect.objectContaining({
+                 _id: 'synthetic-playlist',
+                 playlist: {
+@@ -92,10 +72,36 @@ describe('app playlist GET performance boundaries', () => {
+ 
+     it('separates the awaited SQLite read from playlist deserialization', async () => {
+         const { db, limit } = createDatabaseMock([playlistRow]);
+-        const { capture, phases } = recordingCapture();
++        const phases: Array<{
++            metadata: PerformancePhaseMetadata | undefined;
++            phase: AppPlaylistGetPerformancePhase;
++        }> = [];
++        const capture: TestGetPhaseCapture = {
++            async captureAsync(phase, execute, metadata) {
++                const result = await execute();
++                phases.push({
++                    metadata: metadata?.(result),
++                    phase,
++                });
++                return result;
++            },
++            captureSync(phase, execute, metadata) {
++                const result = execute();
++                phases.push({
++                    metadata: metadata?.(result),
++                    phase,
++                });
++                return result;
++            },
++        };
++        const getWithCapture = getAppPlaylist as unknown as (
++            database: AppDatabase,
++            playlistId: string,
++            phaseCapture: TestGetPhaseCapture
++        ) => Promise<Record<string, unknown> | null>;
+ 
+         await expect(
+-            getAppPlaylist(db, 'synthetic-playlist', capture)
++            getWithCapture(db, 'synthetic-playlist', capture)
+         ).resolves.toEqual(
+             expect.objectContaining({
+                 _id: 'synthetic-playlist',
+@@ -114,44 +120,4 @@ describe('app playlist GET performance boundaries', () => {
+         ]);
+         expect(limit).toHaveBeenCalledTimes(1);
+     });
+-
+-    it('hands the row as stored: its channels stay one text, and decode to the same playlist (5-M3U-OUVRIR-LISTE-RECOPIEE-F1)', async () => {
+-        const { db } = createDatabaseMock([playlistRow]);
+-        const { capture, phases } = recordingCapture();
+-
+-        for (const phaseCapture of [undefined, capture]) {
+-            const row = await getStoredAppPlaylist(
+-                db,
+-                'synthetic-playlist',
+-                phaseCapture
+-            );
+-            // Decoded here, the 10,000 channels of a list would be copied
+-            // object by object to the main process, then to the page.
+-            expect(typeof row?.payload).toBe('string');
+-            expect(row).not.toHaveProperty('playlist');
+-            const { importDate, lastUsage, ...decoded } = parseAppPlaylist(
+-                row as NonNullable<typeof row>
+-            );
+-            expect([typeof importDate, typeof lastUsage]).toEqual([
+-                'string',
+-                'string',
+-            ]);
+-            expect(await getAppPlaylist(db, 'synthetic-playlist')).toEqual(
+-                expect.objectContaining(decoded)
+-            );
+-        }
+-        expect(phases).toEqual([
+-            {
+-                metadata: { itemCount: 1 },
+-                phase: APP_PLAYLIST_GET_PERFORMANCE_PHASE.SQLITE_READ,
+-            },
+-            {
+-                metadata: { itemCount: 0 },
+-                phase: APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST,
+-            },
+-        ]);
+-        await expect(
+-            getStoredAppPlaylist(createDatabaseMock([]).db, 'gone')
+-        ).resolves.toBeNull();
+-    });
+ });
+diff --git a/apps/electron-backend/src/app/database/operations/playlist.operations.ts b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
+index acceca4e..f0dc37d7 100644
+--- a/apps/electron-backend/src/app/database/operations/playlist.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
+@@ -304,11 +304,11 @@ function readBackupServerUrls(json: string | null): string[] {
+         : [];
+ }
+ 
+-async function readAppPlaylistRow(
++export async function getAppPlaylist(
+     db: AppDatabase,
+     playlistId: string,
+     capturePhase?: AppPlaylistGetPhaseCapture
+-): Promise<schema.Playlist | null> {
++) {
+     const read = () =>
+         db
+             .select()
+@@ -322,16 +322,7 @@ async function readAppPlaylistRow(
+               (value) => ({ itemCount: value.length })
+           )
+         : await read();
+-    return rows[0] ?? null;
+-}
+-
+-export async function getAppPlaylist(
+-    db: AppDatabase,
+-    playlistId: string,
+-    capturePhase?: AppPlaylistGetPhaseCapture
+-) {
+-    const row = await readAppPlaylistRow(db, playlistId, capturePhase);
+-    const deserialize = () => (row ? parseAppPlaylist(row) : null);
++    const deserialize = () => (rows[0] ? parseAppPlaylist(rows[0]) : null);
+ 
+     return capturePhase
+         ? capturePhase.captureSync(
+@@ -344,27 +335,6 @@ export async function getAppPlaylist(
+         : deserialize();
+ }
+ 
+-/**
+- * The same row, not decoded: the page decodes it (`parseAppPlaylist` too), so
+- * the channels of an M3U list leave here as one text and are never copied
+- * object by object on their way (5-M3U-OUVRIR-LISTE-RECOPIEE-F1).
+- */
+-export async function getStoredAppPlaylist(
+-    db: AppDatabase,
+-    playlistId: string,
+-    capturePhase?: AppPlaylistGetPhaseCapture
+-): Promise<schema.Playlist | null> {
+-    const row = await readAppPlaylistRow(db, playlistId, capturePhase);
+-    // Both phases of this request are always told: 0 items decoded here.
+-    return capturePhase
+-        ? capturePhase.captureSync(
+-              APP_PLAYLIST_GET_PERFORMANCE_PHASE.DESERIALIZE_PLAYLIST,
+-              () => row,
+-              () => ({ itemCount: 0 })
+-          )
+-        : row;
+-}
+-
+ export async function getAppPlaylistFavoriteChannels(
+     db: AppDatabase,
+     playlistId: string
+diff --git a/apps/electron-backend/src/app/events/database/playlist.events.ts b/apps/electron-backend/src/app/events/database/playlist.events.ts
+index 2b78542e..8e888d19 100644
+--- a/apps/electron-backend/src/app/events/database/playlist.events.ts
++++ b/apps/electron-backend/src/app/events/database/playlist.events.ts
+@@ -43,13 +43,9 @@ handleWorkerRequest(
+ );
+ handleWorkerRequest('DB_GET_APP_PLAYLISTS', () => ({}));
+ handleWorkerRequest('DB_GET_APP_PLAYLIST_METAS', () => ({}));
+-handleWorkerRequest(
+-    'DB_GET_APP_PLAYLIST',
+-    (playlistId: string, asStored?: boolean) => ({
+-        playlistId,
+-        ...(asStored === true ? { asStored } : {}),
+-    })
+-);
++handleWorkerRequest('DB_GET_APP_PLAYLIST', (playlistId: string) => ({
++    playlistId,
++}));
+ handleWorkerRequest(
+     'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS',
+     (playlistId: string) => ({
+diff --git a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+index f3336207..3775cb7f 100644
+--- a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
++++ b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+@@ -115,11 +115,6 @@ export const workerIpcContractCases: WorkerIpcContractCase[] = [
+         args: [playlistId],
+         payload: { playlistId },
+     },
+-    {
+-        operation: 'DB_GET_APP_PLAYLIST',
+-        args: [playlistId, true],
+-        payload: { playlistId, asStored: true },
+-    },
+     {
+         operation: 'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
+index 5c072bd6..776219d5 100644
+--- a/apps/electron-backend/src/app/workers/database.worker.ts
++++ b/apps/electron-backend/src/app/workers/database.worker.ts
+@@ -104,7 +104,6 @@ import {
+     getAppPlaylistFavoriteChannels,
+     getAppPlaylistMetas,
+     getAppPlaylists,
+-    getStoredAppPlaylist,
+     getAppState,
+     getPlaylist,
+     setAppState,
+@@ -931,10 +930,7 @@ async function executeRequest(
+             return placeholderPlaylists.visible(await getAppPlaylistMetas(db));
+ 
+         case 'DB_GET_APP_PLAYLIST': {
+-            const payload = message.payload as {
+-                playlistId: string;
+-                asStored?: boolean;
+-            };
++            const payload = message.payload as { playlistId: string };
+             const capturePhase: AppPlaylistGetPhaseCapture | undefined =
+                 performanceCapture
+                     ? {
+@@ -954,9 +950,7 @@ async function executeRequest(
+                               ),
+                       }
+                     : undefined;
+-            return payload.asStored
+-                ? getStoredAppPlaylist(db, payload.playlistId, capturePhase)
+-                : getAppPlaylist(db, payload.playlistId, capturePhase);
++            return getAppPlaylist(db, payload.playlistId, capturePhase);
+         }
+ 
+         case 'DB_GET_APP_PLAYLIST_FAVORITE_CHANNELS': {
+diff --git a/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts b/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
+index 9bdb5f0a..84981304 100644
+--- a/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
++++ b/apps/electron-backend/src/app/workers/worker-performance-integration.spec.ts
+@@ -89,10 +89,6 @@ describe('worker performance integration order', () => {
+         expect(getCase).toContain('captureWorkerPerformancePhase');
+         expect(getCase).toContain('performanceCapture');
+         expect(getCase).toContain('getAppPlaylist');
+-        // Asked for the row as stored, the worker decodes nothing.
+-        expect(getCase).toMatch(
+-            /payload\.asStored\s*\?\s*getStoredAppPlaylist\(/
+-        );
+     });
+ 
+     it('preserves success and business errors when the finish seam throws once', async () => {
+diff --git a/libs/services/src/lib/playlists.service.spec.ts b/libs/services/src/lib/playlists.service.spec.ts
+index e4f2c012..ccad0634 100644
+--- a/libs/services/src/lib/playlists.service.spec.ts
++++ b/libs/services/src/lib/playlists.service.spec.ts
+@@ -1,8 +1,4 @@
+ import { EMPTY, firstValueFrom, from, of } from 'rxjs';
+-import {
+-    buildPlaylistRow,
+-    parseAppPlaylist,
+-} from '@iptvnator/shared/database/app-playlist-codec';
+ import { DbStores, Playlist, PlaylistMeta } from '@iptvnator/shared/interfaces';
+ import { reservePlaylistAuthority } from './playlist-cross-context-lock';
+ import { PlaylistWriteConflict } from './playlist-storage-backend';
+@@ -388,63 +384,6 @@ describe('PlaylistsService', () => {
+         );
+     });
+ 
+-    it('reads its own base’s row as stored, never the channels one by one, and gives the same playlist (5-M3U-OUVRIR-LISTE-RECOPIEE-F1)', async () => {
+-        const document = {
+-            _id: 'm3u-1',
+-            title: 'Family',
+-            url: 'https://example.test/list.m3u',
+-            count: 2,
+-            importDate: '2026-10-01T00:00:00.000Z',
+-            lastUsage: '2026-10-02T00:00:00.000Z',
+-            favorites: ['https://example.test/b'],
+-            recentlyViewed: [],
+-            autoRefresh: true,
+-            hiddenGroupTitles: ['Adult'],
+-            playlist: {
+-                header: { raw: '#EXTM3U' },
+-                items: ['a', 'b'].map((id) => ({
+-                    id,
+-                    name: `Chaîne ${id}`,
+-                    url: `https://example.test/${id}`,
+-                    group: { title: 'Info' },
+-                })),
+-            },
+-        };
+-        const row = {
+-            dateCreated: '2026-10-01 00:00:00',
+-            ...buildPlaylistRow(document),
+-        } as Parameters<typeof parseAppPlaylist>[0];
+-        const readFrom = async (
+-            kind: 'electron' | 'server',
+-            dbGetAppPlaylist: jest.Mock
+-        ) => {
+-            const service = createService();
+-            Object.assign(service as object, {
+-                electronMigrationPromise: Promise.resolve(),
+-                storageBackend: {
+-                    kind: () => kind,
+-                    documentStore: () => ({ dbGetAppPlaylist }),
+-                },
+-            });
+-            return firstValueFrom(service.getPlaylistById('m3u-1'));
+-        };
+-        const ownBase = jest.fn(async () => row);
+-        const server = jest.fn(async () => parseAppPlaylist(row));
+-
+-        const playlist = await readFrom('electron', ownBase);
+-
+-        // Without `true`, the 10,000 channels of a list are copied object by
+-        // object from the worker to the main process, then to the page.
+-        expect(ownBase.mock.calls).toEqual([['m3u-1', undefined, true]]);
+-        expect(playlist).toEqual(expect.objectContaining(document));
+-        expect(playlist).not.toHaveProperty('payload');
+-        expect(await readFrom('server', server)).toEqual(playlist);
+-        expect(server.mock.calls).toEqual([['m3u-1']]);
+-        await expect(
+-            readFrom('electron', jest.fn().mockResolvedValue(null))
+-        ).resolves.toBeUndefined();
+-    });
+-
+     it('loads resolved M3U favorite channels from Electron without fetching the full playlist payload', async () => {
+         const resolvedFavorites = [
+             {
+@@ -2553,9 +2492,7 @@ describe('PlaylistsService', () => {
+             try {
+                 await firstValueFrom(service.getPlaylist('catalog-other'));
+                 expect(electron.dbGetAppPlaylist).toHaveBeenCalledWith(
+-                    'catalog-other',
+-                    undefined,
+-                    true
++                    'catalog-other'
+                 );
+             } finally {
+                 release();
+diff --git a/libs/services/src/lib/playlists.service.ts b/libs/services/src/lib/playlists.service.ts
+index ff2cbc2d..6c8ea49a 100644
+--- a/libs/services/src/lib/playlists.service.ts
++++ b/libs/services/src/lib/playlists.service.ts
+@@ -730,30 +730,17 @@ export class PlaylistsService {
+         });
+     }
+ 
+-    /** The app's own base answers its row as stored; it is decoded here. */
+-    private async readPlaylistDocument(
+-        store: PlaylistDocumentStore,
+-        id: string,
+-        operationId?: string
+-    ): Promise<Playlist | null> {
+-        if (operationId !== undefined)
+-            return store.dbGetAppPlaylist(id, operationId);
+-        if (!this.usesElectronStorage) return store.dbGetAppPlaylist(id);
+-        // Together: the first read does not wait for the decoder's file.
+-        const [stored, { decodeStoredPlaylist }] = await Promise.all([
+-            store.dbGetAppPlaylist(id, undefined, true),
+-            import('./stored-playlist'),
+-        ]);
+-        return decodeStoredPlaylist(stored);
+-    }
+-
+     getPlaylistById(id: string, operationId?: string) {
+         if (this.usesDocumentStore) {
+             return this.runOnSqlite(async () => {
+                 const store = this.documentStore;
+-                const playlist = store
+-                    ? await this.readPlaylistDocument(store, id, operationId)
+-                    : null;
++                let playlist: Playlist | null = null;
++                if (store) {
++                    playlist =
++                        operationId === undefined
++                            ? await store.dbGetAppPlaylist(id)
++                            : await store.dbGetAppPlaylist(id, operationId);
++                }
+                 return this.prepareHistory(
+                     playlist
+                         ? this.createSqliteFallbackPlaylist(
+diff --git a/libs/shared/database/src/lib/app-playlist-codec.ts b/libs/shared/database/src/lib/app-playlist-codec.ts
+index 6b4257c5..eb476fe4 100644
+--- a/libs/shared/database/src/lib/app-playlist-codec.ts
++++ b/libs/shared/database/src/lib/app-playlist-codec.ts
+@@ -2,12 +2,10 @@
+  * Row codec for the `playlists` table. The whole renderer `Playlist`
+  * document is stored as JSON in `payload`; the fields that metadata reads
+  * need are projected into columns. The Electron database worker and the
+- * self-hosted web backend both use this module, so both write the same rows;
+- * the desktop page decodes with it the row it receives as stored, so nothing
+- * here may load the database's own code (the schema: its types only).
++ * self-hosted web backend both use this module, so both write the same rows.
+  */
+ import { PlaylistUpdateState } from '@iptvnator/shared/interfaces';
+-import type * as schema from './schema';
++import * as schema from './schema';
+ 
+ export const PLAYLIST_TYPES = {
+     XTREAM: 'xtream',
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index f8018446..75a1fe13 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -520,15 +520,6 @@ export interface ElectronBridgeDbOperationEvent {
+     error?: string;
+ }
+ 
+-/**
+- * A row of the `playlists` table as SQLite keeps it: its columns, and the
+- * whole document still in text in `payload` (`parseAppPlaylist` decodes it).
+- */
+-export interface StoredPlaylistRow {
+-    readonly id: string;
+-    readonly payload: string | null;
+-}
+-
+ export interface ElectronBridgePlaylistInput {
+     id?: string;
+     _id?: string;
+@@ -1327,27 +1318,14 @@ export interface ElectronBridgeApi
+     ) => Promise<ElectronBridgeCountResult>;
+     dbGetAppPlaylists: () => Promise<Playlist[]>;
+     dbGetAppPlaylistMetas: () => Promise<Playlist[]>;
+-    dbGetAppPlaylist: {
+-        (
+-            playlistId: string,
+-            /**
+-             * Instrumentation-only; stripped before the DB invoke.
+-             * Never enters the DB worker payload or persisted playlist data.
+-             */
+-            operationId?: string
+-        ): Promise<Playlist | null>;
++    dbGetAppPlaylist: (
++        playlistId: string,
+         /**
+-         * The row as stored, for the page to decode: a list of 10,000
+-         * channels crosses as one text (24 ms), where its objects are copied
+-         * one by one, twice (150 ms). A store that has no row to give
+-         * answers the document.
++         * Instrumentation-only; stripped before the DB invoke.
++         * Never enters the DB worker payload or persisted playlist data.
+          */
+-        (
+-            playlistId: string,
+-            operationId: undefined,
+-            asStored: true
+-        ): Promise<Playlist | StoredPlaylistRow | null>;
+-    };
++        operationId?: string
++    ) => Promise<Playlist | null>;
+     dbGetAppPlaylistFavoriteChannels: (
+         playlistId: string
+     ) => Promise<M3uFavoriteChannel[]>;
