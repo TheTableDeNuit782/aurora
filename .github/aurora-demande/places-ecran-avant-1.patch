@@ -1,0 +1,390 @@
+diff --git a/apps/web/src/app/app.routes.ts b/apps/web/src/app/app.routes.ts
+index b7053c55f1..4f1832a13a 100644
+--- a/apps/web/src/app/app.routes.ts
++++ b/apps/web/src/app/app.routes.ts
+@@ -268,9 +268,6 @@ export const routes: Routes = [
+             },
+             {
+                 path: 'downloads',
+-                // Back from a sheet: the list where it was left, « En cours »
+-                // or « Sur le disque ».
+-                data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                 loadComponent: () =>
+                     import('@iptvnator/portal/downloads/feature').then(
+                         (c) => c.DownloadsComponent
+diff --git a/libs/portal/downloads/feature/src/lib/downloads.component.html b/libs/portal/downloads/feature/src/lib/downloads.component.html
+index 9a74195d58..2575fc62fc 100644
+--- a/libs/portal/downloads/feature/src/lib/downloads.component.html
++++ b/libs/portal/downloads/feature/src/lib/downloads.component.html
+@@ -228,11 +228,7 @@
+                 </nav>
+             }
+ 
+-            <main
+-                class="downloads__content"
+-                data-test-id="downloads-content"
+-                data-workspace-scroll-key="downloads-active"
+-            >
++            <main class="downloads__content" data-test-id="downloads-content">
+                 @if (!isAvailable()) {
+                     <div class="downloads__message">
+                         <mat-icon
+diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
+index 328351391d..83e631ef6a 100644
+--- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
++++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
+@@ -135,10 +135,7 @@
+         </div>
+     }
+ 
+-    <div
+-        class="downloads-disk__content"
+-        data-workspace-scroll-key="downloads-disk"
+-    >
++    <div class="downloads-disk__content">
+         @if (!loaded()) {
+             <p class="downloads-disk__message" aria-busy="true">
+                 {{ 'CHANNELS.LOADING' | translate }}
+diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
+index 2d680d9423..366001bae9 100644
+--- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
++++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
+@@ -14,7 +14,6 @@ import {
+     injectTranslationTick,
+     type DownloadItem,
+ } from '@iptvnator/services';
+-import { injectEntryNote } from '@iptvnator/portal/shared/util';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import type { DownloadItemAction } from '../download-actions';
+ import { DownloadLibraryComponent } from '../download-library.component';
+@@ -112,13 +111,6 @@ export function filterLibraryKind(
+         : entities.filter((entity) => libraryGroupOf(entity) === kind);
+ }
+ 
+-/** What « Sur le disque » was left on. */
+-interface DiskLeftOn {
+-    query: string;
+-    kind: LibraryKindFilter;
+-    view: LibraryView;
+-}
+-
+ /**
+  * The « Sur le disque » tab of Téléchargements (C205 b, C215 a, Hugo, 29 Nov
+  * 2026 at 20:48: « c'est la bibliothèque qu'on supprime […] garder les options
+@@ -159,18 +151,8 @@ export class DownloadDiskTabComponent {
+     readonly canRelocate = input(false);
+     readonly relocateMany = output<readonly DownloadItem[]>();
+ 
+-    /**
+-     * What the page was left on, with its history entry: a Back from a sheet
+-     * finds the same titles, so the shell its place among them
+-     * (DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE). A new visit opens on
+-     * « Tout », nothing typed.
+-     */
+-    private readonly left: DiskLeftOn | undefined = injectEntryNote<DiskLeftOn>(
+-        'downloadsDisk',
+-        () => ({ query: this.query(), kind: this.kind(), view: this.view() })
+-    ).read();
+-    readonly query = signal(this.left?.query ?? '');
+-    readonly kind = signal<LibraryKindFilter>(this.left?.kind ?? 'all');
++    readonly query = signal('');
++    readonly kind = signal<LibraryKindFilter>('all');
+     /**
+      * « Affiches » (IPTVnator's posters) or « Liste » (the mock-up's rows),
+      * as chosen at the last visit: leaving the screen no longer brings the
+@@ -178,7 +160,7 @@ export class DownloadDiskTabComponent {
+      * or list (`catalog-view-options.ts`); a storage that refuses keeps the
+      * choice for this page only.
+      */
+-    readonly view = signal<LibraryView>(this.left?.view ?? readLibraryView());
++    readonly view = signal<LibraryView>(readLibraryView());
+ 
+     private readonly translate = inject(TranslateService);
+     private readonly languageChange = injectTranslationTick();
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
+index 2d66cc6a77..ec181423b7 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
+@@ -80,8 +80,6 @@ export function createCollectionDetailState(options: {
+     onOpen: (contentType: CollectionContentType) => void;
+     /** The detail closed: fall back to a tab that still has rows. */
+     onClear: () => void;
+-    /** A title is about to cover the list, its entry still on screen. */
+-    onCover?: () => void;
+     /**
+      * The collection's page. Out of the document while the mini-player keeps
+      * it aside, alive: the history entry is then another page's, and says
+@@ -132,13 +130,9 @@ export function createCollectionDetailState(options: {
+         show(next, nextSeriesResume);
+     };
+ 
+-    /**
+-     * What was typed, and how far down the list was, go into its entry before
+-     * one covers it.
+-     */
++    /** What was typed goes into the list's entry before one covers it. */
+     const push = (next: UnifiedCollectionItem): void => {
+         listSearch?.keep?.();
+-        options.onCover?.();
+         pushOpenCollectionDetailState(next);
+     };
+ 
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-list-place.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-list-place.ts
+deleted file mode 100644
+index ffcec28314..0000000000
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-list-place.ts
++++ /dev/null
+@@ -1,72 +0,0 @@
+-import {
+-    afterNextRender,
+-    effect,
+-    inject,
+-    Injector,
+-    Signal,
+-    signal,
+-} from '@angular/core';
+-import { injectEntryNote } from '@iptvnator/portal/shared/util';
+-import { CollectionDetailState } from './unified-collection-detail-state';
+-
+-/** On the list's entry: how far down it was left. */
+-const COLLECTION_LIST_TOP_STATE_KEY = 'collectionListTop';
+-
+-/** The box the rows scroll in, whichever view draws them. */
+-const LIST_BOX = '[data-collection-list]';
+-
+-export interface CollectionListPlace {
+-    /** A title is about to cover the list. */
+-    note(): void;
+-    /** Another entry is on screen: its list, once drawn, where it was left. */
+-    arrive(): void;
+-}
+-
+-/**
+- * DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE (24 Dec 2026): back from a
+- * sheet, Favourites and the history opened again at their top. The sheet
+- * stands in place of the list, at the same address, and the list drawn anew
+- * starts at 0; a title of another provider leaves the page for good.
+- *
+- * The place goes with the list's own entry, as its pill does
+- * (`setupCollectionViewStateSync`): Back, Back from an actor opened in the
+- * sheet, or « Agrandir » in between, it is still there. The rows are all
+- * drawn at once, so the first image shows it. The rows read again behind, or
+- * another account chosen, move nothing.
+- *
+- * Must run in an injection context.
+- */
+-export function createCollectionListPlace(options: {
+-    page: Element;
+-    isLoading: Signal<boolean>;
+-    /** The title that covers the list, or is about to. */
+-    detail: Pick<CollectionDetailState, 'context' | 'isPending'>;
+-}): CollectionListPlace {
+-    const { detail, isLoading } = options;
+-    const injector = inject(Injector);
+-    const box = () => options.page.querySelector(LIST_BOX);
+-    const top = injectEntryNote<number>(COLLECTION_LIST_TOP_STATE_KEY, () => {
+-        // Aside with the mini-player, the page has no entry on screen; under
+-        // a title, no list: what its entry says stays.
+-        const list = options.page.isConnected ? box() : null;
+-        return list ? list.scrollTop || null : undefined;
+-    });
+-    const arriving = signal(true);
+-
+-    effect(() => {
+-        if (!arriving() || isLoading()) return;
+-        if (detail.context() || detail.isPending()) return;
+-        arriving.set(false);
+-        const left = top.read();
+-        if (left === undefined) return;
+-        afterNextRender(
+-            () => {
+-                const list = box();
+-                if (list) list.scrollTop = left;
+-            },
+-            { injector }
+-        );
+-    });
+-
+-    return { note: () => top.write(), arrive: () => arriving.set(true) };
+-}
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
+index 6a7198cc78..43d6f409c1 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
+@@ -378,7 +378,6 @@
+             <ng-container [ngTemplateOutlet]="loadingRows" />
+         } @else if (favorites.historyRows(); as rows) {
+             <app-unified-history-days
+-                data-collection-list
+                 [items]="rows"
+                 [allItems]="visibleItems()"
+                 [filter]="favorites.pill()"
+@@ -393,7 +392,6 @@
+         } @else if (favorites.showingAll()) {
+             @if (hasLive() || hasMovies() || hasSeries()) {
+                 <app-unified-favorites-families
+-                    data-collection-list
+                     [items]="visibleItems()"
+                     [searchTerm]="workspaceSearchTerm()"
+                     [sortMode]="favoritesSort.mode()"
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+index c196674697..768c398a92 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+@@ -68,7 +68,6 @@ import {
+     setupCollectionViewStateSync,
+ } from './unified-collection-history';
+ import { createCollectionModeLabels } from './unified-collection-labels';
+-import { createCollectionListPlace } from './unified-collection-list-place';
+ import { setupCollectionLoad } from './unified-collection-load';
+ import { setupHistoryClearPhoneAction } from './unified-collection-phone-bar';
+ import { createCollectionRowActions } from './unified-collection-row-actions';
+@@ -292,18 +291,12 @@ export class UnifiedCollectionPageComponent implements AfterContentInit {
+         detailTemplate: this.detailTemplate,
+         onOpen: (contentType) => this.selectedContentType.set(contentType),
+         onClear: () => this.autoSelectContentType(),
+-        onCover: () => this.listPlace.note(),
+         page: this.hostElement.nativeElement,
+     });
+     readonly selectedDetailItem = this.detailState.item;
+     readonly detailContext = this.detailState.context;
+     readonly detailSheets = this.detailState.sheets;
+     readonly isDetailPending = this.detailState.isPending;
+-    private readonly listPlace = createCollectionListPlace({
+-        page: this.hostElement.nativeElement,
+-        isLoading: this.isLoading,
+-        detail: this.detailState,
+-    });
+ 
+     constructor() {
+         // Back on Favourites or the history, its pictures draw in the first
+@@ -312,10 +305,7 @@ export class UnifiedCollectionPageComponent implements AfterContentInit {
+         // The phone's « Tout vider » in the bar.
+         setupHistoryClearPhoneAction(this.favorites, this.visibleItems);
+         const isOnScreen = () => this.isOnScreen();
+-        const restoreView = () => {
+-            this.viewStateSync.restore();
+-            this.listPlace.arrive();
+-        };
++        const restoreView = () => this.viewStateSync.restore();
+         setupListOnSameTab(this.detailState, { isOnScreen, restoreView });
+ 
+         if (typeof window !== 'undefined') {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
+index a591a3fe2b..34c48f53b8 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
+@@ -18,7 +18,7 @@
+         </p>
+     </div>
+ } @else {
+-    <div class="grid-container" data-collection-list>
++    <div class="grid-container">
+         @for (item of filteredItems(); track trackByUid($index, item)) {
+             <app-content-card
+                 [allowPostersOnly]="!hasActiveSearch() && !isUnavailable(item)"
+diff --git a/libs/portal/shared/util/src/index.ts b/libs/portal/shared/util/src/index.ts
+index b88f482047..42067d436a 100644
+--- a/libs/portal/shared/util/src/index.ts
++++ b/libs/portal/shared/util/src/index.ts
+@@ -41,7 +41,6 @@ export * from './lib/remote-channel-navigation';
+ export * from './lib/workspace-back-target';
+ export * from './lib/workspace-header-context.service';
+ export * from './lib/navigation/collection-detail-portal-navigation';
+-export * from './lib/navigation/entry-note';
+ export * from './lib/navigation/live-collection-playlist-navigation';
+ export * from './lib/navigation/portal-rail-links';
+ export * from './lib/navigation/provider-detail-mode';
+diff --git a/libs/portal/shared/util/src/lib/navigation/entry-note.ts b/libs/portal/shared/util/src/lib/navigation/entry-note.ts
+deleted file mode 100644
+index cc8d8eb4a0..0000000000
+--- a/libs/portal/shared/util/src/lib/navigation/entry-note.ts
++++ /dev/null
+@@ -1,56 +0,0 @@
+-import { inject, untracked } from '@angular/core';
+-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+-import { NavigationStart, Router } from '@angular/router';
+-import { clearNavigationStateKeys } from './workspace-portal-navigation';
+-
+-export interface EntryNote<T> {
+-    /** What the page of the entry on screen was left with, if anything. */
+-    read(): T | undefined;
+-    /** Now: for a page that covers itself, without the router. */
+-    write(): void;
+-}
+-
+-/**
+- * What a page is left with, kept under `key` in its own history entry: a
+- * Back or a Forward to it reads it again, whatever was opened from there
+- * meanwhile, and a new visit, which has an entry of its own, never does.
+- *
+- * Written when the app opens another page, this one still there. Not on a
+- * Back: the browser is then already on the entry it shows. `value` says null
+- * for nothing to keep, undefined to leave the entry as it is.
+- *
+- * Must run in an injection context.
+- */
+-export function injectEntryNote<T>(
+-    key: string,
+-    value: () => T | null | undefined
+-): EntryNote<T> {
+-    const read = (): T | undefined => window.history.state?.[key];
+-    const write = (): void => {
+-        const next = untracked(value);
+-        if (next === undefined || next === read()) return;
+-        if (next === null) {
+-            clearNavigationStateKeys([key]);
+-            return;
+-        }
+-        try {
+-            window.history.replaceState(
+-                { ...window.history.state, [key]: next },
+-                document.title
+-            );
+-        } catch {
+-            // A refused history write must never keep the next page shut.
+-        }
+-    };
+-    inject(Router)
+-        .events?.pipe(takeUntilDestroyed())
+-        .subscribe((event) => {
+-            if (
+-                event instanceof NavigationStart &&
+-                event.navigationTrigger !== 'popstate'
+-            ) {
+-                write();
+-            }
+-        });
+-    return { read, write };
+-}
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts b/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
+index e1b06f0146..871d2af026 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
+@@ -1,6 +1,5 @@
+ import { Route } from '@angular/router';
+ import { PORTAL_CATALOG_DETAIL_COMPONENT } from '@iptvnator/portal/shared/util';
+-import { WORKSPACE_KEEP_SCROLL_ON_BACK } from '@iptvnator/shared/interfaces';
+ import { StalkerCatalogDetailComponent } from './stalker-catalog-detail/stalker-catalog-detail.component';
+ import { provideStalkerCatalogFacade } from './stalker-catalog-facade.service';
+ import { provideStalkerWorkspaceRouteSession } from './stalker-workspace-route-session.service';
+@@ -144,7 +143,6 @@ export function createStalkerRoutes(): Route[] {
+                 },
+                 {
+                     path: 'downloads',
+-                    data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                     loadComponent: loadDownloadsComponent,
+                 },
+             ],
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+index 7e53bcc423..930cf698b3 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+@@ -263,7 +263,6 @@ export function createXtreamRoutes(): Route[] {
+                 },
+                 {
+                     path: 'downloads',
+-                    data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                     loadComponent: loadDownloadsComponent,
+                 },
+             ],

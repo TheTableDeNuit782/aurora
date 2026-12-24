@@ -478,7 +478,7 @@ describe('app routes', () => {
         expect(dashboardRoute?.canActivate).toHaveLength(1);
     });
 
-    it('keeps the home page’s place on a Back, and no other page’s of the shell’s own', () => {
+    it('keeps the place of the home page and of Downloads on a Back, and no other page’s of the shell’s own', () => {
         // Hugo, 18 Nov 2026 at 02:13: Back from a film's page lands where he was.
         const flagged = workspaceChildren
             .filter(
@@ -486,6 +486,6 @@ describe('app routes', () => {
             )
             .map((route) => route.path);
 
-        expect(flagged).toEqual(['dashboard']);
+        expect(flagged.sort()).toEqual(['dashboard', 'downloads']);
     });
 });

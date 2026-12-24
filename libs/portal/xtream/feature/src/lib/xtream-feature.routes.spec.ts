@@ -103,7 +103,10 @@ describe('createXtreamRoutes', () => {
         ).toMatchObject({ path: 'recent' });
         expect(
             xtreamRoute.children?.find((route) => route.path === 'downloads')
-        ).toMatchObject({ path: 'downloads' });
+        ).toMatchObject({
+            path: 'downloads',
+            data: { workspaceKeepScrollOnBack: true },
+        });
     });
 
     it.each([

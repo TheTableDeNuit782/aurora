@@ -1,611 +1,610 @@
-diff --git a/apps/electron-backend-e2e/src/search.e2e.ts b/apps/electron-backend-e2e/src/search.e2e.ts
-index 4d9961c7..69a4ca67 100644
---- a/apps/electron-backend-e2e/src/search.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search.e2e.ts
-@@ -776,29 +776,29 @@ test.describe('Electron Workspace Search', () => {
-         request,
-     }) => {
-         await resetMockServers(request, ['xtream']);
-+        const sample = await fetchXtreamVodFixture(request);
-+        const xtreamQueries = buildXtreamSearchQueries(
-+            sample.targetTitle,
-+            sample.controlTitle
-+        );
-+
-         const app = await launchElectronApp(dataDir);
+diff --git a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
+index 8cb7aede..a6418603 100644
+--- a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
+@@ -18,7 +18,6 @@ import {
+     chooseDownloadsTab,
+     DOWNLOADS_DISK_URL,
+ } from './downloads-disk.helpers';
+-import { openTitleFurtherDown, placeOnceBack } from './list-place.helpers';
  
-         try {
--            // The default account: 91 of its films and series hold « ive »,
--            // the search gives 50 of them; the window shows a whole row.
--            await addXtreamPortal(app.mainWindow);
-+            await addXtreamPortal(app.mainWindow, {
-+                password: xtreamSearchPassword,
-+                username: xtreamSearchUsername,
-+            });
-             await waitForXtreamWorkspaceReady(app.mainWindow);
--            await app.mainWindow.setViewportSize({ width: 1200, height: 820 });
-             await goToDashboard(app.mainWindow);
-             const xtreamQuery = await performXtreamPlaylistSearch(
-                 app.mainWindow,
--                ['ive']
-+                xtreamQueries
-             );
- 
--            // DEFAUT-RECHERCHE-PLACE: down with the wheel, rows below.
--            const left = await wheelDownResults(app.mainWindow);
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('recherche-place-quittee.png'),
--                animations: 'disabled',
+ /**
+  * C205 b, C214 a, C215 a (Hugo, 29 Nov 2026 at 20:41, 20:42 and 20:48): one
+@@ -212,47 +211,6 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
+         await page.screenshot({
+             path: test.info().outputPath('telechargements-deux-onglets.png'),
+         });
+-
+-        // DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE (24 Dec 2026): back
+-        // from a film's sheet, the page opened again at its top, on « Tout »,
+-        // what was typed gone.
+-        for (let rank = 1; rank <= 18; rank++) {
+-            await startDownload(page, {
+-                downloadFolder,
+-                url: file.resourceUrl,
+-                playlistId,
+-                xtreamId: 8700 + rank,
+-                contentType: 'vod',
+-                title: `Escale ${String(rank).padStart(2, '0')}`,
 -            });
--            await xtreamSearchResultCards(app.mainWindow)
--                .nth(left.index)
--                .click();
-+            const resultCard = xtreamSearchResultCards(app.mainWindow).first();
-+            await expect(resultCard).toBeVisible({ timeout: 20000 });
-+            await resultCard.click();
- 
-             await expectPathname(
-                 app.mainWindow,
-@@ -815,17 +815,9 @@ test.describe('Electron Workspace Search', () => {
-             await expect(
-                 app.mainWindow.locator(headerSearchSelector)
-             ).toHaveValue(xtreamQuery);
--            // Where it was left: the same title at the same place.
-             await expect(
-                 xtreamSearchResultCards(app.mainWindow).first()
--            ).toBeAttached({ timeout: 20000 });
--            await app.mainWindow.screenshot({
--                path: test.info().outputPath('recherche-place-revenue.png'),
--                animations: 'disabled',
--            });
--            await expect
--                .poll(() => searchResultsPlace(app.mainWindow))
--                .toEqual(left);
-+            ).toBeVisible({ timeout: 20000 });
- 
-             // The search page's Back is the header's leading button, not an
-             // arrow beside its title, and it returns to the dashboard.
-@@ -1671,56 +1663,6 @@ function xtreamSearchResultCards(page: Page) {
-     return page.locator('app-search-results .results-grid .content-card');
- }
- 
--/** Where the search's results are: the first film or series shown whole. */
--function searchResultsPlace(page: Page) {
--    return page.locator('app-search-results').evaluate((results) => {
--        const box = results.querySelector('.results-container') as HTMLElement;
--        const { top, bottom } = box.getBoundingClientRect();
--        const cards = [...box.querySelectorAll('.results-grid .content-card')];
--        const index = cards.findIndex((card) => {
--            const place = card.getBoundingClientRect();
--            return (
--                place.top >= top &&
--                place.bottom <= bottom &&
--                !card.querySelector('.type-badge.live')
--            );
--        });
--        return {
--            index,
--            scrollTop: Math.round(box.scrollTop),
--            title: cards[index]
--                ?.querySelector('[role="button"]')
--                ?.getAttribute('aria-label'),
+-        }
+-        await finishedPaths(page, playlistId, 19);
+-        await page.setViewportSize({ width: 1200, height: 820 });
+-        await openSettings(page);
+-        await openDownloads(page);
+-        await chooseDownloadsTab(page, 'disk');
+-        const filter = page.getByTestId('downloads-disk-filter');
+-        const onlyFilms = page.getByTestId('downloads-disk-kind-movies');
+-        await onlyFilms.click();
+-        await filter.fill('Escale');
+-        await expect(keptCard).toHaveCount(0);
+-        const disk = {
+-            box: '.downloads-disk__content',
+-            title: '.download-library__artwork-button',
 -        };
--    });
--}
+-        await expect(page.locator(`${disk.box} ${disk.title}`)).toHaveCount(18);
+-        const left = await openTitleFurtherDown(page, disk);
+-        await expect(page).toHaveURL(/\/downloads\/\d+(?:\?.*)?$/);
+-        await page.getByTestId('workspace-header-back').click();
+-        await page.waitForURL(DOWNLOADS_DISK_URL);
+-        const found = await placeOnceBack(page, disk, left);
+-        await page.screenshot({
+-            path: test.info().outputPath('place-sur-le-disque.png'),
+-            animations: 'disabled',
+-        });
+-        expect.soft(found).toEqual(left);
+-        await expect.soft(filter).toHaveValue('Escale');
+-        await expect.soft(onlyFilms).toHaveAttribute('aria-pressed', 'true');
+     } finally {
+         await closeElectronApp(app);
+         await file.close();
+diff --git a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+index ebfd7bea..deca458c 100644
+--- a/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-favorites-sheet-back.e2e.ts
+@@ -4,7 +4,6 @@ import {
+     closeElectronApp,
+     expect,
+     openGlobalFavorites,
+-    openGlobalRecent,
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+@@ -13,7 +12,6 @@ import {
+     holdIpcChannel,
+     launchElectronWithChannelHolds,
+ } from './ipc-channel-hold';
+-import { openTitleFurtherDown, placeOnceBack } from './list-place.helpers';
+ 
+ // ---------------------------------------------------------------------------
+ // H26 4-R10 (window 1, 27 Nov 2026 at 12:10, the exe of 12:05: Favoris ›
+@@ -163,71 +161,6 @@ test.describe('Favourites: a star taken off in a sheet (H26 4-R10)', () => {
+             await expect(cover(kept)).toBeVisible();
+             await list.release();
+             await expect(cover(added)).toHaveCount(1);
 -
--/** Goes down the results with the wheel, past the first 20, and stops. */
--async function wheelDownResults(page: Page) {
--    await page.locator('app-search-results .results-container').hover();
--    await expect
--        .poll(
--            async () => {
--                await page.mouse.wheel(0, 700);
--                return (await searchResultsPlace(page)).index;
--            },
--            { intervals: [150], timeout: 30_000 }
--        )
--        .toBeGreaterThan(20);
--    let place = await searchResultsPlace(page);
--    await expect
--        .poll(
--            async () => {
--                const before = place;
--                place = await searchResultsPlace(page);
--                return place.index >= 0 && place.scrollTop === before.scrollTop;
--            },
--            { intervals: [300] }
--        )
--        .toBe(true);
--    return place;
--}
+-            // DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE (24 Dec 2026):
+-            // back from a sheet, both pages opened again at their top.
+-            // Thirty films in each, more than the window shows.
+-            const saved = await page.evaluate(async (id) => {
+-                const films = await window.electron.dbGetContent(id, 'movie');
+-                const some = films.slice(0, 30);
+-                for (const film of some) {
+-                    await window.electron.dbAddFavorite(film.id, id);
+-                    await window.electron.dbAddRecentItem(film.id, id);
+-                }
+-                return some.length;
+-            }, playlistId);
+-            expect(saved).toBe(30);
+-            await page.getByTestId('bar-tab-movies').click();
+-            await expect(filmCard(page, 0)).toBeVisible();
 -
- function liveChannelSidebar(page: Page) {
-     return page.locator('app-live-stream-layout .sidebar');
- }
+-            const covers = '.content-card__activation';
+-            const all = {
+-                box: 'app-unified-favorites-families',
+-                title: covers,
+-            };
+-            const films = {
+-                box: 'app-unified-grid-tab .grid-container',
+-                title: covers,
+-            };
+-            const days = {
+-                box: 'app-unified-history-days',
+-                title: '.hist-row .hist-title',
+-            };
+-            for (const { name, list, open } of [
+-                {
+-                    name: 'favoris-tout',
+-                    list: all,
+-                    open: () => openGlobalFavorites(page),
+-                },
+-                {
+-                    name: 'favoris-films',
+-                    list: films,
+-                    open: () =>
+-                        page.locator('.fav-pill[data-pill="movie"]').click(),
+-                },
+-                {
+-                    name: 'historique',
+-                    list: days,
+-                    open: () => openGlobalRecent(page),
+-                },
+-            ]) {
+-                await open();
+-                await expect
+-                    .poll(() =>
+-                        page.locator(`${list.box} ${list.title}`).count()
+-                    )
+-                    .toBeGreaterThanOrEqual(30);
+-                const left = await openTitleFurtherDown(page, list);
+-                await expect(sheetStar).toBeVisible({ timeout: 20_000 });
+-                await back.click();
+-                const found = await placeOnceBack(page, list, left);
+-                await page.screenshot({
+-                    path: testInfo.outputPath(`place-${name}.png`),
+-                    animations: 'disabled',
+-                });
+-                // Soft: each page is read in one run, before as after.
+-                expect.soft(found, name).toEqual(left);
+-            }
+         } finally {
+             await closeElectronApp(app);
+         }
 diff --git a/apps/web/src/app/app.routes.spec.ts b/apps/web/src/app/app.routes.spec.ts
-index 0d31b135..6e13d7ad 100644
+index 6497bac7..0d31b135 100644
 --- a/apps/web/src/app/app.routes.spec.ts
 +++ b/apps/web/src/app/app.routes.spec.ts
 @@ -478,7 +478,7 @@ describe('app routes', () => {
          expect(dashboardRoute?.canActivate).toHaveLength(1);
      });
  
--    it('keeps the home page’s place on a Back, and no other page’s of the shell’s own', () => {
-+    it('keeps the home page’s place on a Back, and only the home page’s for now', () => {
+-    it('keeps the place of the home page and of Downloads on a Back, and no other page’s of the shell’s own', () => {
++    it('keeps the home page’s place on a Back, and no other page’s of the shell’s own', () => {
          // Hugo, 18 Nov 2026 at 02:13: Back from a film's page lands where he was.
          const flagged = workspaceChildren
              .filter(
-diff --git a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
-index b65d10b7..1a7094a6 100644
---- a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
-+++ b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.html
-@@ -40,7 +40,6 @@
-             <div
-                 #resultsContainer
-                 class="results-container"
--                data-workspace-scroll-key="search-results"
-                 appInfiniteScroll
-                 [infiniteHasMore]="nearEndHasMore()"
-                 [infiniteAppending]="nearEndAppending()"
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-index 466fe594..6607156e 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-@@ -6,18 +6,13 @@ import { FormsModule } from '@angular/forms';
- import { MatCheckboxModule } from '@angular/material/checkbox';
- import { MatIcon } from '@angular/material/icon';
- import { MatIconTestingModule } from '@angular/material/icon/testing';
+@@ -486,6 +486,6 @@ describe('app routes', () => {
+             )
+             .map((route) => route.path);
+ 
+-        expect(flagged.sort()).toEqual(['dashboard', 'downloads']);
++        expect(flagged).toEqual(['dashboard']);
+     });
+ });
+diff --git a/apps/web/src/app/app.routes.ts b/apps/web/src/app/app.routes.ts
+index b7053c55..4f1832a1 100644
+--- a/apps/web/src/app/app.routes.ts
++++ b/apps/web/src/app/app.routes.ts
+@@ -268,9 +268,6 @@ export const routes: Routes = [
+             },
+             {
+                 path: 'downloads',
+-                // Back from a sheet: the list where it was left, « En cours »
+-                // or « Sur le disque ».
+-                data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                 loadComponent: () =>
+                     import('@iptvnator/portal/downloads/feature').then(
+                         (c) => c.DownloadsComponent
+diff --git a/libs/portal/downloads/feature/src/lib/downloads.component.html b/libs/portal/downloads/feature/src/lib/downloads.component.html
+index 9a74195d..2575fc62 100644
+--- a/libs/portal/downloads/feature/src/lib/downloads.component.html
++++ b/libs/portal/downloads/feature/src/lib/downloads.component.html
+@@ -228,11 +228,7 @@
+                 </nav>
+             }
+ 
+-            <main
+-                class="downloads__content"
+-                data-test-id="downloads-content"
+-                data-workspace-scroll-key="downloads-active"
+-            >
++            <main class="downloads__content" data-test-id="downloads-content">
+                 @if (!isAvailable()) {
+                     <div class="downloads__message">
+                         <mat-icon
+diff --git a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
+index 04d49c54..0961b84c 100644
+--- a/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/downloads.component.spec.ts
+@@ -1252,10 +1252,6 @@ describe('DownloadsComponent', () => {
+ 
+         const root = fixture.nativeElement as HTMLElement;
+         expect(root.querySelectorAll('.downloads__content')).toHaveLength(1);
+-        // Its name, for the shell to put it back on a Back.
+-        const named =
+-            '.downloads__content[data-workspace-scroll-key="downloads-active"]';
+-        expect(root.querySelector(named)).not.toBeNull();
+         expect(
+             root.querySelector('[data-test-id="downloads-filters"]')
+         ).toBeTruthy();
+diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
+index 32835139..83e631ef 100644
+--- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
++++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.html
+@@ -135,10 +135,7 @@
+         </div>
+     }
+ 
+-    <div
+-        class="downloads-disk__content"
+-        data-workspace-scroll-key="downloads-disk"
+-    >
++    <div class="downloads-disk__content">
+         @if (!loaded()) {
+             <p class="downloads-disk__message" aria-busy="true">
+                 {{ 'CHANNELS.LOADING' | translate }}
+diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.spec.ts b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.spec.ts
+index 3ed1b104..0688bd00 100644
+--- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.spec.ts
+@@ -3,14 +3,8 @@ import { join } from 'node:path';
+ import { OverlayContainer } from '@angular/cdk/overlay';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 -import {
--    ActivatedRoute,
--    convertToParamMap,
+-    type Event as RouterEvent,
 -    NavigationStart,
 -    Router,
 -} from '@angular/router';
-+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
- import {
-     TranslateModule,
-     TranslatePipe,
-     TranslateService,
- } from '@ngx-translate/core';
--import { of, Subject } from 'rxjs';
-+import { of } from 'rxjs';
- import { SearchLayoutComponent } from '@iptvnator/portal/shared/ui';
- import {
-     hiddenTitleKeysOf,
-@@ -63,9 +58,6 @@ const tmdb = {
-     askPersonAhead: jest.fn(),
- };
- const navigate = jest.fn();
--const routerEvents = new Subject<NavigationStart>();
--/** How the page on screen was reached: `popstate`, a Back. */
--let trigger: 'imperative' | 'popstate';
- /** Idea 57: the guide's offset, as the Settings say it. */
- const epgOffset = signal(0);
- 
-@@ -101,7 +93,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
- 
-     beforeEach(() => {
-         navigate.mockReset();
--        trigger = 'imperative';
-         tmdb.isEnabled.set(true);
-         tmdb.findPeople.mockReset().mockResolvedValue([]);
-         tmdb.askPersonAhead.mockReset();
-@@ -119,8 +110,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                     useValue: {
-                         navigate,
-                         url: '/workspace/xtreams/p1/search',
--                        events: routerEvents,
--                        currentNavigation: () => ({ trigger }),
-                     },
-                 },
-                 {
-@@ -910,70 +899,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-             expect(asked()).toEqual([false, true]);
-         });
- 
--        // DEFAUT-RECHERCHE-PLACE: Back from a sheet drew the first 60 titles
--        // again, wherever the page was left: its place was not there yet.
--        it('opens on a Back with the titles it takes down to where it was left, and no more', () => {
--            // Ten titles a row, each 300 px high, in a page of 900.
--            let scrollTop = 0;
--            const mocks = [
--                jest
--                    .spyOn(Element.prototype, 'scrollHeight', 'get')
--                    .mockReturnValue(99_000),
--                jest
--                    .spyOn(Element.prototype, 'getBoundingClientRect')
--                    .mockImplementation(function (this: Element) {
--                        const row = this.matches('.results-grid > *')
--                            ? [...(this.parentElement?.children ?? [])].indexOf(
--                                  this
--                              ) / 10
--                            : null;
--                        const top =
--                            row === null
--                                ? 0
--                                : Math.floor(row) * 300 - scrollTop;
--                        const height = row === null ? 900 : 300;
--                        return { top, bottom: top + height } as DOMRect;
--                    }),
--            ];
--            const titles = Array.from({ length: 400 }, (_, n) => `Film ${n}`);
--            const cards = (count: number) => `${count} cards for « ${TERM} »`;
--            const leaveAt = (top: number) => {
--                scrollTop = top;
--                routerEvents.next(new NavigationStart(2, '/sheet'));
--            };
--            try {
--                const page = render();
--                // The box the shell's memory puts back, by its name.
--                expect(
--                    page
--                        .querySelector('.results-container')
--                        ?.getAttribute('data-workspace-scroll-key')
--                ).toBe('search-results');
--                expect(answer(page, titles)).toBe(cards(60));
--                for (let i = 0; i < 3; i++)
--                    fixture.componentInstance.onResultsNearEnd();
--                fixture.detectChanges();
--                expect(shown(page)).toBe(cards(240));
--
--                leaveAt(2000);
--                trigger = 'popstate';
--                const back = reopen();
--                expect(shown(back)).toBe(cards(120));
--                // The same search, read again behind it, changes nothing.
--                expect(answer(back, titles)).toBe(cards(120));
--
--                // Left at its top, then a new visit: the first 60.
--                leaveAt(0);
--                expect(shown(reopen())).toBe(cards(60));
--                fixture.componentInstance.onResultsNearEnd();
--                leaveAt(2000);
--                trigger = 'imperative';
--                expect(shown(reopen())).toBe(cards(60));
--            } finally {
--                mocks.forEach((mock) => mock.mockRestore());
--            }
--        });
--
-         it('waits at once when nothing was answered yet', () => {
-             expect(type(render(), 'ame')).toBe('spinner for « ame »');
-         });
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
-index 48932503..54a34dd6 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.html
-@@ -164,7 +164,7 @@
-                     @if (group.kind === 'live') {
-                         <!-- A channel in a line: what its card shows (logo,
-                              name); no guide to read here. -->
--                        <ul class="search-phone-channels" data-search-titles>
-+                        <ul class="search-phone-channels">
-                             @for (item of group.items; track item.id) {
-                                 <li>
-                                     <button
-@@ -200,7 +200,7 @@
-                             }
-                         </ul>
-                     } @else {
--                        <div class="results-grid" data-search-titles>
-+                        <div class="results-grid">
-                             @for (item of group.items; track item.id) {
-                                 <app-content-card
-                                     [allowPostersOnly]="false"
-@@ -222,7 +222,7 @@
-             }
-         } @else {
-             <!-- Playlist-level Search Results (windowed; grows via nearEnd) -->
--            <div class="results-grid" data-search-titles>
-+            <div class="results-grid">
-                 @for (item of visibleInPortalResults(); track item.id) {
-                     <app-content-card
-                         [allowPostersOnly]="false"
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.spec.ts
-index f9fa0a89..fac6e47f 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.spec.ts
-@@ -269,14 +269,7 @@ describe('SearchResultsComponent in-portal result window', () => {
-         component.onResultsNearEnd();
-         expect(component.visibleInPortalResults()).toHaveLength(130);
- 
--        // The same question answered again (Back, the catalog refreshed)
--        // keeps the window: the list never shortens under the reader
--        // (DEFAUT-RECHERCHE-PLACE).
--        store.searchResults.set([...items]);
--        expect(component.visibleInPortalResults()).toHaveLength(130);
--
--        // Another question's answer resets it to the first chunk.
--        store.searchTerm.set('item');
-+        // A replaced result set resets the window to the first chunk.
-         store.searchResults.set(items.slice(0, 90));
-         expect(component.visibleInPortalResults()).toHaveLength(60);
-         expect(component.hasMoreSearchResults()).toBe(true);
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-index 70c37468..9fa3e6dd 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results.component.ts
-@@ -8,6 +8,7 @@ import {
-     ElementRef,
-     inject,
-     Injector,
-+    linkedSignal,
-     signal,
-     untracked,
-     viewChild,
-@@ -61,10 +62,6 @@ import {
- import { phoneUpright } from '@iptvnator/ui/components';
- 
- import { type SearchCard, type SearchExtraCard } from './search-card';
--import {
--    IN_PORTAL_RESULTS_CHUNK,
--    injectDrawnResults,
--} from './search-drawn-results';
- import { injectHeldAnswer, withoutUntickedTypes } from './search-held-answer';
- import { orderedForPhone, searchPhoneGroups } from './search-phone';
- import { injectSearchOnTv } from './search-on-tv';
-@@ -109,6 +106,13 @@ const GROUP_TITLE_KEYS: Record<SearchExtraGroup['kind'], string> = {
-     sources: 'PORTALS.SEARCH_VIEW.GROUP_SOURCES',
- };
- 
-+/**
-+ * Render window for the account's search, which receives its complete result
-+ * set in one response. The window grows via the layout's `nearEnd` scroll
-+ * hook.
-+ */
-+const IN_PORTAL_RESULTS_CHUNK = 60;
-+
- /**
-  * The account's search: the loupe's page, `/workspace/xtreams/<id>/search`.
-  * The global search it also served left the app (R3, C215 a, Hugo, 29 Nov
-@@ -426,11 +430,11 @@ export class SearchResultsComponent implements AfterViewInit {
-         excludeHidden: this.excludeHidden,
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+ import type { DownloadItem } from '@iptvnator/services';
+-import type { Subject } from 'rxjs';
+ import type {
+     DownloadLibraryEntity,
+     DownloadSeriesCardViewModel,
+@@ -347,48 +341,6 @@ describe('DownloadDiskTabComponent', () => {
+         expect(localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY)).toBe('posters');
      });
  
--    /** Back to the first chunk at each question asked, never at its answers. */
--    private readonly inPortalVisibleCount = injectDrawnResults(
--        () => this.searchResetIdentity(),
--        () => this.layoutElement()?.nativeElement
--    );
-+    /** Resets to the first chunk whenever a new result set replaces the old. */
-+    private readonly inPortalVisibleCount = linkedSignal({
-+        source: () => this.shownSearchResults(),
-+        computation: () => IN_PORTAL_RESULTS_CHUNK,
-+    });
- 
-     /**
-      * A phone held upright: the results by type, Films, Séries, TV en direct
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
-index 1b6edadc..1fa1fe18 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
-@@ -89,11 +89,6 @@ describe('createXtreamRoutes', () => {
-         expect(
-             gateRoute?.children?.filter((route) => route.matcher)
-         ).toHaveLength(1);
--        // DEFAUT-RECHERCHE-PLACE: Back from a sheet finds the results where
--        // they were left.
--        expect(
--            gateRoute?.children?.find((route) => route.path === 'search')?.data
--        ).toEqual({ workspaceKeepScrollOnBack: true });
- 
-         expect(
-             xtreamRoute.children?.find((route) => route.path === 'favorites')
-diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
-index 930cf698..00525f9e 100644
---- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
-+++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
-@@ -1,7 +1,6 @@
- import { inject, Injector, provideEnvironmentInitializer } from '@angular/core';
- import { Route, UrlMatcher } from '@angular/router';
- import { XtreamSheetPrefetch } from '@iptvnator/portal/xtream/data-access';
--import { WORKSPACE_KEEP_SCROLL_ON_BACK } from '@iptvnator/shared/interfaces';
- import { firstValueFrom, isObservable } from 'rxjs';
- import { provideXtreamCatalogFacade } from './xtream-catalog-facade.service';
- import { provideXtreamWorkspaceRouteSession } from './xtream-workspace-route-session.service';
-@@ -236,9 +235,6 @@ export function createXtreamRoutes(): Route[] {
-                         },
-                         {
-                             path: 'search',
--                            // Back from a sheet: the results where they were
--                            // left (DEFAUT-RECHERCHE-PLACE).
--                            data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
-                             loadComponent: loadSearchResultsComponent,
-                         },
-                         {
-diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
-index f1c4766a..339e738c 100644
---- a/libs/shared/interfaces/src/index.ts
-+++ b/libs/shared/interfaces/src/index.ts
-@@ -156,7 +156,6 @@ export * from './lib/phone-app';
- export * from './lib/phone-app-back';
- export * from './lib/phone-app-film';
- export * from './lib/phone-app-place';
--export * from './lib/keep-scroll-on-back';
- export * from './lib/phone-network';
- 
- export * from './lib/playlist-source-identity.util';
-diff --git a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.spec.ts b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.spec.ts
-index 463f0464..e83914b7 100644
---- a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.spec.ts
-+++ b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.spec.ts
-@@ -191,45 +191,6 @@ describe('WorkspaceScrollMemoryService', () => {
-         expect(container.scrollTop).toBe(1200);
-     });
- 
--    // DEFAUT-RECHERCHE-PLACE: a page that scrolls in a box of its own (the
--    // search's results) opened at its top on every Back.
--    it('puts the box a page scrolls in back where it was, each entry its own, whatever empties it on the way', () => {
--        const size = { content: 9000, view: 800 };
--        const addBox = (): HTMLElement => {
--            const box = document.createElement('div');
--            box.setAttribute(WORKSPACE_SCROLL_KEY_ATTRIBUTE, 'search-results');
--            scrollable(box, 'top', size);
--            container.replaceChildren(box);
--            return box;
+-    it('opens on a Back as it was left, its box named for its place, and on « Tout » at a new visit (DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE)', async () => {
+-        const visit = async () => {
+-            fixture.destroy();
+-            fixture = TestBed.createComponent(DownloadDiskTabComponent);
+-            fixture.componentRef.setInput('entities', ENTITIES);
+-            await fixture.whenStable();
 -        };
--        navigate(home);
--        addBox().scrollTop = 5000;
--        navigate({});
--        container.replaceChildren();
+-        const says = () => [
+-            (byTestId('downloads-disk-filter') as HTMLInputElement).value,
+-            ...['kind-movies', 'view-list'].map((pill) =>
+-                byTestId(`downloads-disk-${pill}`)?.getAttribute('aria-pressed')
+-            ),
+-        ];
+-        window.history.replaceState({ navigationId: 7 }, document.title);
+-        expect(
+-            fixture.nativeElement.querySelector(
+-                '.downloads-disk__content[data-workspace-scroll-key="downloads-disk"]'
+-            )
+-        ).not.toBeNull();
 -
--        // Back: the box is born at its top, then its list is read again.
--        navigate(home, 1);
--        const box = addBox();
--        expect(box.scrollTop).toBe(0);
--        frames(1);
--        expect(box.scrollTop).toBe(5000);
--        size.content = 800;
--        frames(2);
--        expect(box.scrollTop).toBe(0);
--        size.content = 9000;
--        frames(1);
--        expect(box.scrollTop).toBe(5000);
+-        byTestId('downloads-disk-kind-movies')?.click();
+-        byTestId('downloads-disk-view-list')?.click();
+-        const field = byTestId('downloads-disk-filter') as HTMLInputElement;
+-        field.value = 'maree';
+-        field.dispatchEvent(new Event('input'));
+-        await fixture.whenStable();
+-        (TestBed.inject(Router).events as Subject<RouterEvent>).next(
+-            new NavigationStart(8, '/workspace/downloads/10')
+-        );
+-        // « Affiches » chosen since, elsewhere: the list was left as a list.
+-        localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY, 'posters');
 -
--        // Left at its top, it opens there.
--        jest.advanceTimersByTime(WORKSPACE_SCROLL_HOLD_MS + 50);
--        box.scrollTop = 0;
--        navigate({});
--        navigate(home, 3);
--        const top = addBox();
--        frames(5);
--        expect(top.scrollTop).toBe(0);
+-        await visit();
+-        expect(window.history.state).toMatchObject({ navigationId: 7 });
+-        expect(says()).toEqual(['maree', 'true', 'true']);
+-
+-        window.history.replaceState({ navigationId: 9 }, document.title);
+-        await visit();
+-        expect(says()).toEqual(['', 'false', 'false']);
+-        window.history.replaceState({}, document.title);
 -    });
 -
-     // A rail whose cards changed went to its start, shown there for a frame
-     // before the next one put it back: it asks first.
-     it('holds a rail at its place while the Back lasts, a second more each time its cards change', () => {
-@@ -426,11 +387,7 @@ describe('WorkspaceScrollMemoryService', () => {
-             expect(history.state).toEqual({
-                 navigationId: 1,
-                 auroraPlace: {
--                    shell: {
--                        top: 1200,
--                        sideways: { 'recently-added': 450 },
--                        down: {},
--                    },
-+                    shell: { top: 1200, sideways: { 'recently-added': 450 } },
-                 },
-             });
+     it('opens on « Affiches » when the storage holds nothing it knows or refuses', async () => {
+         const open = async () => {
+             const page = TestBed.createComponent(DownloadDiskTabComponent);
+diff --git a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
+index 2d680d94..366001ba 100644
+--- a/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
++++ b/libs/portal/downloads/feature/src/lib/library/download-disk-tab.component.ts
+@@ -14,7 +14,6 @@ import {
+     injectTranslationTick,
+     type DownloadItem,
+ } from '@iptvnator/services';
+-import { injectEntryNote } from '@iptvnator/portal/shared/util';
+ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+ import type { DownloadItemAction } from '../download-actions';
+ import { DownloadLibraryComponent } from '../download-library.component';
+@@ -112,13 +111,6 @@ export function filterLibraryKind(
+         : entities.filter((entity) => libraryGroupOf(entity) === kind);
+ }
  
-diff --git a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
-index 5f7bc3e6..e6930868 100644
---- a/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
-+++ b/libs/workspace/shell/util/src/lib/workspace-scroll-memory.service.ts
-@@ -9,15 +9,19 @@ import {
-     keepPhoneAppPlace,
-     phoneApp,
-     phoneAppPlaceIn,
--    WORKSPACE_KEEP_SCROLL_ON_BACK,
- } from '@iptvnator/shared/interfaces';
- 
--export { WORKSPACE_KEEP_SCROLL_ON_BACK };
-+/**
-+ * Route data flag: a Back (or a Forward) to this page puts it where it was
-+ * left. Opt-in, one page at a time: the home page first (Hugo, 18 Nov 2026 at
-+ * 02:13: « quand je clique sur une fiche de film et que je fais retour je
-+ * retourne pas au j'y etais mais pas loin »).
-+ */
-+export const WORKSPACE_KEEP_SCROLL_ON_BACK = 'workspaceKeepScrollOnBack';
- 
+-/** What « Sur le disque » was left on. */
+-interface DiskLeftOn {
+-    query: string;
+-    kind: LibraryKindFilter;
+-    view: LibraryView;
+-}
+-
  /**
-- * Names a scroller inside the page whose place a Back keeps too: a rail's
-- * track, or the box the page itself scrolls in (the search's results). The
-- * name must be stable from one visit to the next.
-+ * Names a sideways scroller inside the page (a rail's track) whose place a
-+ * Back keeps too. The name must be stable from one visit to the next.
-  */
- export const WORKSPACE_SCROLL_KEY_ATTRIBUTE = 'data-workspace-scroll-key';
+  * The « Sur le disque » tab of Téléchargements (C205 b, C215 a, Hugo, 29 Nov
+  * 2026 at 20:48: « c'est la bibliothèque qu'on supprime […] garder les options
+@@ -159,18 +151,8 @@ export class DownloadDiskTabComponent {
+     readonly canRelocate = input(false);
+     readonly relocateMany = output<readonly DownloadItem[]>();
  
-@@ -48,8 +52,6 @@ const USER_GESTURES = [
- export type WorkspaceScrollPosition = {
-     top: number;
-     sideways: Readonly<Record<string, number>>;
--    /** How far down each named box was; none in a phone's older entries. */
--    down?: Readonly<Record<string, number>>;
- };
+-    /**
+-     * What the page was left on, with its history entry: a Back from a sheet
+-     * finds the same titles, so the shell its place among them
+-     * (DEFAUT-FAVORIS-HISTORIQUE-TELECHARGEMENTS-PLACE). A new visit opens on
+-     * « Tout », nothing typed.
+-     */
+-    private readonly left: DiskLeftOn | undefined = injectEntryNote<DiskLeftOn>(
+-        'downloadsDisk',
+-        () => ({ query: this.query(), kind: this.kind(), view: this.view() })
+-    ).read();
+-    readonly query = signal(this.left?.query ?? '');
+-    readonly kind = signal<LibraryKindFilter>(this.left?.kind ?? 'all');
++    readonly query = signal('');
++    readonly kind = signal<LibraryKindFilter>('all');
+     /**
+      * « Affiches » (IPTVnator's posters) or « Liste » (the mock-up's rows),
+      * as chosen at the last visit: leaving the screen no longer brings the
+@@ -178,7 +160,7 @@ export class DownloadDiskTabComponent {
+      * or list (`catalog-view-options.ts`); a storage that refuses keeps the
+      * choice for this page only.
+      */
+-    readonly view = signal<LibraryView>(this.left?.view ?? readLibraryView());
++    readonly view = signal<LibraryView>(readLibraryView());
  
- /** A Back under way. */
-@@ -71,10 +73,6 @@ interface Restore {
-  * — a wheel, a touch, a key or a press ends it. A new navigation to a flagged
-  * page opens it at the top.
-  *
-- * A page that scrolls in a box of its own, which goes with its route, names
-- * it (`WORKSPACE_SCROLL_KEY_ATTRIBUTE`): the box is put back the same way
-- * (DEFAUT-RECHERCHE-PLACE).
-- *
-  * In the phone app, the place is kept with the history entry itself, each time
-  * a scroll ends: Android may close the app at any time, and its entries come
-  * back in a new page (`Reopen.java`), where navigation ids start again at 1.
-@@ -209,7 +207,7 @@ export class WorkspaceScrollMemoryService {
-     }
- }
+     private readonly translate = inject(TranslateService);
+     private readonly languageChange = injectTranslationTick();
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/testing/unified-collection-tab-stubs.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/testing/unified-collection-tab-stubs.ts
+index 04060d16..2b2b687c 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/testing/unified-collection-tab-stubs.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/testing/unified-collection-tab-stubs.ts
+@@ -39,8 +39,7 @@ export class StubUnifiedLiveTabComponent {
  
--function namedScrollers(container: HTMLElement): HTMLElement[] {
-+function sidewaysScrollers(container: HTMLElement): HTMLElement[] {
-     return Array.from(
-         container.querySelectorAll<HTMLElement>(
-             `[${WORKSPACE_SCROLL_KEY_ATTRIBUTE}]`
-@@ -219,14 +217,11 @@ function namedScrollers(container: HTMLElement): HTMLElement[] {
+ @Component({
+     selector: 'app-unified-grid-tab',
+-    // The box its cards scroll in, which the page finds by this name.
+-    template: '<div data-collection-list></div>',
++    template: '',
+     changeDetection: ChangeDetectionStrategy.OnPush,
+ })
+ export class StubUnifiedGridTabComponent {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
+index 2d66cc6a..ec181423 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-detail-state.ts
+@@ -80,8 +80,6 @@ export function createCollectionDetailState(options: {
+     onOpen: (contentType: CollectionContentType) => void;
+     /** The detail closed: fall back to a tab that still has rows. */
+     onClear: () => void;
+-    /** A title is about to cover the list, its entry still on screen. */
+-    onCover?: () => void;
+     /**
+      * The collection's page. Out of the document while the mini-player keeps
+      * it aside, alive: the history entry is then another page's, and says
+@@ -132,13 +130,9 @@ export function createCollectionDetailState(options: {
+         show(next, nextSeriesResume);
+     };
  
- function snapshot(container: HTMLElement): WorkspaceScrollPosition {
-     const sideways: Record<string, number> = {};
--    const down: Record<string, number> = {};
--    for (const scroller of namedScrollers(container)) {
-+    for (const scroller of sidewaysScrollers(container)) {
-         const key = scroller.getAttribute(WORKSPACE_SCROLL_KEY_ATTRIBUTE);
--        if (!key) continue;
--        if (scroller.scrollLeft > 0) sideways[key] = scroller.scrollLeft;
--        if (scroller.scrollTop > 0) down[key] = scroller.scrollTop;
-+        if (key && scroller.scrollLeft > 0) sideways[key] = scroller.scrollLeft;
-     }
--    return { top: container.scrollTop, sideways, down };
-+    return { top: container.scrollTop, sideways };
- }
+-    /**
+-     * What was typed, and how far down the list was, go into its entry before
+-     * one covers it.
+-     */
++    /** What was typed goes into the list's entry before one covers it. */
+     const push = (next: UnifiedCollectionItem): void => {
+         listSearch?.keep?.();
+-        options.onCover?.();
+         pushOpenCollectionDetailState(next);
+     };
  
- /** Puts `position` back, frame by frame, for `wait` ms at most. */
-@@ -240,7 +235,6 @@ function restore(
-     const until = view.performance.now() + wait;
-     let holdUntil = 0;
-     const sideways = Object.entries(position.sideways);
--    const down = Object.entries(position.down ?? {});
-     let frame = 0;
-     let stopped = false;
-     const stop = () => {
-@@ -266,28 +260,18 @@ function restore(
-         // Each part is set again whenever it is off: as close as the page
-         // allows while it grows, and back after the page's own first scroll.
-         let corrected = false;
--        let reached = true;
--        const putDown = (box: HTMLElement, top: number) => {
--            if (Math.abs(box.scrollTop - top) > 1) {
--                box.scrollTop = top;
--                corrected = true;
--            }
--            if (box.scrollHeight - box.clientHeight < top - 1) reached = false;
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
+index 6a7198cc..43d6f409 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.html
+@@ -378,7 +378,6 @@
+             <ng-container [ngTemplateOutlet]="loadingRows" />
+         } @else if (favorites.historyRows(); as rows) {
+             <app-unified-history-days
+-                data-collection-list
+                 [items]="rows"
+                 [allItems]="visibleItems()"
+                 [filter]="favorites.pill()"
+@@ -393,7 +392,6 @@
+         } @else if (favorites.showingAll()) {
+             @if (hasLive() || hasMovies() || hasSeries()) {
+                 <app-unified-favorites-families
+-                    data-collection-list
+                     [items]="visibleItems()"
+                     [searchTerm]="workspaceSearchTerm()"
+                     [sortMode]="favoritesSort.mode()"
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.spec.ts
+index d8553a50..0bbaecf1 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.spec.ts
+@@ -22,7 +22,6 @@ import { PlaylistMeta } from '@iptvnator/shared/interfaces';
+ import { UnifiedCollectionPageComponent } from './unified-collection-page.component';
+ import { UnifiedCollectionDetailDirective } from './unified-collection-detail.directive';
+ import { registerHistoryKindCases } from './testing/collection-history-kind.cases';
+-import { registerListPlaceCases } from './testing/collection-list-place.cases';
+ import { registerTabCountCases } from './testing/collection-tab-counts.cases';
+ import { unifiedCollectionPageBed } from './testing/unified-collection-page.bed';
+ import { StubUnifiedLiveTabComponent } from './testing/unified-collection-tab-stubs';
+@@ -941,11 +940,40 @@ describe('UnifiedCollectionPageComponent', () => {
+         );
+     });
+ 
+-    registerListPlaceCases(
+-        () => fixture,
+-        HostUnifiedCollectionPageComponent,
+-        bed
+-    );
++    it('closes inline detail when popstate removes the detail state', async () => {
++        const item: UnifiedCollectionItem = {
++            uid: 'stalker::stalker-1::series-9',
++            name: 'Inline Series',
++            contentType: 'series',
++            sourceType: 'stalker',
++            playlistId: 'stalker-1',
++            playlistName: 'Stalker One',
++            stalkerId: 'series-9',
++            categoryId: 'series',
++        };
++        const hostFixture = TestBed.createComponent(
++            HostUnifiedCollectionPageComponent
++        );
++
++        hostFixture.detectChanges();
++        await hostFixture.whenStable();
++        hostFixture.componentInstance.pageComponent?.onGridItemSelected(item);
++        hostFixture.detectChanges();
++
++        expect(
++            hostFixture.nativeElement.querySelector('.detail-probe')
++                ?.textContent
++        ).toContain('Inline Series');
++
++        window.history.replaceState({}, document.title);
++        window.dispatchEvent(new PopStateEvent('popstate'));
++        await hostFixture.whenStable();
++        hostFixture.detectChanges();
++
++        expect(
++            hostFixture.nativeElement.querySelector('.detail-probe')
++        ).toBeNull();
++    });
+ 
+     describe('its own tab clicked while a title is open in place of the list', () => {
+         const LIST = '/workspace/global-favorites';
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+index c1966746..768c398a 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-collection-page.component.ts
+@@ -68,7 +68,6 @@ import {
+     setupCollectionViewStateSync,
+ } from './unified-collection-history';
+ import { createCollectionModeLabels } from './unified-collection-labels';
+-import { createCollectionListPlace } from './unified-collection-list-place';
+ import { setupCollectionLoad } from './unified-collection-load';
+ import { setupHistoryClearPhoneAction } from './unified-collection-phone-bar';
+ import { createCollectionRowActions } from './unified-collection-row-actions';
+@@ -292,18 +291,12 @@ export class UnifiedCollectionPageComponent implements AfterContentInit {
+         detailTemplate: this.detailTemplate,
+         onOpen: (contentType) => this.selectedContentType.set(contentType),
+         onClear: () => this.autoSelectContentType(),
+-        onCover: () => this.listPlace.note(),
+         page: this.hostElement.nativeElement,
+     });
+     readonly selectedDetailItem = this.detailState.item;
+     readonly detailContext = this.detailState.context;
+     readonly detailSheets = this.detailState.sheets;
+     readonly isDetailPending = this.detailState.isPending;
+-    private readonly listPlace = createCollectionListPlace({
+-        page: this.hostElement.nativeElement,
+-        isLoading: this.isLoading,
+-        detail: this.detailState,
+-    });
+ 
+     constructor() {
+         // Back on Favourites or the history, its pictures draw in the first
+@@ -312,10 +305,7 @@ export class UnifiedCollectionPageComponent implements AfterContentInit {
+         // The phone's « Tout vider » in the bar.
+         setupHistoryClearPhoneAction(this.favorites, this.visibleItems);
+         const isOnScreen = () => this.isOnScreen();
+-        const restoreView = () => {
+-            this.viewStateSync.restore();
+-            this.listPlace.arrive();
 -        };
--        const named = (key: string) =>
--            namedScrollers(container).find(
-+        if (Math.abs(container.scrollTop - position.top) > 1) {
-+            container.scrollTop = position.top;
-+            corrected = true;
-+        }
-+        let reached =
-+            container.scrollHeight - container.clientHeight >= position.top - 1;
-+        for (const [key, left] of sideways) {
-+            const scroller = sidewaysScrollers(container).find(
-                 (candidate) =>
-                     candidate.getAttribute(WORKSPACE_SCROLL_KEY_ATTRIBUTE) ===
-                     key
-             );
--        putDown(container, position.top);
--        for (const [key, top] of down) {
--            const box = named(key);
--            if (box) putDown(box, top);
--            else reached = false;
--        }
--        for (const [key, left] of sideways) {
--            const scroller = named(key);
-             if (!scroller) {
-                 reached = false;
-                 continue;
++        const restoreView = () => this.viewStateSync.restore();
+         setupListOnSameTab(this.detailState, { isOnScreen, restoreView });
+ 
+         if (typeof window !== 'undefined') {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
+index a591a3fe..34c48f53 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.html
+@@ -18,7 +18,7 @@
+         </p>
+     </div>
+ } @else {
+-    <div class="grid-container" data-collection-list>
++    <div class="grid-container">
+         @for (item of filteredItems(); track trackByUid($index, item)) {
+             <app-content-card
+                 [allowPostersOnly]="!hasActiveSearch() && !isUnavailable(item)"
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.spec.ts b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.spec.ts
+index 97b758c5..d706a77d 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-grid-tab.component.spec.ts
+@@ -131,11 +131,6 @@ describe('UnifiedGridTabComponent posters-only wall', () => {
+         fixture.detectChanges();
+         expect(cardInfos()).toHaveLength(0);
+         expect(overlays()).toHaveLength(2);
+-        // The name the page finds its scroll box by, to keep the place.
+-        expect(
+-            fixture.debugElement.query(By.css('[data-collection-list]'))
+-                .nativeElement.className
+-        ).toBe('grid-container');
+ 
+         fixture.componentRef.setInput('searchTerm', 'blade');
+         fixture.detectChanges();
+diff --git a/libs/portal/shared/util/src/index.ts b/libs/portal/shared/util/src/index.ts
+index b88f4820..42067d43 100644
+--- a/libs/portal/shared/util/src/index.ts
++++ b/libs/portal/shared/util/src/index.ts
+@@ -41,7 +41,6 @@ export * from './lib/remote-channel-navigation';
+ export * from './lib/workspace-back-target';
+ export * from './lib/workspace-header-context.service';
+ export * from './lib/navigation/collection-detail-portal-navigation';
+-export * from './lib/navigation/entry-note';
+ export * from './lib/navigation/live-collection-playlist-navigation';
+ export * from './lib/navigation/portal-rail-links';
+ export * from './lib/navigation/provider-detail-mode';
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts b/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
+index e1b06f01..871d2af0 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-feature.routes.ts
+@@ -1,6 +1,5 @@
+ import { Route } from '@angular/router';
+ import { PORTAL_CATALOG_DETAIL_COMPONENT } from '@iptvnator/portal/shared/util';
+-import { WORKSPACE_KEEP_SCROLL_ON_BACK } from '@iptvnator/shared/interfaces';
+ import { StalkerCatalogDetailComponent } from './stalker-catalog-detail/stalker-catalog-detail.component';
+ import { provideStalkerCatalogFacade } from './stalker-catalog-facade.service';
+ import { provideStalkerWorkspaceRouteSession } from './stalker-workspace-route-session.service';
+@@ -144,7 +143,6 @@ export function createStalkerRoutes(): Route[] {
+                 },
+                 {
+                     path: 'downloads',
+-                    data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                     loadComponent: loadDownloadsComponent,
+                 },
+             ],
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
+index e070809f..1b6edadc 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.spec.ts
+@@ -103,10 +103,7 @@ describe('createXtreamRoutes', () => {
+         ).toMatchObject({ path: 'recent' });
+         expect(
+             xtreamRoute.children?.find((route) => route.path === 'downloads')
+-        ).toMatchObject({
+-            path: 'downloads',
+-            data: { workspaceKeepScrollOnBack: true },
+-        });
++        ).toMatchObject({ path: 'downloads' });
+     });
+ 
+     it.each([
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+index 7e53bcc4..930cf698 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-feature.routes.ts
+@@ -263,7 +263,6 @@ export function createXtreamRoutes(): Route[] {
+                 },
+                 {
+                     path: 'downloads',
+-                    data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
+                     loadComponent: loadDownloadsComponent,
+                 },
+             ],

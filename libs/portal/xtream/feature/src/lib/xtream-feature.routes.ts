@@ -263,6 +263,7 @@ export function createXtreamRoutes(): Route[] {
                 },
                 {
                     path: 'downloads',
+                    data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
                     loadComponent: loadDownloadsComponent,
                 },
             ],
