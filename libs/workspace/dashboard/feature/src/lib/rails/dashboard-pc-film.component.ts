@@ -27,10 +27,6 @@ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-play
 
 /** Between two reads of what the PC plays, while the page is in front. */
 const READ_EVERY_MS = 15_000;
-/** The server not heard: as the page opens, it may not be checked yet. */
-const READ_AGAIN_MS = 2_000;
-/** That soon only so many times: then the PC is off. */
-const READ_AGAIN_TIMES = 5;
 
 const ON_THE_PC = {
     icon: 'desktop_windows',
@@ -126,20 +122,14 @@ export class DashboardPcFilmComponent {
         const page = inject(DOCUMENT);
         const host: HTMLElement = inject(ElementRef).nativeElement;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        let unheard = 0;
+        let heard = false;
         let over = false;
         const read = async () => {
             clearTimeout(timer);
-            const heard = this.busy() || (await this.pc.refresh());
-            unheard = heard ? 0 : unheard + 1;
+            heard = this.busy() || (await this.pc.refresh());
             if (over) return;
             clearTimeout(timer);
-            timer = setTimeout(
-                next,
-                heard || unheard > READ_AGAIN_TIMES
-                    ? READ_EVERY_MS
-                    : READ_AGAIN_MS
-            );
+            timer = setTimeout(next, READ_EVERY_MS);
         };
         const next = () => {
             // Hidden, nothing is read: its return reads at once. Kept aside
@@ -154,9 +144,15 @@ export class DashboardPcFilmComponent {
             next();
         };
         page.addEventListener('visibilitychange', back);
+        // The Home may open before the PC's server is checked: read as soon as
+        // it is, so the card comes with the page and never pushes it later.
+        const stopChecked = this.pc.onChecked(() => {
+            if (!heard) back();
+        });
         inject(DestroyRef).onDestroy(() => {
             over = true;
             clearTimeout(timer);
+            stopChecked();
             page.removeEventListener('visibilitychange', back);
         });
         void read();

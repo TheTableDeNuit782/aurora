@@ -9,6 +9,7 @@ import {
     type AuroraPlayingFilm,
 } from '@iptvnator/shared/interfaces/aurora-playing-film';
 import { askPc, TV_PC_AWAY } from './pc-request';
+import { onSourceVerified } from './source-sync/source-authorization';
 import { sourceConnection } from './source-sync/source-connection';
 
 const request = (what: SourceServerRequest) =>
@@ -34,6 +35,12 @@ export class PcPlayingFilmService {
     });
     /** The film the PC plays, as last read; null: none, or a PC not heard. */
     readonly film = this.now.asReadonly();
+
+    /**
+     * Told each time this page has checked its PC's server; returns the way to
+     * stop. Before that check, {@link refresh} answers false, nothing asked.
+     */
+    readonly onChecked = onSourceVerified;
 
     /** Reads it again; false when the PC's server did not answer. */
     async refresh(): Promise<boolean> {

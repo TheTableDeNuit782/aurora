@@ -115,6 +115,33 @@ async function boxOf(shown: Locator) {
     return (await shown.boundingBox()) ?? gone;
 }
 
+/** In the page: when the showcase and the PC's card were first drawn. */
+function watchHome(): void {
+    const drawn: Record<string, number> = {};
+    (window as unknown as { homeDrawn: typeof drawn }).homeDrawn = drawn;
+    const look = () => {
+        for (const id of ['dashboard-hero', 'dashboard-pc-film'])
+            if (
+                !drawn[id] &&
+                document
+                    .querySelector(`[data-test-id="${id}"]`)
+                    ?.getBoundingClientRect().height
+            )
+                drawn[id] = performance.now();
+        requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+}
+
+/** How long after the showcase the card came, in ms; before it: negative. */
+const cardAfterHero = (page: Page) =>
+    page.evaluate(() => {
+        const { homeDrawn } = window as unknown as {
+            homeDrawn: Record<string, number>;
+        };
+        return homeDrawn['dashboard-pc-film'] - homeDrawn['dashboard-hero'];
+    });
+
 /** The PC's film, left at this second of a 30 s clip. */
 const LEFT_AT = 14;
 
@@ -277,10 +304,25 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', () 
                 await expect(card).toBeVisible({ timeout: 25_000 });
                 await expect(card).toContainText('Sur ton PC');
                 await expect(card).toContainText('Synthetic PC Film');
-                // Le mot de la fiche d'avant, parti : l'image est pour Hugo.
-                await expect(
-                    page.locator('.mat-mdc-snack-bar-container')
-                ).toHaveCount(0, { timeout: 15_000 });
+
+                // Aurora ouverte quand le film joue déjà, le PC vérifié un peu
+                // après l'Accueil, comme sur un Wi-Fi : la carte vient avec la
+                // vitrine, elle ne pousse pas la page deux secondes plus tard.
+                await page.route(
+                    `${AURORA_STORAGE_BACKEND_URL}/v1/instance`,
+                    async (route) => {
+                        await new Promise((later) => setTimeout(later, 300));
+                        await route.fallback();
+                    }
+                );
+                await page.addInitScript(watchHome);
+                await page.reload();
+                await expect(hero).toBeVisible({ timeout: 30_000 });
+                await expect(card).toBeVisible({ timeout: 25_000 });
+                expect(await cardAfterHero(page)).toBeLessThan(1_000);
+
+                // La page rouverte n'a plus le mot de la fiche d'avant :
+                // l'image est pour Hugo.
                 const at = await boxOf(card);
                 const under = await boxOf(hero);
                 const button = await boxOf(card.getByRole('button'));

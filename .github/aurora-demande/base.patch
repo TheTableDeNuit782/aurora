@@ -1,443 +1,215 @@
-diff --git a/apps/web-e2e/src/aurora-storage-backend.helpers.ts b/apps/web-e2e/src/aurora-storage-backend.helpers.ts
-index c534b170..23486972 100644
---- a/apps/web-e2e/src/aurora-storage-backend.helpers.ts
-+++ b/apps/web-e2e/src/aurora-storage-backend.helpers.ts
-@@ -1,4 +1,4 @@
--import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
-+import type { Browser, Page } from '@playwright/test';
- import { newServerPage } from './server-storage-pwa.helpers';
- 
- /**
-@@ -14,9 +14,6 @@ export const AURORA_STORAGE_BACKEND_URL = `http://localhost:${
- }`;
- 
- /** A fresh « device » whose runtime config points at Aurora's backend. */
--export function newAuroraServerPage(
--    browser: Browser,
--    screen?: BrowserContextOptions
--): Promise<Page> {
--    return newServerPage(browser, AURORA_STORAGE_BACKEND_URL, screen);
-+export function newAuroraServerPage(browser: Browser): Promise<Page> {
-+    return newServerPage(browser, AURORA_STORAGE_BACKEND_URL);
- }
 diff --git a/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts b/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
-index 215fa02c..fb9a9d0a 100644
+index 01392a4d..215fa02c 100644
 --- a/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-accueil-nouveautes.e2e.ts
-@@ -203,18 +203,14 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', ()
-         test.setTimeout(150_000);
-         await seedPortal(request);
-         await putPcRecent(request);
--        // Au doigt : la vitrine et les rangées ont leur forme du téléphone.
--        const page = await newAuroraServerPage(browser, {
--            viewport: TELEPHONE,
--            hasTouch: true,
--            isMobile: true,
--        });
-+        const page = await newAuroraServerPage(browser);
-         const capture = (name: string) =>
-             page.screenshot({
-                 animations: 'disabled',
-                 path: testInfo.outputPath(name),
-             });
-         try {
-+            await page.setViewportSize(TELEPHONE);
-             // The pictures of this Home are read by Hugo: in French.
-             await page.addInitScript(() =>
-                 localStorage.setItem('iptvnator:preferred-language', 'fr')
-@@ -277,10 +273,6 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', ()
+@@ -115,33 +115,6 @@ async function boxOf(shown: Locator) {
+     return (await shown.boundingBox()) ?? gone;
+ }
+ 
+-/** In the page: when the showcase and the PC's card were first drawn. */
+-function watchHome(): void {
+-    const drawn: Record<string, number> = {};
+-    (window as unknown as { homeDrawn: typeof drawn }).homeDrawn = drawn;
+-    const look = () => {
+-        for (const id of ['dashboard-hero', 'dashboard-pc-film'])
+-            if (
+-                !drawn[id] &&
+-                document
+-                    .querySelector(`[data-test-id="${id}"]`)
+-                    ?.getBoundingClientRect().height
+-            )
+-                drawn[id] = performance.now();
+-        requestAnimationFrame(look);
+-    };
+-    requestAnimationFrame(look);
+-}
+-
+-/** How long after the showcase the card came, in ms; before it: negative. */
+-const cardAfterHero = (page: Page) =>
+-    page.evaluate(() => {
+-        const { homeDrawn } = window as unknown as {
+-            homeDrawn: Record<string, number>;
+-        };
+-        return homeDrawn['dashboard-pc-film'] - homeDrawn['dashboard-hero'];
+-    });
+-
+ /** The PC's film, left at this second of a 30 s clip. */
+ const LEFT_AT = 14;
+ 
+@@ -304,25 +277,10 @@ test.describe('@telephone l’Accueil a les nouveautés du PC @self-hosted', ()
                  await expect(card).toBeVisible({ timeout: 25_000 });
                  await expect(card).toContainText('Sur ton PC');
                  await expect(card).toContainText('Synthetic PC Film');
--                // Le mot de la fiche d'avant, parti : l'image est pour Hugo.
--                await expect(
--                    page.locator('.mat-mdc-snack-bar-container')
--                ).toHaveCount(0, { timeout: 15_000 });
+-
+-                // Aurora ouverte quand le film joue déjà, le PC vérifié un peu
+-                // après l'Accueil, comme sur un Wi-Fi : la carte vient avec la
+-                // vitrine, elle ne pousse pas la page deux secondes plus tard.
+-                await page.route(
+-                    `${AURORA_STORAGE_BACKEND_URL}/v1/instance`,
+-                    async (route) => {
+-                        await new Promise((later) => setTimeout(later, 300));
+-                        await route.fallback();
+-                    }
+-                );
+-                await page.addInitScript(watchHome);
+-                await page.reload();
+-                await expect(hero).toBeVisible({ timeout: 30_000 });
+-                await expect(card).toBeVisible({ timeout: 25_000 });
+-                expect(await cardAfterHero(page)).toBeLessThan(1_000);
+-
+-                // La page rouverte n'a plus le mot de la fiche d'avant :
+-                // l'image est pour Hugo.
++                // Le mot de la fiche d'avant, parti : l'image est pour Hugo.
++                await expect(
++                    page.locator('.mat-mdc-snack-bar-container')
++                ).toHaveCount(0, { timeout: 15_000 });
                  const at = await boxOf(card);
                  const under = await boxOf(hero);
                  const button = await boxOf(card.getByRole('button'));
-diff --git a/apps/web-e2e/src/server-storage-pwa.helpers.ts b/apps/web-e2e/src/server-storage-pwa.helpers.ts
-index d0446f7e..1416c321 100644
---- a/apps/web-e2e/src/server-storage-pwa.helpers.ts
-+++ b/apps/web-e2e/src/server-storage-pwa.helpers.ts
-@@ -1,9 +1,4 @@
--import type {
--    APIRequestContext,
--    Browser,
--    BrowserContextOptions,
--    Page,
--} from '@playwright/test';
-+import type { APIRequestContext, Browser, Page } from '@playwright/test';
- import { expect, startInEnglish } from './fixtures';
- import {
-     openSources,
-@@ -22,19 +17,14 @@ export const STORAGE_BACKEND_URL = `http://localhost:${
+diff --git a/libs/services/src/lib/pc-playing-film.service.ts b/libs/services/src/lib/pc-playing-film.service.ts
+index e733a474..9833b5ec 100644
+--- a/libs/services/src/lib/pc-playing-film.service.ts
++++ b/libs/services/src/lib/pc-playing-film.service.ts
+@@ -9,7 +9,6 @@ import {
+     type AuroraPlayingFilm,
+ } from '@iptvnator/shared/interfaces/aurora-playing-film';
+ import { askPc, TV_PC_AWAY } from './pc-request';
+-import { onSourceVerified } from './source-sync/source-authorization';
+ import { sourceConnection } from './source-sync/source-connection';
  
- /**
-  * A fresh browser profile (a "device") whose runtime config points at it,
-- * or at `backendUrl` (Aurora's phone specs: aurora-storage-backend.helpers);
-- * `screen`: a phone's, for a page that asks whether a finger touches it.
-+ * or at `backendUrl` (Aurora's phone specs: aurora-storage-backend.helpers).
-  */
- export async function newServerPage(
-     browser: Browser,
--    backendUrl = STORAGE_BACKEND_URL,
--    screen: BrowserContextOptions = {}
-+    backendUrl = STORAGE_BACKEND_URL
- ): Promise<Page> {
-     // Runtime configuration and instance replacement are routed by Playwright.
--    const context = await browser.newContext({
--        serviceWorkers: 'block',
--        ...screen,
--    });
-+    const context = await browser.newContext({ serviceWorkers: 'block' });
-     await context.addInitScript(startInEnglish);
-     const page = await context.newPage();
-     await page.route('**/assets/app-config.js', (route) =>
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-index 1a251d76..1a51553e 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-@@ -307,7 +307,6 @@ describe('DownloadOfflineDetailComponent', () => {
-         button,
-         downloads,
-         fixture,
--        navigation,
-         render,
-         router,
-     }));
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-playback.service.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-playback.service.ts
-index 7bd9ff6e..94958b87 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-playback.service.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-playback.service.ts
-@@ -15,11 +15,7 @@ import {
-     portalStartSeconds,
-     readPlayOnArrival,
- } from '@iptvnator/portal/shared/util';
--import {
--    type DownloadItem,
--    DownloadsService,
--    SettingsStore,
--} from '@iptvnator/services';
-+import { DownloadsService, SettingsStore } from '@iptvnator/services';
- import type {
-     PlayerContentInfo,
-     ResolvedPortalPlayback,
-@@ -29,7 +25,6 @@ import {
-     type SeriesEpisodeMetadata,
-     formatSeriesEpisodeLabel,
- } from '@iptvnator/ui/playback';
--import { DownloadLibraryNavigationService } from '../download-library-navigation.service';
- import type { OfflineDetailItem } from './download-offline-detail.presentation';
- import type {
-     DownloadOfflineEpisode,
-@@ -51,7 +46,6 @@ interface OfflinePlaybackInputs {
- export class DownloadOfflinePlaybackService {
-     private readonly downloads = inject(DownloadsService);
-     private readonly settings = inject(SettingsStore);
--    private readonly catalogue = inject(DownloadLibraryNavigationService);
-     private readonly positions = inject(PORTAL_PLAYBACK_POSITIONS, {
-         optional: true,
-     });
-@@ -123,13 +117,11 @@ export class DownloadOfflinePlaybackService {
-         item: OfflineDetailItem
-     ): Promise<{ success: boolean; error?: string }> {
-         const start = ++this.starts;
--        const contentInfo = contentInfoOf(item);
--        // Read while the file opens: the film never waits for it alone.
--        const sheet = contentInfo && this.sheetUrlOf(item);
-         const opened = await this.downloads.openDownloadHere(
-             item.filePath ?? ''
-         );
-         if (!opened.url) return { error: opened.error, success: false };
-+        const contentInfo = contentInfoOf(item);
-         const saved =
-             contentInfo &&
-             (await this.positions
-@@ -139,7 +131,6 @@ export class DownloadOfflinePlaybackService {
-                     contentInfo.contentType
-                 )
-                 .catch(() => null));
--        const sheetUrl = await sheet;
-         if (start !== this.starts) return { success: true };
-         // The one being replaced keeps where it was left.
-         this.writer.flush();
-@@ -147,7 +138,6 @@ export class DownloadOfflinePlaybackService {
-         this.playing.set(item);
-         this.playback.set({
-             localFile: item.filePath,
--            sheetUrl,
-             streamUrl: opened.url,
-             title: this.inputs?.title() || item.title,
-             thumbnail: this.inputs?.posterUrl() ?? null,
-@@ -160,18 +150,6 @@ export class DownloadOfflinePlaybackService {
-         return { success: true };
-     }
+ const request = (what: SourceServerRequest) =>
+@@ -36,12 +35,6 @@ export class PcPlayingFilmService {
+     /** The film the PC plays, as last read; null: none, or a PC not heard. */
+     readonly film = this.now.asReadonly();
  
 -    /**
--     * Idea 174: its sheet in the catalogue, where the phone that takes the
--     * film goes on; this page is the PC's alone. A Stalker sheet needs more
--     * than its address: null, its film stays here.
+-     * Told each time this page has checked its PC's server; returns the way to
+-     * stop. Before that check, {@link refresh} answers false, nothing asked.
 -     */
--    private async sheetUrlOf(item: OfflineDetailItem): Promise<string | null> {
--        const target = await this.catalogue
--            .resolveProviderTarget(item as DownloadItem)
--            .catch(() => null);
--        return target?.link[1] === 'xtreams' ? target.link.join('/') : null;
--    }
+-    readonly onChecked = onSourceVerified;
 -
-     /** A function of its own: the player's `hearTime` is handed it. */
-     readonly timeUpdate = (event: {
-         currentTime: number;
-diff --git a/libs/portal/downloads/feature/src/lib/testing/offline-playback.cases.ts b/libs/portal/downloads/feature/src/lib/testing/offline-playback.cases.ts
-index 1f93ec26..ba3a9d0f 100644
---- a/libs/portal/downloads/feature/src/lib/testing/offline-playback.cases.ts
-+++ b/libs/portal/downloads/feature/src/lib/testing/offline-playback.cases.ts
-@@ -56,7 +56,6 @@ export interface OfflinePlaybackState {
-     readonly button: (testId: string) => HTMLButtonElement;
-     readonly downloads: { readonly downloads: WritableSignal<DownloadItem[]> };
-     readonly fixture: ComponentFixture<DownloadOfflineDetailComponent>;
--    readonly navigation: { readonly resolveProviderTarget: jest.Mock };
-     readonly render: (items: DownloadItem[]) => Promise<void>;
-     readonly router: object;
- }
-@@ -143,8 +142,6 @@ export function registerOfflinePlaybackCases(
-                         playlistId: 'playlist-a',
-                     },
-                     localFile: '/downloads/17.mp4',
--                    // Idea 174: where its phone goes on with it.
--                    sheetUrl: '/workspace/xtreams/playlist-a/vod/7/1017',
-                     startTime: 120,
-                     streamUrl: here('/downloads/17.mp4'),
-                 })
-@@ -165,33 +162,6 @@ export function registerOfflinePlaybackCases(
-             expect(player()).toBeUndefined();
-         });
- 
--        it('plays all the same when no other device has its sheet, and says so (idea 174)', async () => {
--            const { resolveProviderTarget } = state().navigation;
--            const sheets = [
--                // Its account is gone; it cannot be read; a Stalker one.
--                () => Promise.resolve(null),
--                () => Promise.reject(new Error('unreadable')),
--                () =>
--                    Promise.resolve({
--                        link: ['/workspace', 'stalker', 'playlist-a', 'vod'],
--                    }),
--            ];
--            await open([download(17)]);
--            for (const sheet of sheets) {
--                resolveProviderTarget.mockImplementation(sheet);
--                await press('offline-play');
--                expect(player()?.playback()).toEqual(
--                    expect.objectContaining({
--                        sheetUrl: null,
--                        streamUrl: here('/downloads/17.mp4'),
--                    })
--                );
--                player()?.closed.emit();
--                await settle();
--                expect(player()).toBeUndefined();
--            }
--        });
--
-         it('leaves to Windows what the app does not read, and any film on demand', async () => {
-             await open([download(17, { filePath: '/downloads/17.avi' })]);
-             await press('offline-play');
-diff --git a/libs/shared/interfaces/src/lib/portal-playback.interface.ts b/libs/shared/interfaces/src/lib/portal-playback.interface.ts
-index 03e47c67..8d8c7570 100644
---- a/libs/shared/interfaces/src/lib/portal-playback.interface.ts
-+++ b/libs/shared/interfaces/src/lib/portal-playback.interface.ts
-@@ -47,10 +47,4 @@ export interface ResolvedPortalPlayback {
-      * opens in the system's.
-      */
-     localFile?: string;
--    /**
--     * Idea 174: the title's sheet in the catalogue, for a film that plays on a
--     * page only this device has (Downloads): the device that takes it goes on
--     * there. Null: it has none, the film is not offered.
--     */
--    sheetUrl?: string | null;
- }
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.spec.ts
-index b64b00d7..2802cde2 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.spec.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.spec.ts
-@@ -219,41 +219,6 @@ describe('tellPcFilm (idea 174 — « Sur ton PC », the PC’s page)', () => {
-         });
-     });
- 
--    it('the next episode, not played yet: from its own start, never where the one before was', async () => {
--        open();
--        play(FILM);
--        teller.tell('a', at(700));
--        play({ ...EPISODE, startTime: 12 });
--        expect(await page.__auroraTakePcFilm?.()).toMatchObject({
--            position: {
--                contentXtreamId: 43,
--                contentType: 'episode',
--                positionSeconds: 12,
--            },
--            at: 0,
--        });
--    });
--
--    it('a downloaded film goes on at its sheet of the catalogue; without one, it is not offered', async () => {
--        history.replaceState(
--            { navigationId: 3 },
--            '',
--            `${FOLDER}/workspace/downloads/17`
--        );
--        open();
--        play({ ...FILM, sheetUrl: null });
--        expect(say).not.toHaveBeenCalled();
--        expect(page.__auroraTakePcFilm).toBeUndefined();
--
--        play({ ...FILM, sheetUrl: '/workspace/xtreams/a/vod/1/42' });
--        expect(say).toHaveBeenCalledTimes(1);
--        expect(await page.__auroraTakePcFilm?.()).toMatchObject({
--            position: { contentXtreamId: 42, positionSeconds: 640 },
--            url: '/workspace/xtreams/a/vod/1/42',
--            state: null,
--        });
--    });
--
-     it('gone or its page reloaded: nothing plays; another player that took its place keeps it', () => {
-         open();
-         play(FILM);
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.ts b/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.ts
-index 12fe860f..169c78f6 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/inline-player-pc-film.ts
-@@ -22,9 +22,6 @@ import { PlayingStreamsService } from '../web-player-view/playing-streams.servic
- import type { InlinePlayerHeading } from './inline-player-heading';
- import { MiniPlayerService } from './mini-player.service';
- 
--/** Where the film is opened again. */
--type FilmSheet = Pick<PhoneAppFilm, 'url' | 'state'>;
--
- /**
-  * Idea 174: the PC's server hears which film or episode the player reads, for
-  * the Home of the other device, which may take it: the PC's for its phone, a
-@@ -45,7 +42,7 @@ export function tellPcFilm(
-     const address = inject(Location);
-     const page = window as unknown as Record<string, unknown>;
-     let told = 'null';
--    let sheet: FilmSheet | null = null;
-+    let sheet: Pick<PhoneAppFilm, 'url' | 'state'> | null = null;
- 
-     const say = (film: AuroraPlayingFilm | null) => {
-         const seen = JSON.stringify(film);
-@@ -55,18 +52,6 @@ export function tellPcFilm(
-         else streams.filmNow.set(film);
+     /** Reads it again; false when the PC's server did not answer. */
+     async refresh(): Promise<boolean> {
+         try {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
+index c245f8b8..f45dcec8 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.spec.ts
+@@ -41,8 +41,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
+         savePlaybackPosition: jest.Mock;
      };
+     let seen: DocumentVisibilityState;
+-    /** The page has checked its PC's server; null: nobody listens. */
+-    let checked: (() => void) | null;
  
--    /** Where the other device opens it, or null: nowhere but here. */
--    const sheetOf = (now: ResolvedPortalPlayback): FilmSheet | null => {
--        if (now.sheetUrl !== undefined)
--            return now.sheetUrl ? { url: now.sheetUrl, state: null } : null;
--        // An episode that follows in the small player starts over any page:
--        // its sheet is the one the player was last big on.
--        if (sheet && player.state() === 'mini') return sheet;
--        // The app's own address: the PC's page is a file, `window.location`
--        // starts with its disk.
--        return { url: address.path(true), state: window.history.state };
--    };
--
-     /** The player closed as its own ✕ does, wherever it is: big or small. */
-     const close = () => {
-         const client = player.client();
-@@ -82,13 +67,7 @@ export function tellPcFilm(
-         const info = now?.contentInfo;
-         const itsSheet = sheet;
-         if (!info || now.isLive || !itsSheet) return null;
--        const last = letGoFilm(close);
--        // An episode that follows and has not played yet: the last word is
--        // still the one before it, whose second is not its own.
--        const film =
--            last?.position.contentXtreamId === info.contentXtreamId
--                ? last
--                : null;
-+        const film = letGoFilm(close);
-         void injector
-             .get(LazySnackBar)
-             .open(
-@@ -136,14 +115,22 @@ export function tellPcFilm(
-                   }
-                 : null;
-         untracked(() => {
--            if (now && film) sheet = sheetOf(now);
--            const offered = sheet && film;
--            if (offered) {
-+            if (film) {
-+                // An episode that follows in the small player starts over any
-+                // page: its sheet is the one the player was last big on.
-+                if (!sheet || player.state() !== 'mini') {
-+                    sheet = {
-+                        // The app's own address: the PC's page is a file,
-+                        // `window.location` starts with its disk.
-+                        url: address.path(true),
-+                        state: window.history.state,
-+                    };
-+                }
-                 page[AURORA_TAKE_PC_FILM_GLOBAL] = take;
-             } else if (page[AURORA_TAKE_PC_FILM_GLOBAL] === take) {
-                 delete page[AURORA_TAKE_PC_FILM_GLOBAL];
-             }
--            say(offered);
-+            say(film);
-         });
+     const card = () =>
+         (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+@@ -70,10 +68,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
+                         refresh,
+                         take,
+                         gone: () => film.set(null),
+-                        onChecked: (listener: () => void) => {
+-                            checked = listener;
+-                            return () => (checked = null);
+-                        },
+                     },
+                 },
+                 {
+@@ -107,7 +101,6 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
+             savePlaybackPosition: jest.fn().mockResolvedValue(undefined),
+         };
+         seen = 'visible';
+-        checked = null;
+         jest.spyOn(document, 'visibilityState', 'get').mockImplementation(
+             () => seen
+         );
+@@ -262,29 +255,14 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
+         expect(refresh).toHaveBeenCalledTimes(3);
      });
  
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.scss b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.scss
-index 7d9b9bd4..a9c40bea 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.scss
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.scss
-@@ -1,4 +1,3 @@
--@use 'dashboard-rail-geometry' as geometry;
- @use '../../../../../../ui/styles/app-controls' as controls;
- 
- // No box of its own: with nothing on the PC the page keeps its rows' gap, and
-@@ -65,11 +64,9 @@
-     white-space: nowrap;
- }
- 
--// A phone held upright: the very top of the page, above the showcase, whose
--// cards stand under the bar there. The very query that gives the showcase
--// that shape: any other one, a narrow window's too, runs up under the bar
--// and would cover the card.
--@media #{geometry.$phone-media} {
-+// A phone held upright: the very top of the page, above the showcase (its
-+// cards stand under the bar there; the PC's showcase runs under it).
-+@media (max-width: 720px) {
-     .dashboard-pc-film {
-         order: -1;
-     }
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-showcase.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-showcase.spec.ts
-index b0436308..49b5f773 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-showcase.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-showcase.spec.ts
-@@ -3,7 +3,6 @@ import { createRequire } from 'node:module';
- import { resolve } from 'node:path';
- import { encapsulateStyle } from '@angular/compiler';
- import { DASHBOARD_RAIL_DEFAULT_ORDER } from '@iptvnator/shared/interfaces';
--import { TOUCH_PHONE_MEDIA } from '@iptvnator/workspace/shell/util';
- 
- const ROOT = resolve(__dirname, '../../../../../../..');
- const ROWS = ['lib-dashboard-rail', 'lib-dashboard-rail-skeleton'];
-@@ -205,15 +204,6 @@ describe('dashboard rail cards, as the old Aurora drew its home rows', () => {
-     // took the places the showcase's rows have, and the first two or three
-     // arrived together. Read as the app gets it: compiled by Sass, then
-     // scoped by Angular (which must keep the `of` list whole).
--    it("puts the PC's film above the showcase only where that one is the phone's (idea 174)", () => {
--        const card = read('dashboard-pc-film.component.scss');
--        expect(card.match(/order: /g)).toHaveLength(1);
--        expect(card).toMatch(
--            /@media #\{geometry\.\$phone-media\} \{\s*\.dashboard-pc-film \{\s*order: -1;/
--        );
--        expect(geometry).toContain(`$phone-media: '${TOUCH_PHONE_MEDIA}';`);
--    });
+-    it('the PC not checked yet as the page opens: read as soon as it is, never later; heard, a check asks nothing more', async () => {
++    it('the PC not heard as the page opens: again every 2 s, five times, then every 15 s', async () => {
+         refresh.mockResolvedValue(false);
+         render();
+-        await wait(300);
+-        expect(refresh).toHaveBeenCalledTimes(1);
+-        // Hidden meanwhile: its return reads.
+-        look('hidden');
+-        checked?.();
+-        expect(refresh).toHaveBeenCalledTimes(1);
+-        look('visible');
+-        expect(refresh).toHaveBeenCalledTimes(2);
+-        await wait(0);
 -
-     it("counts a row's place among the rows alone, whatever stands above them", () => {
-         const rules = rowRules(pageSheet());
-         // What can stand above the rows, each there or not: the showcase,
+-        refresh.mockResolvedValue(true);
+-        checked?.();
+-        expect(refresh).toHaveBeenCalledTimes(3);
+-        await wait(0);
+-        checked?.();
++        await wait(5 * 2_000);
++        expect(refresh).toHaveBeenCalledTimes(6);
+         await wait(14_999);
+-        expect(refresh).toHaveBeenCalledTimes(3);
++        expect(refresh).toHaveBeenCalledTimes(6);
+         await wait(1);
+-        expect(refresh).toHaveBeenCalledTimes(4);
+-        fixture.destroy();
+-        expect(checked).toBeNull();
++        expect(refresh).toHaveBeenCalledTimes(7);
+     });
+ });
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
+index 89c652be..00625744 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
+@@ -27,6 +27,10 @@ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-play
+ 
+ /** Between two reads of what the PC plays, while the page is in front. */
+ const READ_EVERY_MS = 15_000;
++/** The server not heard: as the page opens, it may not be checked yet. */
++const READ_AGAIN_MS = 2_000;
++/** That soon only so many times: then the PC is off. */
++const READ_AGAIN_TIMES = 5;
+ 
+ const ON_THE_PC = {
+     icon: 'desktop_windows',
+@@ -122,14 +126,20 @@ export class DashboardPcFilmComponent {
+         const page = inject(DOCUMENT);
+         const host: HTMLElement = inject(ElementRef).nativeElement;
+         let timer: ReturnType<typeof setTimeout> | undefined;
+-        let heard = false;
++        let unheard = 0;
+         let over = false;
+         const read = async () => {
+             clearTimeout(timer);
+-            heard = this.busy() || (await this.pc.refresh());
++            const heard = this.busy() || (await this.pc.refresh());
++            unheard = heard ? 0 : unheard + 1;
+             if (over) return;
+             clearTimeout(timer);
+-            timer = setTimeout(next, READ_EVERY_MS);
++            timer = setTimeout(
++                next,
++                heard || unheard > READ_AGAIN_TIMES
++                    ? READ_EVERY_MS
++                    : READ_AGAIN_MS
++            );
+         };
+         const next = () => {
+             // Hidden, nothing is read: its return reads at once. Kept aside
+@@ -144,15 +154,9 @@ export class DashboardPcFilmComponent {
+             next();
+         };
+         page.addEventListener('visibilitychange', back);
+-        // The Home may open before the PC's server is checked: read as soon as
+-        // it is, so the card comes with the page and never pushes it later.
+-        const stopChecked = this.pc.onChecked(() => {
+-            if (!heard) back();
+-        });
+         inject(DestroyRef).onDestroy(() => {
+             over = true;
+             clearTimeout(timer);
+-            stopChecked();
+             page.removeEventListener('visibilitychange', back);
+         });
+         void read();

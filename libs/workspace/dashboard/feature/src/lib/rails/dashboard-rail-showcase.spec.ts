@@ -200,11 +200,6 @@ describe('dashboard rail cards, as the old Aurora drew its home rows', () => {
         expect(styles).toMatch(/transform: translateY\(6px\);/);
     });
 
-    // 4-FONDU: counted among all the page's children, the rows of a page
-    // without the showcase (a setting, nothing to feature, no network: 4-26)
-    // took the places the showcase's rows have, and the first two or three
-    // arrived together. Read as the app gets it: compiled by Sass, then
-    // scoped by Angular (which must keep the `of` list whole).
     it("puts the PC's film above the showcase only where that one is the phone's (idea 174)", () => {
         const card = read('dashboard-pc-film.component.scss');
         expect(card.match(/order: /g)).toHaveLength(1);
@@ -214,6 +209,11 @@ describe('dashboard rail cards, as the old Aurora drew its home rows', () => {
         expect(geometry).toContain(`$phone-media: '${TOUCH_PHONE_MEDIA}';`);
     });
 
+    // 4-FONDU: counted among all the page's children, the rows of a page
+    // without the showcase (a setting, nothing to feature, no network: 4-26)
+    // took the places the showcase's rows have, and the first two or three
+    // arrived together. Read as the app gets it: compiled by Sass, then
+    // scoped by Angular (which must keep the `of` list whole).
     it("counts a row's place among the rows alone, whatever stands above them", () => {
         const rules = rowRules(pageSheet());
         // What can stand above the rows, each there or not: the showcase,

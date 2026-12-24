@@ -41,6 +41,8 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
         savePlaybackPosition: jest.Mock;
     };
     let seen: DocumentVisibilityState;
+    /** The page has checked its PC's server; null: nobody listens. */
+    let checked: (() => void) | null;
 
     const card = () =>
         (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
@@ -68,6 +70,10 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
                         refresh,
                         take,
                         gone: () => film.set(null),
+                        onChecked: (listener: () => void) => {
+                            checked = listener;
+                            return () => (checked = null);
+                        },
                     },
                 },
                 {
@@ -101,6 +107,7 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
             savePlaybackPosition: jest.fn().mockResolvedValue(undefined),
         };
         seen = 'visible';
+        checked = null;
         jest.spyOn(document, 'visibilityState', 'get').mockImplementation(
             () => seen
         );
@@ -255,14 +262,29 @@ describe('DashboardPcFilmComponent (idea 174 — « Sur ton PC », the phone’s
         expect(refresh).toHaveBeenCalledTimes(3);
     });
 
-    it('the PC not heard as the page opens: again every 2 s, five times, then every 15 s', async () => {
+    it('the PC not checked yet as the page opens: read as soon as it is, never later; heard, a check asks nothing more', async () => {
         refresh.mockResolvedValue(false);
         render();
-        await wait(5 * 2_000);
-        expect(refresh).toHaveBeenCalledTimes(6);
+        await wait(300);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        // Hidden meanwhile: its return reads.
+        look('hidden');
+        checked?.();
+        expect(refresh).toHaveBeenCalledTimes(1);
+        look('visible');
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await wait(0);
+
+        refresh.mockResolvedValue(true);
+        checked?.();
+        expect(refresh).toHaveBeenCalledTimes(3);
+        await wait(0);
+        checked?.();
         await wait(14_999);
-        expect(refresh).toHaveBeenCalledTimes(6);
+        expect(refresh).toHaveBeenCalledTimes(3);
         await wait(1);
-        expect(refresh).toHaveBeenCalledTimes(7);
+        expect(refresh).toHaveBeenCalledTimes(4);
+        fixture.destroy();
+        expect(checked).toBeNull();
     });
 });
