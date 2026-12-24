@@ -31,6 +31,33 @@ export async function frameLines(poster: Locator) {
 }
 
 /**
+ * A card lifted under the mouse, in whole pixels: how far it `rose`, and how
+ * much of its top is `cut` by the boxes around it that hide what passes them.
+ */
+export async function liftedCard(card: Locator) {
+    const settled = () =>
+        card.evaluate(async (element) => {
+            await Promise.all(
+                element.getAnimations().map(({ finished }) => finished)
+            );
+            const { top } = element.getBoundingClientRect();
+            let cut = 0;
+            for (let box = element.parentElement; box;) {
+                if (getComputedStyle(box).overflowY !== 'visible') {
+                    cut = Math.max(cut, box.getBoundingClientRect().top - top);
+                }
+                box = box.parentElement;
+            }
+            return { top, cut: Math.round(cut) };
+        });
+    await card.page().mouse.move(1, 1);
+    const { top } = await settled();
+    await card.hover();
+    const lifted = await settled();
+    return { rose: Math.round(top - lifted.top), cut: lifted.cut };
+}
+
+/**
  * A card under the mouse, in whole pixels: the shape of its veil beside its
  * poster's, and how far its round is from the card's middle.
  */

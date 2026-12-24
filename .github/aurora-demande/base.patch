@@ -1,167 +1,126 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
-index bda50771..b4ab3d13 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.spec.ts
-@@ -44,25 +44,6 @@ const settle = async (turns = 30) => {
-         await new Promise((done) => setTimeout(done, 0));
- };
+diff --git a/apps/electron-backend-e2e/src/aurora-favorites-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-favorites-look.e2e.ts
+index 7d527ea9..8f8a0c7c 100644
+--- a/apps/electron-backend-e2e/src/aurora-favorites-look.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-favorites-look.e2e.ts
+@@ -11,7 +11,6 @@ import {
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import { liftedCard } from './card-hover.helpers';
  
--/** The pictures asked ahead, by a mouse or by a finger alone. */
--function pictures(touch = false) {
--    const asked: string[] = [];
--    class FakeImage {
--        set src(url: string) {
--            asked.push(url);
--        }
--        decode = () => Promise.reject(new Error('refused'));
--    }
--    const kept = { Image: globalThis.Image, matchMedia: globalThis.matchMedia };
--    Object.assign(globalThis, {
--        Image: FakeImage,
--        matchMedia: () => ({ matches: touch }),
--    });
--    putBack = () => Object.assign(globalThis, kept);
--    return asked;
+ // ---------------------------------------------------------------------------
+ // T14 (Hugo, 18 Nov 2026 at 02:43; the gaps of `notes/ecrans-1322/SUIVI.md`,
+@@ -146,13 +145,6 @@ test.describe('The empty Favourites of the old Aurora (T14)', () => {
+                 'rgb(36, 36, 46)'
+             );
+             expect(await style(image, 'border-top-left-radius')).toBe('14px');
+-            // Under the mouse, a thumbnail stays whole.
+-            await expect
+-                .poll(() => liftedCard(items.nth(0)))
+-                .toEqual({ rose: 4, cut: 0 });
+-            await page.screenshot({
+-                path: test.info().outputPath('favoris-vide-sous-la-souris.png'),
+-            });
+             await page.mouse.move(1, 1);
+             await page.screenshot({
+                 path: test.info().outputPath('favoris-vide-un-compte.png'),
+diff --git a/apps/electron-backend-e2e/src/card-hover.helpers.ts b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+index 97c2dd2e..fbfecc09 100644
+--- a/apps/electron-backend-e2e/src/card-hover.helpers.ts
++++ b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+@@ -30,33 +30,6 @@ export async function frameLines(poster: Locator) {
+     };
+ }
+ 
+-/**
+- * A card lifted under the mouse, in whole pixels: how far it `rose`, and how
+- * much of its top is `cut` by the boxes around it that hide what passes them.
+- */
+-export async function liftedCard(card: Locator) {
+-    const settled = () =>
+-        card.evaluate(async (element) => {
+-            await Promise.all(
+-                element.getAnimations().map(({ finished }) => finished)
+-            );
+-            const { top } = element.getBoundingClientRect();
+-            let cut = 0;
+-            for (let box = element.parentElement; box;) {
+-                if (getComputedStyle(box).overflowY !== 'visible') {
+-                    cut = Math.max(cut, box.getBoundingClientRect().top - top);
+-                }
+-                box = box.parentElement;
+-            }
+-            return { top, cut: Math.round(cut) };
+-        });
+-    await card.page().mouse.move(1, 1);
+-    const { top } = await settled();
+-    await card.hover();
+-    const lifted = await settled();
+-    return { rose: Math.round(top - lifted.top), cut: lifted.cut };
 -}
--let putBack = () => undefined as unknown;
 -
- const film = (id: string) => ({
-     info: {
-         tmdb_id: 603,
-@@ -230,8 +211,6 @@ const filmSelection = (
-     }).selection as Record<string, unknown>;
+ /**
+  * A card under the mouse, in whole pixels: the shape of its veil beside its
+  * poster's, and how far its round is from the card's middle.
+diff --git a/apps/electron-backend-e2e/src/search.e2e.ts b/apps/electron-backend-e2e/src/search.e2e.ts
+index ad02e7ae..4d9961c7 100644
+--- a/apps/electron-backend-e2e/src/search.e2e.ts
++++ b/apps/electron-backend-e2e/src/search.e2e.ts
+@@ -28,7 +28,6 @@ import {
+     waitForXtreamCatalog,
+     xtreamMockServer,
+ } from './electron-test-fixtures';
+-import { liftedCard } from './card-hover.helpers';
+ import { openBarTab } from './workspace-bar.helpers';
  
- afterEach(() => {
--    putBack();
--    putBack = () => undefined;
-     TestBed.resetTestingModule();
-     jest.useRealTimers();
- });
-@@ -798,18 +777,15 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
-         expect(airing.getAiring).toHaveBeenCalledTimes(2);
-     });
+ type XtreamCategory = {
+@@ -764,15 +763,9 @@ test.describe('Electron Workspace Search', () => {
+             await goToDashboard(app.mainWindow);
+             await performXtreamPlaylistSearch(app.mainWindow, xtreamQueries);
+             await expectNoWorkspaceSearchScope(app.mainWindow);
+-            const first = xtreamSearchResultCards(app.mainWindow).first();
+-            await expect(first).toBeVisible({ timeout: 20000 });
+-            // Under the mouse, a card of the first row stays whole.
+-            await expect
+-                .poll(() => liftedCard(first))
+-                .toEqual({ rose: 3, cut: 0 });
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('recherche-sous-la-souris.png'),
+-            });
++            await expect(
++                xtreamSearchResultCards(app.mainWindow).first()
++            ).toBeVisible({ timeout: 20000 });
+         } finally {
+             await closeElectronApp(app);
+         }
+diff --git a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.scss b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.scss
+index 1b4f88c5..4d85ba77 100644
+--- a/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.scss
++++ b/libs/portal/shared/ui/src/lib/components/search-layout/search-layout.component.scss
+@@ -93,10 +93,6 @@
+     flex: 1;
+     min-height: 0;
+     overflow-y: auto;
+-    // Room over the first row, taken back from the header's 12px, so a card
+-    // lifted under the mouse is never cut (as `_live-tiles-page.scss`).
+-    margin-top: -8px;
+-    padding-top: 8px;
+ }
  
--    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture once", async () => {
--        const asked = pictures();
-+    it("asks a hovered film's saga once its sheet is merged, a whole one's too (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
-         const { prefetch, tmdb } = setUp();
-         const merge = deferred<unknown>();
-         tmdb.enrichMovie.mockImplementationOnce(() => merge.promise as never);
-         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
-         await settle();
-         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
--        expect(asked).toEqual([]);
-         merge.resolve({
-             id: 603,
--            backdrop_path: '/film.jpg',
-             overview: 'TMDB overview',
-             belongs_to_collection: { id: 2344, name: 'Synthetic - Saga' },
-         });
-@@ -819,19 +795,15 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
-         prefetch.prefetch({ kind: 'vod', id: 42 }, false);
-         await settle();
-         expect(tmdb.askSagaAhead.mock.calls).toEqual([[saga], [saga]]);
--        // Held, not asked again.
--        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/film.jpg']);
-         expect(tmdb.enrichMovie).toHaveBeenCalledTimes(1);
-         expect(tmdb.askPersonAhead).not.toHaveBeenCalled();
-     });
+ .loading-state {
+diff --git a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-suggestions.component.scss b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-suggestions.component.scss
+index d4860d3a..66272e10 100644
+--- a/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-suggestions.component.scss
++++ b/libs/portal/shared/ui/src/lib/components/unified-collection/unified-favorites-suggestions.component.scss
+@@ -34,10 +34,7 @@
+ .fav-suggestions__row {
+     display: flex;
+     gap: 16px;
+-    // It cuts what passes its top too: room for a thumbnail lifted under the
+-    // mouse, taken back from the 12px under the head.
+-    margin-top: -8px;
+-    padding: 8px 0 4px;
++    padding-bottom: 4px;
+     overflow-x: auto;
+ }
  
--    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4), and its wide picture, never by touch", async () => {
--        let asked = pictures();
-+    it("asks a hovered series' first two creators, those its row reads (5-FICHES-SAGA-AVANT-LE-CLIC-F4)", async () => {
-         const { prefetch, tmdb } = setUp();
-         tmdb.enrichTv.mockResolvedValue({
-             id: 1399,
-             overview: 'TMDB tv',
--            backdrop_path: '/series.jpg',
-             created_by: [
-                 { id: 1, name: 'A' },
-                 { id: 2, name: 'B' },
-@@ -842,21 +814,6 @@ describe('XtreamSheetPrefetch (C145 d2)', () => {
-         await settle();
-         expect(tmdb.askPersonAhead.mock.calls).toEqual([[1], [2]]);
-         expect(tmdb.askSagaAhead).not.toHaveBeenCalled();
--        expect(asked).toEqual(['https://image.tmdb.org/t/p/w1280/series.jpg']);
--
--        putBack();
--        TestBed.resetTestingModule();
--        asked = pictures(true);
--        const phone = setUp();
--        phone.tmdb.enrichTv.mockResolvedValue({
--            id: 1399,
--            overview: 'TMDB tv',
--            backdrop_path: '/series.jpg',
--        } as never);
--        phone.prefetch.prefetch({ kind: 'series', id: 7 }, false);
--        await settle();
--        expect(phone.airing.getAiring).toHaveBeenCalledWith(1399);
--        expect(asked).toEqual([]);
-     });
- 
-     it('asks the next episode beside the season, not after it', async () => {
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
-index 3fccf3b3..a3d93599 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-sheet-prefetch.ts
-@@ -7,13 +7,13 @@ import {
- import { createLogger } from '@iptvnator/portal/shared/util/logger';
- import {
-     getXtreamVodInfo,
-+    type TmdbEnrichedCastMember,
-     type XtreamSerieDetails,
-     type XtreamVodDetails,
- } from '@iptvnator/shared/interfaces';
- import { pickCreators } from '@iptvnator/shared/tmdb';
- import { XTREAM_DATA_SOURCE } from '../data-sources/xtream-data-source.interface';
- import { XtreamApiService } from '../services/xtream-api.service';
--import { backdropAhead, type SeriesHead } from './xtream-backdrop-ahead';
- import { stripXtreamSerieInfoPlaceholders } from './xtream-detail-metadata';
- import { XtreamCategoryRowsAhead } from './xtream-category-rows-ahead';
- import { xtreamDetailsAnswerKey } from './xtream-details-request-guard';
-@@ -100,7 +100,6 @@ export class XtreamSheetPrefetch {
-     private readonly phoneCalm = inject(PHONE_CALM);
-     private readonly logger = createLogger('XtreamSheetPrefetch');
-     private readonly queue = createSheetPrefetchQueue();
--    private readonly askBackdrop = backdropAhead();
-     private readonly withStore = createSheetAheadStores(
-         (playlistId, seriesId) =>
-             this.store.seriesRowsAhead(playlistId, seriesId)
-@@ -352,15 +351,14 @@ export class XtreamSheetPrefetch {
-     }
- 
-     /**
--     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, and its wide
--     * picture, asked before its sheet opens instead of once it is drawn. The
--     * opening never waits for them.
-+     * 5-FICHES-SAGA-AVANT-LE-CLIC-F4: a merged film's saga, asked before its
-+     * sheet opens instead of once it is drawn. The opening never waits for it.
-      */
-     private askSaga(source: SheetAheadSource, drawn: unknown): void {
-         if (!source.isCurrent()) return;
--        const info = getXtreamVodInfo(drawn as XtreamVodDetails);
--        this.tmdb.askSagaAhead(info?.tmdb_collection);
--        this.askBackdrop(info?.backdrop_path);
-+        this.tmdb.askSagaAhead(
-+            getXtreamVodInfo(drawn as XtreamVodDetails)?.tmdb_collection
-+        );
-     }
- 
-     private async series(
-@@ -422,10 +420,14 @@ export class XtreamSheetPrefetch {
-             JSON.parse(known) as XtreamSerieDetails
-         );
-         const info = sheet.drawSeries(item).item['info'] as
--            SeriesHead | null | undefined;
-+            | {
-+                  tmdb_id?: unknown;
-+                  tmdb_directors?: TmdbEnrichedCastMember[];
-+              }
-+            | null
-+            | undefined;
-         const tmdbId = info?.tmdb_id;
-         if (typeof tmdbId !== 'number') return;
--        this.askBackdrop(info?.backdrop_path);
-         void this.airing
-             .getAiring(tmdbId)
-             .catch((error) =>
