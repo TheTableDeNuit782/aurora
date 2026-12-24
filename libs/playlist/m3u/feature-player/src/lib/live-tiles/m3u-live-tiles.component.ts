@@ -35,6 +35,7 @@ import {
     foldSearchText,
     isForeignLanguageItem,
 } from '@iptvnator/shared/interfaces';
+import { onWallClock } from '@iptvnator/shared/epg';
 import { normalizeEpgUrls } from '@iptvnator/shared/m3u-utils';
 import {
     AllChannelsSortService,
@@ -304,11 +305,10 @@ export class M3uLiveTilesComponent {
         this.allSort.restore();
         this.groupSort.restore();
         effect((onCleanup) => {
-            const timer = setInterval(
-                () => this.tick.update((tick) => tick + 1),
-                GUIDE_REFRESH_MS
+            const stopTicks = onWallClock(GUIDE_REFRESH_MS, () =>
+                this.tick.update((tick) => tick + 1)
             );
-            onCleanup(() => clearInterval(timer));
+            onCleanup(stopTicks);
         });
     }
 
