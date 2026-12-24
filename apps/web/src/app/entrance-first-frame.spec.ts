@@ -26,6 +26,7 @@ const FRAME_MS = 16;
 /** Late or slow on purpose: none of them answers a click. */
 const ON_PURPOSE: Record<string, string> = {
     'poster-letters': 'the letters wait 300 ms for the poster they stand for',
+    'grid-poster-letters': 'the same, on the cards',
     'hero-second-in-a': 'the second film comes by itself, half a turn later',
     'hero-second-in-b': 'the same, every other film',
     'hero-second-image-in': 'its picture comes by itself, once decoded',
