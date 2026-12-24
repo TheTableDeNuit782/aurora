@@ -26,6 +26,11 @@ import {
 } from './portal-mock-fixtures';
 
 const epgPortalName = 'Xtream EPG Fixture';
+/**
+ * A row's two hours. Once its channel has played, what it really sends (idea
+ * 50, « HD ») stands before them, drawn as they are.
+ */
+const programmeHours = '.epg-time:not(.epg-seen)';
 const epgCredentials = {
     username: 'epg',
     password: 'epg',
@@ -455,7 +460,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
             await expect
                 .poll(async () => {
                     return (
-                        await channelRow.locator('.epg-time').allInnerTexts()
+                        await channelRow.locator(programmeHours).allInnerTexts()
                     ).map((value) => value.trim());
                 })
                 .toEqual([
@@ -535,7 +540,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
             const favoriteAction = channelRow.locator('.favorite-button');
             const placeholder = noProgramRow.locator('.epg-placeholder');
             const logo = channelRow.locator('.channel-logo-shell');
-            const timeLabels = channelRow.locator('.epg-time');
+            const timeLabels = channelRow.locator(programmeHours);
 
             await setPortalChannelItemWidth(app.mainWindow, 300);
 
@@ -664,7 +669,7 @@ test('@epg @xtream @electron shifts the sidebar preview and the timeline "now" b
             .toBe(expectedProgram.title);
         await expect
             .poll(async () =>
-                (await channelRow.locator('.epg-time').allInnerTexts()).map(
+                (await channelRow.locator(programmeHours).allInnerTexts()).map(
                     (value) => value.trim()
                 )
             )
@@ -855,7 +860,7 @@ async function expectTimelineStartAndProgressAligned(
     row: ReturnType<typeof channelItemByTitle>
 ) {
     const [startTimeBox, progressBox] = await Promise.all([
-        row.locator('.epg-time').first().boundingBox(),
+        row.locator(programmeHours).first().boundingBox(),
         row.locator('.epg-progress-track').first().boundingBox(),
     ]);
     if (!startTimeBox || !progressBox) {

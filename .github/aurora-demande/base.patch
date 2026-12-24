@@ -1,393 +1,327 @@
+diff --git a/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts b/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
+index 5f24dfef..f4fa6f9f 100644
+--- a/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
++++ b/apps/electron-backend-e2e/src/support/late-index-film.fixture.ts
+@@ -12,20 +12,9 @@ const AFTER_TABLE_PADDING = 209;
+ /** Its first group of pictures: its size and time, then 11 of them. */
+ const FIRST_GROUP_AT = 467;
+ const FIRST_PICTURES_AT = 476;
+-/** The ten after the first one: each says « nothing changed ». */
+-const NEXT_PICTURES_AT = 518;
+ const SECOND_GROUP_AT = 757;
+-/** What the first 4 of these take: the last group, 2.5 s, has no more. */
+-const LAST_NEXT_BYTES = 96;
+-/**
+- * Its first picture is all black: nothing tells it from a picture that never
+- * came. This one, as wide and as high, is half blue and half orange (VP8), and
+- * the ten after it leave it as it is.
+- */
+-const COLOURED_PICTURE = Buffer.from(
+-    'EAUAnQEqQAAkAABHCIWFiIWEiAICAnXVC/gP4A8pUxHgP4A/qBuIAI3nqcBytODA2AD+++/j1zeh5fDm3+n/+qw/2nxNzZDHP3h3KJBOTvEw',
+-    'base64'
+-);
++/** What the first 5 of them take: the last group, 2.5 s, has no more. */
++const LAST_GROUP_BYTES = 138;
+ const GROUPS = 6;
+ const GROUP_MS = 5_500;
+ /**
+@@ -52,19 +41,14 @@ export function lateIndexFilm(): {
+     const clip = readFileSync(
+         join(__dirname, '../../../web-e2e/src/fixtures/playback/episode.webm')
+     );
+-    const first = Buffer.concat([
+-        // The track, the time and the flags of the picture it replaces.
+-        Buffer.from([0xa3, 0x80 | (4 + COLOURED_PICTURE.length)]),
+-        clip.subarray(FIRST_PICTURES_AT + 2, FIRST_PICTURES_AT + 6),
+-        COLOURED_PICTURE,
+-    ]);
+-    const next = clip.subarray(NEXT_PICTURES_AT, SECOND_GROUP_AT);
++    const pictures = clip.subarray(FIRST_PICTURES_AT, SECOND_GROUP_AT);
+     const groups = Array.from({ length: GROUPS }, (_, group) =>
+         element(
+             '1f43b675',
+             element('e7', number(group * GROUP_MS)),
+-            first,
+-            group < GROUPS - 1 ? next : next.subarray(0, LAST_NEXT_BYTES)
++            group < GROUPS - 1
++                ? pictures
++                : pictures.subarray(0, LAST_GROUP_BYTES)
+         )
+     );
+     const inOrder = [
 diff --git a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-index 46059fa8..41a7165f 100644
+index 9216bbe7..46059fa8 100644
 --- a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
 +++ b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-@@ -149,8 +149,6 @@ test('@epg @xtream @electron opens the multi-channel guide without remounting th
-             'data-guide-test-player',
-             'original'
-         );
--        const waiting = guide.locator('.epg-guide-row__loading');
--        await expect(waiting).toHaveCount(0);
-         await anotherGroup.press('Escape');
-         await expect(guide).toHaveCount(0);
-         await expect(player).toHaveAttribute(
-@@ -169,33 +167,6 @@ test('@epg @xtream @electron opens the multi-channel guide without remounting th
-         ).toBeVisible();
-         await openWorkspaceSection(page, 'Movies');
-         await expect(shortcut).toHaveCount(0);
--
--        // 5-GUIDE-REVENU-AU-DIRECT-REMPLI-F4: back on Direct, the guide opens
--        // on what it read. The provider answers nothing any more: a row that
--        // asked it first would wait for ever.
--        await app.electronApp.evaluate(({ ipcMain }) => {
--            ipcMain.removeHandler('XTREAM_REQUEST');
--            ipcMain.handle(
--                'XTREAM_REQUEST',
--                () =>
--                    new Promise(() => {
--                        // Released when this isolated Electron test app closes.
--                    })
--            );
--        });
--        await openWorkspaceSection(page, 'Live TV');
--        await channelItemByTitle(page, first.name ?? '')
--            .first()
--            .click();
--        await shortcut.click();
--        await expect(secondRow).toBeVisible();
--        await expect(
--            guide.getByRole('button', { name: currentTitle, exact: true })
--        ).toBeVisible();
--        await expect(waiting).toHaveCount(0);
--        await page.screenshot({
--            path: test.info().outputPath('guide-revenu-au-direct.png'),
--        });
-     } finally {
-         await closeElectronApp(app);
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-index 9672bd24..0c87f6bf 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-@@ -1,8 +1,4 @@
--import {
--    createEnvironmentInjector,
--    EnvironmentInjector,
--    signal,
--} from '@angular/core';
-+import { signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
- import { TranslateModule } from '@ngx-translate/core';
- import { of, Subject } from 'rxjs';
-@@ -27,7 +23,6 @@ import {
- } from '@iptvnator/services';
- import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
- import { XtreamEpgGuideSourceService } from './xtream-epg-guide-source.service';
--import { XtreamGuideScheduleMemory } from './xtream-guide-schedule-memory';
- import {
-     XtreamLiveChannelItem,
-     XtreamLiveChannelNavigationService,
-@@ -547,42 +542,35 @@ describe('XtreamEpgGuideSourceService', () => {
-         const hours = { fromMs: 100_000, toMs: 200_000 };
-         const titles = (id: string, window = hours) =>
-             service.knownPrograms(id, window)?.map(({ title }) => title);
--        // What the rows are drawn with, then what is asked.
--        const openings: unknown[] = [];
--        const open = async () => {
-+        // What the rows are drawn with, before anything is read again.
-+        const known: unknown[] = [];
-+        const asked = async () => {
-             service.close();
-             service.open();
-             load.mockClear();
-             const rows = service.channels();
--            const drawn = rows.map(({ id }) => titles(id));
-+            known.push(rows.map(({ id }) => titles(id)));
-             for (const channel of rows)
-                 await service.loadPrograms({ channels: [channel], ...hours });
--            openings.push([drawn, load.mock.calls.map(([, id]) => id)]);
-+            return load.mock.calls.map(([, id]) => id);
-         };
--        const leave = jest.spyOn(XtreamGuideScheduleMemory.prototype, 'leave');
--        // Direct, left below: the guide's source is another one afterwards.
--        const next = service;
--        const direct = createEnvironmentInjector(
--            [XtreamEpgGuideSourceService],
--            TestBed.inject(EnvironmentInjector)
--        );
--        service = direct.get(XtreamEpgGuideSourceService);
+@@ -26,11 +26,6 @@ import {
+ } from './portal-mock-fixtures';
  
--        await open();
--        await open();
-+        const first = await asked();
-+        const again = await asked();
-         imported$.next('https://example.com/guide.xml');
--        await open();
--        await open();
-+        const afterImport = await asked();
-+        const againAfterImport = await asked();
-         edited$.next();
--        await open();
--        direct.destroy();
--        service = next;
--        await open();
--
--        const nothing = [Array(2).fill(undefined), [101, 102]];
--        const full = [[['Synthetic Programme'], []], [102]];
--        expect(openings).toEqual([nothing, full, nothing, full, nothing, full]);
--        expect(leave).toHaveBeenCalledTimes(1);
-+        const afterEdit = await asked();
-+
-+        expect(first).toEqual([101, 102]);
-+        expect(again).toEqual([102]);
-+        expect(afterImport).toEqual([101, 102]);
-+        expect(againAfterImport).toEqual([102]);
-+        expect(afterEdit).toEqual([101, 102]);
-+        const nothing = [undefined, undefined];
-+        const full = [['Synthetic Programme'], []];
-+        expect(known).toEqual([nothing, full, nothing, full, nothing]);
+ const epgPortalName = 'Xtream EPG Fixture';
+-/**
+- * A row's two hours. Once its channel has played, what it really sends (idea
+- * 50, « HD ») stands before them, drawn as they are.
+- */
+-const programmeHours = '.epg-time:not(.epg-seen)';
+ const epgCredentials = {
+     username: 'epg',
+     password: 'epg',
+@@ -460,7 +455,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
+             await expect
+                 .poll(async () => {
+                     return (
+-                        await channelRow.locator(programmeHours).allInnerTexts()
++                        await channelRow.locator('.epg-time').allInnerTexts()
+                     ).map((value) => value.trim());
+                 })
+                 .toEqual([
+@@ -540,7 +535,7 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
+             const favoriteAction = channelRow.locator('.favorite-button');
+             const placeholder = noProgramRow.locator('.epg-placeholder');
+             const logo = channelRow.locator('.channel-logo-shell');
+-            const timeLabels = channelRow.locator(programmeHours);
++            const timeLabels = channelRow.locator('.epg-time');
  
-         // Another day: « nothing » is believed while the answer is recent.
-         const later = { fromMs: 300_000, toMs: 400_000 };
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-index dc7de3db..cbbad49e 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-@@ -1,12 +1,13 @@
- import {
-     computed,
--    DestroyRef,
-     inject,
-     Injectable,
-     linkedSignal,
-     signal,
- } from '@angular/core';
-+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
- import { TranslateService } from '@ngx-translate/core';
-+import { merge } from 'rxjs';
- import {
-     PortalCategorySortStateService,
-     sortPortalChannelItems,
-@@ -70,13 +71,17 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-     private readonly translate = inject(TranslateService);
-     private readonly languageTick = injectTranslationTick();
-     private readonly session = signal<AbortController | null>(null);
-+    /** The guides on this PC changed: what was read is read anew at the next opening. */
-+    private outdated = false;
-     /** One search at a time in the guide on this PC. */
-     private readonly programmeTurn: XtreamGuideSearch['turn'] = {
-         reading: null,
-     };
+             await setPortalChannelItemWidth(app.mainWindow, 300);
  
-     constructor() {
--        inject(DestroyRef).onDestroy(() => this.schedules.leave());
-+        merge(this.sources.imported$, this.sources.edited$)
-+            .pipe(takeUntilDestroyed())
-+            .subscribe(() => (this.outdated = true));
-     }
- 
-     readonly deferredCoverage = true;
-@@ -126,16 +131,10 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-         this.items,
-         () => this.runtime.supportsXtreamSqliteDataSource
-     );
--    /** Not `availableItems`: made anew with the screen, from the same rows. */
--    private readonly origin = computed(() => [
--        this.playlist(),
--        this.sources.revision(),
--        this.settings.preferUploadedEpgOverXtream?.(),
--        this.store.liveStreams(),
--    ]);
-     readonly revision = computed(() => ({
-         playlist: this.playlist(),
--        origin: this.origin(),
-+        sources: this.sources.revision(),
-+        preferUploaded: this.settings.preferUploadedEpgOverXtream?.(),
-         catalog: this.availableItems(),
-     }));
- 
-@@ -319,7 +318,8 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
- 
-     open(): void {
-         this.close();
--        this.schedules.open();
-+        if (this.outdated) this.schedules.clear();
-+        this.outdated = false;
-         this.session.set(new AbortController());
-         this.setScope(categoryKey(this.store.selectedCategoryId()) || ALL);
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-now-playing.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-now-playing.ts
-index d2f81d0c..5c50a9e1 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-now-playing.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-now-playing.ts
-@@ -9,8 +9,10 @@ import type { EpgItem } from '@iptvnator/shared/interfaces';
- import type { EpgGuideWindow } from '@iptvnator/ui/epg';
- import { sameXtreamLiveOwner, type XtreamLiveOwner } from './xtream-live-owner';
- import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
--import type { XtreamGuideSchedule } from './xtream-guide-schedule-memory';
--import { programmeOverlapsGuideWindow } from './xtream-guide-schedules';
-+import {
-+    programmeOverlapsGuideWindow,
-+    type XtreamGuideSchedule,
-+} from './xtream-guide-schedules';
- 
- const DOCK_RETRY_MS = 30_000;
- 
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.spec.ts
-index f95679c3..451e1c80 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.spec.ts
-@@ -1,9 +1,5 @@
--import { TestBed } from '@angular/core/testing';
--import { EpgSourceSettingsService } from '@iptvnator/services';
- import { EpgProgram } from '@iptvnator/shared/interfaces';
--import { EMPTY } from 'rxjs';
- import { XtreamGuideScheduleCache } from './xtream-guide-schedule-cache';
--import { XtreamGuideScheduleMemory } from './xtream-guide-schedule-memory';
- 
- function deferredSchedules() {
-     const finish: Array<(programs: EpgProgram[]) => void> = [];
-@@ -197,57 +193,6 @@ describe('XtreamGuideScheduleCache', () => {
-         expect(asked.filter((id) => id % 2 === 0)).toEqual([]);
-     });
- 
--    it('serves again only what comes from the same account, guides and catalogue, and the last 64 once Direct is closed', async () => {
--        TestBed.configureTestingModule({
--            providers: [
--                {
--                    provide: EpgSourceSettingsService,
--                    useValue: { imported$: EMPTY, edited$: EMPTY },
--                },
--            ],
--        });
--        const memory = TestBed.inject(XtreamGuideScheduleMemory);
--        const account = { id: 'synthetic-portal' };
--        const catalogue = [{ xtream_id: 101 }];
--        const origin = [account, 0, false, catalogue];
--        const read = async (count: number) => {
--            memory.readFrom([...origin]);
--            for (let id = 1; id <= count; id++)
--                await memory.cache.load(
--                    String(id),
--                    () => undefined,
--                    async ({ unpaced }) => {
--                        unpaced();
--                        return { items: [], programs: [] };
--                    }
--                );
--        };
--        const known = (...ids: number[]) =>
--            ids.map((id) => !!memory.cache.last(String(id)));
--
--        for (const other of [
--            [{ ...account }, 0, false, catalogue],
--            [account, 1, false, catalogue],
--            [account, 0, true, catalogue],
--            [account, 0, false, [...catalogue]],
--        ]) {
--            await read(1);
--            memory.readFrom([...origin]);
--            expect([memory.isFrom([...origin]), ...known(1)]).toEqual([
--                true,
--                true,
--            ]);
--            expect(memory.isFrom(other)).toBe(false);
--            memory.readFrom(other);
--            expect(known(1)).toEqual([false]);
--        }
--
--        await read(70);
--        memory.leave();
--        memory.leave();
--        expect(known(6, 7, 70)).toEqual([false, true, true]);
--    });
--
-     it('aborts transport after the last consumer leaves and frees the slot on settlement', async () => {
-         jest.useFakeTimers();
-         const cancelTransport = jest.fn();
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.ts
-index 710d72ac..8e0a2754 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-cache.ts
-@@ -70,12 +70,6 @@ export class XtreamGuideScheduleCache<T = EpgProgram[]> {
-             if (!this.worthKeeping(entry.value)) entry.expiresAt = 0;
-     }
- 
--    /** Forgets all but the last `count` read. */
--    keepLast(count: number): void {
--        for (const id of [...this.cached.keys()].slice(0, -count))
--            this.cached.delete(id);
--    }
--
-     expiresAt(id: string): number {
-         return this.cached.get(id)?.expiresAt ?? 0;
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-index 24c939c1..837dc249 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-@@ -1,5 +1,6 @@
- import { inject, Injector, type Signal } from '@angular/core';
- import {
-+    XtreamApiService,
-     XtreamFullEpgService,
-     type XtreamCredentials,
- } from '@iptvnator/portal/xtream/data-access';
-@@ -12,16 +13,11 @@ import {
- import type { EpgGuideSearchHit, EpgGuideWindow } from '@iptvnator/ui/epg';
- import { toSharedEpgProgram } from '../portal-channels-list/epg-preview-program';
- import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
--import {
--    XtreamGuideScheduleMemory,
--    type XtreamGuideOrigin,
--    type XtreamGuideSchedule,
--} from './xtream-guide-schedule-memory';
-+import { XtreamGuideScheduleCache } from './xtream-guide-schedule-cache';
- 
-+export type XtreamGuideSchedule = { items: EpgItem[]; programs: EpgProgram[] };
- type ScheduleRevision = {
-     playlist?: (XtreamCredentials & { id?: string }) | null;
--    /** The same: what was read still serves. */
--    origin: XtreamGuideOrigin;
- };
- const EMPTY: XtreamGuideSchedule = { items: [], programs: [] };
- 
-@@ -120,15 +116,25 @@ export function injectXtreamGuideSchedules(
-     ) => void
+@@ -669,7 +664,7 @@ test('@epg @xtream @electron shifts the sidebar preview and the timeline "now" b
+             .toBe(expectedProgram.title);
+         await expect
+             .poll(async () =>
+-                (await channelRow.locator(programmeHours).allInnerTexts()).map(
++                (await channelRow.locator('.epg-time').allInnerTexts()).map(
+                     (value) => value.trim()
+                 )
+             )
+@@ -860,7 +855,7 @@ async function expectTimelineStartAndProgressAligned(
+     row: ReturnType<typeof channelItemByTitle>
  ) {
-     const injector = inject(Injector);
--    const memory = inject(XtreamGuideScheduleMemory);
--    const { cache } = memory;
-+    let api: XtreamApiService | undefined;
-+    let cachedRevision: ScheduleRevision | undefined;
-+    // A channel left empty weighs nothing: it stays known beyond the schedules
-+    // kept. The guide opened next shows it empty, and asks it again.
-+    const cache = new XtreamGuideScheduleCache<XtreamGuideSchedule>(
-+        (sessionId) => void api?.cancelSession(sessionId),
-+        ({ programs }) => programs.length > 0
-+    );
- 
-     function reader(signal?: AbortSignal) {
-         const current = revision();
-         const owner = session()?.signal;
-         if (!owner) throw new DOMException('EPG guide closed', 'AbortError');
-         const fullEpg = injector.get(XtreamFullEpgService);
--        memory.readFrom(current.origin);
-+        api ??= injector.get(XtreamApiService);
-+        if (cachedRevision !== current) {
-+            cachedRevision = current;
-+            cache.clear();
-+        }
-         const checkCurrent = () => {
-             signal?.throwIfAborted();
-             owner.throwIfAborted();
-@@ -249,7 +255,7 @@ export function injectXtreamGuideSchedules(
-             window: Pick<EpgGuideWindow, 'fromMs' | 'toMs'>
-         ): EpgProgram[] | undefined {
-             const item = scopedRows().get(id);
--            if (!item || !session() || !memory.isFrom(revision().origin))
-+            if (!item || !session() || cachedRevision !== revision())
-                 return undefined;
-             const last = cache.last(scheduleKey(item))?.programs;
-             const shown = last?.filter((program) =>
-@@ -261,9 +267,8 @@ export function injectXtreamGuideSchedules(
-                 ? shown
-                 : undefined;
+     const [startTimeBox, progressBox] = await Promise.all([
+-        row.locator(programmeHours).first().boundingBox(),
++        row.locator('.epg-time').first().boundingBox(),
+         row.locator('.epg-progress-track').first().boundingBox(),
+     ]);
+     if (!startTimeBox || !progressBox) {
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+index 14213770..ad033f3d 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+@@ -39,17 +39,17 @@
+                 }
+             }
+             @if (durationLabel(); as duration) {
+-                <app-meta-chip>{{
+-                    duration.key | translate: duration.params
+-                }}</app-meta-chip>
++                <app-meta-chip>{{ duration }}</app-meta-chip>
+             }
+             @for (genre of genres(); track genre) {
+                 <app-meta-chip>{{ genre }}</app-meta-chip>
+             }
+-            @if (ratingLabel(); as rating) {
+-                <app-meta-chip variant="rating">
+-                    <span aria-hidden="true">★</span> {{ rating }}
+-                </app-meta-chip>
++            @if (metadata()?.rating; as rating) {
++                @if (positiveFinite(rating)) {
++                    <app-meta-chip variant="rating">
++                        <span aria-hidden="true">★</span> {{ rating }}
++                    </app-meta-chip>
++                }
+             }
+             @if (statusKey(); as key) {
+                 <app-meta-chip variant="status">{{
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
+index 1db1c510..4a725cda 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
+@@ -63,12 +63,7 @@ const TRANSLATIONS = {
+             UNIT: { B: 'B', KB: 'KB', MB: 'MB', GB: 'GB', TB: 'TB' },
          },
--        open: () => memory.open(),
-+        clear: () => cache.clear(),
-         stop: () => cache.stop(),
--        leave: () => memory.leave(),
-         expiresAt,
-         rowExpiresAt: (id: string) => expiresAt(scopedRows().get(id)),
-         async forPlayback(
-@@ -274,8 +279,7 @@ export function injectXtreamGuideSchedules(
-             const owner = session();
-             if (!owner) return null;
-             const cached =
--                memory.isFrom(revision().origin) &&
--                cache.peek(scheduleKey(item));
-+                cachedRevision === revision() && cache.peek(scheduleKey(item));
-             if (cached) return cached.items;
-             try {
-                 return (await reader(signal).readSchedule(item)).items;
+     },
+-    PORTALS: {
+-        DETAIL: {
+-            DURATION_CHIP_HOURS_MINUTES: '{{hours}} h {{minutes}}',
+-            EPISODE_NUMBER: 'Episode {{episode}}',
+-        },
+-    },
++    PORTALS: { DETAIL: { EPISODE_NUMBER: 'Episode {{episode}}' } },
+     XTREAM: {
+         ACTORS: 'Cast',
+         DIRECTOR: 'Creators',
+@@ -318,7 +313,7 @@ describe('DownloadOfflineDetailComponent', () => {
+                 year: 2026,
+                 durationMinutes: 112,
+                 genres: ['Drama', 'Mystery'],
+-                rating: 8.438,
++                rating: 8.4,
+                 status: 'Released',
+                 cast: [{ name: 'Ada Actor', role: 'Mara' }],
+                 creators: [{ name: 'Cora Creator' }],
+@@ -331,9 +326,7 @@ describe('DownloadOfflineDetailComponent', () => {
+         expect(text()).toContain('A local-first mystery.');
+         expect(text()).toContain('Available offline');
+         expect(text()).toContain('2026');
+-        // Written as its own sheet writes them.
+-        expect(text()).toContain('1 h 52');
+-        expect(text()).not.toContain('8.438');
++        expect(text()).toContain('112 min');
+         expect(text()).toContain('Drama');
+         expect(text()).toContain('8.4');
+         // A word of TMDB's Aurora has no name for, as on the film's sheet.
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
+index 7b1c1c16..457934e2 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
+@@ -57,7 +57,6 @@ import {
+     offlineMovieMenu,
+     offlinePeopleAsCast,
+     offlinePositiveFinite,
+-    offlineRatingLabel,
+     offlineSeasonTestId,
+     offlineStillNumber,
+     type OfflineDetailItem,
+@@ -277,9 +276,6 @@ export class DownloadOfflineDetailComponent {
+     readonly durationLabel = computed(() =>
+         offlineDurationLabel(this.metadata()?.durationMinutes)
+     );
+-    readonly ratingLabel = computed(() =>
+-        offlineRatingLabel(this.metadata()?.rating)
+-    );
+     readonly playsInApp = playsInApp;
+     readonly seasonTestId = offlineSeasonTestId;
+     readonly episodeCoordinate = offlineEpisodeCoordinate;
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
+index a28e9635..7d530d40 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.spec.ts
+@@ -1,15 +1,8 @@
+ import {
+     boundedOfflinePeople,
+     offlinePeopleAsCast,
+-    offlineRatingLabel,
+ } from './download-offline-detail.presentation';
+ 
+-it('writes a rating to one decimal, and none that is no score', () => {
+-    expect(offlineRatingLabel(5.538)).toBe('5.5');
+-    for (const none of [undefined, 0, -1, Number.POSITIVE_INFINITY])
+-        expect(offlineRatingLabel(none)).toBeNull();
+-});
+-
+ describe('offline detail people presentation', () => {
+     it('hands people to the shared cast row with the role as the character', () => {
+         expect(
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
+index 46850897..d1c3a875 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.presentation.ts
+@@ -1,7 +1,3 @@
+-import {
+-    durationChipLabel,
+-    ratingChipLabel,
+-} from '@iptvnator/portal/shared/util';
+ import type { DownloadItem } from '@iptvnator/services';
+ import {
+     playsInApp,
+@@ -146,16 +142,12 @@ export function offlineFileByteCount(
+     );
+ }
+ 
+-/** The duration as the title's own sheet writes it: « 1 h 59 ». */
+-export function offlineDurationLabel(minutes: number | undefined) {
+-    return durationChipLabel((minutes ?? 0) * 60);
+-}
+-
+-/** Its rating, to one decimal as well: « 5.5 », never « 5.538 ». */
+-export function offlineRatingLabel(rating: number | undefined): string | null {
+-    return rating !== undefined && offlinePositiveFinite(rating)
+-        ? ratingChipLabel(rating)
+-        : null;
++export function offlineDurationLabel(
++    duration: number | undefined
++): string | undefined {
++    return duration !== undefined && Number.isFinite(duration) && duration > 0
++        ? `${duration} min`
++        : undefined;
+ }
+ 
+ export function offlinePositiveFinite(value: number): boolean {
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
+index 7fa7bf2d..17407ddb 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.spec.ts
+@@ -1,7 +1,4 @@
+-import {
+-    XtreamVodDetails,
+-    XtreamVodStream,
+-} from '@iptvnator/shared/interfaces';
++import { XtreamVodDetails, XtreamVodStream } from '@iptvnator/shared/interfaces';
+ import {
+     buildXtreamVodFallbackViewModel,
+     hasUsableXtreamVodMetadata,
+@@ -215,13 +212,13 @@ describe('vod-details-fallback.util', () => {
+                 vodId: 31,
+             })?.rating;
+ 
+-        it('skips stand-ins and unrated zeros to the next usable rating, one decimal', () => {
++        it('skips stand-ins and unrated zeros to the next usable rating', () => {
+             expect(
+                 ratingOf(
+                     { rating_imdb: 'N/A', rating: 0 },
+-                    { rating_imdb: '-', rating: '5.538' }
++                    { rating_imdb: '-', rating: '7.25' }
+                 )
+-            ).toBe('5.5');
++            ).toBe('7.25');
+         });
+ 
+         it('states no rating when every candidate is a stand-in', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
+index f33452ac..1fbd7f1b 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-fallback.util.ts
+@@ -1,9 +1,9 @@
+-import { ratingChipLabel } from '@iptvnator/portal/shared/util';
+ import {
+     XtreamVodDetails,
+     XtreamVodInfo,
+     XtreamVodStream,
+     getXtreamVodInfo,
++    readProviderRating,
+ } from '@iptvnator/shared/interfaces';
+ 
+ type XtreamCategoryContext = {
+@@ -125,11 +125,10 @@ export function buildXtreamVodFallbackViewModel(
+         sanitizeText(info?.cover_big) ??
+         undefined;
+     const rating =
+-        ratingChipLabel(detailItem?.rating_imdb) ??
+-        ratingChipLabel(detailItem?.rating) ??
+-        ratingChipLabel(catalogItem?.rating_imdb) ??
+-        ratingChipLabel(catalogItem?.rating) ??
+-        undefined;
++        formatRating(detailItem?.rating_imdb) ??
++        formatRating(detailItem?.rating) ??
++        formatRating(catalogItem?.rating_imdb) ??
++        formatRating(catalogItem?.rating);
+     const added = formatUnixDate(
+         movieData?.added ??
+             detailItem?.added_at ??
+@@ -212,6 +211,18 @@ function numericValue(value: unknown): number | undefined {
+     return undefined;
+ }
+ 
++/**
++ * Provider stand-ins and an unrated zero read as no rating, so the next
++ * candidate is reached — see `readProviderRating`.
++ */
++function formatRating(value: unknown): string | undefined {
++    const text = readProviderRating(value);
++    if (text === undefined) {
++        return undefined;
++    }
++    return typeof value === 'number' ? value.toFixed(1) : text;
++}
++
+ function extractYear(value: string | undefined): string | undefined {
+     if (!value) {
+         return undefined;
