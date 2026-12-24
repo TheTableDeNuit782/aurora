@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import type { UnifiedCollectionItem } from '@iptvnator/portal/shared/util';
-import type { CollectionPageRequest } from './unified-collection-data.service';
+import type { CollectionPageRequest } from './collection-request';
 import { UnifiedFavoritesDataService } from './unified-favorites-data.service';
 import { UnifiedRecentDataService } from './unified-recent-data.service';
 

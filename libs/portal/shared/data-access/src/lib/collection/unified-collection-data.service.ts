@@ -9,7 +9,6 @@ import {
 import {
     ClickedStars,
     CollectionContentType,
-    CollectionScope,
     noteCollectionWrite,
     UnifiedCollectionItem,
 } from '@iptvnator/portal/shared/util';
@@ -17,37 +16,15 @@ import { ClickedStarNotes } from '@iptvnator/portal/xtream/data-access';
 import { CollectionLastVisitService } from './collection-last-visit.service';
 import { LeavingRows } from './collection-leaving-rows';
 import { createCollectionReloadIndicator } from './collection-reload-indicator';
+import {
+    type CollectionLoadRequest,
+    type CollectionMode,
+    type CollectionPageRequest,
+    isSameList,
+} from './collection-request';
 import { injectCollectionRows } from './collection-rows';
 import { UnifiedFavoritesDataService } from './unified-favorites-data.service';
 import { UnifiedRecentDataService } from './unified-recent-data.service';
-
-export type CollectionMode = 'favorites' | 'recent';
-
-export interface CollectionLoadRequest {
-    scope: CollectionScope;
-    playlistId?: string;
-    portalType?: string;
-}
-
-export interface CollectionPageRequest extends CollectionLoadRequest {
-    mode: CollectionMode;
-    /**
-     * What the sources hold now; without it nothing is kept for the next
-     * visit, nor shown from the last one.
-     */
-    sources?: string | null;
-}
-
-function isSameList(
-    a: CollectionLoadRequest,
-    b: CollectionLoadRequest
-): boolean {
-    return (
-        a.scope === b.scope &&
-        a.playlistId === b.playlistId &&
-        a.portalType === b.portalType
-    );
-}
 
 /**
  * Reads and writes the rows of one unified collection (a favorites or a
@@ -277,13 +254,15 @@ export class UnifiedCollectionDataService {
         // Now as well as once written: the page opened again meanwhile would
         // show the last visit's rows, this one among them.
         noteCollectionWrite(mode);
+        const noted =
+            mode === 'favorites' ? this.noteStar(item, false) : undefined;
         try {
             await this.saved(
                 mode,
                 mode === 'favorites'
                     ? this.favoritesData.removeFavorite(item)
                     : this.recentData.removeRecentItem(item)
-            );
+            ).finally(noted);
         } catch (error) {
             const back = this.leaving.refused(item.uid);
             if (back) this.allItems.update(back);
@@ -316,17 +295,7 @@ export class UnifiedCollectionDataService {
             this.favoriteUidSet().has(item.uid)
         );
         const over = this.clickedStars.click(item.uid, starred);
-        const noted =
-            item.sourceType === 'xtream' && item.xtreamId
-                ? this.starNotes.note({
-                      playlistId: item.playlistId,
-                      type: item.contentType,
-                      xtreamId: item.xtreamId,
-                      starred,
-                      backdropUrl: item.posterUrl ?? item.logo ?? undefined,
-                      identity: item.xtreamIdentity,
-                  })
-                : undefined;
+        const noted = this.noteStar(item, starred);
         const previous = this.heartWrites.get(item.uid) ?? Promise.resolve();
         const write = previous
             .catch(() => undefined)
@@ -337,6 +306,22 @@ export class UnifiedCollectionDataService {
             });
         this.heartWrites.set(item.uid, write);
         return write;
+    }
+
+    /** Kept for the next start if Aurora closes before the write. */
+    private noteStar(
+        item: UnifiedCollectionItem,
+        starred: boolean
+    ): (() => void) | undefined {
+        if (item.sourceType !== 'xtream' || !item.xtreamId) return undefined;
+        return this.starNotes.note({
+            playlistId: item.playlistId,
+            type: item.contentType,
+            xtreamId: item.xtreamId,
+            starred,
+            backdropUrl: item.posterUrl ?? item.logo ?? undefined,
+            identity: item.xtreamIdentity,
+        });
     }
 
     private async writeFavorite(
