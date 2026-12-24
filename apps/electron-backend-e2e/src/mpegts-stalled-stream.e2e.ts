@@ -119,40 +119,6 @@ test('@playback @electron switching away from a stalled MPEG-TS channel closes i
             await goToDashboard(page);
             await importM3uPlaylistFromNativeDialog(app, playlistPath);
             await page.waitForURL(/\/workspace\/playlists\/.+/);
-            // PREUVE, JAMAIS À PRENDRE : la page lit comme une machine chargée.
-            await page.evaluate((whole) => {
-                const read = ReadableStreamDefaultReader.prototype.read;
-                const held = new WeakMap<
-                    object,
-                    { turn: number; rest: Uint8Array }
-                >();
-                ReadableStreamDefaultReader.prototype.read = async function (
-                    this: ReadableStreamDefaultReader<Uint8Array>
-                ) {
-                    const mine = held.get(this);
-                    if (!mine) {
-                        const first = await read.call(this);
-                        const bytes = first.value as Uint8Array | undefined;
-                        if (!bytes || bytes[0] !== 0x47) return first;
-                        const small = Math.min(16384, bytes.length);
-                        held.set(this, { turn: 1, rest: bytes.slice(small) });
-                        return { done: false, value: bytes.slice(0, small) };
-                    }
-                    if (mine.turn > 1) return read.call(this);
-                    mine.turn = 2;
-                    let rest = mine.rest;
-                    while (rest.length < whole - 16384) {
-                        const more = await read.call(this);
-                        if (more.done) break;
-                        const next = more.value as Uint8Array;
-                        const both = new Uint8Array(rest.length + next.length);
-                        both.set(rest, 0);
-                        both.set(next, rest.length);
-                        rest = both;
-                    }
-                    return { done: false, value: rest };
-                } as typeof read;
-            }, transportStream.length);
             await channelItemByTitle(page, 'Stalled MPEG-TS').first().click();
 
             const video = page.locator('app-web-player-view video');

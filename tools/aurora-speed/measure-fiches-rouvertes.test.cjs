@@ -9,6 +9,7 @@ const {
     PLACES,
     attenduDe,
     juger,
+    jugerMuette,
     memeTitre,
     rangDe,
     resumer,
@@ -121,9 +122,14 @@ test('une fiche jamais venue, déjà là, ou aucune carte : rien n’est mesuré
 const geste = (nom) => GESTES.find((g) => g.geste === nom);
 const vu = (valeurs) => ({
     marques: Object.fromEntries(
-        Object.entries(valeurs).map(([nom, [valeur, tard]]) => [
+        Object.entries(valeurs).map(([nom, [valeur, tard, suite]]) => [
             nom,
-            { valeur, tard, fausses: tard ? 3 : 0 },
+            {
+                valeur,
+                tard,
+                fausses: tard ? 3 : 0,
+                suite: suite ?? [[0, valeur]],
+            },
         ])
     ),
 });
@@ -165,10 +171,91 @@ test('un nombre par repère pour le juge des plafonds, et le pire ; un geste rat
         [r.saisonTard, r.boutonTard, r.barreTard, r.contenu, r.fausses],
         [60, 0, 330, 330, 3]
     );
+    const lu = resumer(
+        vu({
+            saison: [
+                'Saison 2',
+                70,
+                [
+                    [0, null],
+                    [59, 'Saison 1'],
+                    [70, 'Saison 2'],
+                ],
+            ],
+            bouton: [
+                'Reprendre',
+                9,
+                [
+                    [0, 'Lire'],
+                    [9, 'Reprendre'],
+                ],
+            ],
+            barre: [
+                '41%',
+                330,
+                [
+                    [0, null],
+                    [330, '41%'],
+                ],
+            ],
+        })
+    );
+    assert.deepEqual(
+        [lu.saisonTrompeur, lu.boutonTrompeur, lu.barreTrompeur],
+        [11, 9, 0],
+        'pas encore dessiné, un repère ne trompe personne'
+    );
     assert.equal(
         resumer({ ...vu({ barre: ['41', 5] }), erreur: 'raté' }).contenu,
         undefined
     );
+});
+
+test('un fournisseur muet : du clic à la fiche entière ; une fiche déjà là, jamais grise ou restée grise est ratée', () => {
+    const grise = (...suite) => {
+        const [tard, valeur] = suite.at(-1);
+        return { fiche: 30, marques: { grise: { valeur, tard, suite } } };
+    };
+    const juste = grise([0, 'hero-pending-chip'], [1590, null]);
+    assert.equal(jugerMuette(juste, 1).contenu, 1620);
+    for (const [r, tues, raison] of [
+        [juste, 0, /déjà demandée/],
+        [grise([0, null]), 1, /jamais été grise/],
+        [grise([0, 'hero-pending-chip']), 1, /restée grise/],
+        [{ erreur: 'la fiche n’est jamais venue' }, 1, /jamais venue/],
+    ]) {
+        const lu = jugerMuette(r, tues);
+        assert.match(lu.erreur, raison);
+        assert.equal(lu.contenu, undefined);
+    }
+});
+
+test('muet : la première demande de chaque fiche attend, la même redemandée répond aussitôt, puis il ne l’est plus', async () => {
+    const serveur = await servir(0);
+    const adresse = `http://127.0.0.1:${serveur.port}`;
+    const fiche = async (id) => {
+        const debut = performance.now();
+        const r = await fetch(
+            `${adresse}/player_api.php?action=get_vod_info&vod_id=${id}`
+        );
+        const { info } = await r.json();
+        assert.equal(info.name, `Film de mesure ${id}`);
+        return performance.now() - debut >= 290;
+    };
+    const muet = async (ms) =>
+        (await fetch(`${adresse}/mesure?muet=${ms}`)).json();
+    try {
+        assert.equal(await fiche(7), false);
+        await muet(300);
+        assert.deepEqual(await Promise.all([fiche(7), fiche(8)]), [true, true]);
+        assert.equal(await fiche(7), false);
+        assert.equal((await muet(0)).tues, 2);
+        assert.equal(await fiche(9), false);
+        await muet(300);
+        assert.equal(await fiche(7), true, 'chaque passage repart de zéro');
+    } finally {
+        serveur.fermer();
+    }
 });
 
 test('la carte de « Reprendre » par son numéro entier, et la fiche ouverte par son titre', () => {
