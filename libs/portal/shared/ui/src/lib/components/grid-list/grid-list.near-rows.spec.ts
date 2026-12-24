@@ -150,6 +150,13 @@ describe('GridListComponent, the rows near the screen', () => {
             await scrollTo(top);
         }
     };
+    /** A page made anew: every height is known, its near rows alone drawn. */
+    const openKnown = async (items: object[]) => {
+        await open(items);
+        await readAll();
+        await comeBack(items, () => undefined);
+        await render();
+    };
     /** Where every row of `count` titles is, drawn all together. */
     const trueTop = (place: number) => {
         let top = 0;
@@ -271,14 +278,13 @@ describe('GridListComponent, the rows near the screen', () => {
     });
 
     it('draws the rows near the screen only, the page as tall as with every card', async () => {
-        await open(movies(300, 10_000));
+        await openKnown(movies(300, 10_000));
 
         // The showcase over the top of the screen: rows 0 to 3.
         expect(places()).toEqual(Array.from({ length: 16 }, (_, i) => i));
         expect(host.classList).toContain('grid-list--near-rows');
         expect(host.classList).not.toContain('grid-list--windowed');
 
-        await readAll();
         await scrollTo(OFFSET + trueTop(120) - LINE);
 
         // The lock on the cause: never the whole list in the page.
@@ -293,14 +299,110 @@ describe('GridListComponent, the rows near the screen', () => {
     it('keeps the cards still there as the rows change', async () => {
         await open(movies(300, 11_000));
         await scrollTo(OFFSET + 3000);
-        const [last] = cards().slice(-1);
+        const before = cards();
+        const [last] = before.slice(-1);
         const place = places().at(-1);
 
         await scrollTo(OFFSET + 3300);
 
         expect(places()[0]).toBeGreaterThan(0);
-        expect(cards()).toContain(last);
         expect(last.getAttribute('aria-label')).toContain(` ${place}`);
+        // The lock on the cause: a row gone past stays, and the wheel back
+        // over it builds nothing.
+        const after = cards();
+        expect(after.length).toBeGreaterThan(before.length);
+        expect(after.slice(0, before.length)).toEqual(before);
+        await scrollTo(OFFSET + 3000);
+        expect(cards()).toEqual(after);
+
+        // The bar dragged far below: the rows near the screen alone.
+        await scrollTo(OFFSET + 12_000);
+        expect(cards().length).toBeLessThan(45);
+        expect(last.isConnected).toBe(false);
+    });
+
+    it('builds the rows missing while the list rests, one at a time, and skips the cards measured', async () => {
+        const frames: FrameRequestCallback[] = [];
+        const idle: (() => void)[] = [];
+        jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) =>
+            frames.push(run)
+        );
+        Object.assign(window, {
+            requestIdleCallback: (run: () => void) => idle.push(run),
+        });
+        /** A frame, then an idle moment, until none is asked for. */
+        const rest = async (each: () => void = () => undefined) => {
+            for (let turn = 0; turn < 40; turn++) {
+                if (!frames.length && !idle.length) return;
+                for (const run of frames.splice(0)) run(0);
+                idle.shift()?.();
+                await render();
+                each();
+            }
+        };
+        const laidOut = () =>
+            cards().filter(
+                (each) => !each.classList.contains('grid-card--measured')
+            );
+        let now = 0;
+        const clock = jest.spyOn(performance, 'now');
+        clock.mockImplementation(() => (now += 1000));
+        try {
+            const list = movies(100, 28_000);
+            await openKnown(list);
+            await scrollTo(OFFSET + 3000);
+            const shown = cards();
+            // None has been through a frame at rest: all are laid out.
+            expect(laidOut()).toEqual(shown);
+            // Rows are missing above the near ones, and below.
+            expect(places()[0]).toBeGreaterThan(0);
+            const place = places()[8];
+            const top = topOf(place);
+            card(place).focus();
+
+            let count = shown.length;
+            expect(count).toBeLessThan(45);
+            await rest(() => {
+                expect(cards().length - count).toBeLessThanOrEqual(4);
+                count = cards().length;
+            });
+
+            // The wheel finds every card, as when all were drawn at once.
+            expect(places()).toEqual(Array.from({ length: 100 }, (_, i) => i));
+            expect(shown.every((each) => each.isConnected)).toBe(true);
+            expect(topOf(place)).toBe(top);
+            expect(spacers()).toBe(0);
+            // The lock on the cause: 300 cards kept laid out were painted
+            // at each frame of the wheel.
+            expect(laidOut()).toEqual([]);
+
+            // Another title at that place: its card is measured again. On a
+            // hidden page it has no size to remember, so it waits.
+            const renamed = (at: number) => {
+                list[at] = { ...list[at] };
+                fixture.componentRef.setInput('items', [...list]);
+                return render();
+            };
+            await renamed(place);
+            expect(laidOut()).toEqual([card(place)]);
+            await rest();
+            expect(laidOut()).toEqual([]);
+            layout.hidden = true;
+            await renamed(place + 1);
+            await rest();
+            expect(laidOut()).toEqual([card(place + 1)]);
+            layout.hidden = false;
+            FakeResizeObserver.resized();
+            await rest();
+            expect(laidOut()).toEqual([]);
+
+            // Other columns: what they remember is another height.
+            layout.columns = 5;
+            FakeResizeObserver.resized();
+            expect(laidOut()).toEqual(cards());
+        } finally {
+            Reflect.deleteProperty(window, 'requestIdleCallback');
+        }
     });
 
     it('writes a new order into the cards already there', async () => {
@@ -321,8 +423,7 @@ describe('GridListComponent, the rows near the screen', () => {
     });
 
     it('keeps the focused card until it loses the focus, never all that parts it from the screen', async () => {
-        await open(movies(300, 13_000));
-        await readAll();
+        await openKnown(movies(300, 13_000));
         await scrollTo(OFFSET + 3000);
         const above = card(40);
         above.focus();

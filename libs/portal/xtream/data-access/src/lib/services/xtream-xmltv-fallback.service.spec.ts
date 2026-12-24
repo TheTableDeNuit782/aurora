@@ -217,15 +217,23 @@ describe('XtreamXmltvFallbackService', () => {
         });
 
         it('leaves a failed read to the fallback', async () => {
-            const failed = jest.spyOn(console, 'error').mockImplementation();
-            bridge.getChannelPrograms.mockRejectedValue(new Error('locked'));
+            const locked = Promise.reject(new Error('locked'));
+            const then = jest.spyOn(locked, 'then');
+            const read = jest
+                .spyOn(
+                    XtreamXmltvFallbackService.prototype,
+                    'getProgramsForChannel'
+                )
+                .mockReturnValue(locked);
             const { answer, meanwhile, result } = resolve();
             await settled();
+            // Heard where it is read: no error left for nobody.
+            await expect(then.mock.results[0].value).resolves.toBeUndefined();
             answer(theirs);
             expect(await result).toBe(theirs);
             expect(meanwhile).not.toHaveBeenCalled();
-            expect(failed).not.toHaveBeenCalled();
-            failed.mockRestore();
+            expect(read).toHaveBeenCalledTimes(1);
+            read.mockRestore();
         });
     });
 

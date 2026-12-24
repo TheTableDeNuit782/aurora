@@ -10,9 +10,11 @@ import {
     signal,
     untracked,
 } from '@angular/core';
+import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
 import {
     canKeepNearRows,
     drawnGridRows,
+    gridCards,
     gridItemKey,
     gridOffsetIn,
     gridRowAt,
@@ -24,7 +26,6 @@ import {
     gridSpacers,
     isTouchPage,
     nearGridRows,
-    readGridRows,
     sameGridRows,
     sameGridRowsLayout,
 } from './grid-near-rows';
@@ -138,6 +139,11 @@ export function createGridRows<T extends object>(
     const whole = signal(false);
     /** The place of the card that has the focus. */
     const focused = signal<number | null>(null);
+    /** The rows that stay on the page; a phone keeps the near ones only. */
+    const held = touch ? null : new HeldGridRows();
+    /** Counts the rows that joined it at rest: the range is read again. */
+    const joined = signal(0);
+    const measured = new MeasuredCards();
 
     const tops = computed(() => {
         const drawn = layout();
@@ -151,16 +157,21 @@ export function createGridRows<T extends object>(
             if (whole()) return firstCards(count);
             // One card says the columns: the rows it is drawn for are not
             // known yet, and a list given back is drawn at its place only.
-            if (!drawn) return firstCards(Math.min(1, count));
-            const { columns, gap, gridOffset, viewportHeight } = drawn;
+            if (!drawn) {
+                held?.clear();
+                return firstCards(Math.min(1, count));
+            }
+            const { look, columns, gap, gridOffset, viewportHeight } = drawn;
             const place = focused();
+            joined();
+            const nearest = nearGridRows(
+                tops(),
+                scrollTop() - gridOffset,
+                viewportHeight,
+                touch
+            );
             const rows = drawnGridRows(
-                nearGridRows(
-                    tops(),
-                    scrollTop() - gridOffset,
-                    viewportHeight,
-                    touch
-                ),
+                held?.hold(nearest, items(), look) ?? nearest,
                 place === null ? null : Math.floor(place / columns),
                 tops().length - 1
             );
@@ -214,7 +225,7 @@ export function createGridRows<T extends object>(
         const grid = gridElement();
         const { parts, spacers } = drawn.window;
         if (!grid || suspended() || parts[0].end === 0) return null;
-        const seen = readGridRows(host, grid);
+        const seen = measured.read(host, grid, drawn.cells, layout()?.look);
         if (!seen) {
             // Hidden before its first measure; hidden later, it stays as is.
             if (!layout()) whole.set(true);
@@ -226,8 +237,7 @@ export function createGridRows<T extends object>(
         if (parts.length > 1 && layout()?.columns !== columns) {
             // Drawn for other columns, two parts share a row: which height
             // is a spacer's cannot be told. A card says how tall a row can be.
-            const cards = grid.querySelectorAll<HTMLElement>('mat-card');
-            const tall = Array.from(cards, (card) => card.offsetHeight);
+            const tall = gridCards(grid).map((card) => card.offsetHeight);
             news = heights.guess(look, Math.max(...tall));
         } else {
             const rows = parts.reduce(
@@ -311,6 +321,7 @@ export function createGridRows<T extends object>(
     const measure = (): void =>
         untracked(() => {
             if (destroyRef.destroyed || !near()) return;
+            if (held) rest.ask();
             const seen = read();
             if (!seen) return;
             const before = layout();
@@ -344,6 +355,20 @@ export function createGridRows<T extends object>(
             }
         });
 
+    const canRest = () => near() && !!layout() && !whole() && !suspended();
+    const show = () =>
+        measured.show(gridCards(canRest() ? gridElement() : null), drawn.cells);
+    const rest = new GridRest(host.ownerDocument.defaultView, show, () => {
+        if (!canRest()) return;
+        measured.keep();
+        const shown = range();
+        // A row the focus already keeps changes nothing: the next one.
+        while (held?.grow(tops().length - 1)) {
+            joined.update((count) => count + 1);
+            if (!sameGridRows(shown, range())) return;
+        }
+    });
+
     /** Where the list stands: its lead may have grown above it since. */
     const follow = (): void => {
         const now = layout();
@@ -362,8 +387,7 @@ export function createGridRows<T extends object>(
 
     const cardPlace = (target: EventTarget | null): number | null => {
         const card = (target as HTMLElement | null)?.closest?.('mat-card');
-        const all = gridElement()?.querySelectorAll(':scope > mat-card') ?? [];
-        const index = Array.from(all).findIndex((each) => each === card);
+        const index = gridCards(gridElement()).indexOf(card as HTMLElement);
         return drawn.cells[index]?.at ?? null;
     };
     // By touch, the card come back to from its sheet or its menu has the
@@ -378,6 +402,7 @@ export function createGridRows<T extends object>(
         }
     };
     const onScroll = () => {
+        rest.moved();
         if (near() && layout()) follow();
         // Every card drawn: kept for the day the near rows are asked for.
         else scrollTop.set(host.scrollTop);
@@ -390,6 +415,7 @@ export function createGridRows<T extends object>(
     host.addEventListener('focusin', onFocusIn);
     host.addEventListener('focusout', onFocusOut);
     destroyRef.onDestroy(() => {
+        rest.stop();
         resizeObserver?.disconnect();
         host.removeEventListener('scroll', onScroll);
         host.removeEventListener('focusin', onFocusIn);

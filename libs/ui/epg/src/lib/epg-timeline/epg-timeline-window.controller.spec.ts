@@ -594,7 +594,17 @@ describe('EpgTimelineComponent ribbon windowing', () => {
     // 5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5: this PC's guide, then the provider's.
     it('stays on the hour it shows when another guide comes for the same channel', () => {
         fixture.componentRef.setInput('archiveContextKey', 'one');
-        const onThisPc = mockSchedule().slice(90, 120);
+        // One in the morning tomorrow: neither the window around now nor the
+        // one around the noon of that day reaches it, whatever the time.
+        const night = new Date();
+        night.setHours(25, 0, 0, 0);
+        const slot =
+            96 +
+            Math.round(
+                (night.getTime() - Date.now()) / TIMELINE_MINUTE_MS / SLOT_MIN
+            );
+        const watched = `Slot ${slot}`;
+        const onThisPc = mockSchedule().slice(90, slot + 14);
         render(onThisPc);
         // As the browser does: no further than the track drawn.
         const scroller = ribbon();
@@ -608,7 +618,7 @@ describe('EpgTimelineComponent ribbon windowing', () => {
                 Math.min(applied, parseFloat(track.style.width) - ribbonWidth),
             set: (left: number) => (applied = left),
         });
-        scrollRibbonTo(blockLeftPx('Slot 105') - 100);
+        scrollRibbonTo(blockLeftPx(watched) - 100);
         const day = component.viewDayKey();
 
         // Two days earlier on a longer track, then the shorter one again.
@@ -619,11 +629,11 @@ describe('EpgTimelineComponent ribbon windowing', () => {
 
             expect(ribbon()).toBe(scroller);
             expect(component.axis().startMs).not.toBe(start);
-            expect(blockLeftPx('Slot 105') - scroller.scrollLeft).toBeCloseTo(
+            expect(blockLeftPx(watched) - scroller.scrollLeft).toBeCloseTo(
                 100,
                 0
             );
-            expect(renderedTitles()).toContain('Slot 105');
+            expect(renderedTitles()).toContain(watched);
             expect(component.viewDayKey()).toBe(day);
         }
     });
