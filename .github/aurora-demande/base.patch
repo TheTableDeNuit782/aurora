@@ -1,29 +1,189 @@
+diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+index 791b90fd4..8a05391f0 100644
+--- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+@@ -42,8 +42,6 @@ interface MediaCounters {
+     __failurePanelSeen?: boolean;
+     __emptied?: number;
+     __playingAfterEmptied?: number;
+-    /** How long its picture had been still when it was opened again. */
+-    __stillForMs?: number;
+ }
+ 
+ test.use({
+@@ -60,30 +58,15 @@ test.skip(
+  * A live channel: a window of three segments that slides every six seconds,
+  * each after a discontinuity (the same file replayed restarts its
+  * timestamps). While `state.refuse` is above 0, playlist requests answer 403;
+- * while `state.down`, the provider does not answer at all. With
+- * `state.bySession`, as CANAL+ on Hugo's account (25 Dec 2026), its address
+- * opens a session, whose own playlist is read from then on; the pieces of the
+- * sessions up to `state.frozen` never answer, their playlist going on.
++ * while `state.down`, the provider does not answer at all.
+  */
+ async function routeLiveChannel(page: Page) {
+-    const state = {
+-        refuse: 0,
+-        refused: 0,
+-        down: false,
+-        asked: 0,
+-        bySession: false,
+-        sessions: 0,
+-        frozen: 0,
+-    };
++    const state = { refuse: 0, refused: 0, down: false, asked: 0 };
+     const startedAt = Date.now();
+     await page.route(`${origin}/**`, async (route) => {
+         state.asked++;
+         if (state.down) return route.abort('connectionrefused');
+-        const { pathname } = new URL(route.request().url());
+-        const session = Number(/^\/session-(\d+)\//u.exec(pathname)?.[1] ?? 0);
+-        if (!pathname.endsWith('.m3u8')) {
+-            // Left open without a byte: neither a refusal nor a cut.
+-            if (session > 0 && session <= state.frozen) return undefined;
++        if (!new URL(route.request().url()).pathname.endsWith('.m3u8')) {
+             return route.fulfill({ contentType: 'video/mp2t', body: segment });
+         }
+         if (state.refuse > 0) {
+@@ -91,14 +74,6 @@ async function routeLiveChannel(page: Page) {
+             state.refused++;
+             return route.fulfill({ status: 403, body: 'Token expired' });
+         }
+-        if (state.bySession && session === 0) {
+-            state.sessions++;
+-            return route.fulfill({
+-                contentType: 'application/vnd.apple.mpegurl',
+-                headers: { 'Cache-Control': 'no-store' },
+-                body: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nsession-${state.sessions}/live.m3u8\n`,
+-            });
+-        }
+         const first = Math.floor(
+             (Date.now() - startedAt) / 1000 / SEGMENT_SECONDS
+         );
+@@ -186,7 +161,7 @@ const currentTime = (video: ReturnType<Page['locator']>) =>
+ test('@web a live channel whose playlist is refused: for a few seconds while it plays it comes back without the failure panel, before it ever played it shows it', async ({
+     page,
+ }, testInfo) => {
+-    test.setTimeout(480_000);
++    test.setTimeout(390_000);
+     const state = await routeLiveChannel(page);
+     const video = await startChannel(page);
+     const listUrl = page.url();
+@@ -425,71 +400,6 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+         await expect(word).toHaveCount(0, { timeout: 10_000 });
+     });
+ 
+-    // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE. jest holds its rules; here,
+-    // what hls.js really does of pieces that never answer: it tries each one
+-    // again, takes it for a hole, goes on with the next, and never fails.
+-    await test.step('its pieces no longer answer while it plays, their connection left open: it is opened again without the failure panel', async () => {
+-        state.bySession = true;
+-        await page.goto(listUrl);
+-        await m3uChannels(page).first().click();
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 30_000 })
+-            .toBeGreaterThan(1);
+-        await page.evaluate(() => {
+-            const c = window as unknown as MediaCounters;
+-            c.__playingAfterEmptied = 0;
+-            let [at, movedAt] = [0, Date.now()];
+-            document.addEventListener(
+-                'timeupdate',
+-                ({ target }) => {
+-                    const { currentTime } = target as HTMLVideoElement;
+-                    if (currentTime !== at) movedAt = Date.now();
+-                    at = currentTime;
+-                },
+-                true
+-            );
+-            document.addEventListener(
+-                'emptied',
+-                () => (c.__stillForMs ??= Date.now() - movedAt),
+-                true
+-            );
+-        });
+-
+-        // What is held plays on, up to three pieces; then nothing comes.
+-        state.frozen = state.sessions;
+-        const reopened = await expect
+-            .poll(() => state.sessions, { timeout: 75_000 })
+-            .toBeGreaterThan(state.frozen)
+-            .then(
+-                () => true,
+-                () => false
+-            );
+-        await page.screenshot({
+-            animations: 'disabled',
+-            path: testInfo.outputPath('hls-live-frozen.png'),
+-        });
+-        expect(reopened, 'the channel is opened again').toBe(true);
+-        await expect
+-            .poll(async () => (await counters(page)).playingAfterEmptied, {
+-                timeout: 30_000,
+-            })
+-            .toBeGreaterThan(0);
+-        const resumedAt = await currentTime(video);
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 15_000 })
+-            .toBeGreaterThan(resumedAt + 1.5);
+-        // Never cut while it still plays what it holds, nor for a piece only
+-        // late; the exact wait, which counts from the last byte, is jest's.
+-        const still = await page.evaluate(
+-            () => (window as unknown as MediaCounters).__stillForMs ?? 0
+-        );
+-        expect(still).toBeGreaterThan(3_000);
+-        expect(still).toBeLessThan(25_000);
+-        expect((await counters(page)).failurePanelSeen).toBe(false);
+-        await expect(page.locator(banner)).toHaveCount(0);
+-        state.bySession = false;
+-    });
+-
+     await test.step('refused before it ever played, it still shows the failure panel', async () => {
+         state.refuse = 1_000;
+         await page.goto(listUrl);
 diff --git a/apps/web-e2e/src/mpegts-live-recovery.e2e.ts b/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
-index a5c62c744..de7c2905a 100644
+index 3416e7d19..de7c2905a 100644
 --- a/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
 +++ b/apps/web-e2e/src/mpegts-live-recovery.e2e.ts
-@@ -29,7 +29,7 @@ const segment = readFileSync(
+@@ -28,15 +28,12 @@ const segment = readFileSync(
+ );
  const SEGMENT_SECONDS = 6;
  const banner = '[data-test-id="playback-diagnostic-banner"]';
+-/** « La chaîne est coupée, je réessaie ». */
+-const reconnecting = '[data-test-id="player-reconnecting"]';
  
--type Answer = 'stream' | 'cut' | 'silent' | 'refuse' | 'endless';
+-type Answer = 'stream' | 'cut' | 'silent' | 'mute' | 'refuse' | 'endless';
 +type Answer = 'stream' | 'cut' | 'refuse' | 'endless';
  
  interface MediaCounters {
      __failurePanelSeen?: boolean;
-@@ -49,9 +49,8 @@ test.skip(
+     __playingAfterEmptied?: number;
+-    __timesSaidDown?: number;
+ }
+ 
+ test.use({
+@@ -52,8 +49,7 @@ test.skip(
  /**
   * A live `.ts` channel sent at the pace it plays (the six seconds of the
   * fixture over six seconds). `answer(n)` says what the n-th request gets: the
 - * stream, the stream cut after five of its six seconds, left open without a
-- * byte more after them, a 403, or the six seconds again and again — as fast
-- * as they are read once `flood` is set.
+- * byte more after them, or without one from the start, a 403, or the six
 + * stream, the stream cut after five of its six seconds, a 403, or the six
-+ * seconds again and again — as fast as they are read once `flood` is set.
+  * seconds again and again — as fast as they are read once `flood` is set.
   */
  async function startTsServer(answer: (request: number) => Answer) {
-     const state = { requests: 0, open: 0, flood: false };
-@@ -94,10 +93,6 @@ async function startTsServer(answer: (request: number) => Answer) {
+@@ -80,10 +76,6 @@ async function startTsServer(answer: (request: number) => Answer) {
+             'Content-Type': 'video/mp2t',
+             'Cache-Control': 'no-store',
+         });
+-        if (kind === 'mute') {
+-            response.flushHeaders();
+-            return;
+-        }
+         const tick = 100;
+         const step = Math.ceil(
+             segment.length / ((SEGMENT_SECONDS * 1000) / tick)
+@@ -101,10 +93,6 @@ async function startTsServer(answer: (request: number) => Answer) {
                  request.socket.destroy();
                  return;
              }
@@ -34,7 +194,100 @@ index a5c62c744..de7c2905a 100644
              if (kind === 'endless' && state.flood) {
                  clearInterval(timer);
                  response.write(segment.subarray(offset));
-@@ -340,7 +335,7 @@ const emptiedSinceMark = (page: Page) =>
+@@ -149,41 +137,31 @@ async function startChannel(page: Page, url: string): Promise<Locator> {
+     // Whether the failure panel ever appeared, even for a moment, and the
+     // element playing again after a reload (media events do not bubble:
+     // caught while capturing).
+-    // How often the channel is said down, too: a word that blinks counts twice.
+-    await page.addInitScript(
+-        ([panel, down]) => {
+-            const counters = window as unknown as MediaCounters;
+-            let emptiedSincePlaying = false;
+-            let saidDown = false;
+-            document.addEventListener(
+-                'emptied',
+-                () => {
+-                    emptiedSincePlaying = true;
+-                },
+-                true
+-            );
+-            document.addEventListener(
+-                'playing',
+-                () => {
+-                    if (!emptiedSincePlaying) return;
+-                    emptiedSincePlaying = false;
+-                    counters.__playingAfterEmptied =
+-                        (counters.__playingAfterEmptied ?? 0) + 1;
+-                },
+-                true
+-            );
+-            new MutationObserver(() => {
+-                if (document.querySelector(panel))
+-                    counters.__failurePanelSeen = true;
+-                const says = !!document.querySelector(down);
+-                if (says && !saidDown)
+-                    counters.__timesSaidDown =
+-                        (counters.__timesSaidDown ?? 0) + 1;
+-                saidDown = says;
+-            }).observe(document, { childList: true, subtree: true });
+-        },
+-        [banner, reconnecting]
+-    );
++    await page.addInitScript((selector) => {
++        const counters = window as unknown as MediaCounters;
++        let emptiedSincePlaying = false;
++        document.addEventListener(
++            'emptied',
++            () => {
++                emptiedSincePlaying = true;
++            },
++            true
++        );
++        document.addEventListener(
++            'playing',
++            () => {
++                if (!emptiedSincePlaying) return;
++                emptiedSincePlaying = false;
++                counters.__playingAfterEmptied =
++                    (counters.__playingAfterEmptied ?? 0) + 1;
++            },
++            true
++        );
++        new MutationObserver(() => {
++            if (document.querySelector(selector))
++                counters.__failurePanelSeen = true;
++        }).observe(document, { childList: true, subtree: true });
++    }, banner);
+     await page.goto('/');
+     await openAddPlaylist(page);
+     const dialog = page.getByRole('dialog');
+@@ -204,7 +182,6 @@ const counters = (page: Page) =>
+         return {
+             failurePanelSeen: c.__failurePanelSeen ?? false,
+             playingAfterEmptied: c.__playingAfterEmptied ?? 0,
+-            timesSaidDown: c.__timesSaidDown ?? 0,
+         };
+     });
+ 
+@@ -216,8 +193,7 @@ async function expectComesBack(
+     page: Page,
+     video: Locator,
+     server: Awaited<ReturnType<typeof startTsServer>>,
+-    screenshot: string,
+-    whileDown: () => Promise<void> = async () => undefined
++    screenshot: string
+ ) {
+     await expect
+         .poll(() => currentTime(video), { timeout: 30_000 })
+@@ -231,7 +207,6 @@ async function expectComesBack(
+     await expect
+         .poll(() => server.state.requests, { timeout: 30_000 })
+         .toBeGreaterThan(1);
+-    await whileDown();
+     // …plays again on a new engine…
+     await expect
+         .poll(async () => (await counters(page)).playingAfterEmptied, {
+@@ -360,7 +335,7 @@ const emptiedSinceMark = (page: Page) =>
                  .__emptiedSinceMark ?? 0
      );
  
@@ -43,24 +296,1761 @@ index a5c62c744..de7c2905a 100644
      page,
  }) => {
      test.setTimeout(300_000);
-@@ -375,20 +370,6 @@ test('@web a live .ts channel: cut, closed or silent while it plays it comes bac
+@@ -395,33 +370,6 @@ test('@web a live .ts channel: cut, closed or silent while it plays it comes bac
              );
          });
  
 -        // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE. jest holds its rules;
--        // here, that Chromium says the picture has nothing more to show.
--        await test.step('left open without a byte more, it comes back instead of freezing', async () => {
--            const video = await replay((request) =>
--                request === 1 ? 'silent' : 'stream'
+-        // here, that Chromium says the picture has nothing more to show, and
+-        // that a new engine without a picture is not taken for one.
+-        await test.step('left open without a byte more, then silent once more, it says so until it comes back', async () => {
+-            const video = await replay(
+-                (request) =>
+-                    (['silent', 'mute'] as const)[request - 1] ?? 'stream'
 -            );
+-            const down = page.locator(reconnecting);
 -            await expectComesBack(
 -                page,
 -                video,
 -                server,
--                'mpegts-live-silent.png'
+-                'mpegts-live-silent.png',
+-                async () => {
+-                    await expect(down).toBeVisible({ timeout: 10_000 });
+-                    await page.screenshot({
+-                        animations: 'disabled',
+-                        path: test.info().outputPath('mpegts-live-down.png'),
+-                    });
+-                }
 -            );
+-            expect(server.state.requests).toBeGreaterThan(2);
+-            await expect(down).toHaveCount(0);
+-            expect((await counters(page)).timesSaidDown).toBe(1);
 -        });
 -
          /**
           * 5-DIRECT-PAUSE-LONGUE-IMAGE-FIGEE-F4: in pause mpegts.js goes on
           * loading until Chromium keeps no more (12 MiB of sound, 150 MiB of
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+index 4286b64b3..ac45f5aae 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+@@ -29,7 +29,7 @@ const LEFT_IN_PAUSE: ErrorData = {
+     error: new Error('Left in pause'),
+ };
+ 
+-/** A channel that receives nothing any more ({@link SilentStream}). */
++/** A channel that opens and receives nothing ({@link SilentStream}). */
+ const nothingReceived = (listed: boolean): ErrorData => ({
+     type: ErrorTypes.NETWORK_ERROR,
+     details: listed
+@@ -129,27 +129,20 @@ export class HtmlVideoHls {
+         this.handover.release();
+     }
+ 
+-    /** Silent, hls.js stops as at a fatal error: one that played reloads. */
++    /** Until its first picture; hls.js then stops as at a fatal error. */
+     private watchSilence(hls: Hls, url: string): SilentStream {
+         let listed = false;
+-        let played = false;
+-        hls.on(Hls.Events.MANIFEST_PARSED, () => (listed = true));
+-        hls.on(Hls.Events.FRAG_BUFFERED, () => (played = true));
+-        return new SilentStream({
+-            video: this.config.video(),
+-            received: hlsReceived(hls),
+-            soon: () => played || !!this.config.anotherVersion?.(),
++        const silence = new SilentStream(hlsReceived(hls), {
++            paused: () => this.config.video().paused,
++            another: () => this.config.anotherVersion?.() ?? false,
+             silent: () => {
+-                const { recovery } = this;
+-                // Stopped already, after a cut: its reload waits.
+-                if (!recovery || recovery.inCharge) return;
+-                const data = nothingReceived(listed);
+-                const fail = (): void => this.fail(url, data);
+                 hls.stopLoad();
+-                this.config.onHeld?.('silent');
+-                if (!recovery.handleSilence(data, fail)) fail();
++                this.handleError(url, nothingReceived(listed));
+             },
+         });
++        hls.on(Hls.Events.MANIFEST_PARSED, () => (listed = true));
++        hls.on(Hls.Events.FRAG_BUFFERED, () => silence.stop());
++        return silence;
+     }
+ 
+     private handleManifestParsed(url: string, data: ManifestParsedData): void {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+index aa9146b54..bb349ec99 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+@@ -5,7 +5,10 @@ import { MpegTsLiveRecovery } from '../web-video-support/mpegts-live-recovery';
+ import { LongPause } from '../web-video-support/long-pause';
+ import { PausedCut } from '../web-video-support/paused-cut';
+ import type { AskPlaceBeforeRestart } from '../web-video-support/place-before-restart';
+-import { SilentStream } from '../web-video-support/silent-stream';
++import {
++    mpegTsReceived,
++    SilentStream,
++} from '../web-video-support/silent-stream';
+ import { emitMpegTsPlaybackError } from './html-video-player-diagnostics';
+ 
+ export interface HtmlVideoMpegTsConfig {
+@@ -22,11 +25,8 @@ export interface HtmlVideoMpegTsConfig {
+     readonly anotherVersion?: () => boolean;
+     /** Somebody paused what was playing ({@link PausedCut}). */
+     readonly paused: () => boolean;
+-    /**
+-     * A channel gives its place up: cut in pause, until « Lecture »; closed by
+-     * us because it sent nothing any more (`silent`), until it opens again.
+-     */
+-    readonly onHeld?: (why?: 'silent') => void;
++    /** Cut in pause, a channel gives its place up until « Lecture ». */
++    readonly onHeld?: () => void;
+     /** An empty answer the element will never say itself. */
+     readonly onAnsweredEmpty?: () => void;
+ }
+@@ -65,8 +65,6 @@ export class HtmlVideoMpegTs {
+     private recovery: MpegTsLiveRecovery | null = null;
+     private longPause: LongPause | null = null;
+     private silence: SilentStream | null = null;
+-    /** See {@link hasShown}. */
+-    private shown = false;
+     /** See {@link answeredEmpty}. */
+     private endedEmpty = false;
+     private emptyTimer: ReturnType<typeof setTimeout> | undefined;
+@@ -86,7 +84,6 @@ export class HtmlVideoMpegTs {
+     /** Plays `url`; `beforeLoad` runs between media attachment and loading. */
+     start(url: string, beforeLoad?: () => void): void {
+         this.stop();
+-        this.shown = false;
+         this.recovery = new MpegTsLiveRecovery({
+             isLive: () => this.config.isLive(),
+             restart: () => {
+@@ -94,7 +91,6 @@ export class HtmlVideoMpegTs {
+                 this.startEngine(url);
+             },
+             secondsPlayed: () => secondsPlayed(this.config.video()),
+-            quietMs: () => this.silence?.quietMs ?? 0,
+             onReconnecting: () => this.config.onReconnecting?.(),
+             askPlace: this.config.askPlace?.(),
+             pausedCut: new PausedCut(this.config),
+@@ -116,6 +112,8 @@ export class HtmlVideoMpegTs {
+ 
+     /** Another source, or none: the engine goes and no restart waits. */
+     stop(): void {
++        this.silence?.stop();
++        this.silence = null;
+         this.longPause?.stop();
+         this.longPause = null;
+         this.recovery?.dispose();
+@@ -160,17 +158,21 @@ export class HtmlVideoMpegTs {
+                 failNow();
+         };
+         engine.on(mpegts.Events.ERROR, failed);
++        // The first engine only: the next ones start a channel that played.
+         if (this.config.isLive())
+-            this.watchSilence(engine, () => {
+-                const { type, details, info } = NOTHING_RECEIVED;
+-                if (this.hasShown()) return failed(type, details, info);
+-                // Its headers, never a picture: another version may have one.
+-                this.silence?.stop();
+-                fail(NOTHING_RECEIVED);
++            this.silence ??= new SilentStream(mpegTsReceived(engine), {
++                paused: () => this.config.video().paused,
++                another: () => this.config.anotherVersion?.() ?? false,
++                silent: () => {
++                    const { type, details, info } = NOTHING_RECEIVED;
++                    engine.unload();
++                    failed(type, details, info);
++                },
+             });
+         engine.on(mpegts.Events.MEDIA_INFO, () => {
+             if (!current()) return;
+             parsed = true;
++            this.silence?.stop();
+             this.recovery?.markPlaying();
+         });
+         engine.on(mpegts.Events.LOADING_COMPLETE, () => {
+@@ -185,42 +187,6 @@ export class HtmlVideoMpegTs {
+         this.config.play();
+     }
+ 
+-    /** One per engine: a channel started again may stay silent too. */
+-    private watchSilence(engine: mpegts.Player, failed: () => void): void {
+-        let received = 0;
+-        // Told every 600 ms: 0 once nothing comes any more.
+-        engine.on(
+-            mpegts.Events.STATISTICS_INFO,
+-            ({ speed }: { speed?: number }) => {
+-                received += speed ?? 0;
+-            }
+-        );
+-        this.silence = new SilentStream({
+-            video: this.config.video(),
+-            received: () => received,
+-            soon: () => this.hasShown() || !!this.config.anotherVersion?.(),
+-            silent: () => {
+-                // Closed already, after a long pause: its restart waits.
+-                if (this.recovery?.inCharge) return;
+-                engine.unload();
+-                // It paused the video as well: the restart would wait for
+-                // « Lecture », as after a pause of his ({@link PausedCut}).
+-                if (this.hasShown()) this.config.play();
+-                this.config.onHeld?.('silent');
+-                failed();
+-            },
+-        });
+-    }
+-
+-    /**
+-     * A picture of the channel came, on this engine or one before it: what the
+-     * element says it played goes with each engine.
+-     */
+-    private hasShown(): boolean {
+-        this.shown ||= secondsPlayed(this.config.video()) > 0;
+-        return this.shown;
+-    }
+-
+     /** Said only of an element without an error that received nothing. */
+     private sayIfSilent(): void {
+         this.emptyTimer = setTimeout(() => {
+@@ -231,11 +197,8 @@ export class HtmlVideoMpegTs {
+     }
+ 
+     private destroyEngine(): void {
+-        this.hasShown();
+         const player = this.player;
+         this.player = null;
+-        this.silence?.stop();
+-        this.silence = null;
+         this.endedEmpty = false;
+         clearTimeout(this.emptyTimer);
+         if (!player) {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+index d97b98ade..2e86acfdf 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+@@ -48,20 +48,8 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+         return { ...rendered, hls: hlsInstances[0], issues };
+     }
+ 
+-    /** jsdom's element never holds a picture: one that moves, or stopped. */
+-    function setPicture(video: HTMLVideoElement, moves: boolean): void {
+-        Object.defineProperty(video, 'readyState', {
+-            configurable: true,
+-            get: () =>
+-                moves
+-                    ? HTMLMediaElement.HAVE_ENOUGH_DATA
+-                    : HTMLMediaElement.HAVE_CURRENT_DATA,
+-        });
+-    }
+-
+     /** It played, then somebody paused it: jsdom's element does neither. */
+     function setPaused(video: HTMLVideoElement, paused: boolean): void {
+-        setPicture(video, true);
+         video.dispatchEvent(new Event('playing'));
+         Object.defineProperty(video, 'paused', {
+             configurable: true,
+@@ -371,7 +359,6 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+                     get: () => paused,
+                 });
+             pause(false);
+-            const picture = (moves: boolean) => setPicture(video, moves);
+             const hls = hlsInstances[1];
+             const wait = (s: number) => jest.advanceTimersByTime(s * 1_000);
+             // hls.js, 10 s after it asked: not fatal, it asks again.
+@@ -386,39 +373,12 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+                 issues,
+                 anotherVersion,
+                 pause,
+-                picture,
+                 hls,
+                 wait,
+                 letGo,
+             };
+         }
+ 
+-        /** Its picture moves, its first piece is there, no other is asked. */
+-        function playing() {
+-            const channel = opening(false);
+-            const { component, hls, picture, wait } = channel;
+-            const reconnecting = jest.fn();
+-            const placeGivenUp = jest.fn();
+-            component.playbackReconnecting.subscribe(reconnecting);
+-            component.connectionLetGo.subscribe(placeGivenUp);
+-            const list = () =>
+-                hls.emit(MockHls.Events.LEVEL_UPDATED, { details: {} });
+-            const ask = (loaded = 0) => {
+-                const frag = { type: 'main', stats: { loaded } };
+-                hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+-                return frag;
+-            };
+-            hls.emit(MockHls.Events.MANIFEST_PARSED, { levels: [] });
+-            list();
+-            hls.emit(MockHls.Events.FRAG_LOADED, { frag: ask(188) });
+-            hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            picture(true);
+-            // The tick that hears them.
+-            wait(1);
+-            hls.loadSource.mockClear();
+-            return { ...channel, reconnecting, placeGivenUp, list, ask };
+-        }
+-
+         it('fails after 12 s when another version may follow, once, and stops asking', () => {
+             const { issues, anotherVersion, hls, wait } = opening(true);
+             wait(11);
+@@ -457,23 +417,16 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+ 
+         it('waits as long as bytes come, however few; a piece asked again brings none', () => {
+             const { issues, hls, wait, letGo } = opening(true);
+-            const frag = { type: 'main', stats: { loaded: 0 } };
++            const frag = { stats: { loaded: 0 } };
+             hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+             for (let s = 0; s < 60; s += 10) {
+                 frag.stats.loaded += 188;
+                 wait(10);
+             }
+             // Another piece, its sound: heard as well.
+-            const sound = { type: 'audio', stats: { loaded: 0 } };
++            const sound = { stats: { loaded: 0 } };
+             hls.emit(MockHls.Events.FRAG_LOADING, { frag: sound });
+             sound.stats.loaded = 1;
+-            wait(10);
+-            // And the picture's, still awaited beside it.
+-            frag.stats.loaded += 188;
+-            wait(10);
+-            // Come whole between two ticks.
+-            sound.stats.loaded += 188;
+-            hls.emit(MockHls.Events.FRAG_LOADED, { frag: sound });
+             wait(1);
+             expect(issues).toEqual([]);
+ 
+@@ -503,134 +456,21 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+             refused.wait(3_600);
+             refused.pause(false);
+             refused.wait(11);
+-            const stats = jest.fn(() => ({ loaded: 188 }));
+-            const frag = Object.defineProperty({ type: 'main' }, 'stats', {
+-                get: stats,
+-            });
+-            refused.hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+-            refused.wait(1);
+-            expect(stats).toHaveBeenCalled();
+-            refused.hls.emit(MockHls.Events.FRAG_LOADED, { frag });
+             refused.hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            refused.picture(true);
+-            stats.mockClear();
+             refused.wait(3_600);
+             expect(refused.issues).toEqual([]);
+             expect(refused.hls.stopLoad).not.toHaveBeenCalled();
+-            // A piece that came is let go of: hours of them would add up.
+-            expect(stats).not.toHaveBeenCalled();
++            // Its pieces are let go of: hours of them would stay in memory.
++            const { listeners } = refused.hls as unknown as {
++                listeners: Map<string, Set<unknown>>;
++            };
++            expect(listeners.get(MockHls.Events.FRAG_LOADING)?.size).toBe(0);
+             refused.component.ngOnDestroy();
+ 
+             hlsInstances.length = 0;
+             const film = opening(true, false);
+             film.wait(3_600);
+-            film.hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            film.picture(false);
+-            film.wait(3_600);
+             expect(film.issues).toEqual([]);
+-            expect(film.hls.stopLoad).not.toHaveBeenCalled();
+-        });
+-
+-        // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE (Hugo, 25 Dec 2026):
+-        // frozen for ever once its server sent nothing more, without a word.
+-        it('once it played, shows all it holds, then starts again as its picture stops', () => {
+-            const channel = playing();
+-            const { issues, placeGivenUp, picture, hls, wait } = channel;
+-            channel.ask();
+-            for (let s = 0; s < 60; s++) {
+-                channel.list();
+-                wait(1);
+-            }
+-            expect(hls.stopLoad).not.toHaveBeenCalled();
+-            expect(placeGivenUp).not.toHaveBeenCalled();
+-
+-            picture(false);
+-            wait(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-            // Its connection ends here: its place is asked for again.
+-            expect(placeGivenUp).toHaveBeenCalledTimes(1);
+-            expect(channel.reconnecting).toHaveBeenCalledTimes(1);
+-            wait(1);
+-            expect(hls.loadSource).toHaveBeenCalledTimes(1);
+-            expect(hls.loadSource).toHaveBeenCalledWith(TEST_CHANNEL.url);
+-
+-            // Loaded again, it has all its time again.
+-            wait(11);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-            wait(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(2);
+-            expect(placeGivenUp).toHaveBeenCalledTimes(2);
+-            expect(issues).toEqual([]);
+-        });
+-
+-        it('once it played, says nothing more while the question about its place is out', async () => {
+-            const { fixture, component } = playLive();
+-            let answer: (place: string) => void = () => undefined;
+-            const ask = jest.fn(
+-                () => new Promise((resolve) => (answer = resolve))
+-            );
+-            const placeGivenUp = jest.fn();
+-            component.connectionLetGo.subscribe(placeGivenUp);
+-            fixture.componentRef.setInput('askPlace', ask);
+-            component.playChannel(TEST_CHANNEL);
+-            const hls = hlsInstances[1];
+-            const video = component.videoPlayer.nativeElement;
+-            setPaused(video, false);
+-            hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            setPicture(video, false);
+-            hls.loadSource.mockClear();
+-            await jest.advanceTimersByTimeAsync(60_000);
+-            expect(ask).toHaveBeenCalledTimes(1);
+-            expect(placeGivenUp).toHaveBeenCalledTimes(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-
+-            answer('free');
+-            await jest.advanceTimersByTimeAsync(0);
+-            expect(hls.loadSource).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it('once it played, starts again after 12 s without a picture, his pause aside, and again while it stays silent', () => {
+-            const channel = playing();
+-            const { issues, reconnecting, pause, picture, hls, wait } = channel;
+-            channel.ask();
+-            picture(false);
+-            wait(11);
+-            pause(true);
+-            wait(3_600);
+-            pause(false);
+-            wait(10);
+-            channel.letGo();
+-            wait(1);
+-            expect(hls.stopLoad).not.toHaveBeenCalled();
+-            wait(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-
+-            // A tick for its source, one for its first list, then 12 of
+-            // silence, that list read all along.
+-            for (let s = 0; s < 13; s++) {
+-                wait(1);
+-                channel.list();
+-            }
+-            expect(hls.loadSource).toHaveBeenCalledTimes(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-            wait(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(2);
+-            expect(reconnecting).toHaveBeenCalledTimes(2);
+-            expect(issues).toEqual([]);
+-        });
+-
+-        it('once it played, waits for a late one whose list names nothing new, as long as that list answers', () => {
+-            const { issues, picture, hls, wait, list } = playing();
+-            picture(false);
+-            for (let s = 0; s < 120; s += 6) {
+-                list();
+-                wait(6);
+-            }
+-            wait(6);
+-            expect(hls.stopLoad).not.toHaveBeenCalled();
+-            wait(1);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-            expect(issues).toEqual([]);
+         });
+ 
+         it('counts anew for the next channel, and never for the one he left', () => {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+index 6d2836303..4db8897f9 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+@@ -53,15 +53,12 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         return { ...rendered, engine: mpegTsInstances[0], issues };
+     }
+ 
+-    /**
+-     * It played, then somebody paused it: jsdom's element does neither, nor
+-     * has it a picture to show.
+-     */
++    /** It played, then somebody paused it: jsdom's element does neither. */
+     function setPaused(video: HTMLVideoElement, paused: boolean): void {
+         video.dispatchEvent(new Event('playing'));
+-        Object.defineProperties(video, {
+-            paused: { configurable: true, get: () => paused },
+-            readyState: { configurable: true, get: () => 4 },
++        Object.defineProperty(video, 'paused', {
++            configurable: true,
++            get: () => paused,
+         });
+         video.dispatchEvent(new Event(paused ? 'pause' : 'play'));
+     }
+@@ -115,8 +112,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         'says a channel open and silent (another version: %s) after %s s, and closes it',
+         (another, seconds) => {
+             const { fixture, component, issues } = playLive();
+-            const letGo = jest.fn();
+-            component.connectionLetGo.subscribe(letGo);
+             fixture.componentRef.setInput('anotherVersion', () => another);
+             component.playChannel(LIVE_TS);
+             const video = component.videoPlayer.nativeElement;
+@@ -142,12 +137,9 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+             expect(issues).toEqual([]);
+             expect(engine.unload).not.toHaveBeenCalled();
+ 
+-            expect(letGo).not.toHaveBeenCalled();
+             wait(1);
+             expect(engine.unload).toHaveBeenCalledTimes(1);
+             wait(120);
+-            // Closed by us: the next start asks for a place.
+-            expect(letGo).toHaveBeenCalledTimes(1);
+             expect(issues).toEqual([
+                 expect.objectContaining({
+                     code: 'network-error',
+@@ -161,18 +153,15 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         }
+     );
+ 
+-    it('says no silence of a picture that moves, a stream that ended or failed, nor a film', () => {
++    it('says no silence of a picture that came, a stream that ended or failed, nor a film', () => {
+         const { fixture, component, issues } = playLive();
+         fixture.componentRef.setInput('anotherVersion', () => true);
+-        const video = component.videoPlayer.nativeElement;
+-        const shows = (readyState: number) =>
+-            Object.defineProperties(video, {
+-                paused: { configurable: true, get: () => false },
+-                readyState: { configurable: true, get: () => readyState },
+-            });
++        Object.defineProperty(component.videoPlayer.nativeElement, 'paused', {
++            configurable: true,
++            get: () => false,
++        });
+         const last = () => mpegTsInstances[mpegTsInstances.length - 1];
+         component.playChannel(LIVE_TS);
+-        shows(4);
+         last().emit('media_info');
+         jest.advanceTimersByTime(120_000);
+         // Called silent, it would open again without a word.
+@@ -183,8 +172,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         expect(mpegTsInstances).toHaveLength(3);
+         expect(issues).toEqual([]);
+ 
+-        shows(0);
+-
+         for (const [event, ...args] of [
+             ['loading_complete'],
+             ['error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 }],
+@@ -201,188 +188,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         expect(JSON.stringify(issues)).not.toContain('ConnectingTimeout');
+     });
+ 
+-    // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: it played, then its
+-    // server sent nothing any more, the connection open: frozen for ever.
+-    describe('a channel that played, then receives nothing', () => {
+-        function playing(place: string | Promise<string> = 'free') {
+-            const { fixture, component, issues } = playLive();
+-            const ask = jest.fn(async () => place);
+-            const letGo = jest.fn();
+-            const reconnecting = jest.fn();
+-            component.connectionLetGo.subscribe(letGo);
+-            component.playbackReconnecting.subscribe(reconnecting);
+-            fixture.componentRef.setInput('askPlace', ask);
+-            component.playChannel(LIVE_TS);
+-            const video = component.videoPlayer.nativeElement;
+-            const state = { paused: false, readyState: 4, played: 5 };
+-            Object.defineProperties(video, {
+-                paused: { configurable: true, get: () => state.paused },
+-                readyState: { configurable: true, get: () => state.readyState },
+-                played: {
+-                    configurable: true,
+-                    get: () => ({
+-                        length: 1,
+-                        start: () => 0,
+-                        end: () => state.played,
+-                    }),
+-                },
+-            });
+-            jest.mocked(video.play).mockImplementation(async () => {
+-                state.paused = false;
+-            });
+-            video.dispatchEvent(new Event('playing'));
+-            const last = () => mpegTsInstances[mpegTsInstances.length - 1];
+-            /** The engine playing now sends its media; `played` seconds shown. */
+-            const sends = (played = 5) => {
+-                Object.assign(state, { played, readyState: played ? 4 : 0 });
+-                last().emit('media_info');
+-                // As mpegts.js does (`player-engine-main-thread.ts`).
+-                last().unload.mockImplementation(() => (state.paused = true));
+-            };
+-            const wait = async (seconds: number, speed = 0) => {
+-                for (let s = 0; s < seconds; s++) {
+-                    last().emit('statistics_info', { speed });
+-                    await jest.advanceTimersByTimeAsync(1_000);
+-                }
+-                // A first restart goes at once: a timer of 0 ms, then its place.
+-                await jest.advanceTimersByTimeAsync(1);
+-            };
+-            sends();
+-            return {
+-                component,
+-                issues,
+-                ask,
+-                letGo,
+-                reconnecting,
+-                video,
+-                state,
+-                last,
+-                sends,
+-                wait,
+-            };
+-        }
+-
+-        it('shows what it holds, then comes back by itself, its place asked for', async () => {
+-            const test = playing();
+-            const { issues, ask, letGo, state, last, sends, wait } = test;
+-            // Its picture moves on what it holds, then his pause.
+-            await wait(60);
+-            Object.assign(state, { paused: true, readyState: 2 });
+-            await wait(60);
+-            state.paused = false;
+-            await wait(11);
+-            // A few bytes are enough to wait again.
+-            await wait(1, 0.2);
+-            await wait(11);
+-            expect(mpegTsInstances).toHaveLength(2);
+-            expect(letGo).not.toHaveBeenCalled();
+-
+-            const frozen = last();
+-            await wait(1);
+-            expect(frozen.unload).toHaveBeenCalled();
+-            expect(letGo.mock.calls).toEqual([['silent']]);
+-            expect(test.reconnecting).toHaveBeenCalledTimes(1);
+-            expect(ask).toHaveBeenCalledTimes(1);
+-            expect(mpegTsInstances).toHaveLength(3);
+-
+-            // Started again and silent, not a picture of it: once more.
+-            Object.assign(state, { played: 0, readyState: 0 });
+-            await wait(11);
+-            expect(mpegTsInstances).toHaveLength(3);
+-            await wait(3);
+-            expect(mpegTsInstances).toHaveLength(4);
+-            expect(letGo).toHaveBeenCalledTimes(2);
+-            expect(ask).toHaveBeenCalledTimes(2);
+-
+-            // Back, then silent for 25 s behind a picture that moves: it
+-            // starts again as soon as that one stops.
+-            sends();
+-            await wait(20, 900);
+-            await wait(26);
+-            expect(mpegTsInstances).toHaveLength(4);
+-            state.readyState = 2;
+-            await wait(1);
+-            expect(mpegTsInstances).toHaveLength(5);
+-
+-            // Another one, cut by its provider, then silent: it played too.
+-            test.component.playChannel(LIVE_TS);
+-            sends();
+-            last().emit(
+-                'error',
+-                'NetworkError',
+-                'UnrecoverableEarlyEof',
+-                cutInfo
+-            );
+-            await wait(1);
+-            expect(mpegTsInstances).toHaveLength(7);
+-            Object.assign(state, { played: 0, readyState: 0 });
+-            await wait(15);
+-            expect(mpegTsInstances).toHaveLength(8);
+-            expect(issues).toEqual([]);
+-        });
+-
+-        it('shows the failure when its place is taken, and starts nothing', async () => {
+-            const { issues, state, wait } = playing('full');
+-            state.readyState = 2;
+-            await wait(120);
+-            expect(issues).toEqual([
+-                expect.objectContaining({ code: 'network-error' }),
+-            ]);
+-            expect(mpegTsInstances).toHaveLength(2);
+-        });
+-
+-        // Its silence is not a stream that held: the tries would start from
+-        // zero each time, for ever.
+-        it('gives up on one that sends a moment and falls silent, again and again', async () => {
+-            const { issues, state, sends, wait } = playing();
+-            for (let tries = 0; tries < 31; tries++) {
+-                expect(issues).toEqual([]);
+-                const engines = mpegTsInstances.length;
+-                sends();
+-                await wait(3, 900);
+-                state.readyState = 2;
+-                for (let s = 0; s < 25; s++)
+-                    if (mpegTsInstances.length === engines) await wait(1);
+-            }
+-            expect(mpegTsInstances).toHaveLength(32);
+-            expect(issues).toHaveLength(1);
+-        });
+-
+-        it('fails when only its headers came: another version may have a picture', async () => {
+-            const { component, issues, letGo, reconnecting, sends, wait } =
+-                playing();
+-            component.playChannel(LIVE_TS);
+-            sends(0);
+-            await wait(120);
+-            expect(issues).toEqual([
+-                expect.objectContaining({
+-                    mpegTs: expect.objectContaining({
+-                        engineDetails: 'ConnectingTimeout',
+-                    }),
+-                }),
+-            ]);
+-            expect(letGo).toHaveBeenCalledTimes(1);
+-            expect(reconnecting).not.toHaveBeenCalled();
+-            expect(mpegTsInstances).toHaveLength(3);
+-        });
+-
+-        it('says nothing while a restart waits for its place', async () => {
+-            const { ask, letGo, video, state, last, wait } = playing(
+-                new Promise<string>(() => undefined)
+-            );
+-            state.paused = true;
+-            video.dispatchEvent(new Event('pause'));
+-            await jest.advanceTimersByTimeAsync(LONG_PAUSE_MS);
+-            Object.assign(state, { paused: false, readyState: 2 });
+-            video.dispatchEvent(new Event('play'));
+-            await wait(60);
+-            expect(ask).toHaveBeenCalledTimes(1);
+-            expect(letGo).toHaveBeenCalledTimes(1);
+-            expect(last().unload).toHaveBeenCalledTimes(1);
+-            expect(mpegTsInstances).toHaveLength(2);
+-        });
+-    });
+-
+     // 3R-DIRECT-REPREND-PLACE-SANS-DEMANDER-F8.
+     it.each([
+         ['cut', ['error', 'NetworkError', 'UnrecoverableEarlyEof', cutInfo]],
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+index d3050f3dc..82109cbcf 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+@@ -149,8 +149,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+     @Output() nextEpisodeRequested = new EventEmitter<void>();
+     /** The stream stopped on the network and starts again on the same URL. */
+     @Output() playbackReconnecting = new EventEmitter<void>();
+-    /** Hidden on the phone, cut in pause, or silent: its place may go. */
+-    @Output() connectionLetGo = new EventEmitter<'silent' | void>();
++    /** The phone app hid, or a paused channel was cut: its place may go. */
++    @Output() connectionLetGo = new EventEmitter<void>();
+ 
+     readonly sharedControls = inject(WEB_PLAYER_SHARED_CONTROLS);
+     readonly controlsAdapter = inject(WebVideoControlsAdapter);
+@@ -182,7 +182,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+         askPlace: () => this.askPlace(),
+         anotherVersion: () => this.anotherVersion()?.() ?? false,
+         paused: () => this.getVideoSession().pausedByHand(),
+-        onHeld: (why) => this.connectionLetGo.emit(why),
++        onHeld: () => this.connectionLetGo.emit(),
+         onAnsweredEmpty: () => this.getVideoSession().sayFailure(),
+     };
+     /** hls.js, back after a fatal error (H26-5-1). */
+diff --git a/libs/ui/playback/src/lib/web-player-view/last-silence.ts b/libs/ui/playback/src/lib/web-player-view/last-silence.ts
+index 1befb00f7..c7d3a5a4e 100644
+--- a/libs/ui/playback/src/lib/web-player-view/last-silence.ts
++++ b/libs/ui/playback/src/lib/web-player-view/last-silence.ts
+@@ -1,5 +1,4 @@
+ import type { PlaybackDiagnostic } from '@iptvnator/playback/util';
+-import type { StoppedStream } from './stopped-streams-storage';
+ 
+ /**
+  * DEFAUT-CHAINE-MUETTE-SANS-RELEVE (25 Dec 2026): the last address a player of
+@@ -9,8 +8,6 @@ import type { StoppedStream } from './stopped-streams-storage';
+  */
+ export class LastSilence {
+     private last: { readonly url: string; readonly at: number } | null = null;
+-    /** Of this app's stops, those {@link add} was told a silence made. */
+-    private readonly stops = new WeakSet<StoppedStream>();
+ 
+     /** The player of `url` failed on `issue`: kept if it had waited too long. */
+     note(url: string, { hls, mpegTs }: PlaybackDiagnostic): void {
+@@ -22,28 +19,4 @@ export class LastSilence {
+     at(url: string): number | undefined {
+         return this.last?.url === url ? this.last.at : undefined;
+     }
+-
+-    /**
+-     * `stopped` with one more stop, of `url` at `at`.
+-     *
+-     * DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: `silent`, closed because
+-     * it sent nothing any more and opened again at once, the stop takes the
+-     * place of the one its silence before made. A try every 12 to 20 s would
+-     * leave some fifteen within the provider's grace, all taken off the places
+-     * in use, and somebody else on the account would no longer be seen.
+-     */
+-    add(
+-        stopped: readonly StoppedStream[],
+-        url: string,
+-        at: number,
+-        silent: boolean
+-    ): StoppedStream[] {
+-        const stop = { url, at };
+-        if (!silent) return [...stopped, stop];
+-        const others = stopped.filter(
+-            (kept) => kept.url !== url || !this.stops.has(kept)
+-        );
+-        this.stops.add(stop);
+-        return [...others, stop];
+-    }
+ }
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+index f068638e8..f57f2438d 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+@@ -16,7 +16,6 @@ import {
+     PC_STOPS_SEND_MS,
+     PlayingStreamsService,
+ } from './playing-streams.service';
+-import { STOPPED_STREAMS_KEY } from './stopped-streams-storage';
+ 
+ // C319 b: the service keeps its stops on disk; each test starts and ends
+ // with an empty store, or one would read another's stops.
+@@ -465,50 +464,6 @@ describe('PlayingStreamsService (compte plein)', () => {
+         ]);
+     });
+ 
+-    // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: closed and opened again at
+-    // each silence, a channel counts as one stop, not one per try.
+-    it('keeps the last stop only of a channel closed at each silence, and every other stop', () => {
+-        jest.useFakeTimers({ now: 100_000 });
+-        try {
+-            const streams = TestBed.inject(PlayingStreamsService);
+-            const channel = 'http://x/live/u/p/3.ts';
+-            const other = 'http://x/live/u/p/4.ts';
+-            const silence = (url: string, at: number) => {
+-                streams.letGo(url, at, true);
+-                streams.placeBack(url);
+-            };
+-            // Closed by him, then by the phone hidden, both before.
+-            streams.begin(channel, () => 10_000)();
+-            streams.begin(channel);
+-            streams.begin(other);
+-            streams.letGo(channel, 20_000);
+-            streams.placeBack(channel);
+-
+-            silence(channel, 30_000);
+-            silence(other, 40_000);
+-            silence(channel, 50_000);
+-            streams.letGo(channel, 70_000, true);
+-            const kept = [
+-                { url: channel, at: 10_000 },
+-                { url: channel, at: 20_000 },
+-                { url: other, at: 40_000 },
+-                { url: channel, at: 70_000 },
+-            ];
+-            // What the checks take off, what the PC tells its server…
+-            expect(streams.stoppedWithin(600_000, 100_000)).toEqual(
+-                kept.map(({ url }) => url)
+-            );
+-            expect(streams.stopsWithin(600_000, 100_000)).toEqual(kept);
+-            // … and what the next run reads: the other one still plays.
+-            expect(
+-                JSON.parse(localStorage.getItem(STOPPED_STREAMS_KEY) ?? '')
+-            ).toEqual([...kept, { url: other, at: 100_000 }]);
+-        } finally {
+-            TestBed.resetTestingModule();
+-            jest.useRealTimers();
+-        }
+-    });
+-
+     it('notes a refusal at the first request only — a 4xx or 5xx on the address or its own playlist, or no answer at all, nothing shown', () => {
+         const streams = TestBed.inject(PlayingStreamsService);
+         const url = signal('http://x/live/u/p/2.m3u8');
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+index f960eb05e..25481be9a 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+@@ -398,14 +398,11 @@ export class PlayingStreamsService {
+      * still shows. It holds no place any more — the next start asks for one —,
+      * and its stop counts from now as any other. {@link placeBack}: the player
+      * opens it again.
+-     *
+-     * `silent`: the channel sent nothing any more, and its engine opens it
+-     * again; its last such stop only is kept ({@link LastSilence.add}).
+      */
+-    letGo(url: string, nowMs: number = Date.now(), silent = false): void {
++    letGo(url: string, nowMs: number = Date.now()): void {
+         this.markPlace(url, (id) => {
+             if (!this.holdsPlace(id)) return;
+-            this.stopped = this.silences.add(this.stopped, url, nowMs, silent);
++            this.stopped.push({ url, at: nowMs });
+             this.lostIds.add(id);
+         });
+     }
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-live-return.ts b/libs/ui/playback/src/lib/web-player-view/web-player-live-return.ts
+index 669392719..9ec988409 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-live-return.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-live-return.ts
+@@ -84,7 +84,7 @@ export class WebPlayerLiveReturn {
+     private played = false;
+     private lost = false;
+     /** Lost by our own stop ({@link letGo}): the account still counts it. */
+-    private ownStop: 'asked' | 'silent' | null = null;
++    private ownStop = false;
+     /** The engine asked, and somebody holds the place: its failure follows. */
+     private engineFull = false;
+     /** The first picture since the engine opened it again; null before it. */
+@@ -115,20 +115,15 @@ export class WebPlayerLiveReturn {
+      * sight, its player asks ({@link engineAsks}) before it opens it again:
+      * the provider still counts this stop for some five minutes, as it does
+      * those of a channel he closes himself.
+-     *
+-     * So does a channel closed because it sent nothing any more
+-     * (`silent`): a stream whose place goes to somebody else is closed by the
+-     * provider, never left open and silent. That one is down, and its engine
+-     * goes on trying: the screen says so from one try to the next.
+      */
+-    letGo(silent = false): void {
++    letGo(): void {
+         if (!this.deps.isLive()) return;
+         // Paused while its engine tried: nothing tries any more.
+-        if (!silent) this.dropNotice();
++        this.dropNotice();
+         if (this.lost) return;
+         this.lost = true;
+-        this.ownStop = silent ? 'silent' : 'asked';
+-        this.deps.places.letGo(this.deps.notedUrl(), Date.now(), silent);
++        this.ownStop = true;
++        this.deps.places.letGo(this.deps.notedUrl());
+     }
+ 
+     /**
+@@ -337,7 +332,7 @@ export class WebPlayerLiveReturn {
+     private engineGoes(place: PlaceAfterCut): PlaceAfterCut {
+         this.backAt = null;
+         // It opens now, as a channel he chooses: nothing is down.
+-        if (this.ownStop === 'asked') this.dropNotice();
++        if (this.ownStop) this.dropNotice();
+         this.giveBack();
+         return place;
+     }
+@@ -352,7 +347,7 @@ export class WebPlayerLiveReturn {
+     private giveBack(): void {
+         if (!this.lost) return;
+         this.lost = false;
+-        this.ownStop = null;
++        this.ownStop = false;
+         this.deps.places.placeBack(this.deps.notedUrl());
+     }
+ 
+@@ -367,7 +362,7 @@ export class WebPlayerLiveReturn {
+         if (this.deps.offline()) return 'unreachable';
+         const { streamUrl, userAgent } = this.deps.stream();
+         return this.deps
+-            .ask({ streamUrl, userAgent, letGo: this.ownStop !== null })
++            .ask({ streamUrl, userAgent, letGo: this.ownStop })
+             .catch((): PlaceAfterCut => 'unreachable');
+     }
+ 
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+index 9e7e00edd..2783417ca 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+@@ -30,9 +30,7 @@
+                     (playbackIssue)="handlePlaybackIssue($event, binding)"
+                     (playbackStarted)="handlePlaybackStarted(binding)"
+                     (playbackReconnecting)="handlePlaybackReconnecting(binding)"
+-                    (connectionLetGo)="
+-                        handleConnectionLetGo(binding, $event === 'silent')
+-                    "
++                    (connectionLetGo)="handleConnectionLetGo(binding)"
+                     (playbackEnded)="handleActivityEnded(application)"
+                     (previousEpisodeRequested)="previousEpisodeRequested.emit()"
+                     (nextEpisodeRequested)="nextEpisodeRequested.emit()"
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
+index 1298d2d73..a52c49ddc 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
+@@ -387,15 +387,8 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
+             expect(words()).toBe('CHANNEL_DOWN');
+         });
+ 
+-        // Closed by its own player: hidden on the phone (APK-MOBILE.md, 3.19),
+-        // or silent (DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE).
+-        describe('let go by its player', () => {
+-            /** What its engine says of a channel that sends nothing more. */
+-            function goesSilent(): void {
+-                player().connectionLetGo.emit('silent');
+-                player().playbackReconnecting.emit();
+-            }
+-
++        // APK-MOBILE.md, 3.19: the phone app, hidden, closed it itself.
++        describe('let go by the phone app', () => {
+             it('has no place left, its stop counted once, and asks as after its own stop', async () => {
+                 player().connectionLetGo.emit();
+                 player().connectionLetGo.emit();
+@@ -438,56 +431,18 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
+                 expect(places.lostUrls()).toEqual([CHANNEL]);
+             });
+ 
+-            it.each([
+-                ['', () => player().connectionLetGo.emit()],
+-                [', silent', goesSilent],
+-            ])(
+-                'says « Compte plein » when somebody took it, then comes back by itself%s',
+-                async (_what, letsGo) => {
+-                    view.place = 'full';
+-                    letsGo();
+-                    expect(await engineAsks()).toBe('full');
+-                    cut({ sourceUrl: CHANNEL, moment: undefined });
+-                    expect(shown()).toEqual({ round: false, panel: true });
+-                    expect(component.accountFull()).toBe(true);
+-
+-                    view.place = 'free';
+-                    await after(30_000);
+-                    expect(component.reloadToken()).toBe(1);
+-                    expect(places.lostUrls()).toEqual([]);
+-                }
+-            );
++            it('says « Compte plein » when somebody took it, then comes back by itself', async () => {
++                view.place = 'full';
++                player().connectionLetGo.emit();
++                expect(await engineAsks()).toBe('full');
++                cut({ sourceUrl: CHANNEL, moment: undefined });
++                expect(shown()).toEqual({ round: false, panel: true });
++                expect(component.accountFull()).toBe(true);
+ 
+-            it('silent again and again, asks before each try, and says it is down until its picture', async () => {
+-                goesSilent();
+-                await after(4_999);
+-                expect(shown()).toEqual({ round: false, panel: false });
+-                await after(1);
+-                for (let tries = 1; tries <= 3; tries++) {
+-                    expect(words()).toBe('CHANNEL_DOWN');
+-                    expect(places.lostUrls()).toEqual([CHANNEL]);
+-                    // The provider counts one place, however often it closed.
+-                    expect(
+-                        places
+-                            .stoppedWithin(360_000, Date.now())
+-                            .filter((url) => url === CHANNEL)
+-                    ).toHaveLength(1);
+-
+-                    expect(await engineAsks()).toBe('free');
+-                    expect(ask).toHaveBeenCalledTimes(tries);
+-                    expect(ask).toHaveBeenLastCalledWith(
+-                        expect.objectContaining({ letGo: true })
+-                    );
+-                    expect(places.lostUrls()).toEqual([]);
+-                    // Open again, and still nothing.
+-                    await after(12_000);
+-                    expect(words()).toBe('CHANNEL_DOWN');
+-                    goesSilent();
+-                    fixture.detectChanges();
+-                }
+-                await engineAsks();
+-                plays(6);
+-                expect(shown()).toEqual({ round: false, panel: false });
++                view.place = 'free';
++                await after(30_000);
++                expect(component.reloadToken()).toBe(1);
++                expect(places.lostUrls()).toEqual([]);
+             });
+ 
+             it('says the channel is down while its account stays silent, and awaits it', async () => {
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+index 4a17e8fb3..9a55126b4 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+@@ -410,9 +410,9 @@ export class WebPlayerViewComponent implements OnDestroy {
+         this.playbackReconnecting.emit();
+     }
+ 
+-    /** Hidden on the phone, cut in pause, or silent: no connection left. */
+-    handleConnectionLetGo(binding: PlaybackBinding, silent: boolean): void {
+-        if (this.ownsBinding(binding)) this.liveReturn.letGo(silent);
++    /** The phone app hid, or a paused channel was cut: no connection left. */
++    handleConnectionLetGo(binding: PlaybackBinding): void {
++        if (this.ownsBinding(binding)) this.liveReturn.letGo();
+     }
+ 
+     /** « Arrêter »: the panel, and « Réessayer » with it. */
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
+index 184a07149..e0f906d97 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
+@@ -51,8 +51,8 @@ export class StubHtmlVideoPlayerComponent {
+     readonly playbackIssue = output<PlaybackDiagnostic | null>();
+     readonly playbackStarted = output<void>();
+     readonly playbackReconnecting = output<void>();
+-    /** The phone app, hidden, closed the channel (3.19); or it is silent. */
+-    readonly connectionLetGo = output<'silent' | void>();
++    /** APK-MOBILE.md, 3.19: the phone app, hidden, closed the channel. */
++    readonly connectionLetGo = output<void>();
+     readonly playbackEnded = output<void>();
+     readonly previousEpisodeRequested = output<void>();
+     readonly nextEpisodeRequested = output<void>();
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
+index 3150364b6..fd72370d1 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
+@@ -8,7 +8,6 @@ import {
+     MEDIA_RECOVERED_AFTER_PLAYED_S,
+     REFUSED_SOURCE_MAX_ATTEMPTS,
+     secondsPlayed,
+-    SILENT_CAME_BACK_MS,
+     VOD_MAX_NETWORK_ATTEMPTS,
+ } from './hls-fatal-recovery';
+ import type { AskPlaceBeforeRestart } from './place-before-restart';
+@@ -219,14 +218,6 @@ describe('HlsFatalRecovery', () => {
+         fatal: true,
+         response: { url: 'http://provider.test/seg-1.ts', code: 404, text: '' },
+     };
+-    /** DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: what its host says of a
+-     * channel that receives nothing any more. */
+-    const nothing = {
+-        type: ErrorTypes.NETWORK_ERROR,
+-        details: ErrorDetails.FRAG_LOAD_TIMEOUT,
+-        fatal: true,
+-        error: new Error('Nothing received'),
+-    };
+ 
+     function setup(isLive = true, askPlace?: AskPlaceBeforeRestart) {
+         const hls = new FakeHls();
+@@ -298,15 +289,11 @@ describe('HlsFatalRecovery', () => {
+     // 3R-DIRECT-REPREND-PLACE-SANS-DEMANDER-F8: a second stream cuts the
+     // first (measured on 22 Dec 2026 at 21:52).
+     describe('the place asked before the stream loads again', () => {
+-        function cutStream(ask: jest.Mock, isLive = true, silent = false) {
++        function cutStream(ask: jest.Mock, isLive = true) {
+             const test = setup(isLive, ask);
+             const fail = jest.fn();
+             test.hls.emit(Hls.Events.FRAG_BUFFERED);
+-            expect(
+-                silent
+-                    ? test.recovery.handleSilence(nothing, fail)
+-                    : test.recovery.handle(fragLost, fail)
+-            ).toBe(true);
++            expect(test.recovery.handle(fragLost, fail)).toBe(true);
+             const loads = () =>
+                 test.hls.loadSource.mock.calls.length +
+                 test.hls.startLoad.mock.calls.length;
+@@ -332,14 +319,13 @@ describe('HlsFatalRecovery', () => {
+         );
+ 
+         it.each([
+-            ['a channel', true, false],
+-            ['a silent channel', true, true],
+-            ['a film', false, false],
++            ['a channel', true],
++            ['a film', false],
+         ])(
+             'loads nothing of %s over somebody else, and fails once',
+-            async (_what, isLive, silent) => {
++            async (_what, isLive) => {
+                 const ask = jest.fn().mockResolvedValue('full');
+-                const test = cutStream(ask, isLive, silent);
++                const test = cutStream(ask, isLive);
+                 test.runTimers();
+                 await settle();
+                 expect(test.fail).toHaveBeenCalledTimes(1);
+@@ -380,12 +366,10 @@ describe('HlsFatalRecovery', () => {
+         it('takes what hls.js says during the question in charge', async () => {
+             const test = cutStream(jest.fn().mockResolvedValue('free'));
+             test.runTimers();
+-            expect(test.recovery.inCharge).toBe(true);
+             expect(test.recovery.handle(fragLost, test.fail)).toBe(true);
+             expect(test.timers).toHaveLength(0);
+             await settle();
+             expect(test.loads()).toBe(1);
+-            expect(test.recovery.inCharge).toBe(false);
+         });
+ 
+         it.each(['free', 'full', 'unreachable'])(
+@@ -486,55 +470,27 @@ describe('HlsFatalRecovery', () => {
+         });
+     });
+ 
+-    it.each([
+-        [
+-            'only until a segment plays again',
+-            [],
+-            0,
+-            (recovery: HlsFatalRecovery) => recovery.handle(fragLost),
+-        ],
+-        // A piece, then silence again, is not a channel that came back.
+-        [
+-            'of a silent channel until a segment comes ten seconds after its reload',
+-            [SILENT_CAME_BACK_MS - 1],
+-            SILENT_CAME_BACK_MS,
+-            (recovery: HlsFatalRecovery) =>
+-                recovery.handleSilence(nothing, () => undefined),
+-        ],
+-    ])('counts reloads %s', (_what, tooSoon, cameBackMs, lost) => {
+-        const { hls, recovery, timers, runTimers, advance } = setup();
++    it('counts reloads only until a segment plays again', () => {
++        const { hls, recovery, timers, runTimers } = setup();
+         hls.emit(Hls.Events.FRAG_BUFFERED);
+         for (let i = 0; i < LIVE_MAX_NETWORK_ATTEMPTS; i++) {
+-            expect(lost(recovery)).toBe(true);
+-            advance(timers[0].delayMs);
++            expect(recovery.handle(fragLost)).toBe(true);
+             runTimers();
+-            for (const ms of tooSoon) {
+-                advance(ms);
+-                hls.emit(Hls.Events.FRAG_BUFFERED);
+-            }
+         }
+-        expect(lost(recovery)).toBe(false);
++        expect(recovery.handle(fragLost)).toBe(false);
+ 
+-        advance(cameBackMs);
+         hls.emit(Hls.Events.FRAG_BUFFERED);
+-        // Back: cut from now on, any piece counts again.
+-        for (let i = 0; i < 2; i++) {
+-            expect(recovery.handle(fragLost)).toBe(true);
+-            expect(timers[0].delayMs).toBe(0);
+-            runTimers();
+-            hls.emit(Hls.Events.FRAG_BUFFERED);
+-        }
++        expect(recovery.handle(fragLost)).toBe(true);
++        expect(timers[0].delayMs).toBe(0);
+     });
+ 
+     it('takes a second fatal in charge while a reload waits, without a second timer', () => {
+         const { hls, recovery, timers } = setup();
+         hls.emit(Hls.Events.FRAG_BUFFERED);
+-        expect(recovery.inCharge).toBe(false);
+         recovery.handle({
+             ...fragLost,
+             response: { ...fragLost.response, code: 512 },
+         });
+-        expect(recovery.inCharge).toBe(true);
+         expect(recovery.handle(fragLost)).toBe(true);
+         expect(timers).toHaveLength(1);
+         expect(timers[0].delayMs).toBe(3_000);
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
+index e477da468..3231f26dc 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
+@@ -73,13 +73,6 @@ export const MISSING_SEGMENT_PATIENCE_MS = 10_000;
+  * hls.js does. */
+ const COME_BACK_HTTP_STATUSES: ReadonlySet<number> = new Set([408, 425, 429]);
+ 
+-/**
+- * DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: loaded again after a silence, a
+- * channel came back once a piece reaches the buffer this long after. A piece,
+- * then silence again, is not a channel that came back.
+- */
+-export const SILENT_CAME_BACK_MS = 10_000;
+-
+ const RETRY_STEP_MS = 1_000;
+ const RETRY_MAX_MS = 8_000;
+ const BUSY_STEP_MS = 3_000;
+@@ -114,8 +107,7 @@ export interface HlsFatalRecoveryInput {
+     readonly isLive: boolean;
+     /** A segment reached the buffer since this source was loaded. */
+     readonly played: boolean;
+-    /** Reloads since the last segment that reached the buffer; after a
+-     * silence, since the one of {@link SILENT_CAME_BACK_MS}. */
++    /** Reloads since the last segment that reached the buffer. */
+     readonly networkAttempts: number;
+     /** Media recoveries within the last {@link MEDIA_RECOVERY_WINDOW_MS}, and
+      * older ones the picture has not played again since. */
+@@ -239,8 +231,6 @@ export interface HlsFatalRecoveryOptions {
+ export class HlsFatalRecovery {
+     private played = false;
+     private networkAttempts = 0;
+-    /** The last silence, then its reload; null once the channel came back. */
+-    private silentAt: number | null = null;
+     private mediaRecoveries: number[] = [];
+     private timer: unknown = null;
+     /** The media failed too while a reload waits: see {@link reload}. */
+@@ -252,12 +242,6 @@ export class HlsFatalRecovery {
+ 
+     private readonly onFragBuffered = (): void => {
+         this.played = true;
+-        if (
+-            this.silentAt !== null &&
+-            this.now() - this.silentAt < SILENT_CAME_BACK_MS
+-        )
+-            return;
+-        this.silentAt = null;
+         this.networkAttempts = 0;
+     };
+ 
+@@ -269,17 +253,6 @@ export class HlsFatalRecovery {
+         hls.on(Hls.Events.FRAG_BUFFERED, this.onFragBuffered);
+     }
+ 
+-    /** A reload is already on its way, or its place is taken. */
+-    get inCharge(): boolean {
+-        return this.timer !== null || this.place.inCharge;
+-    }
+-
+-    /** {@link handle}, for a channel that receives nothing any more. */
+-    handleSilence(data: ErrorData, fail: () => void): boolean {
+-        this.silentAt = this.now();
+-        return this.handle(data, fail);
+-    }
+-
+     /** True when the error is taken in charge: no failure to show. */
+     handle(
+         data: Pick<
+@@ -299,8 +272,9 @@ export class HlsFatalRecovery {
+         if (data.fatal !== true) {
+             return false;
+         }
+-        if (this.inCharge) {
+-            // hls.js stopped after its fatal.
++        if (this.timer !== null || this.place.inCharge) {
++            // A reload is already on its way, or its place is taken; hls.js
++            // stopped after its fatal.
+             if (isRecoverableMediaError(data)) {
+                 this.mediaFailedWhileWaiting = true;
+             }
+@@ -365,7 +339,7 @@ export class HlsFatalRecovery {
+     ): void {
+         const { isLive, pausedCut } = this.options;
+         if (this.disposed || !isLive()) return;
+-        if (this.inCharge) return;
++        if (this.timer !== null || this.place.inCharge) return;
+         const rests = pausedCut?.rests(this.place, {
+             restart: () => this.reload(),
+             tryLater: () => this.handle(data, fail),
+@@ -429,7 +403,6 @@ export class HlsFatalRecovery {
+         const mediaFailed = this.mediaFailedWhileWaiting;
+         this.mediaFailedWhileWaiting = false;
+         if (this.options.isLive()) {
+-            if (this.silentAt !== null) this.silentAt = this.now();
+             // From the source again: a fresh playlist (and token) at the live
+             // edge, where the stopped one would be refused again.
+             this.hls.loadSource(this.options.url);
+diff --git a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
+index f51983e64..9d33c8ffd 100644
+--- a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
+@@ -157,19 +157,14 @@ async function settle(): Promise<void> {
+ describe('MpegTsLiveRecovery', () => {
+     function setup(isLive = true, askPlace?: AskPlaceBeforeRestart) {
+         const timers: Array<{ callback: () => void; delayMs: number }> = [];
++        const restart = jest.fn();
++        const onReconnecting = jest.fn();
+         let now = 0;
+         let secondsPlayed = 0;
+-        let quietMs = 0;
+-        const restart = jest.fn(() => {
+-            // One watch per engine: the new one has not been silent yet.
+-            quietMs = 0;
+-        });
+-        const onReconnecting = jest.fn();
+         const recovery = new MpegTsLiveRecovery({
+             isLive: () => isLive,
+             restart,
+             secondsPlayed: () => secondsPlayed,
+-            quietMs: () => quietMs,
+             onReconnecting,
+             askPlace,
+             now: () => now,
+@@ -194,11 +189,6 @@ describe('MpegTsLiveRecovery', () => {
+             runTimers,
+             advance: (ms: number) => (now += ms),
+             play: (seconds: number) => (secondsPlayed = seconds),
+-            /** Its connection stays open, and nothing comes. */
+-            staysSilent: (ms: number) => {
+-                now += ms;
+-                quietMs = ms;
+-            },
+         };
+     }
+ 
+@@ -258,71 +248,41 @@ describe('MpegTsLiveRecovery', () => {
+         ).toBe(false);
+     });
+ 
+-    it.each([
+-        ['was cut', 0],
+-        // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE.
+-        ['sent nothing more', 12_000],
+-    ])(
+-        'counts tries from zero again once the stream held ten seconds, then %s',
+-        (_what, silence) => {
+-            const { recovery, runTimers, timers, advance, staysSilent } =
+-                setup();
++    it('counts tries from zero again once the stream held ten seconds', () => {
++        const { recovery, runTimers, timers, advance } = setup();
++        recovery.markPlaying();
++        for (let i = 0; i < 5; i++) {
++            recovery.handleError(
++                'NetworkError',
++                'UnrecoverableEarlyEof',
++                cutInfo
++            );
++            runTimers();
+             recovery.markPlaying();
+-            for (let i = 0; i < 5; i++) {
+-                recovery.handleError(
+-                    'NetworkError',
+-                    'UnrecoverableEarlyEof',
+-                    cutInfo
+-                );
+-                runTimers();
+-                recovery.markPlaying();
+-            }
+-            advance(MPEGTS_STABLE_PLAYBACK_MS);
+-            staysSilent(silence);
+-            expect(
+-                recovery.handleError(
+-                    'NetworkError',
+-                    'UnrecoverableEarlyEof',
+-                    cutInfo
+-                )
+-            ).toBe(true);
+-            expect(timers[0].delayMs).toBe(hlsReloadDelayMs(1, false));
+         }
+-    );
++        advance(MPEGTS_STABLE_PLAYBACK_MS);
++        expect(
++            recovery.handleError(
++                'NetworkError',
++                'UnrecoverableEarlyEof',
++                cutInfo
++            )
++        ).toBe(true);
++        expect(timers[0].delayMs).toBe(hlsReloadDelayMs(1, false));
++    });
+ 
+-    it.each([
+-        // A short « unavailable » clip: it plays a moment, then ends.
+-        [
+-            'a stream that comes back only for a moment',
+-            2_000,
+-            0,
+-            (recovery: MpegTsLiveRecovery) => recovery.handleEnd(),
+-        ],
+-        // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: its silence is not
+-        // time it held.
+-        [
+-            'one that sends a little, then nothing',
+-            MPEGTS_STABLE_PLAYBACK_MS - 1,
+-            12_000,
+-            (recovery: MpegTsLiveRecovery) =>
+-                recovery.handleError('NetworkError', 'ConnectingTimeout', {
+-                    code: -1,
+-                    msg: 'Nothing received',
+-                }),
+-        ],
+-    ])('keeps counting %s, then gives up', (_what, sent, silence, lost) => {
+-        const { recovery, restart, runTimers, timers, advance, staysSilent } =
+-            setup();
++    it('keeps counting a stream that comes back only for a moment, then gives up', () => {
++        const { recovery, restart, runTimers, timers, advance } = setup();
+         recovery.markPlaying();
+         const delays: number[] = [];
+         for (let i = 0; i < LIVE_MAX_NETWORK_ATTEMPTS; i++) {
+-            expect(lost(recovery)).toBe(true);
++            // A short « unavailable » clip: it plays a moment, then ends.
++            expect(recovery.handleEnd()).toBe(true);
+             delays.push(timers[0].delayMs);
+             advance(timers[0].delayMs);
+             runTimers();
+             recovery.markPlaying();
+-            advance(sent);
+-            staysSilent(silence);
++            advance(2_000);
+         }
+         expect(restart).toHaveBeenCalledTimes(LIVE_MAX_NETWORK_ATTEMPTS);
+         expect(delays.slice(0, 3)).toEqual([
+@@ -330,7 +290,7 @@ describe('MpegTsLiveRecovery', () => {
+             hlsReloadDelayMs(2, false),
+             hlsReloadDelayMs(3, false),
+         ]);
+-        expect(lost(recovery)).toBe(false);
++        expect(recovery.handleEnd()).toBe(false);
+     });
+ 
+     it('takes a second event in charge while a restart waits, without a second timer', () => {
+diff --git a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
+index 579b2aded..576cccb63 100644
+--- a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
++++ b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
+@@ -128,11 +128,6 @@ export interface MpegTsLiveRecoveryOptions {
+      * started again and again, never three times in 30 s, with no message.
+      */
+     readonly secondsPlayed: () => number;
+-    /**
+-     * For how long the engine has received nothing: a stream open and silent
+-     * does not hold ({@link MPEGTS_STABLE_PLAYBACK_MS}).
+-     */
+-    readonly quietMs?: () => number;
+     /**
+      * The provider cut or closed the channel and a restart on the same URL is
+      * on its way: its host may know another address of the account to play it
+@@ -172,11 +167,6 @@ export class MpegTsLiveRecovery {
+         this.place = new PlaceBeforeRestart(options.askPlace);
+     }
+ 
+-    /** A restart is already on its way, or its place is taken. */
+-    get inCharge(): boolean {
+-        return this.timer !== null || this.place.inCharge;
+-    }
+-
+     /** The engine parsed the stream's media: the provider sends the channel. */
+     markPlaying(): void {
+         this.played = true;
+@@ -225,7 +215,7 @@ export class MpegTsLiveRecovery {
+      */
+     rest(close: () => void, fail: () => void): void {
+         if (this.disposed || !this.options.isLive()) return;
+-        if (this.inCharge) return;
++        if (this.timer !== null || this.place.inCharge) return;
+         const rests = this.options.pausedCut?.rests(this.place, {
+             restart: () => this.options.restart(),
+             tryLater: () => this.handle({ event: 'end' }, fail),
+@@ -254,7 +244,8 @@ export class MpegTsLiveRecovery {
+         if (this.disposed) {
+             return false;
+         }
+-        if (this.inCharge) {
++        if (this.timer !== null || this.place.inCharge) {
++            // A restart is already on its way, or its place is taken.
+             return true;
+         }
+         const now = this.now();
+@@ -266,8 +257,7 @@ export class MpegTsLiveRecovery {
+         if (
+             this.playedSinceRestart &&
+             (this.restartedAt === null ||
+-                now - this.restartedAt - (this.options.quietMs?.() ?? 0) >=
+-                    MPEGTS_STABLE_PLAYBACK_MS)
++                now - this.restartedAt >= MPEGTS_STABLE_PLAYBACK_MS)
+         ) {
+             // The stream held since the last restart: it had come back.
+             this.attempts = 0;
+diff --git a/libs/ui/playback/src/lib/web-video-support/silent-stream.ts b/libs/ui/playback/src/lib/web-video-support/silent-stream.ts
+index 0343ec14c..59a9f3498 100644
+--- a/libs/ui/playback/src/lib/web-video-support/silent-stream.ts
++++ b/libs/ui/playback/src/lib/web-video-support/silent-stream.ts
+@@ -1,9 +1,9 @@
+ import Hls, {
+     type ErrorData,
+     type Fragment,
+-    type FragLoadedData,
+     type FragLoadingData,
+ } from 'hls.js';
++import mpegts from 'mpegts.js';
+ 
+ /**
+  * DEFAUT-CHAINE-MUETTE-SANS-RELEVE (Hugo, 25 Dec 2026): a channel whose server
+@@ -15,128 +15,115 @@ import Hls, {
+  * With another version to try: the slowest list of his provider took 7.7 s, its
+  * living channels start within 2 to 6.5 s.
+  */
+-export const SILENT_SOON_S = 12;
+-/**
+- * Without one, leaving gains nothing: the patience of C361 A. Longer too than
+- * any piece of his channels (8 to 17 s), after which the next one is due.
+- */
+-export const SILENT_S = 25;
+-
+-/** `HTMLMediaElement.HAVE_FUTURE_DATA`: below it, nothing more to show. */
+-const HAVE_FUTURE_DATA = 3;
++export const SILENT_WITH_ANOTHER_S = 12;
++/** Without one, leaving gains nothing: the patience of C361 A. */
++export const SILENT_ALONE_S = 25;
+ 
+ export interface SilentStreamOptions {
+-    readonly video: HTMLVideoElement;
+-    /**
+-     * What has come so far, whatever the unit. It may fall back (a piece asked
+-     * again): only a rise is a sign of life.
+-     */
+-    readonly received: () => number;
+-    /**
+-     * {@link SILENT_SOON_S} without a picture are enough: another version may
+-     * follow, or it played and starts again. Asked from then on only.
+-     */
+-    readonly soon: () => boolean;
+-    /** Nothing came for too long; again after as long, until `stop`. */
++    /** The element in pause waits for nothing: that does not count. */
++    readonly paused: () => boolean;
++    /** Another version may follow; asked from {@link SILENT_WITH_ANOTHER_S}. */
++    readonly another: () => boolean;
++    /** Nothing came for too long; said once. */
+     readonly silent: () => void;
+ }
+ 
+ /**
+- * Watches a live channel from its opening to its end. What it holds ahead is
+- * shown first: a picture that moves is never cut, however silent its server
+- * (DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: one that played, then received
+- * nothing any more, stayed frozen for ever, without a word).
+- *
+- * It counts its own ticks, never the clock: a computer asleep has not waited.
++ * What an engine has received, whatever the unit. It may fall back to zero (a
++ * piece asked again): only a rise is a sign of life.
++ */
++export interface StreamReceived {
++    readonly amount: () => number;
++    readonly stop: () => void;
++}
++
++/**
++ * Watches a channel that opens, until its first picture. It counts its own
++ * ticks, never the clock: a computer asleep has not waited.
+  */
+ export class SilentStream {
+-    /** Seconds since something came. */
+-    private quiet = 0;
+-    /** The last of them, without a picture to show. */
+-    private starved = 0;
++    private seconds = 0;
+     private amount = 0;
++    private over = false;
+     private readonly timer: ReturnType<typeof setInterval>;
+ 
+-    constructor(private readonly options: SilentStreamOptions) {
++    constructor(
++        private readonly received: StreamReceived,
++        private readonly options: SilentStreamOptions
++    ) {
+         this.timer = setInterval(() => this.tick(), 1_000);
+     }
+ 
+-    /** For how long nothing has come. */
+-    get quietMs(): number {
+-        return this.quiet * 1_000;
+-    }
+-
++    /** Once: mpegts.js throws when a destroyed engine is let go of. */
+     stop(): void {
++        if (this.over) return;
++        this.over = true;
+         clearInterval(this.timer);
++        this.received.stop();
+     }
+ 
+     private tick(): void {
+-        const { video, received, soon, silent } = this.options;
+         const before = this.amount;
+-        this.amount = received();
+-        // In pause, it waits for nothing.
+-        if (this.amount > before || video.paused) {
+-            this.quiet = this.starved = 0;
++        this.amount = this.received.amount();
++        if (this.amount > before || this.options.paused()) {
++            this.seconds = 0;
+             return;
+         }
+-        this.quiet += 1;
+-        this.starved =
+-            video.readyState < HAVE_FUTURE_DATA ? this.starved + 1 : 0;
+-        if (!this.starved) return;
+-        if (this.quiet < SILENT_S && (this.starved < SILENT_SOON_S || !soon()))
+-            return;
+-        silent();
+-        this.quiet = this.starved = 0;
++        this.seconds += 1;
++        if (this.seconds < SILENT_WITH_ANOTHER_S) return;
++        if (this.seconds < SILENT_ALONE_S && !this.options.another()) return;
++        this.stop();
++        this.options.silent();
+     }
+ }
+ 
+ /**
+  * The bytes of the pieces as they come, and each answer: the channel's lists,
+- * and a refusal, whose tries are hls.js's to count.
+- *
+- * A list read again is one only while no piece is awaited. It moves on while
+- * the pieces stay silent; but when it names nothing new, the channel is late:
+- * loaded again, it would show its last seconds once more.
++ * never their readings again (they move on while the pieces stay silent), and
++ * a refusal, whose tries are hls.js's to count.
+  */
+-export function hlsReceived(hls: Hls): () => number {
+-    /** One piece of the picture at a time, one of the sound. */
+-    const awaited = new Map<string, Fragment>();
+-    let received = 0;
+-    let listed = false;
+-    let started = false;
+-    /** Its bytes kept, the piece let go of: hours of them would add up. */
+-    const over = (type: string): void => {
+-        received += awaited.get(type)?.stats.loaded ?? 0;
+-        awaited.delete(type);
++export function hlsReceived(hls: Hls): StreamReceived {
++    const pieces = new Set<Fragment>();
++    let answers = 0;
++    const parsed = (): void => {
++        answers += 1;
++    };
++    const listed = (): void => {
++        hls.off(Hls.Events.LEVEL_UPDATED, listed);
++        answers += 1;
++    };
++    const asked = (_event: string, { frag }: FragLoadingData): void => {
++        pieces.add(frag);
++    };
++    const refused = (_event: string, { response }: ErrorData): void => {
++        if (response?.code) answers += 1;
++    };
++    hls.on(Hls.Events.MANIFEST_PARSED, parsed);
++    hls.on(Hls.Events.LEVEL_UPDATED, listed);
++    hls.on(Hls.Events.FRAG_LOADING, asked);
++    hls.on(Hls.Events.ERROR, refused);
++    return {
++        // hls.js hands a piece new counters at each try: read from the piece.
++        amount: () =>
++            [...pieces].reduce((sum, { stats }) => sum + stats.loaded, answers),
++        stop: () => {
++            hls.off(Hls.Events.MANIFEST_PARSED, parsed);
++            hls.off(Hls.Events.LEVEL_UPDATED, listed);
++            hls.off(Hls.Events.FRAG_LOADING, asked);
++            hls.off(Hls.Events.ERROR, refused);
++        },
++    };
++}
++
++/** mpegts.js tells its speed every 600 ms, 0 once nothing comes any more. */
++export function mpegTsReceived(engine: mpegts.Player): StreamReceived {
++    let amount = 0;
++    const told = ({ speed }: { speed?: number }): void => {
++        amount += speed ?? 0;
++    };
++    engine.on(mpegts.Events.STATISTICS_INFO, told);
++    return {
++        amount: () => amount,
++        stop: () => engine.off(mpegts.Events.STATISTICS_INFO, told),
+     };
+-    hls.on(Hls.Events.MANIFEST_LOADING, () => {
+-        [...awaited.keys()].forEach(over);
+-        // Loaded again, it has all its time again.
+-        if (received) received += 1;
+-        listed = started = false;
+-    });
+-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+-        received += 1;
+-    });
+-    hls.on(Hls.Events.LEVEL_UPDATED, () => {
+-        if (!listed || (started && !awaited.size)) received += 1;
+-        listed = true;
+-    });
+-    hls.on(Hls.Events.FRAG_LOADING, (_event, { frag }: FragLoadingData) => {
+-        over(frag.type);
+-        awaited.set(frag.type, frag);
+-    });
+-    hls.on(Hls.Events.FRAG_LOADED, (_event, { frag }: FragLoadedData) => {
+-        over(frag.type);
+-        started = true;
+-    });
+-    hls.on(Hls.Events.ERROR, (_event, { response }: ErrorData) => {
+-        if (response?.code) received += 1;
+-    });
+-    // hls.js hands a piece new counters at each try: read from the piece.
+-    return () =>
+-        [...awaited.values()].reduce(
+-            (sum, { stats }) => sum + stats.loaded,
+-            received
+-        );
+ }

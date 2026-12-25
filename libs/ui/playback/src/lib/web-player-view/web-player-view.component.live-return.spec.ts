@@ -387,8 +387,15 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
             expect(words()).toBe('CHANNEL_DOWN');
         });
 
-        // APK-MOBILE.md, 3.19: the phone app, hidden, closed it itself.
-        describe('let go by the phone app', () => {
+        // Closed by its own player: hidden on the phone (APK-MOBILE.md, 3.19),
+        // or silent (DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE).
+        describe('let go by its player', () => {
+            /** What its engine says of a channel that sends nothing more. */
+            function goesSilent(): void {
+                player().connectionLetGo.emit('silent');
+                player().playbackReconnecting.emit();
+            }
+
             it('has no place left, its stop counted once, and asks as after its own stop', async () => {
                 player().connectionLetGo.emit();
                 player().connectionLetGo.emit();
@@ -431,18 +438,56 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
                 expect(places.lostUrls()).toEqual([CHANNEL]);
             });
 
-            it('says « Compte plein » when somebody took it, then comes back by itself', async () => {
-                view.place = 'full';
-                player().connectionLetGo.emit();
-                expect(await engineAsks()).toBe('full');
-                cut({ sourceUrl: CHANNEL, moment: undefined });
-                expect(shown()).toEqual({ round: false, panel: true });
-                expect(component.accountFull()).toBe(true);
+            it.each([
+                ['', () => player().connectionLetGo.emit()],
+                [', silent', goesSilent],
+            ])(
+                'says « Compte plein » when somebody took it, then comes back by itself%s',
+                async (_what, letsGo) => {
+                    view.place = 'full';
+                    letsGo();
+                    expect(await engineAsks()).toBe('full');
+                    cut({ sourceUrl: CHANNEL, moment: undefined });
+                    expect(shown()).toEqual({ round: false, panel: true });
+                    expect(component.accountFull()).toBe(true);
 
-                view.place = 'free';
-                await after(30_000);
-                expect(component.reloadToken()).toBe(1);
-                expect(places.lostUrls()).toEqual([]);
+                    view.place = 'free';
+                    await after(30_000);
+                    expect(component.reloadToken()).toBe(1);
+                    expect(places.lostUrls()).toEqual([]);
+                }
+            );
+
+            it('silent again and again, asks before each try, and says it is down until its picture', async () => {
+                goesSilent();
+                await after(4_999);
+                expect(shown()).toEqual({ round: false, panel: false });
+                await after(1);
+                for (let tries = 1; tries <= 3; tries++) {
+                    expect(words()).toBe('CHANNEL_DOWN');
+                    expect(places.lostUrls()).toEqual([CHANNEL]);
+                    // The provider counts one place, however often it closed.
+                    expect(
+                        places
+                            .stoppedWithin(360_000, Date.now())
+                            .filter((url) => url === CHANNEL)
+                    ).toHaveLength(1);
+
+                    expect(await engineAsks()).toBe('free');
+                    expect(ask).toHaveBeenCalledTimes(tries);
+                    expect(ask).toHaveBeenLastCalledWith(
+                        expect.objectContaining({ letGo: true })
+                    );
+                    expect(places.lostUrls()).toEqual([]);
+                    // Open again, and still nothing.
+                    await after(12_000);
+                    expect(words()).toBe('CHANNEL_DOWN');
+                    goesSilent();
+                    fixture.detectChanges();
+                }
+                await engineAsks();
+                plays(6);
+                expect(shown()).toEqual({ round: false, panel: false });
             });
 
             it('says the channel is down while its account stays silent, and awaits it', async () => {
