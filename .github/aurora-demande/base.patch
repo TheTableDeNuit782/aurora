@@ -1,154 +1,135 @@
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.spec.ts
-index ced5f467a..5ae373e1f 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.spec.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.spec.ts
-@@ -76,17 +76,76 @@ describe('UpNextRailComponent (S2-8)', () => {
-         });
-     }
+diff --git a/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts b/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
+index 079194b8b..2832e561b 100644
+--- a/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
++++ b/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
+@@ -291,9 +291,7 @@ for (const tmdb of [false, true]) {
+                 app.mainWindow.locator('[data-testid="series-quick-start"]')
+             ).toContainText('E03');
+             await expect(app.mainWindow.locator('.season-tabs')).toHaveCount(0);
+-            // By its rank: a long season lays its rows a few an image, and the
+-            // last one there would be any of them.
+-            await app.mainWindow.locator('.episode-item').nth(188).click();
++            await app.mainWindow.locator('.episode-item').last().click();
+             await expect
+                 .poll(() =>
+                     app.mainWindow
+diff --git a/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts b/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
+index 21f2a5775..9e811bf17 100644
+--- a/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
++++ b/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
+@@ -77,14 +77,8 @@ test('@stalker @electron regression #1844: complete season and episode pages via
+                     .locator('.season-tabs__menu-item')
+                     .filter({ hasText: 'Season 20' })
+                     .click();
+-                // Both seasons have 58 episodes: these are the chosen one's
+-                // once the menu says its name. Then by its rank: the rows come
+-                // a few an image, the last one there would be any of them.
+-                await expect(
+-                    page.locator('.season-tabs__dropdown')
+-                ).toContainText('Season 20');
+                 await expect(episodes).toHaveCount(58);
+-                await episodes.nth(57).click();
++                await episodes.last().click();
+                 await expectEpisodeLoaded(
+                     page,
+                     `${stalkerMockServer}/stream/issue1844/30-320/58.mp4`
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
+index 386e0ea65..96642579a 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
+@@ -1,6 +1,10 @@
+ import { readFileSync } from 'node:fs';
+ import { resolve } from 'node:path';
+-import { CATALOG_HEADER_BLOCK } from './catalog-header-line';
++import {
++    CATALOG_HEADER_BLOCK,
++    readCatalogHeaderLine,
++    watchCatalogHeaderLine,
++} from './catalog-header-line';
  
-+    it('lists the episodes before the playing one above it', () => {
-+        fixture.componentRef.setInput('items', items(5, 2));
-+        fixture.detectChanges();
+ type Callback = (entries: Partial<ResizeObserverEntry>[]) => void;
+ 
+@@ -52,15 +56,7 @@ function page(withHeader = true) {
+ }
+ 
+ describe('the line the cards scroll under: the header’s real bottom (4-12)', () => {
+-    let readCatalogHeaderLine: typeof import('./catalog-header-line').readCatalogHeaderLine;
+-    let watchCatalogHeaderLine: typeof import('./catalog-header-line').watchCatalogHeaderLine;
+-
+-    beforeEach(async () => {
+-        // The heights read live as long as the app does: another test's would
+-        // already be on the page here, whatever order they are played in.
+-        jest.resetModules();
+-        ({ readCatalogHeaderLine, watchCatalogHeaderLine } =
+-            await import('./catalog-header-line'));
++    beforeEach(() => {
+         FakeObserver.last = null;
+         jest.useFakeTimers();
+     });
+@@ -69,6 +65,32 @@ describe('the line the cards scroll under: the header’s real bottom (4-12)', (
+     /** The frame is drawn: what waited for it runs. */
+     const drawn = () => jest.runOnlyPendingTimers();
+ 
++    it('writes the header’s border-box height on its scroller once drawn, as it changes', () => {
++        const { scroller, lead, header } = page();
++        watchCatalogHeaderLine(lead, 'vod', Observer);
 +
-+        expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([
-+            null,
-+            null,
-+            'true',
-+            null,
-+            null,
++        const observer = FakeObserver.last as FakeObserver;
++        expect(observer.observed).toEqual([
++            { target: header, options: { box: 'border-box' } },
 +        ]);
-+        expect(rows()[0].textContent).toContain('S01E01');
-+    });
-+
-+    it('opens on the playing row, centred, once per episode — a progress update never moves the list', () => {
-+        fixture.componentRef.setInput('items', items(12, 0));
-+        fixture.detectChanges();
-+        layOut();
-+        expect(list().scrollTop).toBe(0);
-+
-+        // Playback moves to the 9th episode: out of the 0..240 view.
-+        fixture.componentRef.setInput('items', items(12, 8));
-+        fixture.detectChanges();
-+        // 8 * 80 - 240 / 2 + 80 / 2
-+        expect(list().scrollTop).toBe(560);
-+
-+        // The user scrolls back up to the first episodes; the same episode's
-+        // progress rebuilds the items without dragging them back.
-+        list().scrollTop = 0;
-+        const progressed = items(12, 8).map((item) =>
-+            item.isPlaying ? { ...item, progressPercent: 40 } : item
++        observer.resize(97.5);
++        // Not in the frame that opens the page: it would be restyled twice.
++        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).not.toBe(
++            '97.5px'
 +        );
-+        fixture.componentRef.setInput('items', progressed);
-+        fixture.detectChanges();
-+        expect(list().scrollTop).toBe(0);
-+    });
-+
-+    it('leaves the list where it is when the playing row is already in view', () => {
-+        fixture.componentRef.setInput('items', items(12, 0));
-+        fixture.detectChanges();
-+        layOut();
-+
-+        fixture.componentRef.setInput('items', items(12, 1));
-+        fixture.detectChanges();
-+
-+        expect(list().scrollTop).toBe(0);
-+    });
-+
-+    it('still ignores a click on the playing row, and plays an earlier one', () => {
-+        const selected: UpNextRailItem[] = [];
-+        fixture.componentInstance.episodeSelected.subscribe((item) =>
-+            selected.push(item)
++        drawn();
++        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
++            '97.5px'
 +        );
-+        fixture.componentRef.setInput('items', items(4, 2));
-+        fixture.detectChanges();
-+
-+        rows()[2].click();
-+        rows()[0].click();
-+
-+        expect(selected.map((item) => item.label)).toEqual(['S01E01']);
++        // The toolbar back on one row: the line follows, the last height read.
++        observer.resize(80);
++        observer.resize(68);
++        drawn();
++        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
++            '68px'
++        );
 +    });
 +
-     // 5-EPISODE-SUIVANTS-SOUS-L-ECRAN-F7 — the lock of the cause: a click on
-     // an episode built the rows of its whole season before its first image.
-     // jsdom's window is 768 px high: 70% of it shows 7 rows.
--    // First in this file, on purpose: Angular's own frame is number 1 there.
-     describe('the rows it builds first', () => {
-         let frames: Map<number, FrameRequestCallback>;
- 
-         beforeEach(() => {
--            // Angular asks for a frame before these are faked and calls it off
--            // in the first change detection: ours must never have its number.
--            let asked = 1_000_000;
-+            let asked = 0;
-             frames = new Map();
-             jest.spyOn(window, 'requestAnimationFrame').mockImplementation(
-                 (callback) => {
-@@ -209,68 +268,6 @@ describe('UpNextRailComponent (S2-8)', () => {
-         });
+     // 5-FILMS-SERIES-IMAGE-PLUS-TARD-QU-EN-NOVEMBRE-F5
+     it('gives the next page that line before its first layout, with nothing left to write', () => {
+         const first = page();
+@@ -199,33 +221,6 @@ describe('the line the cards scroll under: the header’s real bottom (4-12)', (
+         expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe('');
      });
  
--    it('lists the episodes before the playing one above it', () => {
--        fixture.componentRef.setInput('items', items(5, 2));
--        fixture.detectChanges();
+-    // After two tests that read 97.5 too, on purpose: none of it is left here.
+-    it('writes the header’s border-box height on its scroller once drawn, as it changes', () => {
+-        const { scroller, lead, header } = page();
+-        watchCatalogHeaderLine(lead, 'vod', Observer);
 -
--        expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([
--            null,
--            null,
--            'true',
--            null,
--            null,
+-        const observer = FakeObserver.last as FakeObserver;
+-        expect(observer.observed).toEqual([
+-            { target: header, options: { box: 'border-box' } },
 -        ]);
--        expect(rows()[0].textContent).toContain('S01E01');
--    });
--
--    it('opens on the playing row, centred, once per episode — a progress update never moves the list', () => {
--        fixture.componentRef.setInput('items', items(12, 0));
--        fixture.detectChanges();
--        layOut();
--        expect(list().scrollTop).toBe(0);
--
--        // Playback moves to the 9th episode: out of the 0..240 view.
--        fixture.componentRef.setInput('items', items(12, 8));
--        fixture.detectChanges();
--        // 8 * 80 - 240 / 2 + 80 / 2
--        expect(list().scrollTop).toBe(560);
--
--        // The user scrolls back up to the first episodes; the same episode's
--        // progress rebuilds the items without dragging them back.
--        list().scrollTop = 0;
--        const progressed = items(12, 8).map((item) =>
--            item.isPlaying ? { ...item, progressPercent: 40 } : item
+-        observer.resize(97.5);
+-        // Not in the frame that opens the page: it would be restyled twice.
+-        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).not.toBe(
+-            '97.5px'
 -        );
--        fixture.componentRef.setInput('items', progressed);
--        fixture.detectChanges();
--        expect(list().scrollTop).toBe(0);
--    });
--
--    it('leaves the list where it is when the playing row is already in view', () => {
--        fixture.componentRef.setInput('items', items(12, 0));
--        fixture.detectChanges();
--        layOut();
--
--        fixture.componentRef.setInput('items', items(12, 1));
--        fixture.detectChanges();
--
--        expect(list().scrollTop).toBe(0);
--    });
--
--    it('still ignores a click on the playing row, and plays an earlier one', () => {
--        const selected: UpNextRailItem[] = [];
--        fixture.componentInstance.episodeSelected.subscribe((item) =>
--            selected.push(item)
+-        drawn();
+-        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
+-            '97.5px'
 -        );
--        fixture.componentRef.setInput('items', items(4, 2));
--        fixture.detectChanges();
--
--        rows()[2].click();
--        rows()[0].click();
--
--        expect(selected.map((item) => item.label)).toEqual(['S01E01']);
+-        // The toolbar back on one row: the line follows, the last height read.
+-        observer.resize(80);
+-        observer.resize(68);
+-        drawn();
+-        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
+-            '68px'
+-        );
 -    });
 -
-     // 3R-ECRANS-IPTVNATOR (Hugo, 19 Dec 2026 at 01:12): the rows of the
-     // fullscreen list, on the series sheet's own.
-     describe('a row is the fullscreen list’s', () => {
+     it('watches nothing without a header, or without ResizeObserver', () => {
+         const { lead } = page(false);
+         expect(() =>
