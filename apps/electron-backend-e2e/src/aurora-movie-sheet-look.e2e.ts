@@ -876,6 +876,10 @@ test('@electron @aurora draws the top of a movie sheet like the old Aurora, with
                     )
                 )
                 .toHaveText('160×90');
+            // The « saved » message of the language must not sit on the picture.
+            await expect(
+                page.locator('.mat-mdc-snack-bar-container')
+            ).toHaveCount(0, { timeout: 15_000 });
             await page.mouse.move(1, 1);
             await page.screenshot({
                 path: test.info().outputPath('sur-le-disque-fiche.png'),
