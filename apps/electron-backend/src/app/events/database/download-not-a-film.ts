@@ -45,11 +45,12 @@ export async function refuseAPage(
 /**
  * The address gives another file than the film begun: a clip in its place, or
  * a film the provider replaced. Starting over would empty what is on the disk
- * for it, so that stays and the row says why. Two known sizes that differ
- * prove it; the same size, or an unknown one, says nothing. A bigger file of
- * which the disk would hold less than a tenth starts over all the same: the
- * clip came first, or almost nothing was here. Refused, the answer is left
- * unread.
+ * for it, so that stays and the row says why. Only an answer of the film's
+ * own size may start it over, or any when that size was never known. A bigger
+ * file of which the disk would hold less than a tenth starts over all the
+ * same: the clip came first, or almost nothing was here. To call once the
+ * bytes were compared, when the server lets them be. Refused, the answer is
+ * left unread.
  */
 export function refuseAnotherFile(
     task: DownloadTask,
@@ -57,20 +58,15 @@ export function refuseAnotherFile(
     retainedBytes: number,
     answer?: Readable
 ): void {
-    if (
-        answeredBytes === null ||
-        task.totalBytes == null ||
-        answeredBytes === task.totalBytes ||
-        (answeredBytes > task.totalBytes && retainedBytes * 10 < answeredBytes)
-    ) {
-        return;
-    }
+    const known = task.totalBytes ?? null;
+    if (known === null || answeredBytes === known) return;
+    if ((answeredBytes ?? 0) > Math.max(known, retainedBytes * 10)) return;
     const refusal = toRefusedTransfer(
         new Error(
             'DOWNLOAD_ANOTHER_FILE: The provider answered with another file'
         ),
         retainedBytes,
-        task.totalBytes
+        known
     );
     if (!refusal) return;
     if (answer) abandonAnswer(answer);
