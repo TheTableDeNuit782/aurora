@@ -1,157 +1,42 @@
-diff --git a/tools/aurora-speed/measure-gestes.cjs b/tools/aurora-speed/measure-gestes.cjs
-index 2a228d9f9..7cc10cc53 100644
---- a/tools/aurora-speed/measure-gestes.cjs
-+++ b/tools/aurora-speed/measure-gestes.cjs
-@@ -331,9 +331,7 @@ function gesteDansLaPage({
-     if (element.disabled)
-         return Promise.resolve({ ecran: geste, erreur: `inerte : ${sur}` });
-     // Élargir une colonne (la 1, 23 déc., 12:33) : la poignée tirée de « tire » px puis ramenée, un pas par image, comme la souris de Chromium.
--    // « contenu » est alors la plus longue image, pas un délai ; rien à attendre après : ni « complet ». Lâchée au bout de chaque trajet, puis suivie
--    // 300 ms (5-MESURE-COLONNE-TIREE-ARRETEE-AU-LACHER-F6, 25 déc.) : ce que la page ne refait qu'une fois le geste fini se sent aussi, et une
--    // colonne ramenée sans être lâchée n'avait rien à refaire. « apresLacher » le dit à part ; « mediane », les trajets seuls.
-+    // « contenu » est alors la plus longue image du trajet, pas un délai ; rien à attendre après : ni « complet ».
-     if (tire) {
-         const largeur = () =>
-             element.parentElement.getBoundingClientRect().width;
-@@ -349,45 +347,26 @@ function gesteDansLaPage({
-                 clientY: b.top + b.height / 2,
-             });
-         return new Promise((fin) => {
--            const PAS = 30;
--            const SUITE = 300;
-+            const PAS = 60;
-             const images = [];
--            const suites = [];
-             let ecart = 0;
-             let pas = 0;
-             let avant = 0;
--            let lachee = 0;
--            let retour = false;
--            const ou = () => sens * tire * (retour ? 1 - pas / PAS : pas / PAS);
-             const suite = () => {
-                 const t = performance.now();
--                if (avant) (lachee ? suites : images).push(t - avant);
-+                if (pas > 0) images.push(t - avant);
-                 avant = t;
-                 ecart = Math.max(ecart, Math.abs(largeur() - depart));
--                if (lachee && t - lachee < SUITE)
--                    return requestAnimationFrame(suite);
--                if (lachee && !retour) {
--                    retour = true;
--                    lachee = 0;
--                    pas = 0;
--                    element.dispatchEvent(souris('mousedown', ou()));
--                } else if (pas === PAS && !lachee) {
--                    document.dispatchEvent(souris('mouseup', ou()));
--                    lachee = t;
--                    return requestAnimationFrame(suite);
--                }
--                if (lachee) {
-+                if (pas === PAS) {
-+                    document.dispatchEvent(souris('mouseup', 0));
-                     const triees = [...images].sort((x, y) => x - y);
--                    const apres = Math.max(...suites);
--                    const pire = Math.round(Math.max(apres, ...images));
-                     const r = {
-                         ecran: geste,
--                        contenu: pire,
--                        apresImage: pire,
-+                        contenu: Math.round(triees[PAS - 1]),
-+                        apresImage: Math.round(triees[PAS - 1]),
-                         complet: null,
--                        changements: images.length,
--                        mediane: Math.round(triees[PAS]),
--                        apresLacher: Math.round(apres),
-+                        changements: PAS,
-+                        mediane: Math.round(triees[PAS >> 1]),
-                     };
-                     if (ecart < tire / 2)
-                         Object.assign(r, {
-@@ -397,7 +376,12 @@ function gesteDansLaPage({
-                     return fin(r);
-                 }
-                 pas++;
--                document.dispatchEvent(souris('mousemove', ou()));
-+                document.dispatchEvent(
-+                    souris(
-+                        'mousemove',
-+                        sens * tire * (1 - Math.abs((2 * pas) / PAS - 1))
-+                    )
-+                );
-                 requestAnimationFrame(suite);
-             };
-             element.dispatchEvent(souris('mousedown', 0));
-diff --git a/tools/aurora-speed/measure-gestes.test.cjs b/tools/aurora-speed/measure-gestes.test.cjs
-index dc9bb4c1e..b8f372b89 100644
---- a/tools/aurora-speed/measure-gestes.test.cjs
-+++ b/tools/aurora-speed/measure-gestes.test.cjs
-@@ -698,69 +698,6 @@ test('the night replay of the fifth suite plays only the scenes its ceilings jud
-     }
- });
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
+index 766f6ddab..309068de6 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
+@@ -130,8 +130,7 @@ export class ContextForeignHiddenChipComponent {
  
--/** A column dragged by its handle; let go at another width, the page works `redoes` ms, 150 ms later, as the grid of Films does. */
--async function dragged(redoes) {
--    const { window } = new JSDOM(
--        '<body><aside><div class="handle"></div></aside></body>',
--        { runScripts: 'outside-only', pretendToBeVisual: true }
--    );
--    try {
--        const { document } = window;
--        const seen = { downs: 0, width: 260 };
--        let read = 260;
--        let from = null;
--        document.querySelector('.handle').onmousedown = ({ clientX }) => {
--            seen.downs++;
--            from = { clientX, width: seen.width };
--        };
--        document.onmousemove = ({ clientX }) => {
--            if (from) seen.width = from.width + clientX - from.clientX;
--        };
--        document.onmouseup = () => {
--            from = null;
--            setTimeout(() => {
--                if (seen.width === read) return;
--                read = seen.width;
--                const done = performance.now() + redoes;
--                while (performance.now() < done);
--            }, 150);
--        };
--        window.Element.prototype.getBoundingClientRect = function () {
--            const left = this.className === 'handle' ? seen.width - 4 : 0;
--            const width = this.className === 'handle' ? 8 : seen.width;
--            const box = { top: 0, bottom: 600, height: 600, y: 0 };
--            return { ...box, left, x: left, width, right: left + width };
--        };
--        const style = window.getComputedStyle.bind(window);
--        window.getComputedStyle = (element) => {
--            const { visibility, display, opacity } = style(element);
--            return { visibility, display, opacity: opacity || '1' };
--        };
--        const asked = JSON.stringify({
--            geste: 'column',
--            sur: '.handle',
--            tire: 160,
--        });
--        const said = await window.eval(`(${gesteDansLaPage})(${asked})`);
--        return { ...said, ...seen };
--    } finally {
--        window.close();
--    }
--}
--
--test('a column dragged is let go at both ends and watched a while more: what the page redoes once it is over counts in its longest frame', async () => {
--    const said = await dragged(200);
--    assert.equal(said.erreur, undefined);
--    assert.ok(said.contenu >= 200, `the longest frame: ${said.contenu}`);
--    assert.equal(said.apresLacher, said.contenu);
--    assert.ok(said.mediane < 100, `the drag itself: ${said.mediane}`);
--    // Dragged out, then back where it was: nothing kept for the next pass.
--    assert.deepEqual(
--        { downs: said.downs, frames: said.changements, width: said.width },
--        { downs: 2, frames: 60, width: 260 }
--    );
--});
--
- test('no ceiling of this probe reads « complet », which the short wait no longer says', () => {
-     const at = (name) => path.join(__dirname, name);
-     const files = new Set(
+     /**
+      * The count, 0 where no list of hidden ones can be read. Null when nothing
+-     * was counted: the base has no category, its first import failed or
+-     * « Mettre à jour les listes » has just emptied it. The last count stays.
++     * was counted: the first import failed, the base has no category yet.
+      */
+     private async countHidden(
+         request: CategoryListRequest,
+@@ -144,7 +143,8 @@ export class ContextForeignHiddenChipComponent {
+                     xtreamCategoryLanguageExceptionsKey(request.playlistId)
+                 ),
+             ]);
+-            if (!rows.length) return null;
++            const never = this.every.foreignHidden(request.key) === null;
++            if (never && !rows.length) return null;
+             const shownByHand = new Set(
+                 parseXtreamCategoryLanguageExceptions(saved)
+                     .filter((row) => row.categoryType === request.type)
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+index cdaed88dc..993f70218 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+@@ -201,13 +201,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
+         await settle();
+         expect(every.foreignHidden(series)).toBe(1);
+         expect(keptOn('series')).toBe(true);
+-        // « Mettre à jour les listes » empties the base before it fills it:
+-        // the line went meanwhile, and pushed the list down once back.
+-        everyCategory.mockResolvedValue([]);
+-        shown.update((rows) => [...rows]);
+-        await settle();
+-        expect(every.foreignHidden(series)).toBe(1);
+-        expect(keptOn('series')).toBe(true);
+ 
+         // None after all: the list does not go up while it is looked at. It
+         // is known from then on, at the next launch too.

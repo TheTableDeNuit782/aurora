@@ -201,6 +201,13 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
         await settle();
         expect(every.foreignHidden(series)).toBe(1);
         expect(keptOn('series')).toBe(true);
+        // « Mettre à jour les listes » empties the base before it fills it:
+        // the line went meanwhile, and pushed the list down once back.
+        everyCategory.mockResolvedValue([]);
+        shown.update((rows) => [...rows]);
+        await settle();
+        expect(every.foreignHidden(series)).toBe(1);
+        expect(keptOn('series')).toBe(true);
 
         // None after all: the list does not go up while it is looked at. It
         // is known from then on, at the next launch too.

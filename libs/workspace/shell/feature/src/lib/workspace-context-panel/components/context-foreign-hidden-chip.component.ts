@@ -130,7 +130,8 @@ export class ContextForeignHiddenChipComponent {
 
     /**
      * The count, 0 where no list of hidden ones can be read. Null when nothing
-     * was counted: the first import failed, the base has no category yet.
+     * was counted: the base has no category, its first import failed or
+     * « Mettre à jour les listes » has just emptied it. The last count stays.
      */
     private async countHidden(
         request: CategoryListRequest,
@@ -143,8 +144,7 @@ export class ContextForeignHiddenChipComponent {
                     xtreamCategoryLanguageExceptionsKey(request.playlistId)
                 ),
             ]);
-            const never = this.every.foreignHidden(request.key) === null;
-            if (never && !rows.length) return null;
+            if (!rows.length) return null;
             const shownByHand = new Set(
                 parseXtreamCategoryLanguageExceptions(saved)
                     .filter((row) => row.categoryType === request.type)
