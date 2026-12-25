@@ -6,7 +6,12 @@ import type { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
 import { merge } from 'rxjs';
 import { XtreamGuideScheduleCache } from './xtream-guide-schedule-cache';
 
-export type XtreamGuideSchedule = { items: EpgItem[]; programs: EpgProgram[] };
+export type XtreamGuideSchedule = {
+    items: EpgItem[];
+    programs: EpgProgram[];
+    /** Read on this PC for these hours alone; a provider answers for all. */
+    hours?: { readonly fromMs: number; readonly toMs: number };
+};
 /** What schedules are read from: the account, its catalogue, the guides here. */
 export type XtreamGuideOrigin = readonly unknown[];
 
@@ -46,6 +51,8 @@ export class XtreamGuideScheduleMemory {
     );
 
     constructor() {
+        // THROWAWAY, never on master: every gesture starts knowing nothing.
+        Object.assign(globalThis, { __f5vider: () => this.cache.clear() });
         const { imported$, edited$ } = inject(EpgSourceSettingsService);
         merge(imported$, edited$)
             .pipe(takeUntilDestroyed())
