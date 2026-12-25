@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { TranslatePipe } from '@ngx-translate/core';
 import {
     injectMenuAtPointer,
@@ -61,9 +61,8 @@ export class ChannelContextMenuComponent {
     );
 
     private readonly trigger = viewChild.required(MatMenuTrigger);
-    private readonly menu = viewChild.required(MatMenu);
     /** Near an edge it stays at the pointer, as a card's menu (C83 B). */
-    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
+    private readonly atPointer = injectMenuAtPointer(this.trigger);
     protected readonly position = this.atPointer.position;
 
     /** Opens the menu at the pointer, replacing a menu that is still open. */

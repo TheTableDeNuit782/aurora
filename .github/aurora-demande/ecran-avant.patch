@@ -1,0 +1,199 @@
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
+index 7ae70c4889..ad6df17c57 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
+@@ -7,7 +7,7 @@ import {
+     viewChild,
+ } from '@angular/core';
+ import { MatIconModule } from '@angular/material/icon';
+-import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
++import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import {
+     type GridCardMenuRequest,
+@@ -172,7 +172,8 @@ export class CatalogCardMenuComponent {
+     /** The card the menu was opened on; kept while the menu closes. */
+     protected readonly item = signal<Record<string, unknown> | null>(null);
+     private readonly trigger = viewChild.required(MatMenuTrigger);
+-    private readonly atPointer = injectMenuAtPointer(this.trigger);
++    private readonly menu = viewChild.required(MatMenu);
++    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
+     protected readonly position = this.atPointer.position;
+     private readonly toast = injectHiddenTitleToast();
+ 
+diff --git a/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts b/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
+index 9f89b79d04..2d6f28a6a8 100644
+--- a/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
++++ b/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
+@@ -8,7 +8,7 @@ import {
+ } from '@angular/core';
+ import { MatDividerModule } from '@angular/material/divider';
+ import { MatIconModule } from '@angular/material/icon';
+-import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
++import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import {
+     injectMenuAtPointer,
+@@ -61,8 +61,9 @@ export class ChannelContextMenuComponent {
+     );
+ 
+     private readonly trigger = viewChild.required(MatMenuTrigger);
++    private readonly menu = viewChild.required(MatMenu);
+     /** Near an edge it stays at the pointer, as a card's menu (C83 B). */
+-    private readonly atPointer = injectMenuAtPointer(this.trigger);
++    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
+     protected readonly position = this.atPointer.position;
+ 
+     /** Opens the menu at the pointer, replacing a menu that is still open. */
+diff --git a/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts b/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
+index 6faba44950..9c3afac99a 100644
+--- a/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
++++ b/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
+@@ -8,7 +8,7 @@ import {
+     type Signal,
+     signal,
+ } from '@angular/core';
+-import type { MatMenuTrigger } from '@angular/material/menu';
++import type { MatMenu, MatMenuTrigger } from '@angular/material/menu';
+ 
+ /** Where a menu was asked for: a right click, a long press, or the menu key. */
+ export type MenuPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
+@@ -38,18 +38,21 @@ export interface MenuAtPointer {
+ }
+ 
+ /**
+- * Call what it gives right after a menu was opened at a point: near an edge
+- * of the window, the menu goes back to that point. `place` moves the menu's
+- * anchor, in the window. Call it where the component's fields are made.
++ * A right click's menu, opened at the pointer and kept there near an edge of
++ * the window: a film's card, a channel's tile and row. Call it where the
++ * component's fields are made.
+  */
+-export function injectKeepMenuAtPointer(
+-    trigger: () => MatMenuTrigger | undefined,
+-    place: (x: number, y: number) => void
+-): (point: MenuPoint) => void {
++export function injectMenuAtPointer(
++    trigger: () => MatMenuTrigger,
++    menu: () => MatMenu
++): MenuAtPointer {
+     const changeDetector = inject(ChangeDetectorRef);
+     const injector = inject(Injector);
+     const document = inject(DOCUMENT);
+     const viewport = inject(ViewportRuler);
++    const position = signal({ x: '0px', y: '0px' });
++    const place = (x: number, y: number) =>
++        position.set({ x: `${x}px`, y: `${y}px` });
+ 
+     /**
+      * C83 B (Hugo, 19 Nov 2026 at 17:12): near an edge, the old menu stayed
+@@ -62,11 +65,10 @@ export function injectKeepMenuAtPointer(
+      * pushes in), its place stays.
+      */
+     const keepAtPointer = ({ clientX, clientY }: MenuPoint): void => {
+-        const opened = trigger();
+         const pane = document
+-            .getElementById(opened?.menu?.panelId ?? '')
++            .getElementById(menu().panelId)
+             ?.closest('.cdk-overlay-pane');
+-        if (!opened?.menuOpen || !pane) return;
++        if (!trigger().menuOpen || !pane) return;
+         const box = pane.getBoundingClientRect();
+         const near = (a: number, b: number) => Math.abs(a - b) < 1;
+         const after = near(box.left, clientX);
+@@ -89,28 +91,9 @@ export function injectKeepMenuAtPointer(
+         if (near(x, clientX) && near(y, clientY)) return;
+         place(x, y);
+         changeDetector.detectChanges();
+-        opened.updatePosition();
++        trigger().updatePosition();
+     };
+ 
+-    // Material places it once the page has rendered, before the paint: right
+-    // after that, put it back at the pointer (C83 B).
+-    return (point) => afterNextRender(() => keepAtPointer(point), { injector });
+-}
+-
+-/**
+- * A right click's menu, opened at the pointer and kept there near an edge of
+- * the window: a film's card, a channel's tile and row. Call it where the
+- * component's fields are made.
+- */
+-export function injectMenuAtPointer(
+-    trigger: () => MatMenuTrigger
+-): MenuAtPointer {
+-    const changeDetector = inject(ChangeDetectorRef);
+-    const position = signal({ x: '0px', y: '0px' });
+-    const place = (x: number, y: number) =>
+-        position.set({ x: `${x}px`, y: `${y}px` });
+-    const keepAtPointer = injectKeepMenuAtPointer(trigger, place);
+-
+     return {
+         position: position.asReadonly(),
+         open(point) {
+@@ -122,7 +105,9 @@ export function injectMenuAtPointer(
+             if (trigger().menuOpen) trigger().closeMenu();
+             queueMicrotask(() => {
+                 trigger().openMenu();
+-                keepAtPointer(point);
++                // Material places it once the page has rendered, before the
++                // paint: right after that, put it back at the pointer (C83 B).
++                afterNextRender(() => keepAtPointer(point), { injector });
+             });
+         },
+     };
+diff --git a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
+index 1adb9dee2d..b30d2d3a63 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
+@@ -17,7 +17,6 @@ import {
+ import { MatIconModule } from '@angular/material/icon';
+ import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import { injectKeepMenuAtPointer } from '@iptvnator/ui/components';
+ import { contextMenuGroups } from './controls-context-menu';
+ import type { ControlsMenuSelection } from './controls-menu-selection';
+ import type { ControlsMenuState } from './controls-menu-state';
+@@ -81,14 +80,6 @@ export class PlayerContextMenuComponent {
+         inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+     private readonly document = inject(DOCUMENT);
+     private readonly changeDetector = inject(ChangeDetectorRef);
+-    /** Near an edge it stays at the pointer, as a card's menu (C83 B). */
+-    private readonly keepAtPointer = injectKeepMenuAtPointer(
+-        this.anchor,
+-        (x, y) =>
+-            this.openings.update((openings) =>
+-                openings.map(({ id }) => ({ id, ...this.inPlayer(x, y) }))
+-            )
+-    );
+     private readonly phone = isTouchPhone();
+     private opened = 0;
+ 
+@@ -176,24 +167,19 @@ export class PlayerContextMenuComponent {
+             return;
+         }
+         event.preventDefault();
++        const player = this.host.parentElement?.getBoundingClientRect();
+         this.settings().listTracks();
+         this.menus().openContext();
+         this.openings.set([
+             {
+                 id: ++this.opened,
+-                ...this.inPlayer(event.clientX, event.clientY),
++                x: event.clientX - (player?.left ?? 0),
++                y: event.clientY - (player?.top ?? 0),
+             },
+         ]);
+         // Without a zone the view renders a frame later: the menu and the
+         // place it opens from, now.
+         this.changeDetector.detectChanges();
+         this.anchor()?.openMenu();
+-        this.keepAtPointer(event);
+-    }
+-
+-    /** A point of the window, from the player's corner: the anchor's own. */
+-    private inPlayer(x: number, y: number): { x: number; y: number } {
+-        const player = this.host.parentElement?.getBoundingClientRect();
+-        return { x: x - (player?.left ?? 0), y: y - (player?.top ?? 0) };
+     }
+ }

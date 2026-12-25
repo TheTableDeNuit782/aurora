@@ -8,7 +8,7 @@ import {
     type Signal,
     signal,
 } from '@angular/core';
-import type { MatMenu, MatMenuTrigger } from '@angular/material/menu';
+import type { MatMenuTrigger } from '@angular/material/menu';
 
 /** Where a menu was asked for: a right click, a long press, or the menu key. */
 export type MenuPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
@@ -38,21 +38,18 @@ export interface MenuAtPointer {
 }
 
 /**
- * A right click's menu, opened at the pointer and kept there near an edge of
- * the window: a film's card, a channel's tile and row. Call it where the
- * component's fields are made.
+ * Call what it gives right after a menu was opened at a point: near an edge
+ * of the window, the menu goes back to that point. `place` moves the menu's
+ * anchor, in the window. Call it where the component's fields are made.
  */
-export function injectMenuAtPointer(
-    trigger: () => MatMenuTrigger,
-    menu: () => MatMenu
-): MenuAtPointer {
+export function injectKeepMenuAtPointer(
+    trigger: () => MatMenuTrigger | undefined,
+    place: (x: number, y: number) => void
+): (point: MenuPoint) => void {
     const changeDetector = inject(ChangeDetectorRef);
     const injector = inject(Injector);
     const document = inject(DOCUMENT);
     const viewport = inject(ViewportRuler);
-    const position = signal({ x: '0px', y: '0px' });
-    const place = (x: number, y: number) =>
-        position.set({ x: `${x}px`, y: `${y}px` });
 
     /**
      * C83 B (Hugo, 19 Nov 2026 at 17:12): near an edge, the old menu stayed
@@ -65,10 +62,11 @@ export function injectMenuAtPointer(
      * pushes in), its place stays.
      */
     const keepAtPointer = ({ clientX, clientY }: MenuPoint): void => {
+        const opened = trigger();
         const pane = document
-            .getElementById(menu().panelId)
+            .getElementById(opened?.menu?.panelId ?? '')
             ?.closest('.cdk-overlay-pane');
-        if (!trigger().menuOpen || !pane) return;
+        if (!opened?.menuOpen || !pane) return;
         const box = pane.getBoundingClientRect();
         const near = (a: number, b: number) => Math.abs(a - b) < 1;
         const after = near(box.left, clientX);
@@ -91,8 +89,27 @@ export function injectMenuAtPointer(
         if (near(x, clientX) && near(y, clientY)) return;
         place(x, y);
         changeDetector.detectChanges();
-        trigger().updatePosition();
+        opened.updatePosition();
     };
+
+    // Material places it once the page has rendered, before the paint: right
+    // after that, put it back at the pointer (C83 B).
+    return (point) => afterNextRender(() => keepAtPointer(point), { injector });
+}
+
+/**
+ * A right click's menu, opened at the pointer and kept there near an edge of
+ * the window: a film's card, a channel's tile and row. Call it where the
+ * component's fields are made.
+ */
+export function injectMenuAtPointer(
+    trigger: () => MatMenuTrigger
+): MenuAtPointer {
+    const changeDetector = inject(ChangeDetectorRef);
+    const position = signal({ x: '0px', y: '0px' });
+    const place = (x: number, y: number) =>
+        position.set({ x: `${x}px`, y: `${y}px` });
+    const keepAtPointer = injectKeepMenuAtPointer(trigger, place);
 
     return {
         position: position.asReadonly(),
@@ -105,9 +122,7 @@ export function injectMenuAtPointer(
             if (trigger().menuOpen) trigger().closeMenu();
             queueMicrotask(() => {
                 trigger().openMenu();
-                // Material places it once the page has rendered, before the
-                // paint: right after that, put it back at the pointer (C83 B).
-                afterNextRender(() => keepAtPointer(point), { injector });
+                keepAtPointer(point);
             });
         },
     };

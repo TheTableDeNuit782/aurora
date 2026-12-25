@@ -7,7 +7,7 @@ import {
     viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { TranslatePipe } from '@ngx-translate/core';
 import {
     type GridCardMenuRequest,
@@ -172,8 +172,7 @@ export class CatalogCardMenuComponent {
     /** The card the menu was opened on; kept while the menu closes. */
     protected readonly item = signal<Record<string, unknown> | null>(null);
     private readonly trigger = viewChild.required(MatMenuTrigger);
-    private readonly menu = viewChild.required(MatMenu);
-    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
+    private readonly atPointer = injectMenuAtPointer(this.trigger);
     protected readonly position = this.atPointer.position;
     private readonly toast = injectHiddenTitleToast();
 
