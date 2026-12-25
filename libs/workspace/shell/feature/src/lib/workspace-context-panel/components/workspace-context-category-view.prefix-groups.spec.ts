@@ -221,4 +221,72 @@ describe('the showcase column, grouped by prefix', () => {
         );
         expect(rows()).toEqual(NAMES);
     });
+
+    /**
+     * jsdom lays nothing out: the list as the window shows it, 500px tall
+     * for 900px of lines, its foot `under` px below the window's.
+     */
+    function laidOut(screen: { under: number }): HTMLElement {
+        render(NAMES, true);
+        const list = host();
+        Object.defineProperties(list, {
+            clientHeight: { get: () => 500 },
+            scrollHeight: {
+                get: () => 900 + (parseFloat(list.style.paddingBottom) || 0),
+            },
+        });
+        list.getBoundingClientRect = () =>
+            ({ bottom: window.innerHeight + screen.under }) as DOMRect;
+        return list;
+    }
+
+    it('gives the list the room it has under the window, and takes back only what is not scrolled', () => {
+        const screen = { under: 0 };
+        const list = laidOut(screen);
+        const roomAt = (mouse: 'pointerenter' | 'wheel'): string => {
+            list.dispatchEvent(new Event(mouse));
+            return list.style.paddingBottom;
+        };
+
+        // Whole in the window (Direct, the phone's drawer): none.
+        expect(roomAt('pointerenter')).toBe('');
+        // Below the showcase: its end comes up to the window's foot.
+        screen.under = 300;
+        expect(roomAt('pointerenter')).toBe('300px');
+        // Turned to its end, then the page has risen: its names stay put,
+        // and the room goes as the list goes up.
+        list.scrollTop = 700;
+        screen.under = 0;
+        expect(roomAt('wheel')).toBe('300px');
+        list.scrollTop = 520;
+        expect(roomAt('wheel')).toBe('120px');
+        list.scrollTop = 100;
+        expect(roomAt('wheel')).toBe('');
+    });
+
+    it("brings the line the keyboard reaches above the window's foot, and leaves a clicked one where it is", () => {
+        const list = laidOut({ under: 300 });
+        const line = host().querySelector<HTMLElement>(
+            '.category-item[data-category-id="10"]'
+        )!;
+        line.getBoundingClientRect = () =>
+            ({
+                bottom: window.innerHeight + 120 - list.scrollTop,
+            }) as DOMRect;
+        let byKeyboard = false;
+        jest.spyOn(line, 'matches').mockImplementation(
+            (selector: string) => selector === ':focus-visible' && byKeyboard
+        );
+        const focus = (): void => {
+            line.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        };
+
+        focus();
+        expect(list.scrollTop).toBe(0);
+
+        byKeyboard = true;
+        focus();
+        expect(list.scrollTop).toBe(120);
+        expect(list.style.paddingBottom).toBe('300px');
+    });
 });
