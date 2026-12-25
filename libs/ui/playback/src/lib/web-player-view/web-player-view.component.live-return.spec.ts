@@ -142,13 +142,26 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
         });
 
         it('says why Direct starts no other version, as it stops waiting', async () => {
-            const told: boolean[] = [];
-            component.playbackFailed.subscribe(() =>
-                told.push(component.pausedByAurora())
-            );
+            const told: string[] = [];
+            component.playbackFailed.subscribe(() => {
+                if (component.pausedByAurora()) told.push('paused');
+                if (component.accountFull()) told.push('full');
+            });
+            // DEFAUT-VERSION-PART-COMPTE-PLEIN: it would cut who has the place.
+            view.place = 'full';
+            cut({ sourceUrl: CHANNEL });
+            await after(30_000);
+            expect(told).toEqual(['full']);
+            // « Réessayer » stays his.
+            expect(component.retryFailedPlayback()).toBe(true);
+            await after(0);
+            expect(component.reloadToken()).toBe(1);
+            expect(component.accountFull()).toBe(false);
+
+            plays(1);
             cut({ sourceUrl: CHANNEL });
             appPaused();
-            expect(told).toEqual([true]);
+            expect(told).toEqual(['full', 'paused']);
         });
 
         it('its taken place is asked for no more once Aurora paused what plays', async () => {

@@ -1022,6 +1022,11 @@ would replay its last seconds. An HTTP refusal is a sign of life, because its
 retries belong to hls.js. Time in pause does not count. Films and episodes are
 not watched.
 
+Once somebody else has the account's place (the player's `accountFull`), Direct
+starts no other version of the channel and no other address: opened without a
+question, it would cut them. « Compte plein » stays up, and the player asks for
+the place again. `anotherVersion` says false meanwhile.
+
 If stored Xtream playback credentials contain an invalid server URL or blank
 username/password, stream URL construction returns an empty URL instead of
 throwing during playback.
@@ -1238,6 +1243,13 @@ turned off) gives back a row per name (idea 3).
   same name that took over. One of another name that took over a channel that
   failed starts as itself, so its line says it. In the player's settings the
   arrow keys only move over the versions, Enter plays one.
+- The version chosen opens the category of its channel's line, never the one
+  the provider files it in, unless that one is open already
+  (`homeOf`: the version the line shows before any choice; `categoryOf` in
+  `XtreamLiveChannelNavigationService`). Its tile clicked again, another choice
+  on that tile, Home and History, what ⏮ ⏭ follow from there and « show the
+  playing channel » all read it. The star does not count: he puts it on the
+  version he has just chosen.
 - A version picked in the player, in « Version » or in the bar under a channel
   that failed, takes the channel's place in what ⏮ ⏭ follow
   (`queueWithVersion`), whatever category is open meanwhile; « Version »
