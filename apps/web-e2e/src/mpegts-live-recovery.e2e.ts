@@ -29,7 +29,7 @@ const segment = readFileSync(
 const SEGMENT_SECONDS = 6;
 const banner = '[data-test-id="playback-diagnostic-banner"]';
 
-type Answer = 'stream' | 'cut' | 'refuse' | 'endless';
+type Answer = 'stream' | 'cut' | 'silent' | 'refuse' | 'endless';
 
 interface MediaCounters {
     __failurePanelSeen?: boolean;
@@ -49,8 +49,9 @@ test.skip(
 /**
  * A live `.ts` channel sent at the pace it plays (the six seconds of the
  * fixture over six seconds). `answer(n)` says what the n-th request gets: the
- * stream, the stream cut after five of its six seconds, a 403, or the six
- * seconds again and again — as fast as they are read once `flood` is set.
+ * stream, the stream cut after five of its six seconds, left open without a
+ * byte more after them, a 403, or the six seconds again and again — as fast
+ * as they are read once `flood` is set.
  */
 async function startTsServer(answer: (request: number) => Answer) {
     const state = { requests: 0, open: 0, flood: false };
@@ -91,6 +92,10 @@ async function startTsServer(answer: (request: number) => Answer) {
             if (kind === 'cut' && offset >= (segment.length * 5) / 6) {
                 clearInterval(timer);
                 request.socket.destroy();
+                return;
+            }
+            if (kind === 'silent' && offset >= (segment.length * 5) / 6) {
+                clearInterval(timer);
                 return;
             }
             if (kind === 'endless' && state.flood) {
@@ -335,7 +340,7 @@ const emptiedSinceMark = (page: Page) =>
                 .__emptiedSinceMark ?? 0
     );
 
-test('@web a live .ts channel: cut or closed while it plays it comes back, a long pause gives its connection back until « Play », refused before it ever played it shows the failure panel, and a subtitle file leaves no line on screen over a restart', async ({
+test('@web a live .ts channel: cut, closed or silent while it plays it comes back, a long pause gives its connection back until « Play », refused before it ever played it shows the failure panel, and a subtitle file leaves no line on screen over a restart', async ({
     page,
 }) => {
     test.setTimeout(300_000);
@@ -367,6 +372,20 @@ test('@web a live .ts channel: cut or closed while it plays it comes back, a lon
                 video,
                 server,
                 'mpegts-live-closed.png'
+            );
+        });
+
+        // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE. jest holds its rules;
+        // here, that Chromium says the picture has nothing more to show.
+        await test.step('left open without a byte more, it comes back instead of freezing', async () => {
+            const video = await replay((request) =>
+                request === 1 ? 'silent' : 'stream'
+            );
+            await expectComesBack(
+                page,
+                video,
+                server,
+                'mpegts-live-silent.png'
             );
         });
 
