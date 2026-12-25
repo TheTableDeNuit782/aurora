@@ -354,6 +354,114 @@ interface Regard {
     readonly attente: number;
 }
 
+/** Where the bar is taken, from the guide's right edge; found by `essayer`. */
+const BARRE = { du: NaN };
+
+interface Place {
+    readonly bas: number;
+    readonly droite: number;
+    readonly haut: number;
+    readonly large: number;
+    readonly liste: number;
+    readonly milieu: number;
+}
+
+/** The list in its middle, and where its bar is. */
+async function auMilieu(page: Page): Promise<Place> {
+    const place = await page.locator(VUE).evaluate((e) => {
+        e.scrollTop = Math.round((e.scrollHeight - e.clientHeight) / 2);
+        const { bottom, left, right, top } = e.getBoundingClientRect();
+        return {
+            bas: bottom,
+            droite: right,
+            haut: top,
+            large: (e as HTMLElement).offsetWidth - e.clientWidth,
+            liste: (left + right) / 2,
+            milieu: top + e.clientHeight / 2,
+        };
+    });
+    await pause(900);
+    return place;
+}
+
+/** Before any measure: what is under the bar, and where a press takes it. */
+async function essayer(page: Page): Promise<string[]> {
+    const dits: string[] = [];
+    const place = await auMilieu(page);
+    dits.push(
+        `place : ${JSON.stringify(place)}`,
+        await page.evaluate(({ droite, large, milieu }) => {
+            const nom = (e: Element | null) =>
+                e ? `${e.localName}.${e.getAttribute('class') ?? ''}` : 'rien';
+            const sous = [droite - large / 2, droite - 1, droite - large - 4]
+                .map((x) => {
+                    const e = document.elementFromPoint(x, milieu);
+                    return `${x.toFixed(1)} ${nom(e)} < ${nom(e?.parentElement ?? null)}`;
+                })
+                .join(' ; ');
+            const appuis: string[] = [];
+            Object.assign(globalThis, { __f5appuis: appuis });
+            addEventListener(
+                'pointerdown',
+                ({ clientX, clientY, target }) =>
+                    appuis.push(
+                        `${clientX.toFixed(1)}, ${clientY.toFixed(1)} ${nom(target as Element)}`
+                    ),
+                true
+            );
+            return `fenêtre ${innerWidth} x ${innerHeight}, dehors ${outerWidth} x ${outerHeight}, écran ${screen.width} x ${screen.height}, x${devicePixelRatio} ; sous la barre : ${sous}`;
+        }, place)
+    );
+    await page.screenshot({ path: test.info().outputPath('photo.png') });
+    const { mouse } = page;
+    const essai = async (quoi: string, geste: () => Promise<void>) => {
+        await auMilieu(page);
+        const avant = await page.locator(VUE).evaluate((e) => e.scrollTop);
+        await geste();
+        await pause(900);
+        const apres = await page.locator(VUE).evaluate((e) => e.scrollTop);
+        const appuis = await page.evaluate(() =>
+            (
+                globalThis as unknown as { __f5appuis: string[] }
+            ).__f5appuis.splice(0)
+        );
+        dits.push(
+            `${quoi} : ${Math.round(apres - avant)} px ; appui ${appuis.join(' / ') || 'aucun'}`
+        );
+        return Math.abs(apres - avant) > 50;
+    };
+    const { droite, large, liste, milieu } = place;
+    for (const du of [large / 2, 1, large - 1, large + 1, large + 3]) {
+        const prise = await essai(`tirée à ${du} px du bord`, async () => {
+            await mouse.move(droite - du, milieu);
+            await pause(60);
+            await mouse.down();
+            for (let n = 1; n <= 20; n++) {
+                await mouse.move(droite - du, milieu + 6 * n);
+                await pause(20);
+            }
+            await mouse.up();
+        });
+        if (!prise) continue;
+        BARRE.du = du;
+        break;
+    }
+    for (const du of [large / 2, 1])
+        await essai(`cliquée à ${du} px du bord`, async () => {
+            await mouse.move(droite - du, milieu + 300);
+            await mouse.down();
+            await pause(40);
+            await mouse.up();
+        });
+    await essai('trois crans', async () => {
+        await mouse.move(liste, milieu);
+        for (let n = 0; n < 3; n++) await mouse.wheel(0, 100);
+    });
+    await mouse.move(1, 1);
+    dits.push(`la barre se prend à ${BARRE.du} px du bord`);
+    return dits;
+}
+
 /** A gesture of the hand from the middle of the list: what comes after its last step. */
 async function vrai(
     page: Page,
@@ -362,19 +470,8 @@ async function vrai(
     tour: number,
     connues: readonly string[]
 ): Promise<Record<string, number>> {
-    const place = await page.locator(VUE).evaluate((e) => {
-        e.scrollTop = Math.round((e.scrollHeight - e.clientHeight) / 2);
-        const { left, right, top } = e.getBoundingClientRect();
-        const large = (e as HTMLElement).offsetWidth - e.clientWidth;
-        return {
-            barre: right - large / 2,
-            large,
-            milieu: top + e.clientHeight / 2,
-            liste: (left + right) / 2,
-        };
-    });
-    if (place.large < 4) throw new Error('no scrollbar beside the guide');
-    await pause(900);
+    const place = await auMilieu(page);
+    const barre = place.droite - BARRE.du;
     await oublier(page, nom);
     await page.evaluate(
         ({ connues, vue }) => {
@@ -440,31 +537,38 @@ async function vrai(
         await Promise.all(envois);
     } else if (geste === 'barre') {
         const loin = TIRE[tour % TIRE.length];
-        await mouse.move(place.barre, place.milieu);
+        await mouse.move(barre, place.milieu);
         await mouse.down();
         for (let n = 1; n <= 20; n++) {
-            await mouse.move(place.barre, place.milieu + (loin * n) / 20);
+            await mouse.move(barre, place.milieu + (loin * n) / 20);
             await pause(20);
         }
         await mouse.up();
     } else {
-        await mouse.move(place.barre, place.milieu + (tour % 2 ? -300 : 300));
+        await mouse.move(barre, place.milieu + (tour % 2 ? -300 : 300));
         await mouse.down();
         await pause(40);
         await mouse.up();
     }
     // Until nothing on the screen waits, a second at least after the last step.
-    await page.waitForFunction(() => {
-        const { images, pas } = (
-            globalThis as unknown as {
-                __f5vrai: { images: Regard[]; pas: { t: number }[] };
-            }
-        ).__f5vrai;
-        const image = images.at(-1);
-        const arret = pas.at(-1);
-        if (!image || !arret) return false;
-        const apres = image.t - arret.t;
-        return (apres > 1000 && !image.attente) || apres > 8000;
+    const fini = page.waitForFunction(
+        () => {
+            const { images, pas } = (
+                globalThis as unknown as {
+                    __f5vrai: { images: Regard[]; pas: { t: number }[] };
+                }
+            ).__f5vrai;
+            const image = images.at(-1);
+            const arret = pas.at(-1);
+            if (!image || !arret) return false;
+            const apres = image.t - arret.t;
+            return (apres > 1000 && !image.attente) || apres > 8000;
+        },
+        undefined,
+        { timeout: 15_000 }
+    );
+    await fini.catch((e: Error) => {
+        throw new Error(`${geste}, ${nom}, turn ${tour}: ${e.message}`);
     });
     const lu = await page.evaluate(() => {
         const { __f5vrai: s } = globalThis as unknown as {
@@ -489,7 +593,8 @@ async function vrai(
     const fin = lu.images[lu.images.length - 1];
     /** The last time it was not so yet, seen from the last step. */
     const depuis = (la: (image: Regard) => boolean) => {
-        const n = lu.images.findLastIndex((image) => !la(image));
+        let n = lu.images.length - 1;
+        while (n >= 0 && la(lu.images[n])) n--;
         const image = lu.images[n + 1];
         return image ? Math.max(0, image.t - arret) : NaN;
     };
@@ -660,6 +765,11 @@ export async function jouer(
                 if (garder) noter(`${geste} | ${nom}`, lu);
             }
         };
+        if (banc === 'vrais') {
+            lignes.push(...(await essayer(page)));
+            if (Number.isNaN(BARRE.du))
+                throw new Error('the bar is taken nowhere: see the picture');
+        }
         // Once each for nothing: the code and the pictures are warm after it.
         for (const nom of FACONS) await jouerUn(nom, 0, false);
 
