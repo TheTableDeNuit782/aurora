@@ -1,356 +1,416 @@
-diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-index ed6c5a1e1..78921f41b 100644
---- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-+++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
-@@ -836,23 +836,10 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
-                 lePc.enRoute = [];
-             });
- 
--            // L'Accueil est déjà ouvert quand le film finit sur le PC : la
--            // rangée vient d'elle-même (Hugo, 25 déc. 2026, #2950).
--            lePc.films = [];
--            const luAOuverture = page.waitForResponse(
--                `${AURORA_STORAGE_BACKEND_URL}${duPc}`,
--                { timeout: 30_000 }
--            );
-             await page.goto('/');
--            await luAOuverture;
-             const rangee = page.locator(
-                 '[data-test-id="dashboard-pc-films-rail"]'
-             );
--            await expect(
--                page.locator('[data-test-id="dashboard-page"]')
--            ).toBeVisible();
--            await expect(rangee).toHaveCount(0);
--            lePc.films = [leFilm];
-             await expect(rangee).toContainText('Sur ton PC', {
-                 timeout: 30_000,
-             });
-diff --git a/libs/services/src/lib/pc-films.service.spec.ts b/libs/services/src/lib/pc-films.service.spec.ts
-index 60eea97c7..7338912ec 100644
---- a/libs/services/src/lib/pc-films.service.spec.ts
-+++ b/libs/services/src/lib/pc-films.service.spec.ts
-@@ -86,16 +86,9 @@ describe('PcFilmsService (idea 137)', () => {
- 
-         expect(http.get.mock.calls).toEqual([[LIST]]);
-         // A row that is not one is dropped.
--        const read = films.films();
--        expect(read).toEqual([FILM, EPISODE]);
--        // The same films read again: the row that shows them is not redrawn.
--        http.get.mockReturnValue(of([{ ...FILM }, { ...EPISODE }]));
--        expect(await films.refresh()).toBe(true);
--        expect(http.get).toHaveBeenCalledTimes(2);
--        expect(films.films()).toBe(read);
--        http.get.mockReturnValue(of([EPISODE, FILM]));
-+        expect(films.films()).toEqual([FILM, EPISODE]);
-         await films.refresh();
--        expect(films.films()).toEqual([EPISODE, FILM]);
-+        expect(http.get).toHaveBeenCalledTimes(2);
- 
-         // A film and an episode may have the same number, two accounts too.
-         expect(films.find('vod', 11, 'remote-1')).toEqual(FILM);
-@@ -125,8 +118,7 @@ describe('PcFilmsService (idea 137)', () => {
-             (isSourceBackendRequest as jest.Mock).mockReturnValue(ours);
-             const { films, http } = setUp({ supportsDownloads });
- 
--            expect(films.available()).toBe(false);
--            expect(await films.refresh()).toBe(false);
-+            await films.refresh();
- 
-             expect(films.films()).toEqual([]);
-             expect(await films.open(FILM)).toBeNull();
-@@ -143,7 +135,6 @@ describe('PcFilmsService (idea 137)', () => {
-         async (_said, failing) => {
-             jest.useFakeTimers();
-             const { films, http } = setUp({ post: failing });
--            expect(films.available()).toBe(true);
-             await films.refresh();
-             expect(films.films()).toHaveLength(2);
-             http.get.mockReturnValue(failing);
-@@ -153,7 +144,7 @@ describe('PcFilmsService (idea 137)', () => {
-             await jest.advanceTimersByTimeAsync(10_000);
- 
-             await expect(opening).resolves.toBeNull();
--            expect(await asking).toBe(false);
-+            await asking;
-             expect(films.films()).toEqual([]);
-         }
-     );
-diff --git a/libs/services/src/lib/pc-films.service.ts b/libs/services/src/lib/pc-films.service.ts
-index 71222fccb..6f72e89f5 100644
---- a/libs/services/src/lib/pc-films.service.ts
-+++ b/libs/services/src/lib/pc-films.service.ts
-@@ -8,7 +8,6 @@ import {
- } from '@iptvnator/shared/interfaces';
- import { firstValueFrom, timeout } from 'rxjs';
- import { RuntimeCapabilitiesService } from './runtime-capabilities.service';
--import { onSourceVerified } from './source-sync/source-authorization';
+diff --git a/apps/electron-backend-e2e/src/dashboard-activation.e2e.ts b/apps/electron-backend-e2e/src/dashboard-activation.e2e.ts
+index 569b675f3..3095d1a8c 100644
+--- a/apps/electron-backend-e2e/src/dashboard-activation.e2e.ts
++++ b/apps/electron-backend-e2e/src/dashboard-activation.e2e.ts
+@@ -11,16 +11,12 @@ import {
+     expectPathname,
+     expect,
+     goToDashboard,
++    launchElectronApp,
+     openWorkspaceSection,
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+-import {
+-    holdIpcChannel,
+-    launchElectronWithChannelHolds,
+-} from './ipc-channel-hold';
+-import { letTimePass } from './painted-text.helpers';
  import {
-     isSourceBackendRequest,
-     sourceConnection,
-@@ -26,28 +25,14 @@ const PC_FILMS_TIMEOUT_MS = 10_000;
- export class PcFilmsService {
-     private readonly http = inject(HttpClient, { optional: true });
-     private readonly runtime = inject(RuntimeCapabilitiesService);
--    /** The same films read again: nothing that shows them is drawn again. */
--    private readonly list = signal<readonly AuroraPcFilm[]>([], {
--        equal: (a, b) => JSON.stringify(a) === JSON.stringify(b),
--    });
--    private asking: Promise<boolean> | null = null;
-+    private readonly list = signal<readonly AuroraPcFilm[]>([]);
-+    private asking: Promise<void> | null = null;
+     fetchXtreamEpgFixture,
+     fetchXtreamLiveFixture,
+@@ -72,8 +68,8 @@ test.describe('Dashboard Activation', () => {
+             xtreamCredentials
+         );
+         expect(getXtreamTitle(epgFixture.stream)).toBe(liveTitle);
+-        const liveNowTitle = (laterMs = 0) => {
+-            const nowSeconds = Math.floor((Date.now() + laterMs) / 1000);
++        const liveNowTitle = () => {
++            const nowSeconds = Math.floor(Date.now() / 1000);
+             const index = epgFixture.fullEpg.findIndex(
+                 (listing) =>
+                     listing.startTimestamp <= nowSeconds &&
+@@ -89,9 +85,7 @@ test.describe('Dashboard Activation', () => {
+                 );
+             return new RegExp(titles.join('|'));
+         };
+-        const app = await launchElectronWithChannelHolds(dataDir, [
+-            'XTREAM_REQUEST',
+-        ]);
++        const app = await launchElectronApp(dataDir);
+         await routePlayableStreams(app.mainWindow);
  
-     /** The one finished last first. */
-     readonly films = this.list.asReadonly();
- 
--    /** Told each time this page has checked its PC's server. */
--    readonly onChecked = onSourceVerified;
--
--    /** Whether this page's films are its PC's. */
--    available(): boolean {
--        return this.url() !== null;
--    }
--
--    /**
--     * Asked again by each screen that shows them; false when the PC did not
--     * answer. Never throws.
--     */
--    refresh(): Promise<boolean> {
-+    /** Asked again by each screen that shows them; never throws. */
-+    refresh(): Promise<void> {
-         this.asking ??= this.read().finally(() => (this.asking = null));
-         return this.asking;
-     }
-@@ -85,9 +70,9 @@ export class PcFilmsService {
-         }
-     }
- 
--    private async read(): Promise<boolean> {
-+    private async read(): Promise<void> {
-         const url = this.url();
--        if (!url || !this.http) return false;
-+        if (!url || !this.http) return;
          try {
-             this.list.set(
-                 parseAuroraPcFilms(
-@@ -98,11 +83,9 @@ export class PcFilmsService {
-                     )
-                 )
+@@ -222,12 +216,6 @@ test.describe('Dashboard Activation', () => {
+                 channelItemByTitle(app.mainWindow, liveTitle).first()
+             ).toHaveClass(/(^|\s)active(\s|$)/);
+ 
+-            // Back once what was on has ended, the portal slow to say what
+-            // follows.
+-            const [onAir] = epgFixture.shortEpg;
+-            const awayMs = (onAir.stopTimestamp - onAir.startTimestamp) * 1000;
+-            await letTimePass(app.mainWindow, awayMs);
+-            const portal = await holdIpcChannel(app, 'XTREAM_REQUEST');
+             await app.mainWindow.goBack();
+             await app.mainWindow.waitForURL(/\/workspace\/dashboard$/);
+ 
+@@ -237,27 +225,14 @@ test.describe('Dashboard Activation', () => {
+                 app.mainWindow,
+                 'dashboard-recent-live-rail'
              );
--            return true;
-         } catch {
-             // The PC is asleep or gone: nothing of it can be watched.
-             this.list.set([]);
--            return false;
-         }
+-            // Same channel, same key: the recent card shares the answer. It
+-            // waits for the next one; it named the programme that was over
+-            // (DEFAUT-ACCUEIL-EMISSION-FINIE-AU-RETOUR).
+-            const recentLine = dashboardRailCardByTitle(
+-                app.mainWindow,
+-                'dashboard-recent-live-rail',
+-                liveTitle
+-            ).locator('.rail__channel-now');
+-            await expect(recentLine).toBeVisible();
+-            await portal.waitUntilHeld();
+-            await app.mainWindow.screenshot({
+-                path: test.info().outputPath('accueil-emission-finie.png'),
+-            });
++            // Same channel, same key: the recent card shares the answer.
+             await expect(
+-                recentLine.locator('[data-test-id="rail-now-placeholder"]')
+-            ).toBeVisible();
+-            await expect(recentLine).toHaveText('');
+-            await portal.release();
+-            await expect(recentLine).toContainText(liveNowTitle(awayMs), {
+-                timeout: 30000,
+-            });
++                dashboardRailCardByTitle(
++                    app.mainWindow,
++                    'dashboard-recent-live-rail',
++                    liveTitle
++                ).locator('.rail__channel-now')
++            ).toContainText(liveNowTitle(), { timeout: 30000 });
+             await dashboardRailCardByTitle(
+                 app.mainWindow,
+                 'dashboard-recent-live-rail',
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
+index 5c862237a..557456c8d 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.spec.ts
+@@ -172,19 +172,17 @@ describe('DashboardPortalLiveEpgService', () => {
+                 shown?.title ?? null,
+             ]);
+         /** What the guide says of the cards 1 and 2; it knows no other. */
+-        const guide =
+-            (title: string, stopIso?: string) =>
+-            (items: UnifiedCollectionItem[]) =>
+-                Promise.resolve(
+-                    new Map(
+-                        items
+-                            .filter(({ xtreamId }) => Number(xtreamId) < 3)
+-                            .map((item) => [
+-                                collectionEpgKey(item) ?? '',
+-                                program(`${title} ${item.xtreamId}`, stopIso),
+-                            ])
+-                    )
+-                );
++        const guide = (title: string) => (items: UnifiedCollectionItem[]) =>
++            Promise.resolve(
++                new Map(
++                    items
++                        .filter(({ xtreamId }) => Number(xtreamId) < 3)
++                        .map((item) => [
++                            collectionEpgKey(item) ?? '',
++                            program(`${title} ${item.xtreamId}`),
++                        ])
++                )
++            );
+ 
+         it('shows it on every card at once, then lets each portal answer correct its own', async () => {
+             loadEpgOnThisPc.mockImplementation(guide('PC'));
+@@ -238,34 +236,6 @@ describe('DashboardPortalLiveEpgService', () => {
+             expect(loadEpgOnThisPc).toHaveBeenCalledTimes(1);
+         });
+ 
+-        // DEFAUT-ACCUEIL-EMISSION-FINIE-AU-RETOUR
+-        it('asks it what follows a programme that ended while the page was closed, once', async () => {
+-            const cards = [entry(1), entry(3)];
+-            service.sync(cards);
+-            await step(2);
+-            await settle('xtream::p::1', program('Portal 1'));
+-            await settle('xtream::p::3', program('Portal 3'));
+-            await step();
+-            expect(loadEpgOnThisPc).toHaveBeenCalledTimes(1);
+-
+-            service.sync([]);
+-            jest.setSystemTime(new Date('2026-05-23T12:00:00.000Z'));
+-            loadEpgOnThisPc.mockImplementation(
+-                guide('Next', '2026-05-23T13:00:00.000Z')
+-            );
+-            service.sync(cards);
+-            await jest.advanceTimersByTimeAsync(0);
+-            // The guide has nothing for the card 3: its portal will say.
+-            expect(titles()).toEqual([
+-                ['1', 'Next 1'],
+-                ['3', 'Portal 3'],
+-            ]);
+-
+-            service.sync(cards);
+-            await jest.advanceTimersByTimeAsync(0);
+-            expect(loadEpgOnThisPc).toHaveBeenCalledTimes(2);
+-        });
+-
+         it('drops what it read in the guide of before, and reads the new one', async () => {
+             const answers: ((known: Map<string, EpgProgram>) => void)[] = [];
+             loadEpgOnThisPc.mockImplementation(
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
+index 235f962fd..68fd3a95d 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.service.ts
+@@ -12,7 +12,6 @@ import {
+ import { StreamResolverService } from '@iptvnator/portal/shared/data-access';
+ import {
+     dashboardPortalLiveEpgProgramStopMs,
+-    hasDashboardPortalLiveEpgProgramEnded,
+     resolveDashboardPortalLiveEpgProgram,
+     sameDashboardPortalLiveEpgProgram,
+     type DashboardPortalLiveEpgEntry,
+@@ -58,10 +57,6 @@ export const DASHBOARD_PORTAL_LIVE_EPG_TIMING = Object.freeze({
+  * No card waits its turn to say what this PC's guide already knows: it is
+  * shown at once, for all of them, and the portal's answer keeps the last word
+  * (5-ACCUEIL-EN-COURS-GUIDE-DU-PC-F7).
+- *
+- * The answers outlive the dashboard: opened again, it may hold programmes that
+- * have ended. The guide is asked what follows them, and the presenter shows
+- * none of them (DEFAUT-ACCUEIL-EMISSION-FINIE-AU-RETOUR).
+  */
+ @Injectable({ providedIn: 'root' })
+ export class DashboardPortalLiveEpgService implements OnDestroy {
+@@ -77,11 +72,8 @@ export class DashboardPortalLiveEpgService implements OnDestroy {
+     private wanted = new Map<string, DashboardPortalLiveEpgEntry>();
+     private queue: string[] = [];
+     private readonly inFlight = new Set<string>();
+-    /** What each card held when this PC's guide was last asked for it. */
+-    private readonly askedOnThisPc = new Map<
+-        string,
+-        EpgProgram | null | undefined
+-    >();
++    /** Keys this PC's guide was asked for since the answers were dropped. */
++    private readonly askedOnThisPc = new Set<string>();
+     private processing = false;
+     /** Display offset every cached answer was evaluated under. */
+     private stateOffsetMinutes = this.offsetMinutes();
+@@ -168,31 +160,20 @@ export class DashboardPortalLiveEpgService implements OnDestroy {
+         );
      }
  
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-index a4c823753..5f64dca5c 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-@@ -1,5 +1,5 @@
--import { Component, signal } from '@angular/core';
--import { TestBed, type ComponentFixture } from '@angular/core/testing';
-+import { signal } from '@angular/core';
-+import { TestBed } from '@angular/core/testing';
- import { PcFilmsService } from '@iptvnator/services/pc-films';
- import type { AuroraPcFilm } from '@iptvnator/shared/interfaces';
- import { injectPcFilmCards } from './dashboard-pc-film-cards';
-@@ -22,87 +22,21 @@ const episode = (id: number, series: number) =>
-         series: { xtreamId: series, title: `Series ${series}` },
-     });
+-    /** One question for every card with nothing to show, or a programme over. */
++    /** One question for every card with nothing to show yet. */
+     private async showWhatThisPcKnows(
+         entries: readonly DashboardPortalLiveEpgEntry[]
+     ): Promise<void> {
+         const shown = this.programsState();
+-        const offsetMinutes = this.offsetMinutes();
+-        const clockMs = epgProviderClockMs(Date.now(), offsetMinutes);
+-        const unknown = entries.filter(({ key }) => {
+-            const held = shown.get(key);
+-            const asked =
+-                this.askedOnThisPc.has(key) &&
+-                this.askedOnThisPc.get(key) === held;
+-            return (
+-                !asked &&
+-                (held === undefined ||
+-                    hasDashboardPortalLiveEpgProgramEnded(held, clockMs))
+-            );
+-        });
++        const unknown = entries.filter(
++            ({ key }) => !shown.has(key) && !this.askedOnThisPc.has(key)
++        );
+         if (unknown.length === 0) {
+             return;
+         }
+-        for (const { key } of unknown) {
+-            this.askedOnThisPc.set(key, shown.get(key));
+-        }
++        for (const { key } of unknown) this.askedOnThisPc.add(key);
  
--/** The Home, as far as this row goes. */
--@Component({ template: '' })
--class HomeComponent {
--    readonly row = injectPcFilmCards();
++        const offsetMinutes = this.offsetMinutes();
+         const revision = this.sourceSettings.revision();
+         const onThisPc = await this.streamResolver
+             .loadEpgOnThisPc(unknown.map(({ item }) => item))
+@@ -213,7 +194,7 @@ export class DashboardPortalLiveEpgService implements OnDestroy {
+                     entry
+                 );
+                 // A portal that was faster has the last word already.
+-                if (program && next.get(entry.key) === shown.get(entry.key)) {
++                if (program && !next.has(entry.key)) {
+                     next.set(entry.key, program);
+                 }
+             }
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.util.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.util.ts
+index 99bd49e51..a0a8d582c 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.util.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-portal-live-epg.util.ts
+@@ -96,15 +96,6 @@ export function dashboardPortalLiveEpgProgramStopMs(
+     return Number.isFinite(parsed) ? parsed : null;
+ }
+ 
+-/** Over at this provider clock; with no usable end, not known to be over. */
+-export function hasDashboardPortalLiveEpgProgramEnded(
+-    program: EpgProgram | null | undefined,
+-    providerClockMs: number
+-): boolean {
+-    const stopMs = dashboardPortalLiveEpgProgramStopMs(program ?? null);
+-    return stopMs !== null && stopMs <= providerClockMs;
 -}
 -
- describe('« Sur ton PC » (idea 137)', () => {
-     const films = signal<readonly AuroraPcFilm[]>([]);
--    /** Whether the PC answered. */
--    const refresh = jest.fn(() => Promise.resolve(true));
--    let home: ComponentFixture<HomeComponent>;
--    /** The page has checked its PC's server; null: nobody listens. */
--    let checked: (() => void) | null = null;
-+    const refresh = jest.fn(() => Promise.resolve());
+ function buildXtreamEntry(
+     item: PortalActivityItem
+ ): DashboardPortalLiveEpgEntry | null {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
+index d4bde0001..3631d9555 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-live-epg.presenter.ts
+@@ -283,9 +283,8 @@ export class DashboardLiveEpgPresenter {
+     }
  
--    beforeEach(() => {
+     /**
+-     * True before a card's FIRST portal answer, and while the one it had is
+-     * over; else a refresh keeps the previous answer on screen instead of
+-     * flashing a placeholder.
++     * True only before a card's FIRST portal answer, so a refresh keeps the
++     * previous answer on screen instead of flashing a placeholder.
+      */
+     private isAwaitingFirstAnswer(card: DashboardRailCard): boolean {
+         return (
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
+index da2b586b0..912b705f9 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
+@@ -177,47 +177,4 @@ describe('DashboardPortalLiveEpgPresenter', () => {
+         expect(presenter.programFor('xtream::p::1')).toBe(program);
+         expect(presenter.programFor('xtream::p::2')).toBeNull();
+     });
+-
+-    // DEFAUT-ACCUEIL-EMISSION-FINIE-AU-RETOUR: the root service keeps its
+-    // answers while the Accueil is closed.
+-    it('opens without the programmes that ended meanwhile, and keeps one that ends on screen until the next is late', () => {
 -        jest.useFakeTimers();
--        refresh.mockReset().mockResolvedValue(true);
+-        try {
+-            const key = 'xtream::p::1';
+-            const minutes = (count: number) => count * 60_000;
+-            const endsIn = (ms: number) => {
+-                const stop = new Date(Date.now() + ms).toISOString();
+-                const program = { title: 'Kept', stop } as EpgProgram;
+-                programs.set(new Map([[key, program]]));
+-                return program;
+-            };
+-
+-            // Its line waits for the next programme from the first picture.
+-            endsIn(-1);
+-            expect(presenter.programFor(key)).toBeUndefined();
+-            expect(presenter.isPending(key)).toBe(true);
+-
+-            // On air by the guide's corrected clock.
+-            offsetMinutes.set(60);
+-            expect(presenter.programFor(key)).toBeDefined();
+-            offsetMinutes.set(0);
+-
+-            const onAir = endsIn(minutes(1));
+-            presenter.connect(signal([xtreamLive(1)]));
+-            presenter.setVisibleCards('recent', [
+-                { id: 'r1', liveEpgSourceKey: key },
+-            ] as never);
+-            TestBed.tick();
+-            jest.advanceTimersByTime(minutes(3));
+-            expect(presenter.programFor(key)).toBe(onAir);
+-            expect(presenter.isPending(key)).toBe(false);
+-
+-            // Nothing came: a hidden window keeps the page open for hours.
+-            jest.advanceTimersByTime(minutes(4));
+-            expect(presenter.programFor(key)).toBeUndefined();
+-            expect(presenter.isPending(key)).toBe(true);
+-        } finally {
+-            jest.useRealTimers();
+-        }
 -    });
-+    beforeEach(() => refresh.mockClear());
- 
--    afterEach(() => {
--        home.destroy();
--        jest.useRealTimers();
--    });
--
--    function cards(available = true) {
-+    function cards() {
-         TestBed.configureTestingModule({
-             providers: [
--                {
--                    provide: PcFilmsService,
--                    useValue: {
--                        available: () => available,
--                        films,
--                        refresh,
--                        onChecked: (listener: () => void) => {
--                            checked = listener;
--                            return () => (checked = null);
--                        },
--                    },
--                },
-+                { provide: PcFilmsService, useValue: { films, refresh } },
-             ],
-         });
--        home = TestBed.createComponent(HomeComponent);
--        return home.componentInstance.row;
-+        return TestBed.runInInjectionContext(injectPcFilmCards);
-     }
- 
--    it('one finished while the Home is open comes by itself; a PC away, then back, is asked again', async () => {
--        films.set([]);
--        const row = cards();
--        await jest.advanceTimersByTimeAsync(14_999);
--        expect(refresh).toHaveBeenCalledTimes(1);
--
--        refresh.mockImplementationOnce(async () => {
--            films.set([film(7)]);
--            return true;
--        });
--        await jest.advanceTimersByTimeAsync(1);
--        expect(refresh).toHaveBeenCalledTimes(2);
--        expect(row().map(({ title }) => title)).toEqual(['Film 7']);
--
--        // The PC sleeps: the row goes; checked again, it is asked at once.
--        refresh.mockImplementationOnce(async () => {
--            films.set([]);
--            return false;
--        });
--        await jest.advanceTimersByTimeAsync(15_000);
--        expect(row()).toEqual([]);
--        checked?.();
--        expect(refresh).toHaveBeenCalledTimes(4);
--
--        home.destroy();
--        await jest.advanceTimersByTimeAsync(60_000);
--        expect(refresh).toHaveBeenCalledTimes(4);
--        expect(checked).toBeNull();
--    });
--
--    it('asks nothing on the PC itself, nor on a page no PC serves', async () => {
--        cards(false);
--        await jest.advanceTimersByTimeAsync(60_000);
--        expect(refresh).not.toHaveBeenCalled();
--    });
--
-     it('asks the PC when the Home opens, and shows what it has as it comes', () => {
-         films.set([]);
-         const row = cards();
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.ts
-index dbfaab611..a046fd821 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.ts
-@@ -2,7 +2,6 @@ import { computed, inject, type Signal } from '@angular/core';
- import { buildXtreamItemLink } from '@iptvnator/portal/shared/util';
- import { PcFilmsService } from '@iptvnator/services/pc-films';
- import type { AuroraPcFilm } from '@iptvnator/shared/interfaces';
--import { keepReadFromPc } from './dashboard-pc-reads';
- import type { DashboardRailCard } from './dashboard-rail.component';
- import { RAIL_ITEM_LIMIT } from './dashboard-rail.utils';
- 
-@@ -37,16 +36,10 @@ export function dashboardPcFilmCards(
- /**
-  * Idea 137: the phone's row « Sur ton PC » — what is downloaded there, watched
-  * without the account's place. Each opens its usual sheet, whose « Lire »
-- * plays it from the PC. One that finishes while the Home is open comes by
-- * itself, and a PC that stops answering takes the row away. None on the PC,
-- * whose downloads have their own page.
-+ * plays it from the PC. None on the PC, whose downloads have their own page.
-  */
- export function injectPcFilmCards(): Signal<DashboardRailCard[]> {
-     const pcFilms = inject(PcFilmsService);
--    if (pcFilms.available())
--        keepReadFromPc({
--            read: () => pcFilms.refresh(),
--            onChecked: pcFilms.onChecked,
--        });
-+    void pcFilms.refresh();
-     return computed(() => dashboardPcFilmCards(pcFilms.films()));
- }
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-index 72f74b6ab..89c652bed 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film.component.ts
-@@ -1,7 +1,10 @@
-+import { DOCUMENT } from '@angular/common';
+ });
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.ts
+index 72cfe096d..1f08c45a7 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.ts
+@@ -12,20 +12,15 @@ import type {
+     EpgProgram,
+     PortalActivityItem,
+ } from '@iptvnator/shared/interfaces';
+-import { epgProviderClockMs } from '@iptvnator/shared/interfaces';
+ import { EpgPreferencesService, SettingsStore } from '@iptvnator/services';
  import {
-     ChangeDetectionStrategy,
-     Component,
-     computed,
-+    DestroyRef,
-+    ElementRef,
-     inject,
-     signal,
- } from '@angular/core';
-@@ -21,7 +24,9 @@ import {
-     PhoneFilmService,
- } from '@iptvnator/services';
- import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
--import { keepReadFromPc } from './dashboard-pc-reads';
-+
-+/** Between two reads of what the PC plays, while the page is in front. */
-+const READ_EVERY_MS = 15_000;
+     buildDashboardPortalLiveEpgEntry,
+     DashboardPortalLiveEpgService,
+-    hasDashboardPortalLiveEpgProgramEnded,
+     type DashboardPortalLiveEpgEntry,
+ } from '@iptvnator/workspace/dashboard/data-access';
+ import type { DashboardRailCard } from './dashboard-rail.component';
+ import { DashboardLiveEpgClock } from './dashboard-live-epg-clock';
  
- const ON_THE_PC = {
-     icon: 'desktop_windows',
-@@ -114,10 +119,43 @@ export class DashboardPcFilmComponent {
-     constructor() {
-         // On the PC, its server says it: nothing to ask.
-         if (!this.pc.available) return;
--        keepReadFromPc({
--            read: async () => this.busy() || (await this.pc.refresh()),
--            onChecked: this.pc.onChecked,
-+        const page = inject(DOCUMENT);
-+        const host: HTMLElement = inject(ElementRef).nativeElement;
-+        let timer: ReturnType<typeof setTimeout> | undefined;
-+        let heard = false;
-+        let over = false;
-+        const read = async () => {
-+            clearTimeout(timer);
-+            heard = this.busy() || (await this.pc.refresh());
-+            if (over) return;
-+            clearTimeout(timer);
-+            timer = setTimeout(next, READ_EVERY_MS);
-+        };
-+        const next = () => {
-+            // Hidden, nothing is read: its return reads at once. Kept aside
-+            // under another page, it waits.
-+            if (page.visibilityState === 'hidden') return;
-+            if (host.isConnected) void read();
-+            else timer = setTimeout(next, READ_EVERY_MS);
-+        };
-+        const back = () => {
-+            if (page.visibilityState !== 'visible') return;
-+            clearTimeout(timer);
-+            next();
-+        };
-+        page.addEventListener('visibilitychange', back);
-+        // The Home may open before the PC's server is checked: read as soon as
-+        // it is, so the card comes with the page and never pushes it later.
-+        const stopChecked = this.pc.onChecked(() => {
-+            if (!heard) back();
-+        });
-+        inject(DestroyRef).onDestroy(() => {
-+            over = true;
-+            clearTimeout(timer);
-+            stopChecked();
-+            page.removeEventListener('visibilitychange', back);
-         });
-+        void read();
+-/** How long a programme that ends on screen stays, the next one asked for. */
+-const ENDED_ON_SCREEN_MS = 5 * 60_000;
+-
+ /**
+  * The rails component's view of `DashboardPortalLiveEpgService`: which
+  * portal live cards exist, which of them are on screen, and the answer for
+@@ -44,7 +39,6 @@ export class DashboardPortalLiveEpgPresenter {
+     private readonly settingsStore = inject(SettingsStore);
+     private readonly clock = inject(DashboardLiveEpgClock);
+ 
+-    private readonly openedAtMs = untracked(this.clock.now);
+     private readonly source = signal<Signal<
+         readonly PortalActivityItem[]
+     > | null>(null);
+@@ -115,44 +109,14 @@ export class DashboardPortalLiveEpgPresenter {
      }
  
-     /** « Continuer ici »: closed over there, then its sheet plays it here. */
+     /**
+-     * `undefined` = not asked yet, still in flight or over, `null` = asked
+-     * and nothing on air, else the programme.
++     * `undefined` = not asked yet or still in flight, `null` = asked and
++     * nothing on air, else the programme.
+      */
+     programFor(key: string | null | undefined): EpgProgram | null | undefined {
+-        const program = this.heldFor(key);
+-        return this.isOver(program) ? undefined : program;
+-    }
+-
+-    /** One that is over waits for the next from the page's first picture. */
+-    isPending(key: string | null | undefined): boolean {
+-        return (
+-            !!key &&
+-            (this.service.pending().has(key) || this.isOver(this.heldFor(key)))
+-        );
+-    }
+-
+-    private heldFor(
+-        key: string | null | undefined
+-    ): EpgProgram | null | undefined {
+         return key ? this.service.programs().get(key) : undefined;
+     }
+ 
+-    /**
+-     * Ended before the page opened, or on it and the next is late: behind a
+-     * hidden window or a PC asleep, the page stays open for hours
+-     * (DEFAUT-ACCUEIL-EMISSION-FINIE-AU-RETOUR).
+-     */
+-    private isOver(program: EpgProgram | null | undefined): boolean {
+-        const endedByMs = Math.max(
+-            this.openedAtMs,
+-            this.clock.now() - ENDED_ON_SCREEN_MS
+-        );
+-        return hasDashboardPortalLiveEpgProgramEnded(
+-            program,
+-            epgProviderClockMs(
+-                endedByMs,
+-                this.settingsStore.resolvedEpgOffsetMinutes()
+-            )
+-        );
++    isPending(key: string | null | undefined): boolean {
++        return !!key && this.service.pending().has(key);
+     }
+ }
