@@ -1,228 +1,188 @@
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-index b05661fc..554e7d49 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-@@ -1,5 +1,9 @@
--import { gridItemKey, NearRows, readGridRows } from './grid-near-rows';
--import { gridCards } from './grid-window';
-+import {
-+    gridCards,
-+    gridItemKey,
-+    NearRows,
-+    readGridRows,
-+} from './grid-near-rows';
- 
- /**
-  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3, on the PC: the near rows alone
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-index 26f44e38..d2bdaf20 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-@@ -298,17 +298,7 @@ describe('GridListComponent, the rows near the screen', () => {
- 
-     it('keeps the cards still there as the rows change', async () => {
-         await open(movies(300, 11_000));
--        const asked = jest.spyOn(Element.prototype, 'querySelectorAll');
-         await scrollTo(OFFSET + 3000);
--        // The page asks for it each time the wheel stops.
--        expect(fixture.componentInstance.topTitle.anchor()).not.toBeNull();
--        // Read by the grid's own children: a selector walks through every
--        // card, inside too, at each step of the wheel.
--        const bySelector = asked.mock.calls.filter(([what]) =>
--            what.includes('mat-card')
--        );
--        asked.mockRestore();
--        expect(bySelector).toEqual([]);
-         const before = cards();
-         const [last] = before.slice(-1);
-         const place = places().at(-1);
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-index 2294341f..3ffa0d30 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-@@ -14,6 +14,7 @@ import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
- import {
-     canKeepNearRows,
-     drawnGridRows,
-+    gridCards,
-     gridItemKey,
-     gridOffsetIn,
-     gridRowAt,
-@@ -28,7 +29,6 @@ import {
-     sameGridRows,
-     sameGridRowsLayout,
- } from './grid-near-rows';
--import { gridCards } from './grid-window';
- import { createGridWindow, GridWindowView } from './grid-window.controller';
- 
- /**
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-index 8598755f..92324efc 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-@@ -1,9 +1,5 @@
- import { gridTopLine } from './grid-top-title';
--import {
--    countColumns,
--    GRID_WINDOW_KILL_SWITCH_KEY,
--    gridCards,
--} from './grid-window';
-+import { countColumns, GRID_WINDOW_KILL_SWITCH_KEY } from './grid-window';
- 
- /**
-  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3 (Hugo, 22 Dec 2026: every answer of the
-@@ -270,6 +266,11 @@ export function sameGridRows(a: GridRowsWindow, b: GridRowsWindow): boolean {
-     );
- }
- 
-+export function gridCards(grid: HTMLElement | null): HTMLElement[] {
-+    const cards = grid?.querySelectorAll<HTMLElement>(':scope > mat-card');
-+    return Array.from(cards ?? []);
-+}
-+
- /** Top of the grid's first row within the scroll content. */
- export function gridOffsetIn(host: HTMLElement, grid: HTMLElement): number {
-     const hostTop = host.getBoundingClientRect().top + host.clientTop;
-@@ -286,7 +287,7 @@ export function readGridRows(
-     grid: HTMLElement
- ): { layout: GridRowsLayout; tracks: readonly number[] } | null {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const cards = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-     if (!view || !(cards[0]?.offsetHeight > 0)) return null;
-     const style = view.getComputedStyle(grid);
-     const rows = style.gridTemplateRows?.trim().split(/\s+/) ?? [];
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-index 5ae7cf81..c62fd6a8 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-@@ -1,4 +1,4 @@
--import { countColumns, gridCards } from './grid-window';
-+import { countColumns } from './grid-window';
- 
- /**
-  * How far past the scroller's edges Chromium gives a `content-visibility:
-@@ -32,12 +32,13 @@ export function layOutRowsAbove(
-     card: HTMLElement
- ): void {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const list = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+    const cards = Array.from(list);
-     const index = cards.indexOf(card);
-     if (!view || index < 0) return;
-     const columns = countColumns(
-         view.getComputedStyle(grid).gridTemplateColumns,
--        cards
-+        list
-     );
-     const rowStart = index - (index % columns);
-     const laidOut: HTMLElement[] = [];
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-index e57b9734..89efc586 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-@@ -4,7 +4,7 @@ import {
-     gridTopTitleCard,
-     scrollGridCardToLine,
- } from './grid-top-title';
--import { countColumns, gridCards } from './grid-window';
-+import { countColumns } from './grid-window';
- 
- /**
-  * C123 2, its rest (4-12-RETOUR-REGLAGES-F4): the cover size changed in
-@@ -29,9 +29,13 @@ export interface GridTopTitleAnchor {
-     readonly fromLine: number;
- }
- 
-+function cardsOf(grid: HTMLElement): NodeListOf<HTMLElement> {
-+    return grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+}
-+
- /** The grid's layout — its columns and its cards' width — or null without cards. */
- export function gridLayoutOf(grid: HTMLElement): string | null {
--    const cards = gridCards(grid);
-+    const cards = cardsOf(grid);
-     if (cards.length === 0) return null;
-     const view = grid.ownerDocument.defaultView;
-     const columns = countColumns(
-@@ -76,7 +80,7 @@ export function restoreGridTopTitle(
-     const layout = gridLayoutOf(grid);
-     if (!layout) return null;
-     // No `CSS.escape` selector: a key is any provider id; one pass, no layout.
--    const card = gridCards(grid).find(
-+    const card = Array.from(cardsOf(grid)).find(
-         (candidate) => candidate.dataset['catalogFocusKey'] === anchor.key
-     );
-     if (!card) return null;
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-index ac8f70b3..5868491f 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-@@ -13,11 +13,13 @@
-  * nothing is kept. Films and Series scroll theirs, on a phone too.
-  */
- 
--import { gridCards } from './grid-window';
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
+index c4f9c6f5..d72026de 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
+@@ -182,24 +182,14 @@ describe('the lists read ahead of a first visit', () => {
+         await begin('a:movie', async () => rows);
+         expect(ready).toHaveBeenCalledTimes(1);
+         expect(ready.mock.calls[0][0]).toBe(rows);
 -
- /** Cards of one row share their top; a hovered card is lifted by 3px. */
- const SAME_ROW_PX = 8;
+-        // 5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1: every page opened asks again;
+-        // the same rows, still true, had all their names read again.
+-        await begin('a:movie', async () => ['never read']);
+-        expect(ready).toHaveBeenCalledTimes(1);
+-        revision = 8;
+-        const changed = ['new film'];
+-        await begin('a:movie', async () => changed);
+-        expect(ready).toHaveBeenCalledTimes(2);
+-        expect(ready.mock.calls[1][0]).toBe(changed);
+-        expect(await ahead.take('a:movie')).toBe(changed);
++        expect(await ahead.take('a:movie')).toBe(rows);
  
-+function cardsOf(grid: HTMLElement): NodeListOf<HTMLElement> {
-+    return grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+}
-+
- /** The line the cards scroll under, in viewport px; null if the host does not scroll. */
- export function gridTopLine(host: HTMLElement): number | null {
-     const view = host.ownerDocument.defaultView;
-@@ -47,7 +49,7 @@ export function gridTopTitleCard(
- ): HTMLElement | null {
-     const line = gridTopLine(host);
-     if (line === null) return null;
--    const cards = gridCards(grid);
-+    const cards = cardsOf(grid);
-     if (cards.length === 0) return null;
-     const top = (index: number) => cards[index].getBoundingClientRect().top;
-     if (top(0) >= line) return null;
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-index 0d0ab7f3..1b115195 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-@@ -128,7 +128,7 @@ export function measureGridGeometry(
-     grid: HTMLElement
- ): GridGeometry | null {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const cards = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-     if (!view || cards.length === 0) {
-         return null;
+         await begin('b:movie', async () => {
+             throw new Error('the database is busy');
+         });
+         revision = null;
+-        await begin('c:movie', async () => ['half a catalog']);
+-        expect(ready).toHaveBeenCalledTimes(2);
++        await begin('c:movie', async () => rows);
++        expect(ready).toHaveBeenCalledTimes(1);
+     });
+ 
+     it('leaves a failed read to the usual one', async () => {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
+index f15a4698..fae6b56e 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
+@@ -26,8 +26,6 @@ export class CatalogReadAhead {
+     private readonly lists = new Map<string, ListAhead>();
+     /** The store holds these until it leaves their account: no more reads. */
+     private readonly taken = new Set<string>();
+-    /** Already handed to their `ready`: every page opened asks again. */
+-    private readonly handedOver = new WeakSet<readonly unknown[]>();
+     /** The revision answered as the pointer reached a tab. */
+     private asked: { readonly at: number; readonly revision: number } | null =
+         null;
+@@ -53,7 +51,7 @@ export class CatalogReadAhead {
+             this.lists.set(key, { revision, rows });
+             // Its taker sees a failure; one never taken is never unhandled.
+             before = rows
+-                .then((read) => read && this.handOver(read, ready))
++                .then((read) => read && ready?.(read))
+                 .catch(() => undefined);
+         }
+         await before;
+@@ -108,16 +106,6 @@ export class CatalogReadAhead {
+         }
      }
-@@ -162,27 +162,13 @@ export function measureGridGeometry(
-     };
- }
  
--/**
-- * The cards of a grid, by its own children: a selector would also walk
-- * through everything inside each card, at each stop of the wheel (4.9 ms of
-- * every 1 000 px of Films, 25 Dec 2026).
-- */
--export function gridCards(grid: HTMLElement | null): HTMLElement[] {
--    const cards: HTMLElement[] = [];
--    let node = grid?.firstElementChild;
--    for (; node; node = node.nextElementSibling) {
--        if (node.localName === 'mat-card') cards.push(node as HTMLElement);
+-    /** Once: the same rows, still true, have their work done. */
+-    private handOver(
+-        rows: readonly unknown[],
+-        ready: ListToRead['ready']
+-    ): void {
+-        if (!ready || this.handedOver.has(rows)) return;
+-        ready(rows);
+-        this.handedOver.add(rows);
 -    }
--    return cards;
--}
 -
- /**
-  * The resolved `grid-template-columns` of a laid-out grid lists one length
-  * per track; otherwise count the cards sharing the first card's row.
+     private askedAtTheTab(): number | null {
+         if (!this.asked || Date.now() - this.asked.at > ASKED_MS) return null;
+         return (this.trusted = this.asked.revision);
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
+index 60ca5e05..eed91071 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
+@@ -5,7 +5,6 @@ import {
+     hiddenTitleKeysOf,
+     XtreamHiddenTitlesService,
+ } from '@iptvnator/portal/xtream/data-access';
+-import { DatabaseService } from '@iptvnator/services';
+ import type { PortalAddedItem } from '@iptvnator/shared/interfaces';
+ import { PicturesKept } from '@iptvnator/ui/components';
+ import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
+@@ -38,7 +37,6 @@ const LOOKED_AT = 12;
   */
- export function countColumns(
-     templateColumns: string,
--    cards: readonly HTMLElement[]
-+    cards: NodeListOf<HTMLElement>
- ): number {
-     const tracks = templateColumns.trim().split(/\s+/);
-     if (
+ @Injectable({ providedIn: 'root' })
+ export class CatalogHeroAhead {
+-    private readonly db = inject(DatabaseService);
+     private readonly data = inject(DashboardDataService);
+     private readonly kept = inject(CatalogHeroKept);
+     private readonly tmdb = inject(DashboardHeroTmdbService);
+@@ -47,8 +45,6 @@ export class CatalogHeroAhead {
+     private readonly pictures = inject(PicturesKept);
+     private readonly screenPixels = inject(DASHBOARD_HERO_SCREEN_PIXELS);
+     private readonly document = inject(DOCUMENT);
+-    /** The database's revision each page's titles were read on. */
+-    private readonly readOn = new Map<string, number>();
+ 
+     /** One title after the other, for as long as the page is at rest. */
+     async prepare(
+@@ -56,7 +52,12 @@ export class CatalogHeroAhead {
+         contentType: 'vod' | 'series',
+         resting: () => boolean
+     ): Promise<void> {
+-        const items = await this.newest(playlistId, contentType);
++        const { keep } = this.kept.open(`${playlistId}::${contentType}`);
++        const items = await this.data.getGlobalRecentlyAddedItems(
++            contentType,
++            CATALOG_HERO_READ
++        );
++        keep(items);
+         const hidden = hiddenTitleKeysOf(this.hiddenTitles.titles())[
+             contentType
+         ];
+@@ -85,31 +86,6 @@ export class CatalogHeroAhead {
+         }
+     }
+ 
+-    /**
+-     * Its newest titles, read again only once the database changed: they are
+-     * asked for after every page opened (5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1).
+-     * The revision is asked before the read: a change during it reads again.
+-     */
+-    private async newest(
+-        playlistId: string,
+-        contentType: 'vod' | 'series'
+-    ): Promise<readonly PortalAddedItem[]> {
+-        const page = `${playlistId}::${contentType}`;
+-        const { last, keep } = this.kept.open(page);
+-        const revision = await this.db.getCatalogRevision().catch(() => null);
+-        if (last && revision !== null && this.readOn.get(page) === revision) {
+-            return last;
+-        }
+-        const titles = await this.data.getGlobalRecentlyAddedItems(
+-            contentType,
+-            CATALOG_HERO_READ
+-        );
+-        keep(titles);
+-        if (revision === null) this.readOn.delete(page);
+-        else this.readOn.set(page, revision);
+-        return titles;
+-    }
+-
+     /** The one the showcase shows, in its order (`artworkFor`). */
+     private wideImage(
+         item: Pick<PortalAddedItem, 'backdrop_url'>,
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+index 84bec901..73db25d6 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+@@ -708,11 +708,6 @@ describe('CatalogHeroSources', () => {
+ 
+         it('opens its first visit on its titles, their five wide images loaded', async () => {
+             const hero = ahead();
+-            let revision: number | null = 7;
+-            jest.spyOn(
+-                TestBed.inject(DatabaseService),
+-                'getCatalogRevision'
+-            ).mockImplementation(async () => revision);
+             TestBed.inject(XtreamHiddenTitlesService).hide('vod', 'Film 1');
+             // No wide image: its place goes to the next, as on the page.
+             extras.mockResolvedValueOnce(null);
+@@ -724,25 +719,6 @@ describe('CatalogHeroSources', () => {
+             expect(five.every((url) => kept.of('vod').has(url))).toBe(true);
+             expect(kept.of('series').size).toBe(0);
+ 
+-            // 5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1: every page opened prepares
+-            // it again; the database is read again only once it changed, or
+-            // while nobody can tell (null).
+-            const reads = async (now: number | null) => {
+-                revision = now;
+-                read.mockClear();
+-                await hero.prepare('p1', 'vod', () => true);
+-                return read.mock.calls.length;
+-            };
+-            expect(await reads(7)).toBe(0);
+-            expect(await reads(8)).toBe(1);
+-            expect(await reads(8)).toBe(0);
+-            expect(await reads(null)).toBe(1);
+-            expect(await reads(null)).toBe(1);
+-            expect(await reads(8)).toBe(1);
+-            // A category hidden since: what was kept is not to be shown.
+-            TestBed.inject(DatabaseService).visibilityWrites += 1;
+-            expect(await reads(8)).toBe(1);
+-
+             // The click: the database has not answered yet.
+             read.mockReturnValue(new Promise(() => undefined));
+             const page = openAgain();
