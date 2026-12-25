@@ -1,8 +1,16 @@
 diff --git a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-index 8ab352fe3..2bb80303e 100644
+index 7e6c8823d..2bb80303e 100644
 --- a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
 +++ b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-@@ -454,210 +454,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
+@@ -74,7 +74,6 @@ const titleAtTop = (grid: Locator, kept: string | undefined) =>
+             key: first?.dataset['catalogFocusKey'] ?? null,
+             inTopRow: Math.abs(top - firstTop) < 8,
+             onLine: Math.abs(top - line) <= 2,
+-            top,
+             fromLine: top - line,
+             inSight: !header || top >= header.bottom - 1,
+             lineUnderHeader: !header || Math.abs(line - header.bottom) <= 1,
+@@ -455,190 +454,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
                  expect(await grid.evaluate((host) => host.scrollTop)).toBe(0);
              });
  
@@ -75,8 +83,7 @@ index 8ab352fe3..2bb80303e 100644
 -                    await page.mouse.down();
 -                    await frames(page);
 -                    // Until it is let go, and the cards read: how far the title
--                    // at the top went, the times the rows were drawn anew while
--                    // it was dragged, and, told only, the longest frame.
+-                    // at the top went, and, told only, the longest frame.
 -                    await grid.evaluate((host, key) => {
 -                        const list = host.querySelector(
 -                            ':scope > .grid-list__grid'
@@ -92,7 +99,6 @@ index 8ab352fe3..2bb80303e 100644
 -                            last: 0,
 -                            longest: 0,
 -                            moved: 0,
--                            redrawn: 0,
 -                            there: cards.length,
 -                            onScreen: cards.filter((each) => {
 -                                const box = each.getBoundingClientRect();
@@ -108,18 +114,6 @@ index 8ab352fe3..2bb80303e 100644
 -                            const moved = Math.abs(place() - start);
 -                            told.moved = Math.max(told.moved, moved);
 -                        }).observe(list);
--                        const drawn = new MutationObserver(
--                            () => told.redrawn++
--                        );
--                        drawn.observe(list, { childList: true });
--                        for (const each of list.children) {
--                            if (each.nodeName === 'MAT-CARD') continue;
--                            drawn.observe(each, { attributes: true });
--                        }
--                        addEventListener('mouseup', () => drawn.disconnect(), {
--                            capture: true,
--                            once: true,
--                        });
 -                        const each = (time: number) => {
 -                            const lasted = told.last ? time - told.last : 0;
 -                            told.longest = Math.max(told.longest, lasted);
@@ -160,7 +154,6 @@ index 8ab352fe3..2bb80303e 100644
 -                            columnDragged: {
 -                                longest: number;
 -                                moved: number;
--                                redrawn: number;
 -                                there: number;
 -                                onScreen: Element[];
 -                                over: boolean;
@@ -188,19 +181,14 @@ index 8ab352fe3..2bb80303e 100644
 -                    });
 -                    expect(told.onScreen).toBeGreaterThan(0);
 -                    expect(told.gone, 'cards on screen built again').toBe(0);
--                    // The lock on the cause, where the columns stay the same.
--                    if (Math.abs(way) === 40) {
--                        expect(
--                            told.redrawn,
--                            'times the rows were drawn anew while dragged'
--                        ).toBeLessThanOrEqual(2);
--                    }
 -                    expect(
 -                        told.moved,
 -                        'px the title went while dragged'
 -                    ).toBeLessThanOrEqual(2);
+-                    // On the screen: at 160px the header grows a row, and the
+-                    // line goes down with it.
 -                    expect(
--                        Math.abs(now.fromLine - before.fromLine),
+-                        Math.abs(now.top - before.top),
 -                        'px the title is from its place'
 -                    ).toBeLessThanOrEqual(2);
 -                    await allThere();
@@ -214,7 +202,7 @@ index 8ab352fe3..2bb80303e 100644
              // Settings, the way back to Films brings the same title to the top; the
              // same size, the same spot. Deep in the list, the 12th row
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-index 9ac209a59..6650d1523 100644
+index edecf02c8..6650d1523 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
 @@ -5,7 +5,6 @@ import {
@@ -225,7 +213,7 @@ index 9ac209a59..6650d1523 100644
  import { TranslatePipe } from '@ngx-translate/core';
  import { MockPipe } from 'ng-mocks';
  import { GridListComponent } from './grid-list.component';
-@@ -31,14 +30,7 @@ const LONG = 284;
+@@ -31,16 +30,7 @@ const LONG = 284;
  const SHORT = 266;
  
  /** `cuts`: a page cut short takes its offset with it, as a browser's does. */
@@ -234,6 +222,8 @@ index 9ac209a59..6650d1523 100644
 -    width: 600,
 -    /** Narrower, the pictures are less tall: each row of cards is, by that. */
 -    shorter: 0,
+-    /** The line the cards scroll under: the header grows a row, narrower. */
+-    line: LINE,
 -    hidden: false,
 -    cuts: false,
 -};
@@ -241,7 +231,7 @@ index 9ac209a59..6650d1523 100644
  /** How many cards were on the page each time a card's height was asked. */
  let laidOut: number[] = [];
  
-@@ -68,8 +60,7 @@ function rowsOf(grid: Element): { height: number; nodes: Element[] }[] {
+@@ -70,8 +60,7 @@ function rowsOf(grid: Element): { height: number; nodes: Element[] }[] {
          const long = cards.some((card) =>
              card.getAttribute('aria-label')?.startsWith('Long')
          );
@@ -251,19 +241,19 @@ index 9ac209a59..6650d1523 100644
          cards = [];
      };
      for (const child of Array.from(grid.children)) {
-@@ -137,11 +128,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -139,11 +128,6 @@ describe('GridListComponent, the rows near the screen', () => {
              each.getAttribute('aria-label')?.endsWith(` ${place}`)
          ) as HTMLElement;
      const topOf = (place: number) => card(place).getBoundingClientRect().top;
 -    /** The first title of the row at the top of the screen. */
 -    const atTop = () =>
 -        places().find(
--            (place) => card(place).getBoundingClientRect().bottom > LINE
+-            (place) => card(place).getBoundingClientRect().bottom > layout.line
 -        ) as number;
      /** The same within the grid, wherever the page is scrolled. */
      const topIn = (place: number) => topOf(place) - OFFSET + host.scrollTop;
      const spacers = () => host.querySelectorAll('.grid-list__spacer').length;
-@@ -206,9 +192,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -208,9 +192,6 @@ describe('GridListComponent, the rows near the screen', () => {
              host.scrollTop = to.top ?? 0;
          }) as typeof host.scrollTo;
          Object.defineProperty(host, 'clientHeight', { value: VIEWPORT });
@@ -273,16 +263,24 @@ index 9ac209a59..6650d1523 100644
          host.getBoundingClientRect = () => rect(0, VIEWPORT);
      }
  
-@@ -256,8 +239,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -258,9 +239,6 @@ describe('GridListComponent, the rows near the screen', () => {
  
      beforeEach(() => {
          layout.columns = 4;
 -        layout.width = 600;
 -        layout.shorter = 0;
+-        layout.line = LINE;
          layout.hidden = false;
          layout.cuts = false;
          laidOut = [];
-@@ -275,7 +256,7 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -272,13 +250,13 @@ describe('GridListComponent, the rows near the screen', () => {
+             if (element.tagName === 'APP-GRID-LIST' || element === host) {
+                 return {
+                     overflowY: 'auto',
+-                    scrollPaddingTop: `${layout.line}px`,
++                    scrollPaddingTop: `${LINE}px`,
+                 } as CSSStyleDeclaration;
+             }
              if (element.classList?.contains('grid-list__grid')) {
                  return {
                      gridTemplateColumns: Array(layout.columns)
@@ -291,7 +289,7 @@ index 9ac209a59..6650d1523 100644
                          .join(' '),
                      gridTemplateRows: rowsOf(element)
                          .map((row) => `${row.height}px`)
-@@ -428,13 +409,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -431,13 +409,6 @@ describe('GridListComponent, the rows near the screen', () => {
  
              let count = shown.length;
              expect(count).toBeLessThan(45);
@@ -305,7 +303,7 @@ index 9ac209a59..6650d1523 100644
              await rest(() => {
                  expect(cards().length - count).toBeLessThanOrEqual(4);
                  count = cards().length;
-@@ -449,20 +423,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -452,20 +423,6 @@ describe('GridListComponent, the rows near the screen', () => {
              // at each frame of the wheel.
              expect(laidOut()).toEqual([]);
  
@@ -326,7 +324,7 @@ index 9ac209a59..6650d1523 100644
              // Another title at that place: its card is measured again. On a
              // hidden page it has no size to remember, so it waits.
              const renamed = (at: number) => {
-@@ -710,142 +670,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -713,151 +670,6 @@ describe('GridListComponent, the rows near the screen', () => {
          expect(cards().length % 6).toBe(0);
      });
  
@@ -364,6 +362,12 @@ index 9ac209a59..6650d1523 100644
 -        expect(laidOut).toEqual([]);
 -        expect(cards()).toEqual(near);
 -
+-        // The header grows a row, and the line goes down with it, told in the
+-        // middle of the drag: the title stays where it is on the screen.
+-        layout.line = LINE + 18;
+-        await pixel(579.5, 5.125);
+-        expect(topOf(160)).toBe(LINE - 40);
+-
 -        // Fewer cards a row: the rows not drawn are elsewhere, once.
 -        layout.columns = 3;
 -        await pixel(579, 5.25);
@@ -383,6 +387,8 @@ index 9ac209a59..6650d1523 100644
 -        const left = atTop();
 -        expect(left).toBeGreaterThan(162);
 -        const from = topOf(left);
+-        // The header a row less again.
+-        layout.line = LINE;
 -        await pixel(570, 7.5);
 -        expect(topOf(left)).toBe(from);
 -        expect(laidOut).toEqual([]);
@@ -397,7 +403,8 @@ index 9ac209a59..6650d1523 100644
 -        await render();
 -        expect(topOf(left)).toBe(from);
 -
--        // A click on the handle moves nothing.
+-        // A click on the handle moves nothing, the line told since or not.
+-        layout.line = LINE + 18;
 -        const put = host.scrollTop;
 -        const still = cards();
 -        active.set(true);
@@ -470,7 +477,7 @@ index 9ac209a59..6650d1523 100644
          await open(movies(300, 27_000), false);
          await scrollTo(OFFSET + 3000);
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-index 0f9b1aa9b..d02770c34 100644
+index ba18206c1..d02770c34 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
 @@ -10,8 +10,6 @@ import {
@@ -571,7 +578,29 @@ index 0f9b1aa9b..d02770c34 100644
          }
          if (news) learnt.update((count) => count + 1);
          whole.set(false);
-@@ -273,22 +293,6 @@ export function createGridRows<T extends object>(
+@@ -228,10 +248,9 @@ export function createGridRows<T extends object>(
+     /**
+      * The first title of a row, drawn with its top `above` px over the line.
+      * Drawn again while its rows teach a height: the page has to stand on
+-     * the very spacers the offset is counted with. `line`: another one than
+-     * the line now, the one the title was noted from.
++     * the very spacers the offset is counted with.
+      */
+-    const bring = (place: number, above: number, line?: number): void => {
++    const bring = (place: number, above: number): void => {
+         const target = () => {
+             const now = layout();
+             if (!now) return null;
+@@ -239,7 +258,7 @@ export function createGridRows<T extends object>(
+             const row = Math.floor(place / now.columns);
+             const tall = all[row + 1] - all[row] - now.gap;
+             const hidden = Math.min(above, Math.max(0, tall - 1));
+-            return now.gridOffset + all[row] + hidden - (line ?? now.line);
++            return now.gridOffset + all[row] + hidden - now.line;
+         };
+         for (let pass = 0; pass < MAX_DRAWS; pass++) {
+             const top = target();
+@@ -274,22 +293,6 @@ export function createGridRows<T extends object>(
          return last;
      };
  
@@ -583,7 +612,7 @@ index 0f9b1aa9b..d02770c34 100644
 -    const isDragged = (before: GridRowsLayout | null): boolean => {
 -        if (!before || guessed || !dragged()) return false;
 -        if (!drag.on) {
--            drag.take(gridTitleAtTop(before, tops(), scrollTop()));
+-            drag.take(before, tops(), scrollTop());
 -            held?.clear();
 -            joined.update((count) => count + 1);
 -            if (!sameGridRows(drawn.window, range())) draw();
@@ -594,7 +623,7 @@ index 0f9b1aa9b..d02770c34 100644
      /**
       * Reads the grid as drawn. In another layout than before (a cover size,
       * the list view, a wider window), the rows not drawn are elsewhere: the
-@@ -297,12 +301,9 @@ export function createGridRows<T extends object>(
+@@ -298,12 +301,9 @@ export function createGridRows<T extends object>(
      const measure = (): void =>
          untracked(() => {
              if (destroyRef.destroyed || !near()) return;
@@ -608,7 +637,7 @@ index 0f9b1aa9b..d02770c34 100644
              if (!seen) return;
              if (!before) {
                  // Asked for on a list already down the page (the account's
-@@ -318,26 +319,23 @@ export function createGridRows<T extends object>(
+@@ -319,30 +319,23 @@ export function createGridRows<T extends object>(
                  scrollTop.set(host.scrollTop);
                  return;
              }
@@ -626,7 +655,11 @@ index 0f9b1aa9b..d02770c34 100644
 +            const row = gridRowAt(all, y);
              layout.set(seen);
 -            if (title && title.place < items().length) {
--                bring(title.place, title.above);
+-                bring(
+-                    title.place,
+-                    title.above,
+-                    wasDragged ? drag.line : undefined
+-                );
 -            } else {
 +            if (y > 0) bring(row * before.columns, y - all[row]);
 +            else {
@@ -642,7 +675,7 @@ index 0f9b1aa9b..d02770c34 100644
      const show = () =>
          measured.show(gridCards(canRest() ? gridElement() : null), drawn.cells);
      const rest = new GridRest(host.ownerDocument.defaultView, show, () => {
-@@ -385,7 +383,6 @@ export function createGridRows<T extends object>(
+@@ -390,7 +383,6 @@ export function createGridRows<T extends object>(
      };
      const onScroll = () => {
          rest.moved();
@@ -650,7 +683,7 @@ index 0f9b1aa9b..d02770c34 100644
          if (near() && layout()) {
              // Moved, not put back at its place: the event of that comes too.
              if (Math.abs(host.scrollTop - scrollTop()) >= 1) {
-@@ -418,13 +415,11 @@ export function createGridRows<T extends object>(
+@@ -423,13 +415,11 @@ export function createGridRows<T extends object>(
              if (!near()) {
                  // Asked for again, they are measured anew, where the list is.
                  layout.set(null);
