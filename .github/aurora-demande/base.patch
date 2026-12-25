@@ -132,7 +132,7 @@ index 365acb6fc..bb9c82eb5 100644
      }
  
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-memory.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-memory.ts
-index a1eb7843d..cfadd1de5 100644
+index e0dc124bb..cfadd1de5 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-memory.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedule-memory.ts
 @@ -6,12 +6,7 @@ import type { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
@@ -149,15 +149,6 @@ index a1eb7843d..cfadd1de5 100644
  /** What schedules are read from: the account, its catalogue, the guides here. */
  export type XtreamGuideOrigin = readonly unknown[];
  
-@@ -51,8 +46,6 @@ export class XtreamGuideScheduleMemory {
-     );
- 
-     constructor() {
--        // THROWAWAY, never on master: every gesture starts knowing nothing.
--        Object.assign(globalThis, { __f5vider: () => this.cache.clear() });
-         const { imported$, edited$ } = inject(EpgSourceSettingsService);
-         merge(imported$, edited$)
-             .pipe(takeUntilDestroyed())
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
 index e4b56055b..42e6e68d1 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
@@ -417,8 +408,47 @@ index 82af3346f..a38d2ba8b 100644
          this.cancelCoverageRequest();
          this.coverageStatus.set('idle');
          this.rows.reset(this.source.channels());
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-slide.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-slide.ts
+index 5f6a3e7bf..5e62e89d6 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide-slide.ts
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-slide.ts
+@@ -1,5 +1,4 @@
+ import type { DestroyRef } from '@angular/core';
+-import type { EpgGuideRowPrograms } from './epg-guide-known-reading';
+ import {
+     type GuideScrollTarget,
+     scrollElementTo,
+@@ -7,7 +6,6 @@ import {
+ 
+ /** Who hears where the lane is, and whether it slid there. */
+ export interface EpgGuideLaneHost {
+-    readonly programs: EpgGuideRowPrograms;
+     setScrollLeft(left: number, sliding?: boolean): void;
+ }
+ 
+@@ -45,7 +43,7 @@ export class EpgGuideSlide {
+     /**
+      * Scroll the guide (`scrollElementTo`). A smooth scroll reports its own way
+      * there. Another one's event comes with the next frame: said now, the rows
+-     * draw there in this one, and theirs is no step of someone scrolling.
++     * draw there in this one.
+      */
+     go(element: HTMLElement, to: GuideScrollTarget, animate: boolean): void {
+         const { scrollLeft } = element;
+@@ -53,10 +51,7 @@ export class EpgGuideSlide {
+             this.slideFrom(scrollLeft);
+         }
+         scrollElementTo(element, to, animate);
+-        if (animate) return;
+-        this.put(element.scrollLeft);
+-        if (to.top !== undefined)
+-            this.host().programs.knownReading.placed(element);
++        if (!animate) this.put(element.scrollLeft);
+     }
+ 
+     /** Hear the press on the lane's own scrollbar, before it moves. */
 diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
-index cab4dd334..3fa0b60b5 100644
+index 7a26f14fb..3fa0b60b5 100644
 --- a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
 +++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
 @@ -61,8 +61,6 @@ interface Harness {
@@ -474,7 +504,23 @@ index cab4dd334..3fa0b60b5 100644
      });
  
      // 5-GUIDE-MOLETTE-PAS-MESUREE-F4: said to slide, the lane leaves the words
-@@ -541,9 +528,6 @@ describe('EpgGuideViewportController', () => {
+@@ -496,7 +483,6 @@ describe('EpgGuideViewportController', () => {
+         test.element.scrollLeft = 900 - 800 / 3;
+         test.controller.scrollToNow(900, true);
+         expect(test.setScrollLeft).not.toHaveBeenCalled();
+-        expect(test.placed).not.toHaveBeenCalled();
+ 
+         test.scrollTo.mockClear();
+         test.controller.scrollToNow(null, false);
+@@ -517,7 +503,6 @@ describe('EpgGuideViewportController', () => {
+         // Said at once: the scroll event comes an image later, and the rows
+         // draw only what is near the lane.
+         expect(test.setScrollLeft.mock.calls).toEqual([[900 - 800 / 3]]);
+-        expect(test.placed).not.toHaveBeenCalled();
+     });
+ 
+     it('waits for the first rendered rows before the initial jump, once, and has them drawn where it lands', () => {
+@@ -543,9 +528,6 @@ describe('EpgGuideViewportController', () => {
          // Its event says nothing of the lane, still at midnight.
          test.scrolled$.next(new Event('scroll'));
          expect(test.setScrollLeft.mock.calls).toEqual([[left]]);
@@ -484,7 +530,16 @@ index cab4dd334..3fa0b60b5 100644
  
          // The CDK reports an empty range before it has measured itself.
          test.renderedRange$.next({ start: 0, end: 0 });
-@@ -731,7 +715,6 @@ describe('EpgGuideViewportController after a scope switch', () => {
+@@ -556,8 +538,6 @@ describe('EpgGuideViewportController', () => {
+         test.renderedRange$.next({ start: 38, end: 45 });
+         render();
+         expect(callback).toHaveBeenCalledTimes(1);
+-        // Told again: the playing channel may have come after the opening.
+-        expect(test.placed).toHaveBeenCalledTimes(2);
+         test.element.scrollLeft = 640;
+         test.scrolled$.next(new Event('scroll'));
+         expect(test.setScrollLeft).toHaveBeenLastCalledWith(640, true);
+@@ -735,7 +715,6 @@ describe('EpgGuideViewportController after a scope switch', () => {
          // Drawn there at once, and only what is on screen (400px).
          expect(test.spacer.style.height).toBe('6000px');
          expect(test.element.scrollTop).toBe(2220);
@@ -492,28 +547,36 @@ index cab4dd334..3fa0b60b5 100644
          expect(test.setRenderedRange.mock.calls).toEqual([
              [{ start: 37, end: 44 }],
          ]);
+@@ -750,8 +729,6 @@ describe('EpgGuideViewportController after a scope switch', () => {
+         expect(test.ensureLoaded.mock.calls[0][0]).toHaveLength(
+             7 + 2 * EPG_GUIDE_ROW_BUFFER
+         );
+-        // Its rows may have changed since: told where it is put again.
+-        expect(test.placed).toHaveBeenCalledTimes(2);
+         // Row 40, three rows of margin, 60px rows, as on opening.
+         expect(test.scrollTo).toHaveBeenCalledWith({
+             left: 1234,
 diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
-index 5fe609388..d63823ee5 100644
+index 939f70bf1..d63823ee5 100644
 --- a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
 +++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
-@@ -6,7 +6,6 @@ import { afterTheImage } from '@iptvnator/pipes';
- import { filter, Subscription, take } from 'rxjs';
- import { TimelineRenderBlock } from '../epg-timeline/epg-timeline-render.util';
- import { EpgGuideFocus } from './epg-guide-keyboard.controller';
--import type { EpgGuideRowPrograms } from './epg-guide-known-reading';
- import { EPG_GUIDE_ROW_BUFFER } from './epg-guide-layout.util';
- import {
-     drawGuideRows,
-@@ -43,7 +42,7 @@ export interface EpgGuideViewportHost extends EpgGuideLaneHost {
+@@ -15,6 +15,7 @@ import {
+     guideRowNeedsReveal,
+     guideScrollLeftAcrossZoom,
+     GuideZoomFrame,
++    scrollElementTo,
+ } from './epg-guide-scroll.util';
+ import { type EpgGuideLaneHost, EpgGuideSlide } from './epg-guide-slide';
+ import { EpgGuideChannel } from './epg-guide-source';
+@@ -41,6 +42,7 @@ export interface EpgGuideViewportHost extends EpgGuideLaneHost {
      /** The time it opens on (now, or that programme's), on the track; null
       * when the day shown is another. */
      openingLeftPx(): number | null;
--    readonly programs: EpgGuideRowPrograms;
 +    ensureLoaded(channels: readonly EpgGuideChannel[]): void;
      /** Reports the visible lane right of the channel column (C65 A (1)). */
      setLaneWidth(px: number): void;
      /** Whether the rows around those on screen are drawn too. */
-@@ -118,7 +117,6 @@ export class EpgGuideViewportController {
+@@ -115,7 +117,6 @@ export class EpgGuideViewportController {
              if (!top || !this.fitSpacer(element)) return;
              this.arriving = true;
              element.scrollTop = top;
@@ -521,7 +584,7 @@ index 5fe609388..d63823ee5 100644
          });
      }
  
-@@ -163,7 +161,6 @@ export class EpgGuideViewportController {
+@@ -160,7 +161,6 @@ export class EpgGuideViewportController {
              this.loadRenderedRange();
          });
          element.scrollTop = top;
@@ -529,7 +592,7 @@ index 5fe609388..d63823ee5 100644
          // The window may have changed size while the guide was off the page.
          if (viewport.getViewportSize() !== height) viewport.checkViewportSize();
          this.holdNearRows();
-@@ -264,7 +261,6 @@ export class EpgGuideViewportController {
+@@ -261,7 +261,6 @@ export class EpgGuideViewportController {
                  if (this.arriving || this.away) return;
                  this.placed = true;
                  this.slide.scrolled(element.scrollLeft);
@@ -537,7 +600,7 @@ index 5fe609388..d63823ee5 100644
              });
          this.slide.watch(element, destroyRef);
          this.reportLaneWidth(element);
-@@ -352,7 +348,7 @@ export class EpgGuideViewportController {
+@@ -349,7 +348,7 @@ export class EpgGuideViewportController {
          };
          const start = Math.max(0, range.start - EPG_GUIDE_ROW_BUFFER);
          const end = Math.min(rows.length, range.end + EPG_GUIDE_ROW_BUFFER);
@@ -546,6 +609,15 @@ index 5fe609388..d63823ee5 100644
      }
  
      /**
+@@ -436,7 +435,7 @@ export class EpgGuideViewportController {
+         this.host.afterRender(() => {
+             const element = this.host.viewport()?.elementRef.nativeElement;
+             if (!element) return;
+-            this.slide.go(
++            scrollElementTo(
+                 element,
+                 { left: element.scrollLeft, top: this.activeRowTop() ?? 0 },
+                 false
 diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts
 index beccc04a1..f75cbafed 100644
 --- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts

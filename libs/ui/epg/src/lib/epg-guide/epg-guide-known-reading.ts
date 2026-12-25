@@ -1,13 +1,5 @@
 import type { EpgGuideChannel } from './epg-guide-source';
 
-/** THROWAWAY, never on master: the guide as before, to measure against. */
-const f5saut = {
-    avant: false,
-    lectures: 0,
-    neuve: false,
-};
-Object.assign(globalThis, { __f5saut: f5saut });
-
 /** This long without a step, the guide is still again: longer than between two
  * notches of a slow wheel. */
 const STILL_MS = 200;
@@ -23,10 +15,9 @@ export interface EpgGuideRowPrograms {
 /**
  * 5-GUIDE-DEFILE-LIGNES-DU-PC-ATTENDENT-F5 — what the host has of the rows
  * asked for, one reading at a time. A jump is one step of half a screen or
- * more, from a still list (a click in the scrollbar turns a page): its rows
- * are read at once. Any other step, and the guide is being scrolled: rows
- * filled on the way cost the wheel its images, so nothing is read or shown
- * until it is still.
+ * more, from a still list: its rows are read at once. Any other step, and the
+ * guide is being scrolled: rows filled on the way cost the wheel its images,
+ * so nothing is read or shown until it is still.
  */
 export class EpgGuideKnownReading {
     private readonly due = new Map<string, EpgGuideChannel>();
@@ -50,9 +41,6 @@ export class EpgGuideKnownReading {
         read: (channels: readonly EpgGuideChannel[]) => Promise<void>,
         show: (channels: readonly EpgGuideChannel[]) => void
     ): void {
-        const isNewList = f5saut.neuve;
-        f5saut.neuve = false;
-        if (f5saut.avant && !isNewList) return;
         for (const channel of channels) this.due.set(channel.id, channel);
         this.readDue = () => void this.next(read, show);
         if (!this.isScrolling) this.readDue();
@@ -81,7 +69,6 @@ export class EpgGuideKnownReading {
 
     /** Another list, another day: they are read without waiting for this. */
     reset(): void {
-        f5saut.neuve = true;
         this.due.clear();
         this.current = null;
         this.showHeld = undefined;
@@ -97,7 +84,6 @@ export class EpgGuideKnownReading {
         if (this.current) return;
         const rows = this.take();
         if (!rows.length) return;
-        f5saut.lectures++;
         const reading = (this.current = {});
         const isRead = await read(rows).then(
             () => true,

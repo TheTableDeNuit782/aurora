@@ -6,7 +6,6 @@ import { afterTheImage } from '@iptvnator/pipes';
 import { filter, Subscription, take } from 'rxjs';
 import { TimelineRenderBlock } from '../epg-timeline/epg-timeline-render.util';
 import { EpgGuideFocus } from './epg-guide-keyboard.controller';
-import type { EpgGuideRowPrograms } from './epg-guide-known-reading';
 import { EPG_GUIDE_ROW_BUFFER } from './epg-guide-layout.util';
 import {
     drawGuideRows,
@@ -16,7 +15,6 @@ import {
     guideRowNeedsReveal,
     guideScrollLeftAcrossZoom,
     GuideZoomFrame,
-    scrollElementTo,
 } from './epg-guide-scroll.util';
 import { type EpgGuideLaneHost, EpgGuideSlide } from './epg-guide-slide';
 import { EpgGuideChannel } from './epg-guide-source';
@@ -43,7 +41,6 @@ export interface EpgGuideViewportHost extends EpgGuideLaneHost {
     /** The time it opens on (now, or that programme's), on the track; null
      * when the day shown is another. */
     openingLeftPx(): number | null;
-    readonly programs: EpgGuideRowPrograms;
     /** Reports the visible lane right of the channel column (C65 A (1)). */
     setLaneWidth(px: number): void;
     /** Whether the rows around those on screen are drawn too. */
@@ -439,7 +436,7 @@ export class EpgGuideViewportController {
         this.host.afterRender(() => {
             const element = this.host.viewport()?.elementRef.nativeElement;
             if (!element) return;
-            scrollElementTo(
+            this.slide.go(
                 element,
                 { left: element.scrollLeft, top: this.activeRowTop() ?? 0 },
                 false
