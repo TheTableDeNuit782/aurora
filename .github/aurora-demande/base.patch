@@ -1,42 +1,913 @@
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-index 766f6ddab..309068de6 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-foreign-hidden-chip.component.ts
-@@ -130,8 +130,7 @@ export class ContextForeignHiddenChipComponent {
+diff --git a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
+index 8ab352fe3..2bb80303e 100644
+--- a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
+@@ -454,210 +454,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
+                 expect(await grid.evaluate((host) => host.scrollTop)).toBe(0);
+             });
  
+-            // 5-FILMS-COLONNE-TIREE-A-COUP-F6: the categories column dragged,
+-            // each pixel measured every card and drew the page anew (a frame
+-            // of 38 to 69 ms). The cards stretch alone, less tall when they are
+-            // narrower: the title at the top stays where it is all the same.
+-            await test.step('the categories column dragged draws nothing anew, and keeps the title at the top', async () => {
+-                // At rest the rows missing join, one by one: until the last.
+-                // Before the 12th is looked for too: a few of them there, half
+-                // a screen further showed no new card, and it was not found.
+-                let known = -1;
+-                const allThere = async () => {
+-                    known = -1;
+-                    await expect
+-                        .poll(
+-                            async () => {
+-                                const before = known;
+-                                known = await grid.locator('mat-card').count();
+-                                return known === before;
+-                            },
+-                            { intervals: [1_000], timeout: 60_000 }
+-                        )
+-                        .toBe(true);
+-                };
+-                await allThere();
+-                const anchor = await halfHideRow(grid, 12);
+-                await allThere();
+-                const before = await titleAtTop(grid, anchor.key);
+-                expect(before.key).toBe(anchor.key);
+-
+-                // 40px, on the side where no column of cards comes or goes.
+-                const by = await grid.evaluate((host) => {
+-                    const list = host.querySelector(
+-                        ':scope > .grid-list__grid'
+-                    ) as Element;
+-                    const room = getComputedStyle(list)
+-                        .gridTemplateColumns.split(' ')
+-                        .reduce(
+-                            (sum, px) => sum + Number.parseFloat(px) - 172,
+-                            0
+-                        );
+-                    return room > 50 ? 40 : -40;
+-                });
+-                const column = page.locator('aside.context-panel--showcase');
+-                const handle = column.locator(':scope > .resize-handle');
+-                const columns = () =>
+-                    grid.evaluate(
+-                        (host) =>
+-                            getComputedStyle(
+-                                host.querySelector(
+-                                    ':scope > .grid-list__grid'
+-                                ) as Element
+-                            ).gridTemplateColumns.split(' ').length
+-                    );
+-                const drawn = await columns();
+-                // Then 160px, where a column of cards goes, and comes back.
+-                for (const [way, width, photo] of [
+-                    [by, 260 + by, 'colonne-tiree'],
+-                    [-by, 260, 'colonne-ramenee'],
+-                    [160, 420, 'colonne-rangees-refaites'],
+-                    [-160, 260, 'colonne-rangees-rendues'],
+-                ] as const) {
+-                    const at = await box(handle);
+-                    const x = Math.round(at.x + at.width / 2);
+-                    const y = Math.round(
+-                        Math.max(at.y + 10, Math.min(at.y + at.height / 2, 880))
+-                    );
+-                    await page.mouse.move(x, y);
+-                    await page.mouse.down();
+-                    await frames(page);
+-                    // Until it is let go, and the cards read: how far the title
+-                    // at the top went, the times the rows were drawn anew while
+-                    // it was dragged, and, told only, the longest frame.
+-                    await grid.evaluate((host, key) => {
+-                        const list = host.querySelector(
+-                            ':scope > .grid-list__grid'
+-                        ) as Element;
+-                        const cards = [...list.children].filter(
+-                            ({ nodeName }) => nodeName === 'MAT-CARD'
+-                        ) as HTMLElement[];
+-                        const card = cards.find(
+-                            ({ dataset }) => dataset['catalogFocusKey'] === key
+-                        ) as HTMLElement;
+-                        const { top, bottom } = host.getBoundingClientRect();
+-                        const told = {
+-                            last: 0,
+-                            longest: 0,
+-                            moved: 0,
+-                            redrawn: 0,
+-                            there: cards.length,
+-                            onScreen: cards.filter((each) => {
+-                                const box = each.getBoundingClientRect();
+-                                return box.bottom > top && box.top < bottom;
+-                            }),
+-                            over: false,
+-                        };
+-                        const place = () => card.getBoundingClientRect().top;
+-                        const start = place();
+-                        // Told after the grid, whose own observer is older:
+-                        // what the frame is about to show.
+-                        new ResizeObserver(() => {
+-                            const moved = Math.abs(place() - start);
+-                            told.moved = Math.max(told.moved, moved);
+-                        }).observe(list);
+-                        const drawn = new MutationObserver(
+-                            () => told.redrawn++
+-                        );
+-                        drawn.observe(list, { childList: true });
+-                        for (const each of list.children) {
+-                            if (each.nodeName === 'MAT-CARD') continue;
+-                            drawn.observe(each, { attributes: true });
+-                        }
+-                        addEventListener('mouseup', () => drawn.disconnect(), {
+-                            capture: true,
+-                            once: true,
+-                        });
+-                        const each = (time: number) => {
+-                            const lasted = told.last ? time - told.last : 0;
+-                            told.longest = Math.max(told.longest, lasted);
+-                            told.last = time;
+-                            if (!told.over) requestAnimationFrame(each);
+-                        };
+-                        requestAnimationFrame(each);
+-                        Object.assign(window, { columnDragged: told });
+-                    }, anchor.key);
+-                    await page.mouse.move(x + way, y, { steps: 40 });
+-                    await frames(page);
+-                    // The cursor of the drag over the page, not on every element.
+-                    expect(
+-                        await page.evaluate(
+-                            ([left, top]) => [
+-                                document.elementFromPoint(left, top)?.nodeName,
+-                                getComputedStyle(document.body, '::after')
+-                                    .cursor,
+-                            ],
+-                            [x + way + 300, y]
+-                        )
+-                    ).toEqual(['BODY', 'col-resize']);
+-                    await page.mouse.up();
+-                    await expect
+-                        .poll(() =>
+-                            column.evaluate((el) =>
+-                                Number.parseFloat(getComputedStyle(el).width)
+-                            )
+-                        )
+-                        .toBe(width);
+-                    // Read once the column is let go, the cards are drawn; the
+-                    // rows far from the screen come back at rest.
+-                    await page.evaluate(
+-                        () => new Promise((done) => setTimeout(done, 500))
+-                    );
+-                    const told = await page.evaluate(() => {
+-                        const { columnDragged } = window as unknown as {
+-                            columnDragged: {
+-                                longest: number;
+-                                moved: number;
+-                                redrawn: number;
+-                                there: number;
+-                                onScreen: Element[];
+-                                over: boolean;
+-                            };
+-                        };
+-                        columnDragged.over = true;
+-                        const { onScreen, ...rest } = columnDragged;
+-                        const gone = onScreen.filter(
+-                            ({ isConnected }) => !isConnected
+-                        ).length;
+-                        return { ...rest, onScreen: onScreen.length, gone };
+-                    });
+-                    await frames(page);
+-                    await page.screenshot({
+-                        path: test.info().outputPath(`${photo}.png`),
+-                    });
+-                    const now = await titleAtTop(grid, anchor.key);
+-                    console.log(
+-                        `SEEN column ${width}: ${JSON.stringify({ ...told, before, now, known })}`
+-                    );
+-                    expect((await columns()) < drawn).toBe(way === 160);
+-                    expect(now).toMatchObject({
+-                        inTopRow: true,
+-                        lineUnderHeader: true,
+-                    });
+-                    expect(told.onScreen).toBeGreaterThan(0);
+-                    expect(told.gone, 'cards on screen built again').toBe(0);
+-                    // The lock on the cause, where the columns stay the same.
+-                    if (Math.abs(way) === 40) {
+-                        expect(
+-                            told.redrawn,
+-                            'times the rows were drawn anew while dragged'
+-                        ).toBeLessThanOrEqual(2);
+-                    }
+-                    expect(
+-                        told.moved,
+-                        'px the title went while dragged'
+-                    ).toBeLessThanOrEqual(2);
+-                    expect(
+-                        Math.abs(now.fromLine - before.fromLine),
+-                        'px the title is from its place'
+-                    ).toBeLessThanOrEqual(2);
+-                    await allThere();
+-                }
+-                await expect(page.locator('body')).not.toHaveClass(
+-                    /resizing-active/
+-                );
+-            });
+-
+             // 4-12-RETOUR-REGLAGES-F4 (C123 2, its rest): the size changed in
+             // Settings, the way back to Films brings the same title to the top; the
+             // same size, the same spot. Deep in the list, the 12th row
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+index 9ac209a59..6650d1523 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+@@ -5,7 +5,6 @@ import {
+     viewChild,
+ } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+-import { ColumnDrag } from '@iptvnator/ui/components';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { MockPipe } from 'ng-mocks';
+ import { GridListComponent } from './grid-list.component';
+@@ -31,14 +30,7 @@ const LONG = 284;
+ const SHORT = 266;
+ 
+ /** `cuts`: a page cut short takes its offset with it, as a browser's does. */
+-const layout = {
+-    columns: 4,
+-    width: 600,
+-    /** Narrower, the pictures are less tall: each row of cards is, by that. */
+-    shorter: 0,
+-    hidden: false,
+-    cuts: false,
+-};
++const layout = { columns: 4, hidden: false, cuts: false };
+ /** How many cards were on the page each time a card's height was asked. */
+ let laidOut: number[] = [];
+ 
+@@ -68,8 +60,7 @@ function rowsOf(grid: Element): { height: number; nodes: Element[] }[] {
+         const long = cards.some((card) =>
+             card.getAttribute('aria-label')?.startsWith('Long')
+         );
+-        const height = (long ? LONG : SHORT) - layout.shorter;
+-        rows.push({ height, nodes: cards });
++        rows.push({ height: long ? LONG : SHORT, nodes: cards });
+         cards = [];
+     };
+     for (const child of Array.from(grid.children)) {
+@@ -137,11 +128,6 @@ describe('GridListComponent, the rows near the screen', () => {
+             each.getAttribute('aria-label')?.endsWith(` ${place}`)
+         ) as HTMLElement;
+     const topOf = (place: number) => card(place).getBoundingClientRect().top;
+-    /** The first title of the row at the top of the screen. */
+-    const atTop = () =>
+-        places().find(
+-            (place) => card(place).getBoundingClientRect().bottom > LINE
+-        ) as number;
+     /** The same within the grid, wherever the page is scrolled. */
+     const topIn = (place: number) => topOf(place) - OFFSET + host.scrollTop;
+     const spacers = () => host.querySelectorAll('.grid-list__spacer').length;
+@@ -206,9 +192,6 @@ describe('GridListComponent, the rows near the screen', () => {
+             host.scrollTop = to.top ?? 0;
+         }) as typeof host.scrollTo;
+         Object.defineProperty(host, 'clientHeight', { value: VIEWPORT });
+-        Object.defineProperty(host, 'scrollHeight', {
+-            get: () => OFFSET + total(),
+-        });
+         host.getBoundingClientRect = () => rect(0, VIEWPORT);
+     }
+ 
+@@ -256,8 +239,6 @@ describe('GridListComponent, the rows near the screen', () => {
+ 
+     beforeEach(() => {
+         layout.columns = 4;
+-        layout.width = 600;
+-        layout.shorter = 0;
+         layout.hidden = false;
+         layout.cuts = false;
+         laidOut = [];
+@@ -275,7 +256,7 @@ describe('GridListComponent, the rows near the screen', () => {
+             if (element.classList?.contains('grid-list__grid')) {
+                 return {
+                     gridTemplateColumns: Array(layout.columns)
+-                        .fill(`${layout.width / layout.columns}px`)
++                        .fill(`${600 / layout.columns}px`)
+                         .join(' '),
+                     gridTemplateRows: rowsOf(element)
+                         .map((row) => `${row.height}px`)
+@@ -428,13 +409,6 @@ describe('GridListComponent, the rows near the screen', () => {
+ 
+             let count = shown.length;
+             expect(count).toBeLessThan(45);
+-            // None joins while the column beside them is dragged: the browser
+-            // would place it too, at each pixel.
+-            TestBed.inject(ColumnDrag).active.set(true);
+-            await render();
+-            await rest(() => expect(cards()).toEqual(shown));
+-            TestBed.inject(ColumnDrag).active.set(false);
+-            await render();
+             await rest(() => {
+                 expect(cards().length - count).toBeLessThanOrEqual(4);
+                 count = cards().length;
+@@ -449,20 +423,6 @@ describe('GridListComponent, the rows near the screen', () => {
+             // at each frame of the wheel.
+             expect(laidOut()).toEqual([]);
+ 
+-            // The column let go: the cards skipped remember a width they went
+-            // through, all are measured again. The others come back at rest.
+-            TestBed.inject(ColumnDrag).active.set(true);
+-            await render();
+-            expect(cards().length).toBeLessThan(45);
+-            expect(laidOut()).toEqual([]);
+-            TestBed.inject(ColumnDrag).active.set(false);
+-            await render();
+-            expect(laidOut()).toEqual(cards());
+-            await rest();
+-            expect(cards()).toHaveLength(100);
+-            expect(topOf(place)).toBe(top);
+-            expect(laidOut()).toEqual([]);
+-
+             // Another title at that place: its card is measured again. On a
+             // hidden page it has no size to remember, so it waits.
+             const renamed = (at: number) => {
+@@ -710,142 +670,6 @@ describe('GridListComponent, the rows near the screen', () => {
+         expect(cards().length % 6).toBe(0);
+     });
+ 
+-    it('leaves the cards alone while the column beside them is dragged, the title at the top held', async () => {
+-        await open(movies(300, 33_000));
+-        await readAll();
+-        await scrollTo(OFFSET + trueTop(160) - LINE + 40);
+-        const all = cards();
+-        const { active } = TestBed.inject(ColumnDrag);
+-        const pixel = async (width: number, shorter: number) => {
+-            layout.width = width;
+-            layout.shorter = shorter;
+-            FakeResizeObserver.resized();
+-        };
+-
+-        // Taken: the rows far from the screen leave, before the first pixel.
+-        active.set(true);
+-        await render();
+-        const near = cards();
+-        expect(all).toHaveLength(300);
+-        expect(near.length).toBeLessThan(45);
+-        expect(near.every((each) => all.includes(each))).toBe(true);
+-        expect(topOf(160)).toBe(LINE - 40);
+-
+-        laidOut = [];
+-        for (let step = 1; step <= 20; step++) {
+-            await pixel(600 - step, step / 4);
+-            // At once, before the frame: the rows above it are less tall.
+-            expect(topOf(160)).toBe(LINE - 40);
+-            host.dispatchEvent(new Event('scroll'));
+-            await render();
+-        }
+-        // The lock on the cause: at each pixel the rows kept were dropped,
+-        // every card measured again and the page drawn anew.
+-        expect(laidOut).toEqual([]);
+-        expect(cards()).toEqual(near);
+-
+-        // Fewer cards a row: the rows not drawn are elsewhere, once.
+-        layout.columns = 3;
+-        await pixel(579, 5.25);
+-        expect(topOf(160)).toBe(LINE - 40);
+-        await render();
+-        expect(places()[0] % 3).toBe(0);
+-        const fewer = cards();
+-        laidOut = [];
+-        await pixel(578, 5.5);
+-        await render();
+-        expect(topOf(160)).toBe(LINE - 40);
+-        expect(laidOut).toEqual([]);
+-        expect(cards()).toEqual(fewer);
+-
+-        // Scrolled by a hand meanwhile: the title it leaves there is held.
+-        await scrollTo(host.scrollTop + 700);
+-        const left = atTop();
+-        expect(left).toBeGreaterThan(162);
+-        const from = topOf(left);
+-        await pixel(570, 7.5);
+-        expect(topOf(left)).toBe(from);
+-        expect(laidOut).toEqual([]);
+-
+-        // Let go: they are measured, once, and the page is as tall as it is
+-        // with every card of that size.
+-        active.set(false);
+-        await render();
+-        expect(laidOut.length).toBeGreaterThan(0);
+-        expect(topOf(left)).toBe(from);
+-        FakeResizeObserver.resized();
+-        await render();
+-        expect(topOf(left)).toBe(from);
+-
+-        // A click on the handle moves nothing.
+-        const put = host.scrollTop;
+-        const still = cards();
+-        active.set(true);
+-        await render();
+-        active.set(false);
+-        await render();
+-        expect(host.scrollTop).toBe(put);
+-        expect(cards()).toEqual(still);
+-
+-        // Every card drawn for a while, and the list scrolled: asked for again
+-        // in the same drag, the title now at the top is the one held.
+-        active.set(true);
+-        await render();
+-        fixture.componentRef.setInput('nearRows', false);
+-        await render();
+-        await scrollTo(host.scrollTop + 700);
+-        fixture.componentRef.setInput('nearRows', true);
+-        await render();
+-        const again = atTop();
+-        const there = topOf(again);
+-        expect(again).not.toBe(left);
+-        await pixel(560, 10);
+-        expect(topOf(again)).toBe(there);
+-    });
+-
+-    it('holds the title of the end of the list, and the top of the page, while the column is dragged', async () => {
+-        await openKnown(movies(300, 34_000));
+-        const { active } = TestBed.inject(ColumnDrag);
+-        layout.cuts = true;
+-        await scrollTo(OFFSET + total() - VIEWPORT - 40);
+-        // Between two rows there: the one under the line is the one held.
+-        const last = atTop();
+-        const from = topOf(last);
+-        expect(from).toBeGreaterThan(LINE);
+-        active.set(true);
+-        await render();
+-        expect(topOf(last)).toBe(from);
+-
+-        // The page less tall takes the list up with it, and the event of that
+-        // comes before the cards' new size: no hand did it.
+-        const lower = host.scrollTop;
+-        layout.width = 580;
+-        layout.shorter = 9;
+-        host.dispatchEvent(new Event('scroll'));
+-        expect(host.scrollTop).toBeLessThan(lower);
+-        FakeResizeObserver.resized();
+-        expect(topOf(last)).toBe(from);
+-        active.set(false);
+-        await render();
+-        expect(topOf(last)).toBe(from);
+-
+-        // Nothing is held at the top of the page, nor on a hidden one.
+-        await scrollTo(0);
+-        active.set(true);
+-        await render();
+-        layout.width = 560;
+-        layout.shorter = 15;
+-        FakeResizeObserver.resized();
+-        expect(host.scrollTop).toBe(0);
+-        layout.hidden = true;
+-        FakeResizeObserver.resized();
+-        layout.hidden = false;
+-        active.set(false);
+-        await render();
+-        expect(host.scrollTop).toBe(0);
+-        expect(places()[0]).toBe(0);
+-    });
+-
+     it('leaves the list where it is when they are asked for down the page', async () => {
+         await open(movies(300, 27_000), false);
+         await scrollTo(OFFSET + 3000);
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+index 0f9b1aa9b..d02770c34 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+@@ -10,8 +10,6 @@ import {
+     signal,
+     untracked,
+ } from '@angular/core';
+-import { ColumnDrag } from '@iptvnator/ui/components';
+-import { GridColumnDrag, gridTitleAtTop } from './grid-column-drag';
+ import { oncePainted } from './grid-first-screen';
+ import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
+ import {
+@@ -19,7 +17,9 @@ import {
+     drawnGridRows,
+     gridItemKey,
+     gridOffsetIn,
++    gridRowAt,
+     GridRowHeights,
++    gridRowName,
+     GridRowsLayout,
+     GridRowsWindow,
+     gridRowTops,
+@@ -85,9 +85,6 @@ export function createGridRows<T extends object>(
+     const allowed = canKeepNearRows(page);
+     const touch = isTouchPage(page);
+     const near = computed(() => allowed && asked());
+-    const columnDrag = inject(ColumnDrag).active;
+-    /** The column beside the grid is dragged. */
+-    const dragged = computed(() => columnDrag() && near() && !suspended());
+ 
+     const layout = signal<GridRowsLayout | null>(null, {
+         equal: sameGridRowsLayout,
+@@ -188,16 +185,13 @@ export function createGridRows<T extends object>(
+     };
+     const gridElement = () =>
+         host.querySelector<HTMLElement>(':scope > .grid-list__grid');
+-    const drag = new GridColumnDrag(host, gridElement, () => drawn.cells);
+ 
+     /** Reads the rows drawn, and keeps their heights; null without any. */
+     const read = (): GridRowsLayout | null => {
+         const grid = gridElement();
+-        const { parts } = drawn.window;
++        const { parts, spacers } = drawn.window;
+         if (!grid || suspended() || parts[0].end === 0) return null;
+-        // Dragged, the cards skipped remember a width they went through.
+-        const known = drag.on ? undefined : layout()?.look;
+-        const seen = measured.read(host, grid, drawn.cells, known);
++        const seen = measured.read(host, grid, drawn.cells, layout()?.look);
+         if (!seen) {
+             // Hidden before its first measure; hidden later, it stays as is.
+             if (guessed) layout.set(null);
+@@ -208,17 +202,43 @@ export function createGridRows<T extends object>(
+         guessed = false;
+         lastLayout.keep(host, seen.layout);
+         const { look, columns } = seen.layout;
+-        let news: boolean | null;
++        const count = drawn.items.length;
++        let news = false;
+         if (parts.length > 1 && layout()?.columns !== columns) {
+             // Drawn for other columns, two parts share a row: which height
+             // is a spacer's cannot be told. A card says how tall a row can be.
+             const tall = gridCards(grid).map((card) => card.offsetHeight);
+             news = heights.guess(look, Math.max(...tall));
+-        } else news = heights.learnRows(seen.layout, seen.tracks, drawn);
+-        if (news === null) {
+-            // Rows this cannot read: every card, as without it.
+-            whole.set(true);
+-            return null;
++        } else {
++            const rows = parts.reduce(
++                (sum, { start, end }) =>
++                    sum + Math.ceil((end - start) / columns),
++                spacers.filter((px) => px > 0).length
++            );
++            if (seen.tracks.length !== rows) {
++                // Rows this cannot read: every card, as without it.
++                whole.set(true);
++                return null;
++            }
++            let row = 0;
++            for (const [part, { start, end }] of parts.entries()) {
++                if (spacers[part] > 0) row++;
++                for (let at = start; at < end; at += columns) {
++                    const height = seen.tracks[row++];
++                    // Other columns: the cards there are no whole rows.
++                    const isRow =
++                        start % columns === 0 &&
++                        Math.min(count, at + columns) <= end;
++                    const told = isRow
++                        ? heights.learn(
++                              look,
++                              gridRowName(drawn.items, at, columns),
++                              height
++                          )
++                        : heights.guess(look, height);
++                    news ||= told;
++                }
++            }
+         }
+         if (news) learnt.update((count) => count + 1);
+         whole.set(false);
+@@ -273,22 +293,6 @@ export function createGridRows<T extends object>(
+         return last;
+     };
+ 
+-    /**
+-     * True while the column beside the grid is dragged, the title at the top
+-     * held: there is nothing else to do. Taken, the rows far from the screen
+-     * leave first.
+-     */
+-    const isDragged = (before: GridRowsLayout | null): boolean => {
+-        if (!before || guessed || !dragged()) return false;
+-        if (!drag.on) {
+-            drag.take(gridTitleAtTop(before, tops(), scrollTop()));
+-            held?.clear();
+-            joined.update((count) => count + 1);
+-            if (!sameGridRows(drawn.window, range())) draw();
+-        }
+-        return drag.holds(before.columns);
+-    };
+-
      /**
-      * The count, 0 where no list of hidden ones can be read. Null when nothing
--     * was counted: the base has no category, its first import failed or
--     * « Mettre à jour les listes » has just emptied it. The last count stays.
-+     * was counted: the first import failed, the base has no category yet.
-      */
-     private async countHidden(
-         request: CategoryListRequest,
-@@ -144,7 +143,8 @@ export class ContextForeignHiddenChipComponent {
-                     xtreamCategoryLanguageExceptionsKey(request.playlistId)
-                 ),
-             ]);
--            if (!rows.length) return null;
-+            const never = this.every.foreignHidden(request.key) === null;
-+            if (never && !rows.length) return null;
-             const shownByHand = new Set(
-                 parseXtreamCategoryLanguageExceptions(saved)
-                     .filter((row) => row.categoryType === request.type)
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-index cdaed88dc..993f70218 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
-@@ -201,13 +201,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
-         await settle();
-         expect(every.foreignHidden(series)).toBe(1);
-         expect(keptOn('series')).toBe(true);
--        // « Mettre à jour les listes » empties the base before it fills it:
--        // the line went meanwhile, and pushed the list down once back.
--        everyCategory.mockResolvedValue([]);
--        shown.update((rows) => [...rows]);
--        await settle();
--        expect(every.foreignHidden(series)).toBe(1);
--        expect(keptOn('series')).toBe(true);
+      * Reads the grid as drawn. In another layout than before (a cover size,
+      * the list view, a wider window), the rows not drawn are elsewhere: the
+@@ -297,12 +301,9 @@ export function createGridRows<T extends object>(
+     const measure = (): void =>
+         untracked(() => {
+             if (destroyRef.destroyed || !near()) return;
+-            const before = layout();
+-            if (isDragged(before)) return;
+             if (held) rest.ask();
++            const before = layout();
+             const seen = guess() ?? read();
+-            const wasDragged = drag.on;
+-            drag.on &&= dragged();
+             if (!seen) return;
+             if (!before) {
+                 // Asked for on a list already down the page (the account's
+@@ -318,26 +319,23 @@ export function createGridRows<T extends object>(
+                 scrollTop.set(host.scrollTop);
+                 return;
+             }
+-            if (!wasDragged && before.look === seen.look) {
++            if (before.look === seen.look) {
+                 layout.set(seen);
+                 scrollTop.set(host.scrollTop);
+                 return;
+             }
+-            const title = wasDragged
+-                ? drag.title
+-                : gridTitleAtTop(before, tops(), scrollTop());
++            const y = scrollTop() + before.line - before.gridOffset;
++            const all = tops();
++            const row = gridRowAt(all, y);
+             layout.set(seen);
+-            if (title && title.place < items().length) {
+-                bring(title.place, title.above);
+-            } else {
++            if (y > 0) bring(row * before.columns, y - all[row]);
++            else {
+                 scrollTop.set(host.scrollTop);
+                 draw();
+             }
+-            drag.put();
+         });
  
-         // None after all: the list does not go up while it is looked at. It
-         // is known from then on, at the next launch too.
+-    const canRest = () =>
+-        near() && !!layout() && !whole() && !suspended() && !dragged();
++    const canRest = () => near() && !!layout() && !whole() && !suspended();
+     const show = () =>
+         measured.show(gridCards(canRest() ? gridElement() : null), drawn.cells);
+     const rest = new GridRest(host.ownerDocument.defaultView, show, () => {
+@@ -385,7 +383,6 @@ export function createGridRows<T extends object>(
+     };
+     const onScroll = () => {
+         rest.moved();
+-        drag.scrolled();
+         if (near() && layout()) {
+             // Moved, not put back at its place: the event of that comes too.
+             if (Math.abs(host.scrollTop - scrollTop()) >= 1) {
+@@ -418,13 +415,11 @@ export function createGridRows<T extends object>(
+             if (!near()) {
+                 // Asked for again, they are measured anew, where the list is.
+                 layout.set(null);
+-                drag.on = false;
+                 return;
+             }
+             rendered();
+             range();
+             suspended();
+-            dragged();
+             untracked(noteDrawn);
+             const grid = gridElement();
+             if (grid && grid !== watched) {
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
+index 9661480f8..898c0f80f 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
+@@ -147,41 +147,6 @@ export class GridRowHeights {
+         return true;
+     }
+ 
+-    /**
+-     * The `tracks` read for the rows `drawn`, spacers included. True when one
+-     * of them is news; null when they are not those rows.
+-     */
+-    learnRows(
+-        { look, columns }: GridRowsLayout,
+-        tracks: readonly number[],
+-        drawn: { items: readonly object[]; window: GridRowsWindow }
+-    ): boolean | null {
+-        const { items } = drawn;
+-        const { parts, spacers } = drawn.window;
+-        const rows = parts.reduce(
+-            (sum, { start, end }) => sum + Math.ceil((end - start) / columns),
+-            spacers.filter((px) => px > 0).length
+-        );
+-        if (tracks.length !== rows) return null;
+-        let news = false;
+-        let row = 0;
+-        for (const [part, { start, end }] of parts.entries()) {
+-            if (spacers[part] > 0) row++;
+-            for (let at = start; at < end; at += columns) {
+-                const height = tracks[row++];
+-                // Other columns: the cards there are no whole rows.
+-                const isRow =
+-                    start % columns === 0 &&
+-                    Math.min(items.length, at + columns) <= end;
+-                const told = isRow
+-                    ? this.learn(look, gridRowName(items, at, columns), height)
+-                    : this.guess(look, height);
+-                news ||= told;
+-            }
+-        }
+-        return news;
+-    }
+-
+     of(look: string, row: string): number {
+         return (
+             this.heights.get(`${look}|${row}`) ?? this.tallest.get(look) ?? 0
+diff --git a/libs/ui/components/src/index.ts b/libs/ui/components/src/index.ts
+index 3b0cf3b05..0845401da 100644
+--- a/libs/ui/components/src/index.ts
++++ b/libs/ui/components/src/index.ts
+@@ -30,7 +30,6 @@ export * from './lib/portal-detail-shell/portal-detail-shell.component';
+ export * from './lib/password-visibility-toggle/password-visibility-toggle.directive';
+ export * from './lib/pictures-kept/pictures-kept';
+ export * from './lib/progress-capsule/progress-capsule.component';
+-export * from './lib/resizable/column-drag';
+ export * from './lib/resizable/resizable.directive';
+ export * from './lib/season-container/episode-skeleton.component';
+ export * from './lib/season-container/season-container.component';
+diff --git a/libs/ui/components/src/lib/resizable/resizable.directive.spec.ts b/libs/ui/components/src/lib/resizable/resizable.directive.spec.ts
+index 78fa29adc..839578a1e 100644
+--- a/libs/ui/components/src/lib/resizable/resizable.directive.spec.ts
++++ b/libs/ui/components/src/lib/resizable/resizable.directive.spec.ts
+@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
+ import { resolve } from 'node:path';
+ import { ChangeDetectorRef, Component } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+-import { ColumnDrag } from './column-drag';
+ import { ResizableDirective } from './resizable.directive';
+ 
+ @Component({
+@@ -151,9 +150,8 @@ describe('ResizableDirective', () => {
+     });
+ 
+     // Inherited, the width restyled every row of the list at each step of a
+-    // drag, which cost nearly twice as much. The cursor said by every element
+-    // restyled the whole page when a column was taken, and when it was let go.
+-    it('hands its width to the blocks that ask for it alone, its cursor to one box', () => {
++    // drag, which cost nearly twice as much.
++    it('hands its width to the blocks that ask for it alone', () => {
+         const styles = readFileSync(
+             resolve(
+                 process.cwd(),
+@@ -165,41 +163,6 @@ describe('ResizableDirective', () => {
+         expect(
+             styles.match(/@property --resizable-width \{([^}]*)\}/)?.[1]
+         ).toContain('inherits: false;');
+-        const rules = styles.replace(/\/\/.*/g, '');
+-        expect(rules.match(/.*resizing-active.*/g)).toEqual([
+-            'body.resizing-active::after {',
+-        ]);
+-    });
+-
+-    it('tells the page it is dragged, and covers it once it is no click', () => {
+-        const aside = render();
+-        const { active } = TestBed.inject(ColumnDrag);
+-        const covered = () =>
+-            document.body.classList.contains('resizing-active');
+-        const mouse = (type: string, clientX: number) =>
+-            (type === 'mousedown'
+-                ? (aside.querySelector('.resize-handle') as HTMLElement)
+-                : document
+-            ).dispatchEvent(new MouseEvent(type, { clientX, bubbles: true }));
+-
+-        // A hand that slips a little: its click stays on the handle.
+-        mouse('mousedown', 100);
+-        expect([active(), covered()]).toEqual([true, false]);
+-        mouse('mousemove', 97);
+-        expect([active(), covered()]).toEqual([true, false]);
+-        mouse('mousemove', 104);
+-        expect([active(), covered()]).toEqual([true, true]);
+-        mouse('mousemove', 101);
+-        expect([active(), covered()]).toEqual([true, true]);
+-        mouse('mouseup', 101);
+-        expect([active(), covered()]).toEqual([false, false]);
+-
+-        // Its page left meanwhile: nothing stays over the next one.
+-        mouse('mousedown', 100);
+-        mouse('mousemove', 150);
+-        expect([active(), covered()]).toEqual([true, true]);
+-        fixtures.splice(0).forEach((fixture) => fixture.destroy());
+-        expect([active(), covered()]).toEqual([false, false]);
+     });
+ 
+     it('persists a left-handle drag on a key of its own', () => {
+diff --git a/libs/ui/components/src/lib/resizable/resizable.directive.ts b/libs/ui/components/src/lib/resizable/resizable.directive.ts
+index 4eba2f6a9..33d12993f 100644
+--- a/libs/ui/components/src/lib/resizable/resizable.directive.ts
++++ b/libs/ui/components/src/lib/resizable/resizable.directive.ts
+@@ -16,7 +16,6 @@ import {
+     signal,
+     AfterViewInit,
+ } from '@angular/core';
+-import { ColumnDrag } from './column-drag';
+ 
+ const SHARED_SIDEBAR_WIDTH_KEY = 'sidebar-width';
+ const SIDEBAR_WIDTH_KEY_ALIASES = new Set([
+@@ -28,8 +27,6 @@ const SIDEBAR_WIDTH_KEY_ALIASES = new Set([
+     'workspace-favorites-panel-width',
+     'iptvnator_video_sidebar_width',
+ ]);
+-/** A click slips by less than this: two of them still make a double-click. */
+-const DRAGGED_PX = 4;
+ 
+ function parseStoredWidth(value: string): number | null {
+     const width = parseInt(value, 10);
+@@ -109,14 +106,15 @@ export class ResizableDirective
+     private readonly el = inject(ElementRef<HTMLElement>);
+     private readonly renderer = inject(Renderer2);
+     private readonly injector = inject(Injector);
+-    private readonly columnDrag = inject(ColumnDrag);
+ 
+     constructor() {
+         // Apply resizing class when dragging
+         effect(() => {
+             if (this.isResizing()) {
++                this.renderer.addClass(document.body, 'resizing-active');
+                 this.renderer.addClass(this.el.nativeElement, 'is-resizing');
+             } else {
++                this.renderer.removeClass(document.body, 'resizing-active');
+                 this.renderer.removeClass(this.el.nativeElement, 'is-resizing');
+             }
+         });
+@@ -152,8 +150,7 @@ export class ResizableDirective
+     }
+ 
+     ngOnDestroy(): void {
+-        // Gone while it is dragged: the page is not left under its cursor.
+-        if (this.isResizing()) this.letGo();
++        this.removeGlobalListeners();
+         if (this.handleElement) {
+             this.handleElement.remove();
+         }
+@@ -333,7 +330,6 @@ export class ResizableDirective
+ 
+     private startResize(clientX: number): void {
+         this.isResizing.set(true);
+-        this.columnDrag.active.set(true);
+         this.startX = clientX;
+         this.startWidth = this.renderedWidth();
+         this.widthBeforeResize = this.currentWidth();
+@@ -365,12 +361,6 @@ export class ResizableDirective
+     }
+ 
+     private resize(clientX: number): void {
+-        // The cursor, wherever the mouse goes from here (`resizable.scss`).
+-        // Not from the press: the click would then end on that box, and the
+-        // double-click never reach the handle.
+-        if (Math.abs(clientX - this.startX) >= DRAGGED_PX) {
+-            this.renderer.addClass(document.body, 'resizing-active');
+-        }
+         const delta =
+             this.handlePosition() === 'right'
+                 ? clientX - this.startX
+@@ -392,7 +382,8 @@ export class ResizableDirective
+     private endResize(): void {
+         if (!this.isResizing()) return;
+ 
+-        this.letGo();
++        this.isResizing.set(false);
++        this.removeGlobalListeners();
+         // A click on the handle is not a resize: persisting would save the
+         // width this sidebar clamped instead of the shared one.
+         if (this.currentWidth() !== this.widthBeforeResize) {
+@@ -401,13 +392,6 @@ export class ResizableDirective
+         this.resizeEnd.emit(this.currentWidth());
+     }
+ 
+-    private letGo(): void {
+-        this.isResizing.set(false);
+-        this.columnDrag.active.set(false);
+-        this.renderer.removeClass(document.body, 'resizing-active');
+-        this.removeGlobalListeners();
+-    }
+-
+     private removeGlobalListeners(): void {
+         if (this.boundMouseMove) {
+             document.removeEventListener('mousemove', this.boundMouseMove);
+diff --git a/libs/ui/components/src/lib/resizable/resizable.scss b/libs/ui/components/src/lib/resizable/resizable.scss
+index 04b2e8dd2..f9a455138 100644
+--- a/libs/ui/components/src/lib/resizable/resizable.scss
++++ b/libs/ui/components/src/lib/resizable/resizable.scss
+@@ -6,17 +6,14 @@
+  * that becomes more prominent on hover/active states.
+  */
+ 
+-// The cursor of the drag, wherever the mouse goes: one box over the page says
+-// it. Said by every element (`body.resizing-active *`), it had the browser
+-// style the whole page again when a column was taken, and again when it was let
+-// go (5-FILMS-COLONNE-TIREE-A-COUP-F6). No text gets selected: the press on the
+-// handle is not the page's.
+-body.resizing-active::after {
+-    content: '';
+-    position: fixed;
+-    inset: 0;
+-    z-index: 100000;
+-    cursor: col-resize;
++// Prevent text selection during resize
++body.resizing-active {
++    user-select: none !important;
++    cursor: col-resize !important;
++
++    * {
++        cursor: col-resize !important;
++    }
+ }
+ 
+ // The width a resized element hands to its content. Inherited, it restyled
