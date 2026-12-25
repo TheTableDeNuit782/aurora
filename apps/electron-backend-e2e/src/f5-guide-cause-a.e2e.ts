@@ -2,9 +2,9 @@
 import { test } from './electron-test-fixtures';
 import { jouer } from './f5-guide-saut.support';
 
-test('@electron @xtream the TV guide scrolled (vrais), what this PC knows read at once or once it is still, against as before, machine 3', async ({
+test('@electron @xtream the TV guide scrolled (cause), what this PC knows read at once or once it is still, against as before, machine 1', async ({
     dataDir,
     request,
 }) => {
-    await jouer(dataDir, request, 'vrais');
+    await jouer(dataDir, request, 'cause');
 });
