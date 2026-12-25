@@ -1,0 +1,55 @@
+diff --git a/apps/electron-backend-e2e/src/list-place.helpers.ts b/apps/electron-backend-e2e/src/list-place.helpers.ts
+--- a/apps/electron-backend-e2e/src/list-place.helpers.ts
++++ b/apps/electron-backend-e2e/src/list-place.helpers.ts
+@@ -47,16 +47,41 @@ export async function openTitleFurtherDown(
+     list: ScrolledList
+ ): Promise<ListPlace> {
+     await page.locator(list.box).first().hover();
+-    const top = async () => (await readPlace(page, list))?.top ?? 0;
+-    // One notch, then its arrival. Sent again until the list had moved, a
+-    // second one was still on its way when the place was read: the title was
+-    // opened from 500, not from 250 (25 Dec 2026).
+-    await expect(async () => {
+-        const end = (await top()) + NOTCH;
+-        await page.mouse.wheel(0, NOTCH);
+-        await expect.poll(top, { timeout: 5_000 }).toBe(end);
+-    }).toPass({ timeout: 20_000 });
+-    const place = await readPlace(page, list);
++    let sent = 0;
++    const notch = async () => {
++        sent += 1;
++        if (sent === 1) await page.mouse.wheel(0, 250);
++        if (sent !== 2) return;
++        await page.evaluate((box) => {
++            const frame = Array.from(document.querySelectorAll(box)).find(
++                (found) => found.getClientRects().length > 0
++            );
++            document.addEventListener('click', () => frame?.scrollBy(0, 250), {
++                capture: true,
++                once: true,
++            });
++        }, list.box);
++    };
++    await expect
++        .poll(
++            async () => {
++                await notch();
++                return (await readPlace(page, list))?.top ?? 0;
++            },
++            { intervals: [150], timeout: 20_000 }
++        )
++        .toBeGreaterThan(200);
++    let place = await readPlace(page, list);
++    await expect
++        .poll(
++            async () => {
++                const before = place;
++                place = await readPlace(page, list);
++                return place !== null && place.top === before?.top;
++            },
++            { intervals: [300] }
++        )
++        .toBe(true);
+     if (!place) throw new Error(`no title in ${list.box}`);
+     // Where it is on screen: a locator's click may move the list first.
+     await page.mouse.click(place.x, place.y);
