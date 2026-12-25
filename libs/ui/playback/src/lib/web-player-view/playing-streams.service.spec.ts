@@ -1022,6 +1022,28 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
             jest.advanceTimersByTime(PC_STOPS_SEND_MS);
             expect(send.mock.lastCall?.slice(1)).toEqual(said);
         }
+        // Whom this app saw on the account, for its phone: said at once, its
+        // players apart only while a download runs.
+        streams.othersSeen.note({ username: 'u' });
+        const seen = [{ username: 'u', at: Date.now() }];
+        TestBed.tick();
+        jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+        expect(send.mock.lastCall?.slice(1)).toEqual([
+            [FILM],
+            lost,
+            undefined,
+            seen,
+        ]);
+        const pulled = 'http://x/movie/u/p/5.mkv';
+        downloads.set([{ id: 5, url: pulled, status: 'downloading' }]);
+        TestBed.tick();
+        jest.advanceTimersByTime(PC_STOPS_SEND_MS);
+        expect(send.mock.lastCall?.slice(1)).toEqual([
+            [FILM, pulled],
+            lost,
+            [FILM],
+            seen,
+        ]);
     });
 
     it('gives its downloads running with what its players read, each address once — none queued, paused or done, their progress waking nothing (4-IDEE-13 téléchargements)', () => {
@@ -1242,7 +1264,10 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
                     { provide: DownloadsService, useValue: { downloads } },
                 ],
             });
-            TestBed.inject(PlayingStreamsService).begin(FILM)();
+            const streams = TestBed.inject(PlayingStreamsService);
+            // As in the app: the list is followed before he opens a film.
+            TestBed.tick();
+            streams.begin(FILM)();
             TestBed.tick();
             expect(jest.getTimerCount()).toBe(0);
             // The downloads it lists are its PC's: not its own to keep.

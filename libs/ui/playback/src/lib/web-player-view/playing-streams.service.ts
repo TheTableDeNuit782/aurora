@@ -17,12 +17,12 @@ import {
 import {
     AURORA_PLAYING_MAX_STOPPED,
     AURORA_PLAYING_STOPPED_MS,
-    parseAuroraElsewhereStops,
     type AuroraElsewhereStop,
 } from '@iptvnator/shared/interfaces';
 import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
 import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
 import { DownloadsJustEndedService } from './downloads-just-ended.service';
+import { SeenThisEveningService } from './seen-this-evening.service';
 import { PlaceLosses } from './place-losses';
 import { refusedAtFirstRequest } from './refused-at-first-request';
 import {
@@ -31,6 +31,7 @@ import {
     writeStoppedStreams,
     type StoppedStream,
 } from './stopped-streams-storage';
+import { tellPcStops } from './tell-pc-stops';
 
 /**
  * How often the streams still open are written again (C319 b): an app
@@ -65,6 +66,8 @@ export const PC_STOPS_SEND_MS = 1_000;
 @Injectable({ providedIn: 'root' })
 export class PlayingStreamsService {
     private readonly probes = inject(StreamProbeService);
+    /** Whom this app saw on an account this evening: his others know too. */
+    readonly othersSeen = inject(SeenThisEveningService);
     private readonly playing = new Map<number, string>();
     private readonly reading = signal<readonly string[]>([]);
     private readonly withoutPlace = signal<readonly string[]>([], {
@@ -187,6 +190,7 @@ export class PlayingStreamsService {
         // 3R-TEL-IGNORE-PLACE-PERDUE-DU-PC-F1: and the places lost, when
         // there are any — the phone's own stops from before go too, and a
         // download that starts counts none of them.
+        // DEFAUT-PARENT-COUPE-SIX-MINUTES: and whom this app saw, the same.
         const tellServer =
             typeof window === 'undefined'
                 ? undefined
@@ -219,25 +223,19 @@ export class PlayingStreamsService {
                 ).slice(-AURORA_PLAYING_MAX_STOPPED);
                 const players = this.placesHeld();
                 const running = pulling();
-                const playing = [...new Set([...players, ...running])];
-                const lost = this.losses.within(
-                    AURORA_PLAYING_STOPPED_MS,
-                    Date.now()
-                );
-                // The film playing may be the one downloading: one address.
-                const cut = await (
-                    running.length
-                        ? tellServer(stops, playing, lost, players)
-                        : lost.length
-                          ? tellServer(stops, playing, lost)
-                          : playing.length
-                            ? tellServer(stops, playing)
-                            : tellServer(stops)
-                ).catch(() => undefined);
+                const cut = await tellPcStops(tellServer, {
+                    stops,
+                    // The film playing may be the one downloading: one address.
+                    playing: [...new Set([...players, ...running])],
+                    lost: this.losses.within(
+                        AURORA_PLAYING_STOPPED_MS,
+                        Date.now()
+                    ),
+                    players: running.length ? players : undefined,
+                    seen: this.othersSeen.seenHere(),
+                });
                 // Its answer: the downloads the provider cut.
-                parseAuroraElsewhereStops(cut).forEach(({ url, at }) =>
-                    this.noteLoss(url, at)
-                );
+                cut.forEach(({ url, at }) => this.noteLoss(url, at));
             };
             this.sendStops = send;
             // A place refused, lost or taken back is said too: the engine
@@ -253,6 +251,7 @@ export class PlayingStreamsService {
                 this.probes.streamsOpened();
                 heldKey();
                 pullingKey();
+                this.othersSeen.seenHere();
                 untracked(() => {
                     if (sending === null)
                         sending = setTimeout(send, PC_STOPS_SEND_MS);
