@@ -1,9 +1,5 @@
 import type { EpgGuideChannel } from './epg-guide-source';
 
-/** THROWAWAY, never on master: the guide as before, to measure against. */
-const f5saut = { avant: false, neuve: false };
-Object.assign(globalThis, { __f5saut: f5saut });
-
 /** Asked again this soon, the guide is being scrolled. */
 const SCROLLING_MS = 100;
 
@@ -30,9 +26,6 @@ export class EpgGuideKnownReading {
         read: (channels: readonly EpgGuideChannel[]) => Promise<void>,
         show: (channels: readonly EpgGuideChannel[]) => void
     ): void {
-        const isNewList = f5saut.neuve;
-        f5saut.neuve = false;
-        if (f5saut.avant && !isNewList) return;
         for (const channel of channels) this.due.set(channel.id, channel);
         const isScrolling = this.scrolling !== undefined;
         clearTimeout(this.scrolling);
@@ -45,7 +38,6 @@ export class EpgGuideKnownReading {
 
     /** Another list, another day: they are read without waiting for this. */
     reset(): void {
-        f5saut.neuve = true;
         this.due.clear();
         this.current = null;
         clearTimeout(this.scrolling);
