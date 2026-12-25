@@ -63,18 +63,32 @@ export class GridColumnDrag {
         scrollTop: number
     ): void {
         this.on = true;
+        this.note(layout, tops, scrollTop);
+        this.line = layout.line;
+        this.put();
+    }
+
+    /**
+     * The title at the top, noted before any change of columns: dragged or
+     * not. A double-click on the handle and a window resized are no drag, and
+     * the last width of one may come once it is let go. In other columns the
+     * title held may be the second of its row. Still in the row at the top, it
+     * stays the one held: with the first instead, the columns back would leave
+     * the list a row too high.
+     */
+    note(
+        layout: GridRowsLayout,
+        tops: readonly number[],
+        scrollTop: number
+    ): GridTitleAtTop | null {
         const top = gridTitleAtTop(layout, tops, scrollTop);
         const rowOf = (place: number) => Math.floor(place / layout.columns);
-        // Let go in other columns, the title held may be the second of its
-        // row. Still in the row at the top, it stays the one held: with the
-        // first instead, the columns back would leave the list a row too high.
         const kept = this.title?.place ?? -1;
         this.title =
             top && rowOf(kept) === rowOf(top.place)
                 ? { ...top, place: kept }
                 : top;
-        this.line = layout.line;
-        this.put();
+        return this.title;
     }
 
     /** The list stands where the title held wants it. */

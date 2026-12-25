@@ -651,6 +651,40 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
                 await expect(page.locator('body')).not.toHaveClass(
                     /resizing-active/
                 );
+
+                // Widened again, then the double-click that gives the column
+                // its width back: no drag.
+                const at = await box(handle);
+                const x = Math.round(at.x + at.width / 2);
+                const y = Math.round(
+                    Math.max(at.y + 10, Math.min(at.y + at.height / 2, 880))
+                );
+                await page.mouse.move(x, y);
+                await page.mouse.down();
+                await page.mouse.move(x + 160, y, { steps: 10 });
+                await frames(page);
+                await page.mouse.up();
+                await expect.poll(columns).toBeLessThan(drawn);
+                await allThere();
+                await page.mouse.dblclick(x + 160, y);
+                await expect
+                    .poll(() =>
+                        column.evaluate((el) =>
+                            Number.parseFloat(getComputedStyle(el).width)
+                        )
+                    )
+                    .toBe(260);
+                await expect.poll(columns).toBe(drawn);
+                await frames(page);
+                await page.screenshot({
+                    path: test.info().outputPath('colonne-double-clic.png'),
+                });
+                // The header tells its line at rest (`catalog-header-line.ts`).
+                await expect
+                    .poll(() => titleAtTop(grid, anchor.key), {
+                        message: 'the double-click on the handle',
+                    })
+                    .toMatchObject({ inTopRow: true, lineUnderHeader: true });
             });
 
             // 4-12-RETOUR-REGLAGES-F4 (C123 2, its rest): the size changed in

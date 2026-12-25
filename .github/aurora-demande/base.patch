@@ -1,5 +1,5 @@
 diff --git a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-index e2011790e..12e246ed6 100644
+index 2ccf5c6dd..12e246ed6 100644
 --- a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
 +++ b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
 @@ -523,16 +523,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
@@ -19,8 +19,49 @@ index e2011790e..12e246ed6 100644
                      // Until it is let go, and the cards read: how far the title
                      // at the top went, and, told only, the longest frame.
                      await grid.evaluate((host, key) => {
+@@ -651,40 +641,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
+                 await expect(page.locator('body')).not.toHaveClass(
+                     /resizing-active/
+                 );
+-
+-                // Widened again, then the double-click that gives the column
+-                // its width back: no drag.
+-                const at = await box(handle);
+-                const x = Math.round(at.x + at.width / 2);
+-                const y = Math.round(
+-                    Math.max(at.y + 10, Math.min(at.y + at.height / 2, 880))
+-                );
+-                await page.mouse.move(x, y);
+-                await page.mouse.down();
+-                await page.mouse.move(x + 160, y, { steps: 10 });
+-                await frames(page);
+-                await page.mouse.up();
+-                await expect.poll(columns).toBeLessThan(drawn);
+-                await allThere();
+-                await page.mouse.dblclick(x + 160, y);
+-                await expect
+-                    .poll(() =>
+-                        column.evaluate((el) =>
+-                            Number.parseFloat(getComputedStyle(el).width)
+-                        )
+-                    )
+-                    .toBe(260);
+-                await expect.poll(columns).toBe(drawn);
+-                await frames(page);
+-                await page.screenshot({
+-                    path: test.info().outputPath('colonne-double-clic.png'),
+-                });
+-                // The header tells its line at rest (`catalog-header-line.ts`).
+-                await expect
+-                    .poll(() => titleAtTop(grid, anchor.key), {
+-                        message: 'the double-click on the handle',
+-                    })
+-                    .toMatchObject({ inTopRow: true, lineUnderHeader: true });
+             });
+ 
+             // 4-12-RETOUR-REGLAGES-F4 (C123 2, its rest): the size changed in
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
-index 2d165258c..071c71452 100644
+index 402c9fdc2..071c71452 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
 @@ -1,5 +1,5 @@
@@ -30,7 +71,45 @@ index 2d165258c..071c71452 100644
  import { countColumns, gridCards } from './grid-window';
  
  /**
-@@ -90,11 +90,11 @@ export class GridColumnDrag {
+@@ -63,32 +63,18 @@ export class GridColumnDrag {
+         scrollTop: number
+     ): void {
+         this.on = true;
+-        this.note(layout, tops, scrollTop);
+-        this.line = layout.line;
+-        this.put();
+-    }
+-
+-    /**
+-     * The title at the top, noted before any change of columns: dragged or
+-     * not. A double-click on the handle and a window resized are no drag, and
+-     * the last width of one may come once it is let go. In other columns the
+-     * title held may be the second of its row. Still in the row at the top, it
+-     * stays the one held: with the first instead, the columns back would leave
+-     * the list a row too high.
+-     */
+-    note(
+-        layout: GridRowsLayout,
+-        tops: readonly number[],
+-        scrollTop: number
+-    ): GridTitleAtTop | null {
+         const top = gridTitleAtTop(layout, tops, scrollTop);
+         const rowOf = (place: number) => Math.floor(place / layout.columns);
++        // Let go in other columns, the title held may be the second of its
++        // row. Still in the row at the top, it stays the one held: with the
++        // first instead, the columns back would leave the list a row too high.
+         const kept = this.title?.place ?? -1;
+         this.title =
+             top && rowOf(kept) === rowOf(top.place)
+                 ? { ...top, place: kept }
+                 : top;
+-        return this.title;
++        this.line = layout.line;
++        this.put();
+     }
+ 
+     /** The list stands where the title held wants it. */
+@@ -104,11 +90,11 @@ export class GridColumnDrag {
      holds(columns: number): boolean {
          const { host, title } = this;
          const cards = gridCards(this.grid());
@@ -45,7 +124,7 @@ index 2d165258c..071c71452 100644
          if (title && box) {
              const hidden = Math.min(title.above, box.height - 1);
              const off = box.top + hidden - this.hostTop() - this.line;
-@@ -105,12 +105,10 @@ export class GridColumnDrag {
+@@ -119,12 +105,10 @@ export class GridColumnDrag {
      }
  
      /**
@@ -62,7 +141,7 @@ index 2d165258c..071c71452 100644
       */
      scrolled(): void {
          const { host } = this;
-@@ -121,11 +119,8 @@ export class GridColumnDrag {
+@@ -135,11 +119,8 @@ export class GridColumnDrag {
          // The end is told in whole pixels: one of them is no move.
          if (Math.abs(host.scrollTop - this.putAt) <= 1) return;
          this.put();
@@ -76,7 +155,7 @@ index 2d165258c..071c71452 100644
          const line = gridTopLine(host) ?? 0;
          this.line = line - this.hostTop();
          this.title = cell
-@@ -136,12 +131,6 @@ export class GridColumnDrag {
+@@ -150,12 +131,6 @@ export class GridColumnDrag {
              : null;
      }
  
@@ -90,10 +169,30 @@ index 2d165258c..071c71452 100644
          return this.host.getBoundingClientRect().top + this.host.clientTop;
      }
 diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-index 5d19e1cd9..f78d1ff61 100644
+index 8d3f2da21..f78d1ff61 100644
 --- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
 +++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-@@ -784,17 +784,6 @@ describe('GridListComponent, the rows near the screen', () => {
+@@ -699,19 +699,6 @@ describe('GridListComponent, the rows near the screen', () => {
+                 places().every((place, at) => at % 5 || place % 5 === 0)
+             ).toBe(true);
+             expect(cards().length).toBeLessThan(75);
+-
+-            // Three a row, 160 is the second of its own; four again, it is
+-            // still the one held: 159, the first, ends the row above there.
+-            for (const [columns, first] of [
+-                [3, 159],
+-                [4, 160],
+-            ]) {
+-                layout.columns = columns;
+-                FakeResizeObserver.resized();
+-                await render();
+-                expect(atTop()).toBe(first);
+-                expect(topOf(160)).toBe(LINE - 40);
+-            }
+         }
+     );
+ 
+@@ -797,17 +784,6 @@ describe('GridListComponent, the rows near the screen', () => {
          await pixel(578, 5.5);
          await render();
          expect(topOf(160)).toBe(LINE - 40);
@@ -111,3 +210,25 @@ index 5d19e1cd9..f78d1ff61 100644
          laidOut = [];
  
          // Scrolled by a hand meanwhile: the title it leaves there is held.
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+index f23496fc1..ba18206c1 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+@@ -11,7 +11,7 @@ import {
+     untracked,
+ } from '@angular/core';
+ import { ColumnDrag } from '@iptvnator/ui/components';
+-import { GridColumnDrag } from './grid-column-drag';
++import { GridColumnDrag, gridTitleAtTop } from './grid-column-drag';
+ import { oncePainted } from './grid-first-screen';
+ import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
+ import {
+@@ -326,7 +326,7 @@ export function createGridRows<T extends object>(
+             }
+             const title = wasDragged
+                 ? drag.title
+-                : drag.note(before, tops(), scrollTop());
++                : gridTitleAtTop(before, tops(), scrollTop());
+             layout.set(seen);
+             if (title && title.place < items().length) {
+                 bring(
