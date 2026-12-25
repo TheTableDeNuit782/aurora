@@ -1,317 +1,203 @@
 diff --git a/apps/electron-backend-e2e/src/category-prefix-groups.e2e.ts b/apps/electron-backend-e2e/src/category-prefix-groups.e2e.ts
-index 3d48bcb3a..145b00b66 100644
+index 8d530a0ac..3d48bcb3a 100644
 --- a/apps/electron-backend-e2e/src/category-prefix-groups.e2e.ts
 +++ b/apps/electron-backend-e2e/src/category-prefix-groups.e2e.ts
-@@ -163,68 +163,50 @@ function groupHead(page: Page, prefix: string): Locator {
- }
+@@ -321,37 +321,6 @@ test.describe("Electron Xtream: the old column's prefix groups", () => {
+             expect(turned.under).toBeLessThan(1);
+             expect(Math.abs(turned.spare)).toBeLessThanOrEqual(1);
  
- /**
-- * The page and the column on screen: whether each is turned to its end (up,
-- * or `down`) and where the mouse turns it; whether the column's categories
-- * all stand in it; how far the column's last category
-- * is under the window, how far the page has risen, and how much further than
-- * the column's rise it goes, in px.
-+ * The page then the column turned with the wheel, up or down to their ends;
-+ * once there: how far the column's last category is under the window, and how
-+ * much further than the column's rise the page goes, in px.
-  */
--async function readEnds(page: Page, down: boolean) {
--    return page.evaluate(async (down) => {
--        // The column's rise is an animation: a scroll shows in the next frame.
--        await new Promise((shown) =>
--            requestAnimationFrame(() => requestAnimationFrame(shown))
--        );
--        const of = (selector: string) =>
--            document.querySelector<HTMLElement>(selector)!;
--        const grid = of('app-grid-list');
--        const list = of('app-workspace-context-category-view');
--        const range = grid.scrollHeight - grid.clientHeight;
--        const isAtEnd = (box: HTMLElement) =>
--            down
--                ? box.scrollHeight - box.clientHeight - box.scrollTop <= 1
--                : box.scrollTop <= 1;
--        const bar = parseFloat(
--            getComputedStyle(grid).getPropertyValue('--workspace-bar-band')
--        );
--        const lead = of('[data-test-id="catalog-showcase-lead"]');
--        const lines = list.querySelectorAll('.category-item');
--        const last = lines[lines.length - 1];
--        return {
--            page: {
--                ended: isAtEnd(grid),
--                x: innerWidth * 0.75,
--                y: innerHeight / 2,
--            },
--            column: {
--                ended: isAtEnd(list),
--                x: list.getBoundingClientRect().left + 40,
--                y: innerHeight - 20,
--            },
--            under: last.getBoundingClientRect().bottom - innerHeight,
--            whole: list.scrollHeight <= list.clientHeight,
--            risen: grid.scrollTop,
--            spare: Math.round(range - (lead.offsetHeight - bar)),
--        };
--    }, down);
--}
--
--/** The page then the column, or one of them, turned to their ends. */
--async function turnToEnds(
--    page: Page,
--    notch: number,
--    boxes: readonly ('page' | 'column')[] = ['page', 'column']
--) {
--    const read = () => readEnds(page, notch > 0);
-+async function turnPageThenColumn(page: Page, notch: number) {
-+    const read = () =>
-+        page.evaluate(async (down) => {
-+            // The column's rise is an animation: a scroll shows in the next frame.
-+            await new Promise((shown) =>
-+                requestAnimationFrame(() => requestAnimationFrame(shown))
-+            );
-+            const of = (selector: string) =>
-+                document.querySelector<HTMLElement>(selector)!;
-+            const grid = of('app-grid-list');
-+            const list = of('app-workspace-context-category-view');
-+            const range = grid.scrollHeight - grid.clientHeight;
-+            const isAtEnd = (box: HTMLElement) =>
-+                down
-+                    ? box.scrollHeight - box.clientHeight - box.scrollTop <= 1
-+                    : box.scrollTop <= 1;
-+            const bar = parseFloat(
-+                getComputedStyle(grid).getPropertyValue('--workspace-bar-band')
-+            );
-+            const lead = of('[data-test-id="catalog-showcase-lead"]');
-+            const lines = list.querySelectorAll('.category-item');
-+            const last = lines[lines.length - 1];
-+            return {
-+                ended: isAtEnd(grid) && isAtEnd(list),
-+                under: last.getBoundingClientRect().bottom - innerHeight,
-+                spare: Math.round(range - (lead.offsetHeight - bar)),
-+                middle: innerHeight / 2,
-+                page: innerWidth * 0.75,
-+                column: list.getBoundingClientRect().left + 40,
-+                foot: innerHeight - 20,
-+            };
-+        }, notch > 0);
-     await expect
-         .poll(async () => {
--            const at = await read();
--            for (const box of boxes) {
--                await page.mouse.move(at[box].x, at[box].y);
--                await page.mouse.wheel(0, notch);
--            }
--            const turned = await read();
--            return boxes.every((box) => turned[box].ended);
-+            const { page: right, middle, column: left, foot } = await read();
-+            await page.mouse.move(right, middle);
-+            await page.mouse.wheel(0, notch);
-+            await page.mouse.move(left, foot);
-+            await page.mouse.wheel(0, notch);
-+            return (await read()).ended;
-         })
-         .toBe(true);
-     return read();
-@@ -280,41 +262,8 @@ test.describe("Electron Xtream: the old column's prefix groups", () => {
-             // the page alone: its last categories stayed under the window's
-             // foot, out of reach. The page goes as far as the column, no more.
-             await expect(page.locator('app-grid-list mat-card')).toHaveCount(2);
--
--            // The mouse on the column alone: its last category comes above
--            // the window's foot, the showcase still there. The old column
--            // stood in its page, which took over the wheel at its end.
+-            // Back from a screen without the column, it is built again at the
+-            // top, its category chosen, then goes down with the showcase's
+-            // height: the chosen one stayed under the window's foot.
 -            await turnToEnds(page, -2_000);
--            const alone = await turnToEnds(page, 2_000, ['column']);
+-            await page.getByTestId('bar-tab-home').click();
+-            await expect(fiction).toHaveCount(0);
+-            await page.goBack();
+-            await expect(fiction).toHaveAttribute('aria-current', 'true');
+-            // Down for good, the showcase there: two looks alike.
+-            let before = '';
+-            await expect
+-                .poll(async () => {
+-                    const { bottom, line } = await fiction.evaluate((line) => ({
+-                        bottom:
+-                            line
+-                                .closest('app-workspace-context-category-view')!
+-                                .getBoundingClientRect().bottom - innerHeight,
+-                        line: line.getBoundingClientRect().bottom,
+-                    }));
+-                    const now = `${bottom} ${line}`;
+-                    const still = now === before;
+-                    before = now;
+-                    return still && bottom > 100;
+-                })
+-                .toBe(true);
 -            await page.screenshot({
--                path: test.info().outputPath('colonne-molette-seule.png'),
+-                path: test.info().outputPath('retour-categorie-choisie.png'),
 -            });
--            expect(alone.under).toBeLessThan(1);
--            expect(alone.risen).toBe(0);
+-            const off = async () => Math.abs(await under());
+-            await expect.poll(off).toBeLessThan(1);
 -
--            // The page turned then: the column rises, and its lines come back
--            // to the window's foot, no lower; or they all stand there.
--            await turnToEnds(page, 2_000, ['page']);
--            const gap = async () => {
--                const { whole, under } = await readEnds(page, true);
--                return whole ? 0 : Math.abs(under);
--            };
--            await expect.poll(gap).toBeLessThan(1);
--
--            // Tab goes to the last one in sight too.
--            await turnToEnds(page, -2_000);
--            await fiction.focus();
--            await page.keyboard.press('Shift+Tab');
--            await page.keyboard.press('Tab');
--            await expect(fiction).toBeFocused();
--            const under = () =>
--                fiction.evaluate(
--                    (line) => line.getBoundingClientRect().bottom - innerHeight
--                );
--            await expect.poll(under).toBeLessThan(1);
--
--            await turnToEnds(page, -2_000);
--            const turned = await turnToEnds(page, 2_000);
-+            await turnPageThenColumn(page, -2_000);
-+            const turned = await turnPageThenColumn(page, 2_000);
-             await page.screenshot({
-                 path: test.info().outputPath('petite-categorie-en-bas.png'),
-             });
-diff --git a/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts b/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
-index a5b1c9d7e..be9d5f87e 100644
---- a/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
-+++ b/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
-@@ -177,10 +177,6 @@ test('@dashboard @persistence @electron emptying « Reprendre » keeps « Parce
-             page.locator(`[data-test-id="${RESUME}-card"]`)
-         ).toHaveCount(2, { timeout: 20_000 });
-         await expect(recommended).toHaveCount(1, { timeout: 40_000 });
--        // The cards the window shows come first, the others right after the
--        // row's first image (`dashboard-rail-first-cards.ts`), in the place
--        // `.rail__rest` keeps: counted before, the row told 9 of its 18.
--        await expect(recommended.locator('.rail__rest')).toHaveCount(0);
-         const shownBefore = await recommendedCards.count();
-         expect(shownBefore).toBeGreaterThanOrEqual(5);
-         // Never a title already watched.
+             // No network: the column stands whole beside the page, which has
+             // nothing to add for it.
+             const added = () =>
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
+index 7c49518ca..0d72f0173 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
+@@ -19,19 +19,14 @@ import { DestroyRef, NgZone } from '@angular/core';
+  * room: the page has risen, and what it leaves empty under the last line is
+  * taken back, the lines sliding down to the window's foot. Set as the list's
+  * own padding, not as a variable, which would restyle each of its lines.
+- *
+- * Returns the measure, for a reveal to take first: a line near the list's end
+- * only comes above the window's foot with this room under it.
+  */
+ export function keepListEndInWindow(options: {
+     /** The list, which scrolls. */
+     list: HTMLElement;
+     zone: NgZone;
+     destroyRef: DestroyRef;
+-    /** Turned, pressed or typed in: where the list stands is the user's. */
+-    touched: () => void;
+-}): () => void {
+-    const { list, zone, touched } = options;
++}): void {
++    const { list, zone } = options;
+     let room = 0;
+ 
+     /** How far `bottom` is under the window's foot, in whole pixels. */
+@@ -78,28 +73,21 @@ export function keepListEndInWindow(options: {
+         // A click focuses too: its line is seen already, and must not move
+         // between the button's press and its release.
+         if (!line.matches(':focus-visible')) return;
+-        touched();
+         measure();
+         const below = under(line.getBoundingClientRect().bottom);
+         if (below) list.scrollTop += below;
+     };
+ 
+     const passive = { passive: true } as const;
+-    const touches = ['wheel', 'pointerdown', 'keydown'] as const;
+     zone.runOutsideAngular(() => {
+-        for (const touch of touches) {
+-            list.addEventListener(touch, touched, passive);
+-        }
+         list.addEventListener('pointerenter', measure, passive);
+         list.addEventListener('wheel', measure, passive);
+         list.addEventListener('focusin', onFocus);
+     });
+     options.destroyRef.onDestroy(() => {
+-        for (const touch of touches) list.removeEventListener(touch, touched);
+         list.removeEventListener('pointerenter', measure);
+         list.removeEventListener('wheel', measure);
+         list.removeEventListener('focusin', onFocus);
+         document.removeEventListener('scrollend', settle, true);
+     });
+-    return measure;
+ }
 diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
-index c40da49ab..64d6cde7e 100644
+index 5c8535275..c40da49ab 100644
 --- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
 +++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
-@@ -11,7 +11,6 @@ import {
-     ElementRef,
-     inject,
-     input,
--    NgZone,
-     output,
-     signal,
- } from '@angular/core';
-@@ -21,7 +20,6 @@ import { MatListModule } from '@angular/material/list';
+@@ -19,7 +19,6 @@ import { NgTemplateOutlet } from '@angular/common';
+ import { MatIcon } from '@angular/material/icon';
+ import { MatListModule } from '@angular/material/list';
  import { TranslatePipe } from '@ngx-translate/core';
+-import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
  import { stripCategoryLabel } from '@iptvnator/shared/interfaces';
  import { touchPhone } from '@iptvnator/workspace/shell/util';
--import { keepListEndInWindow } from './category-list-room';
- import { groupCategoriesByPrefix } from './category-prefix-groups';
- import { WorkspaceContextErrorViewComponent } from './workspace-context-error-view.component';
- 
-@@ -158,12 +156,6 @@ export class WorkspaceContextCategoryViewComponent {
+ import { keepListEndInWindow } from './category-list-room';
+@@ -159,21 +158,10 @@ export class WorkspaceContextCategoryViewComponent {
      );
  
      constructor() {
--        keepListEndInWindow({
--            list: this.hostEl.nativeElement,
--            zone: inject(NgZone),
--            destroyRef: inject(DestroyRef),
--        });
--
-         // Keep the selected category in view, but only when it is not
-         // already: a plain effect can read the DOM before the new selection
-         // has rendered (so it centres the PREVIOUS category, often deep in
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
-index bab76da1f..1b99f9925 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
-@@ -221,106 +221,4 @@ describe('the showcase column, grouped by prefix', () => {
-         );
-         expect(rows()).toEqual(NAMES);
-     });
--
--    /**
--     * jsdom lays nothing out: the list as the window shows it, 500px tall
--     * for 900px of lines, its foot `under` px below the window's.
--     */
--    function laidOut(screen: { under: number }): HTMLElement {
--        render(NAMES, true);
--        const list = host();
--        Object.defineProperties(list, {
--            clientHeight: { get: () => 500 },
--            scrollHeight: {
--                get: () => 900 + (parseFloat(list.style.paddingBottom) || 0),
+-        // The showcase the column starts below gives its height after the
+-        // column's first render: back on Films from another screen, the row
+-        // was judged with the column at the top, then went under the window's
+-        // foot with it. It is judged again as that height comes, until the
+-        // list is touched or the page left (a sheet's Back finds it as it was).
+-        const layout = inject(CatalogShowcaseLayoutService);
+-        let following = false;
+-        let revealedLead = 0;
+-        const measureRoom = keepListEndInWindow({
++        keepListEndInWindow({
+             list: this.hostEl.nativeElement,
+             zone: inject(NgZone),
+             destroyRef: inject(DestroyRef),
+-            touched: () => {
+-                following = false;
 -            },
--        });
--        list.getBoundingClientRect = () =>
--            ({ bottom: window.innerHeight + screen.under }) as DOMRect;
--        return list;
--    }
--
--    it('gives the list the room it has under the window, and takes back only what is not scrolled', () => {
--        const screen = { under: 0 };
--        const list = laidOut(screen);
--        const roomAt = (mouse: 'pointerenter' | 'wheel'): string => {
--            list.dispatchEvent(new Event(mouse));
--            return list.style.paddingBottom;
--        };
--
--        // Whole in the window (Direct, the phone's drawer): none.
--        expect(roomAt('pointerenter')).toBe('');
--        // Below the showcase: its end comes up to the window's foot.
--        screen.under = 300;
--        expect(roomAt('pointerenter')).toBe('300px');
--        // Turned to its end, then the page has risen: its names stay put,
--        // and the room goes as the list goes up.
--        list.scrollTop = 700;
--        screen.under = 0;
--        expect(roomAt('wheel')).toBe('300px');
--        list.scrollTop = 520;
--        expect(roomAt('wheel')).toBe('120px');
--        list.scrollTop = 100;
--        expect(roomAt('wheel')).toBe('');
--        // A window lower than the column's own start: never over its height,
--        // or the room would make the list taller, and itself with it.
--        screen.under = 640;
--        expect(roomAt('pointerenter')).toBe('500px');
--    });
--
--    it("slides the list back to the window's foot once the page has risen, no gap left under its last line", () => {
--        const screen = { under: 300 };
--        const list = laidOut(screen);
--        const slides: ScrollToOptions[] = [];
--        list.scrollTo = ((to: ScrollToOptions) => {
--            slides.push(to);
--        }) as typeof list.scrollTo;
--        const scrollEnds = (box: Element, top = list.scrollTop): string => {
--            list.scrollTop = top;
--            box.dispatchEvent(new Event('scrollend'));
--            return list.style.paddingBottom;
--        };
--
--        // Turned to its end, the page still at its top: nothing to take back.
--        list.dispatchEvent(new Event('pointerenter'));
--        expect(scrollEnds(list, 700)).toBe('300px');
--        // The page rises by 180px, then whole: each time the lines slide down
--        // by as much, and the room they leave goes.
--        screen.under = 120;
--        expect(scrollEnds(document.body)).toBe('300px');
--        expect(scrollEnds(list, 520)).toBe('120px');
--        screen.under = 0;
--        expect(scrollEnds(document.body)).toBe('120px');
--        expect(scrollEnds(list, 400)).toBe('');
--        expect(slides).toEqual([
--            { top: 520, behavior: 'smooth' },
--            { top: 400, behavior: 'smooth' },
--        ]);
--    });
--
--    it("brings the line the keyboard reaches above the window's foot, and leaves a clicked one where it is", () => {
--        const list = laidOut({ under: 300 });
--        const line = host().querySelector<HTMLElement>(
--            '.category-item[data-category-id="10"]'
--        )!;
--        line.getBoundingClientRect = () =>
--            ({
--                bottom: window.innerHeight + 120 - list.scrollTop,
--            }) as DOMRect;
--        let byKeyboard = false;
--        jest.spyOn(line, 'matches').mockImplementation(
--            (selector: string) => selector === ':focus-visible' && byKeyboard
--        );
--        const focus = (): void => {
--            line.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
--        };
--
--        focus();
--        expect(list.scrollTop).toBe(0);
--
--        byKeyboard = true;
--        focus();
--        expect(list.scrollTop).toBe(120);
--        expect(list.style.paddingBottom).toBe('300px');
--    });
- });
+         });
+ 
+         // Keep the selected category in view, but only when it is not
+@@ -189,8 +177,6 @@ export class WorkspaceContextCategoryViewComponent {
+             // Track the rows too: while they are still loading there is no
+             // selected row to reveal, and their arrival must retry.
+             this.items();
+-            const inPage = this.showcase() && !this.phone();
+-            const lead = inPage ? layout.leadHeight() : 0;
+             if (selectedCategory == null) {
+                 this.scrollPosition.cancel();
+                 // A cleared selection must not leave its reveal behind:
+@@ -199,9 +185,7 @@ export class WorkspaceContextCategoryViewComponent {
+                 revealedSelection = undefined;
+                 return;
+             }
+-            const again = selectedCategory === revealedSelection;
+-            if (again && !lead && revealedLead) following = false;
+-            if (again && (!following || lead === revealedLead)) {
++            if (selectedCategory === revealedSelection) {
+                 return;
+             }
+             this.scrollPosition.cancel();
+@@ -218,45 +202,32 @@ export class WorkspaceContextCategoryViewComponent {
+             }
+ 
+             revealedSelection = selectedCategory;
+-            revealedLead = lead;
+-            following = true;
+-            if (lead) measureRoom();
+ 
+             const containerRect = container.getBoundingClientRect();
+             const selectedRect = selected.getBoundingClientRect();
+-            // What shows of the list stops at the window's foot; a window too
+-            // low for one line of it keeps the list's own, for when it rises.
+-            const inWindow = window.innerHeight - containerRect.top;
+-            const shown =
+-                lead && inWindow >= selectedRect.height
+-                    ? Math.min(containerRect.height, inWindow)
+-                    : containerRect.height;
+             if (
+                 selectedRect.top >= containerRect.top &&
+-                selectedRect.bottom <= containerRect.top + shown
++                selectedRect.bottom <= containerRect.bottom
+             ) {
+                 // Fully visible — but an earlier reveal may still be
+                 // smooth-scrolling towards the previous selection; stop
+-                // it here so it cannot carry this row out of view. Its own
+-                // reveal goes on to its end.
+-                if (!again) this.scrollPosition.preserve(container);
++                // it here so it cannot carry this row out of view.
++                this.scrollPosition.preserve(container);
+                 return;
+             }
+ 
+             const targetTop =
+                 container.scrollTop +
+                 (selectedRect.top - containerRect.top) -
+-                shown / 2 +
++                container.clientHeight / 2 +
+                 selectedRect.height / 2;
+             const maxScrollTop = Math.max(
+                 0,
+                 container.scrollHeight - container.clientHeight
+             );
+ 
+-            // At once while the showcase's height is still to come, or as it
+-            // comes: a slide under way would end where it was first aimed.
+             container.scrollTo({
+-                behavior: again || (inPage && !lead) ? 'instant' : 'smooth',
++                behavior: 'smooth',
+                 top: Math.min(maxScrollTop, Math.max(0, targetTop)),
+             });
+         });
