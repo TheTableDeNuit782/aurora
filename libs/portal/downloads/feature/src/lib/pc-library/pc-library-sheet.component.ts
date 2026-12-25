@@ -118,7 +118,7 @@ export class PcLibrarySheetComponent {
         );
         return [...films, ...series].find((title) => title.key === key) ?? null;
     });
-    /** A phone is never told that the reading ended: it does not wait for it. */
+    /** A page nobody tells that the reading ended does not wait for it. */
     readonly loading = computed(
         () =>
             !this.title() &&

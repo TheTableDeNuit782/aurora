@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import { TmdbCacheService } from '../tmdb/tmdb-cache.service';
 import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
+import { pcLibraryTitleForms } from './pc-library-title-forms';
 import {
     type PcLibraryTmdb,
     type PcLibraryTmdbEpisodes,
@@ -112,10 +113,15 @@ export class PcLibraryTmdbService {
     ): PcLibraryTmdbPage | null {
         const { kind, title: name, year, tmdbId } = title;
         return this.read(this.pages, pageOf(title), urgent, async () => {
-            const query = { tmdbId, title: name, year };
-            const details = await (kind === 'film'
-                ? this.tmdb.enrichMovie(query)
-                : this.tmdb.enrichTv(query));
+            const ask = (query: Omit<PcLibraryTmdbTitle, 'key' | 'kind'>) =>
+                kind === 'film'
+                    ? this.tmdb.enrichMovie(query)
+                    : this.tmdb.enrichTv(query);
+            let details = await ask({ tmdbId, title: name, year });
+            for (const form of pcLibraryTitleForms(name, year)) {
+                if (details) break;
+                details = await ask({ title: form, year });
+            }
             return details && pcLibraryTmdbPage(kind, details);
         });
     }

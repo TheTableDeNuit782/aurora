@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TmdbCacheService } from '../tmdb/tmdb-cache.service';
 import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
+import { pcLibraryTitleForms } from './pc-library-title-forms';
 import type { PcLibraryTmdbTitle } from './pc-library-tmdb-page';
 import {
     PcLibraryTmdbService,
@@ -99,6 +100,48 @@ describe('PcLibraryTmdbService', () => {
             ],
             durationMinutes: 155,
         });
+    });
+
+    it('asks a name TMDB does not know by its other spellings, in turn, until one is known', async () => {
+        enrichMovie.mockImplementation(async ({ title }) =>
+            title === 'Fast & Furious 5' ? DUNE_PAGE : null
+        );
+        const five = film('Fast and Furious 5', { year: 2011, tmdbId: 7 });
+        service.poster(five);
+        service.poster(film('Zodiac'));
+        await settle();
+
+        expect(service.poster(five)).toBe(`${IMAGES}/w500/dune.jpg`);
+        expect(enrichMovie.mock.calls).toEqual([
+            [{ tmdbId: 7, title: 'Fast and Furious 5', year: 2011 }],
+            [{ title: 'Zodiac' }],
+            [{ title: 'Fast & Furious 5', year: 2011 }],
+        ]);
+    });
+
+    it.each<[string, number | undefined, string[]]>([
+        [
+            'Fast and Furious 5',
+            undefined,
+            ['Fast & Furious 5', 'Fast and Furious V', 'Fast & Furious V'],
+        ],
+        ['Asterix et Obelix', undefined, ['Asterix & Obelix']],
+        ['Scream III', undefined, ['Scream 3']],
+        ['Rocky 2', 1979, ['Rocky II']],
+        ['Iron Man I', 2008, ['Iron Man']],
+        [
+            'Star Wars Episode VII X',
+            2015,
+            ['Star Wars Episode VII 10', 'Star Wars X'],
+        ],
+        // Nothing proves these without a year.
+        ['Iron Man I', undefined, []],
+        ['Star Wars Episode VIII The Last Jedi', undefined, []],
+        // A number that is the name, and a word that only looks like one.
+        ['Vendredi 13', undefined, []],
+        ['Andor', 2022, []],
+    ])('spells « %s » (%s) otherwise: %j', (title, year, forms) => {
+        expect(pcLibraryTitleForms(title, year)).toEqual(forms);
     });
 
     it('asks a series once, then the seasons of the disk alone, and leaves out a name that is only a number', async () => {
