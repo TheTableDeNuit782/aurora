@@ -298,7 +298,17 @@ describe('GridListComponent, the rows near the screen', () => {
 
     it('keeps the cards still there as the rows change', async () => {
         await open(movies(300, 11_000));
+        const asked = jest.spyOn(Element.prototype, 'querySelectorAll');
         await scrollTo(OFFSET + 3000);
+        // The page asks for it each time the wheel stops.
+        expect(fixture.componentInstance.topTitle.anchor()).not.toBeNull();
+        // Read by the grid's own children: a selector walks through every
+        // card, inside too, at each step of the wheel.
+        const bySelector = asked.mock.calls.filter(([what]) =>
+            what.includes('mat-card')
+        );
+        asked.mockRestore();
+        expect(bySelector).toEqual([]);
         const before = cards();
         const [last] = before.slice(-1);
         const place = places().at(-1);
@@ -602,6 +612,21 @@ describe('GridListComponent, the rows near the screen', () => {
         expect(host.scrollTop).toBe(OFFSET + 9000);
         expect(topOf(places()[0])).toBeLessThan(0);
         expect(cards().length).toBeLessThan(60);
+    });
+
+    // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 Dec 2026): the phone's
+    // channels, every one drawn, their page aside beside the mini.
+    it('is where it was left when its page is put back in the document', async () => {
+        await open(movies(120, 31_000), false);
+        await scrollTo(OFFSET + 2000);
+        const place = host.parentElement;
+        host.remove();
+        host.scrollTop = 0;
+        FakeResizeObserver.resized();
+        await render();
+        place?.append(host);
+        FakeResizeObserver.resized();
+        expect(host.scrollTop).toBe(OFFSET + 2000);
     });
 
     it('draws every card on a hidden page, then the near rows once shown', async () => {
