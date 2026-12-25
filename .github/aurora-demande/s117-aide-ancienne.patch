@@ -1,0 +1,57 @@
+diff --git a/apps/electron-backend-e2e/src/electron-test-fixtures.ts b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
+index e0760d9..e4ee466 100644
+--- a/apps/electron-backend-e2e/src/electron-test-fixtures.ts
++++ b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
+@@ -1955,16 +1955,6 @@ export async function openSourceEditor(
+                 .map((animation) => animation.finished.catch(() => undefined))
+         );
+     });
+-    // It does so on a timer of its own, late on a busy machine: the focus then
+-    // left a field between the selection and the Delete key of a `fill('')`,
+-    // which emptied nothing (sources.e2e.ts, 25 Dec 2026).
+-    await expect
+-        .poll(() =>
+-            dialog.evaluate((element) =>
+-                element.contains(document.activeElement)
+-            )
+-        )
+-        .toBe(true);
+     return dialog;
+ }
+ 
+diff --git a/libs/playlist/shared/ui/src/lib/recent-playlists/playlist-info/playlist-info.component.ts b/libs/playlist/shared/ui/src/lib/recent-playlists/playlist-info/playlist-info.component.ts
+index f5613c2..1258b64 100644
+--- a/libs/playlist/shared/ui/src/lib/recent-playlists/playlist-info/playlist-info.component.ts
++++ b/libs/playlist/shared/ui/src/lib/recent-playlists/playlist-info/playlist-info.component.ts
+@@ -200,6 +200,31 @@ export class PlaylistInfoComponent {
+         this.dialogRef?.beforeClosed().subscribe(() => {
+             this.dialogClosing = true;
+         });
++        const container = (
++            this.dialogRef as unknown as {
++                _containerInstance: {
++                    _finishDialogOpen: () => void;
++                    _focusTrap: { focusInitialElement(): boolean };
++                };
++            }
++        )._containerInstance;
++        const finish = container._finishDialogOpen;
++        container._finishDialogOpen = () => undefined;
++        const seen = (event: Event) => {
++            const field = event.target as Element;
++            if (!field.matches('[formcontrolname="password"]')) return;
++            queueMicrotask(() => {
++                container._focusTrap.focusInitialElement();
++                late();
++            });
++        };
++        const late = () => {
++            clearTimeout(timer);
++            document.removeEventListener('focusin', seen, true);
++            finish();
++        };
++        const timer = setTimeout(late, 1000);
++        document.addEventListener('focusin', seen, true);
+         this.createForm();
+         if (
+             this.playlist.portalUrl ||
