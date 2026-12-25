@@ -1,231 +1,101 @@
-diff --git a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-index 55dadbf2f..e610e7c6f 100644
---- a/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-+++ b/apps/electron-backend/src/app/services/hosted-server.service.spec.ts
-@@ -77,9 +77,6 @@ jest.mock('./database-worker-client', () => ({
- jest.mock('./local-film/hosted-pc-films', () => ({
-     hostedPcFilms: { list: async () => [17] },
- }));
--jest.mock('./pc-library/pc-library.instance', () => ({
--    pcLibrary: { contents: async () => ({ folders: ['D:/Films'] }) },
--}));
- jest.mock('./store.service', () => ({
-     HOSTED_MIRROR_ACTIVITY: 'HOSTED_MIRROR_ACTIVITY',
-     HOSTED_MIRROR_DEVICE: 'HOSTED_MIRROR_DEVICE',
-@@ -381,8 +378,7 @@ describe('desktop hosted server lifecycle', () => {
-         expect(getHostedServerAccessCode()).toBe('');
-     });
- 
--    // Idea 137: what is downloaded on the PC is asked for the same way, and
--    // « Mes fichiers », whose folders stay on the PC.
-+    // Idea 137: what is downloaded on the PC is asked for the same way.
-     it("C329 a: answers the server's sound relay requests, and closes the phone's relays when it exits", async () => {
-         const closeOwner = jest
-             .spyOn(audioRelay, 'closeOwner')
-@@ -395,22 +391,17 @@ describe('desktop hosted server lifecycle', () => {
-                 worker.once('exit', resolve)
-             );
- 
--            worker.postMessage
--                .mockImplementationOnce(() => undefined)
--                .mockImplementationOnce(() => undefined);
-+            worker.postMessage.mockImplementationOnce(() => undefined);
-             for (const audioRelayRequest of [
-                 { id: 9, kind: 'close', token: 'gone' },
-                 { id: 10, kind: 'films' },
--                { id: 11, kind: 'library' },
-             ])
-                 worker.emit('message', { audioRelayRequest });
-             await exited;
- 
--            const contents = { files: [], folders: [], reading: false };
-             expect(worker.postMessage.mock.calls).toEqual([
-                 [{ audioRelayAnswer: { id: 9, kind: 'close' } }],
-                 [{ audioRelayAnswer: { id: 10, kind: 'films', films: [17] } }],
--                [{ audioRelayAnswer: { id: 11, kind: 'library', contents } }],
-             ]);
-             expect(closeOwner).toHaveBeenCalledWith(-1);
-         } finally {
-diff --git a/apps/electron-backend/src/app/services/hosted-server.service.ts b/apps/electron-backend/src/app/services/hosted-server.service.ts
-index e432bb98d..0fab2bd62 100644
---- a/apps/electron-backend/src/app/services/hosted-server.service.ts
-+++ b/apps/electron-backend/src/app/services/hosted-server.service.ts
-@@ -33,9 +33,6 @@ import {
- } from './hosted-mirror-signal';
- import { hostedTitleLists } from './hosted-mirror-title-lists';
- import { hostedPcFilms } from './local-film/hosted-pc-films';
--import { localFilms } from './local-film/local-film.server';
--import { hostedPcLibrary } from './pc-library/hosted-pc-library';
--import { pcLibrary } from './pc-library/pc-library.instance';
- import { pcActivityDb } from './hosted-server-activity-db';
- import { mirrorActivity } from './hosted-server-activity-mirror';
- import {
-@@ -260,13 +257,8 @@ async function start(lanAddress: string): Promise<void> {
-         });
-         child = process;
-         // C329 a: the phone's sound relay; closed when the server exits.
--        // Idea 137: with what is downloaded here, asked the same way, and
--        // « Mes fichiers » (Hugo, 25 Dec 2026 at 16:49).
--        hostedAudioRelay.attach(
--            process,
--            hostedPcFilms,
--            hostedPcLibrary(pcLibrary, localFilms)
+diff --git a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+index 3a3e8115d..38f6f21d7 100644
+--- a/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-compte-plein.e2e.ts
+@@ -689,7 +689,7 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+         browser,
+         request,
+     }, testInfo) => {
+-        test.setTimeout(120_000);
++        test.setTimeout(90_000);
+         const { fiche, flux } = await premierFilm(request);
+         const [categoryId, xtreamId] = fiche.split('/').slice(-2).map(Number);
+         const clip = makeSoundClip();
+@@ -714,9 +714,8 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+             films: [] as object[],
+             enRoute: [] as object[],
+             demandes: [] as object[],
+-            /** « Mes fichiers » : ce que ses disques ont, où un film est laissé. */
++            /** « Mes fichiers » : ce que ses disques ont. */
+             disque: [] as object[],
+-            places: [] as { positionSeconds: number }[],
+         };
+         await page.route(`${AURORA_STORAGE_BACKEND_URL}${duPc}`, (route) =>
+             route.fulfill({ json: lePc.films })
+@@ -786,21 +785,6 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+         await page.route(`${AURORA_STORAGE_BACKEND_URL}${film}`, (route) =>
+             fulfillBytes(route, clip)
+         );
+-        const duDisque = film.replace('AbCd', 'DuDi');
+-        await page.route(`${AURORA_STORAGE_BACKEND_URL}${duDisque}`, (route) =>
+-            fulfillBytes(route, clip)
 -        );
-+        // Idea 137: with what is downloaded here, asked the same way.
-+        hostedAudioRelay.attach(process, hostedPcFilms);
-         const instanceId = await new Promise<string>((resolve, reject) => {
-             const timeout = setTimeout(() => reject(new Error()), 20000);
-             // A device's write (`changed`) may come before `ready`: only
-diff --git a/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts b/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
-index 075e83a28..a6bbd213c 100644
---- a/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
-+++ b/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
-@@ -74,13 +74,7 @@ describe('« Mes fichiers », on this PC', () => {
+-        await page.route(
+-            `${AURORA_STORAGE_BACKEND_URL}${mesFichiers}/dune/open`,
+-            (route) => route.fulfill({ json: { path: duDisque } })
+-        );
+-        await page.route(
+-            `${AURORA_STORAGE_BACKEND_URL}${mesFichiers}/dune/place`,
+-            (route) => {
+-                lePc.places.push(route.request().postDataJSON());
+-                return route.fulfill({ json: null });
+-            }
+-        );
+         try {
+             await joindreLePc(page);
+             await test.step('le film : « Vers le PC », où il en est, puis « Sur ton PC »', async () => {
+@@ -901,7 +885,7 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
+                     title: 'Dune',
+                     year: 2021,
+                     posterUrl: jaquette,
+-                    place: { at: 2, durationSeconds: 30, positionSeconds: 12 },
++                    place: { at: 2, durationSeconds: 100, positionSeconds: 40 },
+                 },
+                 {
+                     ...unFichier,
+@@ -947,36 +931,16 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
  
-     afterEach(() => {
-         jest.restoreAllMocks();
--        // A reading of the disk may still be writing in it (ENOTEMPTY).
--        return rm(folder, {
--            force: true,
--            maxRetries: 5,
--            recursive: true,
--            retryDelay: 20,
--        });
-+        return rm(folder, { force: true, recursive: true });
-     });
- 
-     it('shows nothing before he chooses a folder, then what it holds, without its path', async () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-index f12697ce5..9764df5f3 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
-@@ -234,15 +234,8 @@ describe('« Mes fichiers » on the phone (Hugo, 25 Dec 2026)', () => {
-         expect(load).toHaveBeenCalledTimes(1);
-         expect(row()).toEqual([]);
- 
--        /** Its date, read each time the disk is sorted. */
--        const sorted = jest.fn(() => 10);
-         holds(
--            {
--                ...file('Alien', 0, { posterUrl: 'http://192.168.1.20/alien' }),
--                get modifiedAt() {
--                    return sorted();
--                },
--            },
-+            file('Alien', 10, { posterUrl: 'http://192.168.1.20/alien' }),
-             // Watched to its end: it does not come back to the front.
-             file('Brazil', 5, left(90, 99)),
-             file('Dune', 1, { ...left(40, 50), year: 2021, tmdbId: 438631 }),
-@@ -305,7 +298,6 @@ describe('« Mes fichiers » on the phone (Hugo, 25 Dec 2026)', () => {
-             year: 2021,
-             tmdbId: 438631,
-         });
--        sorted.mockClear();
-         found.set('https://image.tmdb.org/t/p/w500/dune.jpg');
-         expect(row().map(({ imageUrl }) => imageUrl)).toEqual([
-             'https://image.tmdb.org/t/p/w500/dune.jpg',
-@@ -313,8 +305,6 @@ describe('« Mes fichiers » on the phone (Hugo, 25 Dec 2026)', () => {
-             'http://192.168.1.20/alien',
-             undefined,
-         ]);
--        // A poster that comes does not sort the disk again.
--        expect(sorted).not.toHaveBeenCalled();
- 
-         poster.mockClear();
-         holds(...Array.from({ length: 30 }, (_, i) => file(`F${i}`, i)));
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
-index 189366f7b..2a8cf5815 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
-@@ -39,39 +39,43 @@ function lastMoved(title: PcLibraryTitle): number {
-           );
- }
- 
--/** A film or a series each: the last one watched or added first. */
--function lastMovedTitles(files: readonly PcLibraryFile[]): PcLibraryTitle[] {
-+/**
-+ * A card a film, one a series: the last one watched or added first. `poster`
-+ * is asked for a card of the row alone, and only without a picture beside its
-+ * file: a thousand films on the disk ask nothing of TMDB.
-+ */
-+function dashboardPcLibraryCards(
-+    files: readonly PcLibraryFile[],
-+    poster: (title: PcLibraryTmdbTitle) => string | null
-+): DashboardRailCard[] {
-     const { films, series } = pcLibraryTitles(files);
-     return [...films, ...series]
-         .map((title) => ({ at: lastMoved(title), title }))
-         .sort((a, b) => b.at - a.at)
-         .slice(0, RAIL_ITEM_LIMIT)
--        .map(({ title }) => title);
--}
+             await page.locator('[data-testid="vod-primary-action"]').tap();
+             const video = page.locator('app-web-player-view video');
+-            /** Ce film du PC joue, cette seconde passée. */
+-            const joue = (lequel: string, seconde: number) =>
+-                expect
+-                    .poll(
+-                        () =>
+-                            video.evaluate(
+-                                (v: HTMLVideoElement, apres) =>
+-                                    v.currentTime > apres ? v.currentSrc : '',
+-                                seconde
+-                            ),
+-                        { timeout: 20_000 }
+-                    )
+-                    .toBe(`${AURORA_STORAGE_BACKEND_URL}${lequel}`);
+-            await joue(film, 1);
++            await expect
++                .poll(
++                    () =>
++                        video.evaluate((v: HTMLVideoElement) =>
++                            v.currentTime > 1 ? v.currentSrc : ''
++                        ),
++                    { timeout: 20_000 }
++                )
++                .toBe(`${AURORA_STORAGE_BACKEND_URL}${film}`);
+             await expect(feuille(page)).toHaveCount(0);
 -
--/** `poster` is asked only without a picture beside the film's file. */
--function pcLibraryCard(
--    title: PcLibraryTitle,
--    poster: (title: PcLibraryTmdbTitle) => string | null
--): DashboardRailCard {
--    const { key, kind, tmdbId, year } = title;
--    return {
--        id: `pc-library:${key}`,
--        title: title.title,
--        imageUrl:
--            title.posterUrl ??
--            poster({ kind, key, title: title.title, year, tmdbId }) ??
--            undefined,
--        icon: kind === 'film' ? 'movie' : 'tv',
--        contentType: kind === 'film' ? 'movie' : 'series',
--        link: [...PC_LIBRARY_LINK, key],
--        watchProgress:
--            title.kind === 'film' && startedAt(title.file)
--                ? getPortalPlaybackProgressPercent(
--                      pcLibraryPosition(title.file.place)
--                  )
--                : null,
--    };
-+        .map(({ title }) => ({
-+            id: `pc-library:${title.key}`,
-+            title: title.title,
-+            imageUrl:
-+                title.posterUrl ??
-+                poster({
-+                    kind: title.kind,
-+                    key: title.key,
-+                    title: title.title,
-+                    year: title.year,
-+                    tmdbId: title.tmdbId,
-+                }) ??
-+                undefined,
-+            icon: title.kind === 'film' ? 'movie' : 'tv',
-+            contentType: title.kind === 'film' ? 'movie' : 'series',
-+            link: [...PC_LIBRARY_LINK, title.key],
-+            watchProgress:
-+                title.kind === 'film' && startedAt(title.file)
-+                    ? getPortalPlaybackProgressPercent(
-+                          pcLibraryPosition(title.file.place)
-+                      )
-+                    : null,
-+        }));
- }
- 
- /**
-@@ -95,13 +99,12 @@ export function injectPcLibraryCards(): Signal<DashboardRailCard[]> {
-         },
-         onChecked: phone.onChecked,
-     });
--    // The whole disk is sorted once a list, not at each poster that comes.
--    const titles = computed(() =>
--        there() ? lastMovedTitles(library.contents()?.files ?? []) : []
--    );
-     return computed(() =>
--        titles().map((title) =>
--            pcLibraryCard(title, (asked) => tmdb.poster(asked))
--        )
-+        there()
-+            ? dashboardPcLibraryCards(
-+                  library.contents()?.files ?? [],
-+                  (title) => tmdb.poster(title)
-+              )
-+            : []
-     );
- }
+-            await test.step('un film du disque : « Reprendre » le lit au PC, où il en était, et sa place y retourne', async () => {
+-                await page.goto('/');
+-                await dune.tap({ timeout: 30_000 });
+-                await expect(page).toHaveURL(/\/downloads\/files\/dune$/);
+-                const lire = page.locator('[data-testid="pc-library-play"]');
+-                await expect(lire).toContainText('Reprendre');
+-                await image('mes-fichiers-fiche.png');
+-                await lire.tap();
+-                await joue(duDisque, 12);
+-                await expect
+-                    .poll(() => lePc.places.at(-1)?.positionSeconds ?? 0)
+-                    .toBeGreaterThanOrEqual(12);
+-                await expect(feuille(page)).toHaveCount(0);
+-            });
+             expect(auFournisseur).toEqual([]);
+         } finally {
+             await page.context().close();
