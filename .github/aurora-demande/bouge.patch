@@ -1,35 +1,30 @@
 diff --git a/apps/electron-backend-e2e/src/aurora-history-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-history-look.e2e.ts
-index a9ce855..9f2f758 100644
+index a9ce855..e4b136b 100644
 --- a/apps/electron-backend-e2e/src/aurora-history-look.e2e.ts
 +++ b/apps/electron-backend-e2e/src/aurora-history-look.e2e.ts
-@@ -1,327 +1,292 @@
+@@ -1,327 +1,296 @@
 -import type { Locator, Page } from '@playwright/test';
-+import type { APIRequestContext, Locator, Page } from '@playwright/test';
++// A throwaway of window 3 (25 Dec 2026), never committed: once a sheet is
++// left, or Films come back to, what still changes on the page and when.
++import type { Page } from '@playwright/test';
  import {
      addXtreamPortal,
-+    buildM3uContent,
-     closeElectronApp,
-+    createMutableTextServer,
-+    defaultXtreamPassword,
-+    defaultXtreamUsername,
-     expect,
--    launchElectronApp,
+-    closeElectronApp,
+-    expect,
++    closeElectronAppAndConfirmExit,
+     launchElectronApp,
 -    openGlobalRecent,
-+    fillWorkspaceSearch,
-+    importM3uPlaylistFromUrl,
-     openSettings,
+-    openSettings,
      resetMockServers,
-     saveSettings,
+-    saveSettings,
      test,
-     waitForXtreamWorkspaceReady,
-+    xtreamMockServer,
+-    waitForXtreamWorkspaceReady,
  } from './electron-test-fixtures';
-+import { guideImports, watchGuideImports } from './guide-imports.helpers';
-+import {
-+    holdIpcChannel,
-+    launchElectronWithChannelHolds,
-+} from './ipc-channel-hold';
  import { routeDeterministicArtwork } from './performance/compositing-probe';
++import {
++    waitForXtreamImportCompleted,
++    xtreamPlaylistIdFromUrl,
++} from './xtream-import-wait';
  
 -// ---------------------------------------------------------------------------
 -// T16 (Hugo, 18 Nov 2026 at 02:43; 20 Nov 2026 at 04:06 and 04:11): the
@@ -41,13 +36,7 @@ index a9ce855..9f2f758 100644
 -// anywhere (C90 A: « Même dire j'ai regardé combien de films, etc. J'en veux
 -// plus »).
 -// ---------------------------------------------------------------------------
-+// A throwaway, never committed: the first image of four screens, their base
-+// held, before and after four corrections of series 5.
-+const FAVORITES = 'DB_GET_FAVORITES';
-+const POSITIONS = 'DB_GET_ALL_PLAYBACK_POSITIONS';
-+/** The pause before « À la télé », in the old code. */
-+const OLD_PAUSE = 300;
- 
+-
 -const header = (page: Page) =>
 -    page.locator('app-unified-collection-page .collection-header').first();
 -const toolbar = (page: Page) => page.locator('.hist-toolbar');
@@ -55,32 +44,145 @@ index a9ce855..9f2f758 100644
 -    page.locator('app-unified-history-days li.hist-row');
 -const chip = (page: Page, key: string) =>
 -    page.locator(`.hist-chip[data-pill="${key}"]`);
-+const xmltvDate = (date: Date) =>
-+    `${date.toISOString().replace(/\D/g, '').slice(0, 14)} +0000`;
++const CARD = 'app-grid-list mat-card:not(.grid-card--tile)';
++const SHEET = 'app-content-hero .details__title';
++const tab = (key: string) => `[data-test-id="bar-tab-${key}"]`;
  
 -async function box(locator: Locator) {
 -    const found = await locator.boundingBox();
 -    expect(found).not.toBeNull();
 -    return found as NonNullable<typeof found>;
-+function tomorrowEvening(): string {
-+    const start = new Date();
-+    start.setDate(start.getDate() + 1);
-+    start.setHours(20, 50, 0, 0);
-+    return xmltvDate(start);
++interface Change {
++    what: string;
++    from: number;
++    to: number;
++    times: number;
++    text: string;
  }
  
 -const style = (locator: Locator, property: string) =>
 -    locator.evaluate(
 -        (element, name) => getComputedStyle(element).getPropertyValue(name),
 -        property
--    );
-+function twoHoursLater(): string {
-+    const stop = new Date();
-+    stop.setDate(stop.getDate() + 1);
-+    stop.setHours(22, 50, 0, 0);
-+    return xmltvDate(stop);
-+}
- 
++/**
++ * Clicks `on`, or sends Escape without it, then notes every change until
++ * 1 700 ms go by without one: something came 1 300 ms after a sheet was left.
++ */
++function watchChanges(page: Page, on: string | null): Promise<Change[]> {
++    return page.evaluate(
++        (aim) =>
++            new Promise<Change[]>((done, fail) => {
++                const target = aim
++                    ? [...document.querySelectorAll<HTMLElement>(aim)].find(
++                          (e) => e.checkVisibility()
++                      )
++                    : ((document.activeElement as HTMLElement | null) ??
++                      document.body);
++                if (!target) return fail(new Error(`nothing at ${aim}`));
++                const seen = new Map<string, Change>();
++                let start = 0;
++                let last = 0;
++                const nameOf = (e: Element | null, depth: number): string => {
++                    const names: string[] = [];
++                    for (
++                        let p = e;
++                        p && p !== document.body && names.length < depth;
++                        p = p.parentElement
++                    ) {
++                        const id = p.getAttribute('data-test-id');
++                        const look = [...p.classList]
++                            .filter((c) => !/^(ng-|mat-ripple|cdk-)/.test(c))
++                            .slice(0, 2)
++                            .join('.');
++                        names.push(
++                            `${p.tagName.toLowerCase()}${id ? `[${id}]` : look ? `.${look}` : ''}`
++                        );
++                    }
++                    return names.join(' < ');
++                };
++                const note = (node: Node, kind: string, more = '') => {
++                    const e =
++                        node.nodeType === 1
++                            ? (node as Element)
++                            : node.parentElement;
++                    if (!e?.isConnected || !e.checkVisibility()) return;
++                    const box = e.getBoundingClientRect();
++                    const inside =
++                        box.width > 0 &&
++                        box.height > 0 &&
++                        box.bottom > 0 &&
++                        box.right > 0 &&
++                        box.top < innerHeight &&
++                        box.left < innerWidth;
++                    const at = performance.now() - start;
++                    last = at;
++                    const what = `${inside ? 'IN ' : 'out'} ${kind} ${nameOf(e, 3)}${more}`;
++                    const known = seen.get(what);
++                    if (known) {
++                        known.to = at;
++                        known.times++;
++                    } else
++                        seen.set(what, {
++                            what,
++                            from: at,
++                            to: at,
++                            times: 1,
++                            text: (node.textContent ?? '').trim().slice(0, 30),
++                        });
++                };
++                const observer = new MutationObserver((changes) => {
++                    for (const m of changes) {
++                        if (m.type === 'characterData') note(m.target, 'text');
++                        if (m.type === 'attributes')
++                            note(m.target, `@${m.attributeName}`);
++                        for (const n of m.addedNodes)
++                            if (n.nodeType === 1 || n.textContent?.trim())
++                                note(n, '+');
++                        for (const n of m.removedNodes)
++                            if (n.nodeType === 1)
++                                note(
++                                    m.target,
++                                    '-',
++                                    ` LOST ${nameOf(n as Element, 1)}`
++                                );
++                    }
++                });
++                observer.observe(document.body, {
++                    subtree: true,
++                    childList: true,
++                    characterData: true,
++                    attributes: true,
++                    attributeFilter: [
++                        'aria-pressed',
++                        'aria-checked',
++                        'aria-expanded',
++                        'aria-selected',
++                        'src',
++                    ],
++                });
++                start = performance.now();
++                if (aim) target.click();
++                else
++                    target.dispatchEvent(
++                        new KeyboardEvent('keydown', {
++                            key: 'Escape',
++                            code: 'Escape',
++                            bubbles: true,
++                            cancelable: true,
++                        })
++                    );
++                const turn = () => {
++                    const now = performance.now() - start;
++                    if (now - last > 1700 || now > 7000) {
++                        observer.disconnect();
++                        done([...seen.values()]);
++                    } else requestAnimationFrame(turn);
++                };
++                requestAnimationFrame(turn);
++            }),
++        on
+     );
+-
 -/** Three films and a channel of the account, watched just now. */
 -async function seedHistory(
 -    page: Page,
@@ -102,41 +204,6 @@ index a9ce855..9f2f758 100644
 -    }, playlistId);
 -    expect(seeded.films).toHaveLength(3);
 -    return seeded;
-+/** A word of the account's first film: searched, it finds films. */
-+async function wordOfTheFirstFilm(request: APIRequestContext): Promise<string> {
-+    const answer = await request.get(`${xtreamMockServer}/player_api.php`, {
-+        params: {
-+            username: defaultXtreamUsername,
-+            password: defaultXtreamPassword,
-+            action: 'get_vod_streams',
-+        },
-+    });
-+    const [film] = (await answer.json()) as { name: string }[];
-+    const word = film.name
-+        .split(/\s+/)
-+        .find((part) => /^[\p{L}\p{N}]{4,}$/u.test(part));
-+    if (!word) throw new Error('No searchable word in the mock film');
-+    return word;
-+}
-+
-+const lit = (grid: Locator) =>
-+    grid.locator('[data-test-id="grid-card-fav"].is-on');
-+
-+async function starThree(page: Page, grid: Locator): Promise<void> {
-+    await expect(grid.locator('mat-card').first()).toBeVisible({
-+        timeout: 30_000,
-+    });
-+    for (const index of [0, 2, 3]) {
-+        const card = grid.locator('mat-card').nth(index);
-+        const star = card.getByTestId('grid-card-fav');
-+        await expect(star).toHaveAttribute('aria-pressed', 'false', {
-+            timeout: 20_000,
-+        });
-+        await card.hover();
-+        await star.click();
-+        await expect(star).toHaveAttribute('aria-pressed', 'true');
-+    }
-+    await page.mouse.move(1, 1);
  }
  
 -/** French, like Hugo's app and the old capture, back on the history. */
@@ -147,75 +214,50 @@ index a9ce855..9f2f758 100644
 -    await saveSettings(page);
 -    await page.goBack();
 -    await expect(page).toHaveURL(/\/workspace\/global-recent(?:\?.*)?$/);
-+async function photo(page: Page, name: string): Promise<void> {
-     await page.mouse.move(1, 1);
+-    await page.mouse.move(1, 1);
 -    // The 2 s « saved » toast would hide part of the capture.
 -    await expect(page.locator('mat-snack-bar-container')).toHaveCount(0, {
 -        timeout: 10000,
++/** The run's public page keeps a notice, and a picture. */
++async function tell(page: Page, name: string, changes: Change[]) {
++    const lines = [
++        `${name} : ce qui change encore 130 ms après (de → à, fois, IN = dans la fenêtre) ; ${changes.length} sortes en tout`,
++        ...changes
++            .filter((c) => c.to > 130)
++            .sort((a, b) => b.to - a.to)
++            .slice(0, 28)
++            .map(
++                (c) =>
++                    `${c.from.toFixed(0).padStart(5)} → ${c.to.toFixed(0).padStart(5)} ${String(c.times).padStart(4)} ${c.what.slice(0, 118)} « ${c.text.replace(/\s+/g, ' ')} »`
++            ),
++    ];
++    const clean = lines
++        .join('\n')
++        .replaceAll('%', '%25')
++        .replaceAll('\r', '')
++        .replaceAll('\n', '%0A');
++    console.log(`\n::notice title=BOUGE ${name}::${clean.slice(0, 3900)}`);
++    await page.evaluate((text) => {
++        const over = document.createElement('pre');
++        over.id = 'bouge-dit';
++        over.textContent = text;
++        over.style.cssText =
++            'position:fixed;inset:0;z-index:99999;margin:0;padding:6px;background:#fff;color:#000;font:11px/13px monospace;white-space:pre';
++        document.body.append(over);
++    }, lines.join('\n'));
 +    await page.screenshot({
-+        path: test.info().outputPath(name),
-+        animations: 'disabled',
++        path: test.info().outputPath(`bouge-${name}.png`),
++        clip: { x: 0, y: 0, width: 1100, height: 390 },
      });
++    await page.evaluate(() => document.getElementById('bouge-dit')?.remove());
  }
  
 -async function rowTitles(page: Page): Promise<string[]> {
 -    return (await rows(page).locator('.hist-title').allTextContents()).map(
 -        (title) => title.trim()
-+test('@electron the first image of Films, Direct, the history and the search', async ({
-+    dataDir,
-+    request,
-+}) => {
-+    test.setTimeout(300_000);
-+    await resetMockServers(request, ['xtream']);
-+    const word = await wordOfTheFirstFilm(request);
-+    const guide = await createMutableTextServer(
-+        [
-+            '<?xml version="1.0" encoding="UTF-8"?>',
-+            '<tv>',
-+            '  <channel id="cine-rivage"><display-name>Ciné Rivage</display-name></channel>',
-+            `  <programme start="${tomorrowEvening()}" stop="${twoHoursLater()}" channel="cine-rivage"><title>${word}, le débat</title></programme>`,
-+            '</tv>',
-+            '',
-+        ].join('\n'),
-+        {
-+            contentType: 'application/xml; charset=utf-8',
-+            resourcePath: '/photos.xml',
-+        }
-     );
+-    );
 -}
-+    const playlist = await createMutableTextServer(
-+        buildM3uContent([
-+            {
-+                name: 'FR - CINÉ RIVAGE HD',
-+                tvgId: 'cine-rivage',
-+                url: 'https://example.com/live/cine-rivage.m3u8',
-+            },
-+        ]).replace('#EXTM3U', `#EXTM3U x-tvg-url="${guide.resourceUrl}"`),
-+        {
-+            contentType: 'application/x-mpegurl; charset=utf-8',
-+            resourcePath: '/photos.m3u',
-+        }
-+    );
-+    const app = await launchElectronWithChannelHolds(dataDir, [
-+        FAVORITES,
-+        POSITIONS,
-+    ]);
-+    const page = app.mainWindow;
-+    try {
-+        await page.setViewportSize({ width: 1600, height: 900 });
-+        await page.route('https://example.com/**', (route) => route.abort());
-+        await routeDeterministicArtwork(page);
-+        await watchGuideImports(page);
-+        await importM3uPlaylistFromUrl(page, playlist.resourceUrl);
-+        await expect
-+            .poll(() => guideImports(page), { timeout: 30_000 })
-+            .toEqual({ [guide.resourceUrl]: 'complete' });
-+        await addXtreamPortal(page);
-+        await waitForXtreamWorkspaceReady(page);
-+        const routeId = /\/xtreams\/([^/]+)/.exec(page.url())?.[1];
-+        if (!routeId) throw new Error('Xtream playlist id missing');
-+        const playlistId = decodeURIComponent(routeId);
- 
+-
 -test.describe('The history of the old Aurora (T16)', () => {
 -    test('draws the old app’s header, bar and rows, without a single count; filters by name, keeps each kind on its pill, opens a film, removes a row, then clears all; in English and in French', async ({
 -        dataDir,
@@ -234,15 +276,7 @@ index a9ce855..9f2f758 100644
 -            if (!routeId) throw new Error('Xtream playlist id missing');
 -            const playlistId = decodeURIComponent(routeId);
 -            const { films, channel } = await seedHistory(page, playlistId);
-+        await openSettings(page);
-+        await page.getByTestId('select-language').click();
-+        await page.getByTestId('fr').click();
-+        await saveSettings(page);
-+        await page.goBack();
-+        await expect(page.locator('mat-snack-bar-container')).toHaveCount(0, {
-+            timeout: 10_000,
-+        });
- 
+-
 -            await openGlobalRecent(page);
 -            await expect(rows(page)).toHaveCount(4, { timeout: 20_000 });
 -            expect((await rowTitles(page)).sort()).toEqual(
@@ -281,12 +315,7 @@ index a9ce855..9f2f758 100644
 -            await expect(
 -                page.locator('app-unified-history-days')
 -            ).not.toContainText(/\b\d+\s*(min|h)\b/u);
-+        const films = page.locator(
-+            'app-grid-list.category-content-grid--showcase'
-+        );
-+        const channels = page.locator('app-grid-list.live-all-items-grid');
-+        const tab = (key: string) => page.getByTestId(`bar-tab-${key}`);
- 
+-
 -            // The old app's measures (`historique.md` § « Au pixel »).
 -            const row = rows(page).first();
 -            const poster = row.locator('.hist-poster');
@@ -315,19 +344,24 @@ index a9ce855..9f2f758 100644
 -                        .evaluateAll((images) =>
 -                            images.map((img) => getComputedStyle(img).opacity)
 -                        )
--                )
++/** To the end of the list, five times, as the PC's probe goes down it. */
++async function goDown(page: Page): Promise<void> {
++    for (let i = 0; i < 5; i++) {
++        const before = await page.locator(CARD).count();
++        await page.evaluate(() => {
++            let e: Element | null = document.querySelector('app-grid-list');
++            while (
++                e &&
++                !(
++                    e.scrollHeight > e.clientHeight + 4 &&
++                    /auto|scroll/.test(getComputedStyle(e).overflowY)
+                 )
 -                .toEqual(['1', '1', '1', '1']);
 -            await page.mouse.move(1, 1);
 -            await page.screenshot({
 -                path: test.info().outputPath('historique.png'),
 -            });
-+        await tab('movies').click();
-+        await expect(page).toHaveURL(/\/vod/);
-+        await starThree(page, films);
-+        await tab('live').click();
-+        await expect(page).toHaveURL(/\/live/);
-+        await starThree(page, channels);
- 
+-
 -            // « Filtrer… » writes IPTVnator's own `?q=`.
 -            const field = page.locator('.hist-search__box');
 -            await field.fill(films[0]);
@@ -335,16 +369,22 @@ index a9ce855..9f2f758 100644
 -            await expect.poll(() => rowTitles(page)).toEqual([films[0]]);
 -            await field.fill('');
 -            await expect(rows(page)).toHaveCount(4);
-+        // Read whole once more, then left: what the next visit may know.
-+        await tab('movies').click();
-+        await expect(page).toHaveURL(/\/vod/);
-+        await expect(lit(films)).toHaveCount(3, { timeout: 20_000 });
-+        await tab('series').click();
-+        await expect(page).toHaveURL(/\/series/);
-+        await expect(
-+            films.locator('mat-card').first().getByTestId('grid-card-fav')
-+        ).toHaveAttribute('aria-pressed', 'false', { timeout: 20_000 });
-+        await page.waitForTimeout(1_000);
++            )
++                e = e.parentElement;
++            if (e) e.scrollTop = e.scrollHeight;
++        });
++        await page
++            .waitForFunction(
++                ([on, n]) =>
++                    document.querySelectorAll(on as string).length >
++                    (n as number),
++                [CARD, before] as const,
++                { timeout: 8000 }
++            )
++            .catch(() => undefined);
++        await page.waitForTimeout(400);
++    }
++}
  
 -            // A kind that holds any gives IPTVnator's tab back, as the
 -            // Favourites' pills do (T14 F3): « Films », its grid and hearts;
@@ -360,7 +400,19 @@ index a9ce855..9f2f758 100644
 -                await expect(
 -                    page.locator('app-content-card').filter({ hasText: film })
 -                ).toHaveCount(1);
--            }
++async function openWholeCard(page: Page): Promise<void> {
++    await page.evaluate((on) => {
++        (document.activeElement as HTMLElement | null)?.blur();
++        const card = [...document.querySelectorAll<HTMLElement>(on)].find(
++            (e) => {
++                const { top, bottom, width } = e.getBoundingClientRect();
++                return (
++                    width > 0 &&
++                    bottom > top &&
++                    top >= 0 &&
++                    bottom <= innerHeight
++                );
+             }
 -            // C97 (Hugo, 20 Nov 2026 at 20:49: a regression): the grid at the
 -            // page's gutter, under the title and the bar, never 16 px from
 -            // the edge; IPTVnator's « clear this kind » in « Clear all »'s
@@ -415,17 +467,7 @@ index a9ce855..9f2f758 100644
 -            ).toBeVisible();
 -            await chip(page, 'all').click();
 -            await expect(rows(page)).toHaveCount(4);
-+        const filmsHeld = await holdIpcChannel(app, FAVORITES);
-+        await tab('movies').click();
-+        await expect(page).toHaveURL(/\/vod/);
-+        await expect(films.locator('mat-card').first()).toBeVisible();
-+        await filmsHeld.waitUntilHeld();
-+        await expect.soft(lit(films)).toHaveCount(3, { timeout: 3_000 });
-+        await photo(page, 'films-etoiles.png');
-+        await filmsHeld.release();
-+        await expect(lit(films)).toHaveCount(3, { timeout: 20_000 });
-+        await page.waitForTimeout(1_000);
- 
+-
 -            // A film's row opens its page, as the old app's row did.
 -            await rows(page)
 -                .filter({ hasText: films[1] })
@@ -436,19 +478,7 @@ index a9ce855..9f2f758 100644
 -            ).toBeVisible({ timeout: 20_000 });
 -            await page.goBack();
 -            await expect(rows(page)).toHaveCount(4, { timeout: 20_000 });
-+        const directHeld = await holdIpcChannel(app, FAVORITES);
-+        await tab('live').click();
-+        await expect(page).toHaveURL(/\/live/);
-+        await expect(channels.locator('mat-card').first()).toBeVisible();
-+        await directHeld.waitUntilHeld();
-+        await expect.soft(lit(channels)).toHaveCount(3, { timeout: 3_000 });
-+        await expect
-+            .soft(page.getByTestId('live-page-favorites'))
-+            .toContainText('3', { timeout: 1_000 });
-+        await photo(page, 'direct-etoiles.png');
-+        await directHeld.release();
-+        await expect(lit(channels)).toHaveCount(3, { timeout: 20_000 });
- 
+-
 -            // The bin removes that row alone.
 -            await rows(page)
 -                .filter({ hasText: films[2] })
@@ -456,32 +486,16 @@ index a9ce855..9f2f758 100644
 -                .click();
 -            await expect(rows(page)).toHaveCount(3);
 -            expect(await rowTitles(page)).not.toContain(films[2]);
-+        // Three films begun, two others only opened.
-+        await page.evaluate(async (id) => {
-+            const rows = (
-+                await window.electron.dbGetContent(id, 'movie')
-+            ).slice(0, 5);
-+            for (const [index, film] of rows.entries()) {
-+                await window.electron.dbAddRecentItem(film.id, id);
-+                if (index < 2) continue;
-+                await window.electron.dbSavePlaybackPosition(id, {
-+                    contentXtreamId: film.xtream_id,
-+                    contentType: 'vod',
-+                    positionSeconds: 1200 * index,
-+                    durationSeconds: 7200,
-+                });
-+            }
-+        }, playlistId);
-+        const history = page.locator('app-unified-history-days li.hist-row');
-+        const resumes = page.locator('.hist-resume__card');
-+        await tab('history').click();
-+        await expect(page).toHaveURL(/\/workspace\/global-recent/);
-+        await expect(history).toHaveCount(5, { timeout: 20_000 });
-+        await expect(resumes).toHaveCount(3, { timeout: 20_000 });
-+        await tab('movies').click();
-+        await expect(page).toHaveURL(/\/vod/);
-+        await expect(films.locator('mat-card').first()).toBeVisible();
-+        await page.waitForTimeout(1_000);
++        );
++        if (!card) throw new Error('no whole card on screen');
++        card.click();
++    }, CARD);
++    await page
++        .locator(SHEET)
++        .first()
++        .waitFor({ state: 'visible', timeout: 20_000 });
++    await page.waitForTimeout(1200);
++}
  
 -            // « Tout vider »: IPTVnator's destructive question, then nothing.
 -            await page.locator('.hist-clear').click();
@@ -500,15 +514,29 @@ index a9ce855..9f2f758 100644
 -            await page.screenshot({
 -                path: test.info().outputPath('historique-vide.png'),
 -            });
-+        const positionsHeld = await holdIpcChannel(app, POSITIONS);
-+        await tab('history').click();
-+        await expect(page).toHaveURL(/\/workspace\/global-recent/);
-+        await expect(history).toHaveCount(5, { timeout: 20_000 });
-+        await positionsHeld.waitUntilHeld();
-+        await expect.soft(resumes).toHaveCount(3, { timeout: 3_000 });
-+        await photo(page, 'historique-reprendre.png');
-+        await positionsHeld.release();
-+        await expect(resumes).toHaveCount(3, { timeout: 20_000 });
++test('@electron @xtream what still moves once a sheet is left', async ({
++    dataDir,
++    request,
++}) => {
++    test.setTimeout(600_000);
++    await resetMockServers(request, ['xtream']);
++    const app = await launchElectronApp(dataDir);
++    try {
++        const page = app.mainWindow;
++        await page.setViewportSize({ width: 1264, height: 681 });
++        await page.emulateMedia({ reducedMotion: 'reduce' });
++        await routeDeterministicArtwork(page);
++        await addXtreamPortal(page, {
++            username: 'performance',
++            password: 'performance',
++        });
++        let id: string | null = null;
++        for (let i = 0; i < 600 && !id; i++) {
++            id = xtreamPlaylistIdFromUrl(page.url());
++            if (!id) await page.waitForTimeout(100);
++        }
++        if (!id) throw new Error(`no account in the address: ${page.url()}`);
++        await waitForXtreamImportCompleted(page, id, 300_000);
  
 -            // The same four watched again, for the French.
 -            await seedHistory(page, playlistId);
@@ -516,20 +544,41 @@ index a9ce855..9f2f758 100644
 -            await expect(rows(page)).toHaveCount(4, { timeout: 20_000 });
 -            await expect(header(page).locator('.collection-title')).toHaveText(
 -                'Historique'
-+        // The word of the first film, in the guide too: its channel is one of
-+        // the account's, given this guide by hand.
-+        await page.evaluate(async (id) => {
-+            const [channel] = await window.electron.dbGetContent(id, 'live');
-+            await window.electron.setEpgMapping(
-+                `xtream:${id}:${channel.xtream_id}`,
-+                'cine-rivage',
-+                id
++        for (const turn of [1, 2]) {
++            for (const [name, key] of [
++                ['films', 'movies'],
++                ['series', 'series'],
++            ] as const) {
++                await page.locator('[data-test-id="bar-brand"]').click();
++                await page.waitForTimeout(3000);
++                await page.locator(tab(key)).click();
++                await page.locator(CARD).first().waitFor({ timeout: 20_000 });
++                await page.waitForTimeout(1500);
++                await goDown(page);
++                await openWholeCard(page);
++                await tell(
++                    page,
++                    `${name}-quitter-${turn}`,
++                    await watchChanges(page, null)
++                );
++            }
++            // Séries is on screen: Films come back to, then from the Accueil.
++            await tell(
++                page,
++                `films-retour-${turn}`,
++                await watchChanges(page, tab('movies'))
              );
 -            await expect(page.locator('.hist-clear')).toHaveText(/Tout vider/);
 -            await expect(page.locator('.hist-search__box')).toHaveAttribute(
 -                'placeholder',
 -                'Filtrer…'
--            );
++            await page.locator('[data-test-id="bar-brand"]').click();
++            await page.waitForTimeout(3000);
++            await tell(
++                page,
++                `films-accueil-${turn}`,
++                await watchChanges(page, tab('movies'))
+             );
 -            await expect(toolbar(page).locator('.hist-chip')).toHaveText([
 -                'Tout',
 -                'Films',
@@ -544,46 +593,10 @@ index a9ce855..9f2f758 100644
 -            });
 -        } finally {
 -            await closeElectronApp(app);
--        }
+         }
 -    });
-+        }, playlistId);
-+        test.info().annotations.push({ type: 'word', description: word });
-+
-+        // A pause as long as the old one never ends once the word is looked
-+        // for: what the page shows until then, however slow the machine.
-+        await page.evaluate(
-+            ({ searched, pause }) => {
-+                const set = window.setTimeout.bind(window);
-+                window.setTimeout = ((
-+                    run: () => void,
-+                    delay?: number,
-+                    ...rest: unknown[]
-+                ) => {
-+                    const { searchParams } = new URL(location.href);
-+                    return delay === pause && searchParams.get('q') === searched
-+                        ? set(() => undefined, 0)
-+                        : set(run, delay, ...rest);
-+                }) as typeof window.setTimeout;
-+            },
-+            { searched: word, pause: OLD_PAUSE }
-+        );
-+        await tab('movies').click();
-+        await expect(page).toHaveURL(/\/vod/);
-+        await fillWorkspaceSearch(page, word, { submit: true });
-+        await expect(
-+            page.locator('app-search-layout app-content-card').first()
-+        ).toBeVisible({ timeout: 20_000 });
-+        await expect
-+            .soft(
-+                page
-+                    .getByTestId('search-group-tv')
-+                    .locator('.search-group__row-title')
-+            )
-+            .toHaveCount(1, { timeout: 3_000 });
-+        await photo(page, 'recherche-tele.png');
 +    } finally {
-+        await closeElectronApp(app);
-+        await playlist.close();
-+        await guide.close();
++        await closeElectronAppAndConfirmExit(app);
 +    }
++    throw new Error('BOUGE : tout est lu, elle tombe exprès');
  });
