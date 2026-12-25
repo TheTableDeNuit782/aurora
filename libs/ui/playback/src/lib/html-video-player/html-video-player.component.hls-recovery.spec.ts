@@ -361,7 +361,22 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
             pause(false);
             const hls = hlsInstances[1];
             const wait = (s: number) => jest.advanceTimersByTime(s * 1_000);
-            return { component, issues, anotherVersion, pause, hls, wait };
+            // hls.js, 10 s after it asked: not fatal, it asks again.
+            const letGo = () =>
+                hls.emit(MockHls.Events.ERROR, {
+                    type: ErrorTypes.NETWORK_ERROR,
+                    details: ErrorDetails.FRAG_LOAD_TIMEOUT,
+                    fatal: false,
+                });
+            return {
+                component,
+                issues,
+                anotherVersion,
+                pause,
+                hls,
+                wait,
+                letGo,
+            };
         }
 
         it('fails after 12 s when another version may follow, once, and stops asking', () => {
@@ -381,15 +396,16 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
         it.each([false, null])(
             'fails after 25 s when none may (%s), its list read again and again meanwhile',
             (another) => {
-                const { issues, hls, wait } = opening(another);
+                const { issues, hls, wait, letGo } = opening(another);
                 hls.emit(MockHls.Events.MANIFEST_PARSED, { levels: [] });
                 hls.emit(MockHls.Events.LEVEL_UPDATED, { details: {} });
                 const frag = { stats: { loaded: 0 } };
                 hls.emit(MockHls.Events.FRAG_LOADING, { frag });
                 // The tick that sees the list, then 25 of silence.
-                for (let s = 0; s < 25; s++) {
+                for (let s = 1; s <= 25; s++) {
                     wait(1);
                     hls.emit(MockHls.Events.LEVEL_UPDATED, { details: {} });
+                    if (s % 10 === 0) letGo();
                 }
                 expect(issues).toEqual([]);
                 wait(1);
@@ -400,7 +416,7 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
         );
 
         it('waits as long as bytes come, however few; a piece asked again brings none', () => {
-            const { issues, hls, wait } = opening(true);
+            const { issues, hls, wait, letGo } = opening(true);
             const frag = { stats: { loaded: 0 } };
             hls.emit(MockHls.Events.FRAG_LOADING, { frag });
             for (let s = 0; s < 60; s += 10) {
@@ -415,9 +431,11 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
             expect(issues).toEqual([]);
 
             // hls.js gives the piece new counters.
+            wait(10);
+            letGo();
             frag.stats = { loaded: 0 };
             hls.emit(MockHls.Events.FRAG_LOADING, { frag });
-            wait(11);
+            wait(1);
             expect(issues).toEqual([]);
             wait(1);
             expect(issues).toHaveLength(1);
@@ -441,6 +459,7 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
             refused.hls.emit(MockHls.Events.FRAG_BUFFERED);
             refused.wait(3_600);
             expect(refused.issues).toEqual([]);
+            expect(refused.hls.stopLoad).not.toHaveBeenCalled();
             // Its pieces are let go of: hours of them would stay in memory.
             const { listeners } = refused.hls as unknown as {
                 listeners: Map<string, Set<unknown>>;

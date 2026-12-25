@@ -164,9 +164,12 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
         component.playChannel(LIVE_TS);
         last().emit('media_info');
         jest.advanceTimersByTime(120_000);
+        // Called silent, it would open again without a word.
+        expect(mpegTsInstances).toHaveLength(2);
         // Cut after its picture, it starts again: its second engine too.
         last().emit('error', 'NetworkError', 'UnrecoverableEarlyEof', cutInfo);
         jest.advanceTimersByTime(120_000);
+        expect(mpegTsInstances).toHaveLength(3);
         expect(issues).toEqual([]);
 
         for (const [event, ...args] of [

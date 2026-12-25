@@ -10,7 +10,10 @@ import {
     xtreamMockServer,
 } from './electron-test-fixtures';
 import { streamsAsked } from './support/streams-asked';
-import { configureLiveFormat } from './xtream-live-format.fixture';
+import {
+    configureLiveFormat,
+    expectLiveFormatPlaying,
+} from './xtream-live-format.fixture';
 
 // ---------------------------------------------------------------------------
 // 3R-JUMELLES-MORTES-WARN (the 5th window, 5 Dec 2026): « FR: SOCCER PPV
@@ -112,9 +115,19 @@ test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MO
     });
 });
 
-// PROVISOIRE, jamais à commiter : ce que master fait devant chaque chaîne muette, 80 s chacune.
-test.describe('Aurora: chaîne muette, relevé', () => {
-    test('relève', async ({ dataDir, request }, testInfo) => {
+// ---------------------------------------------------------------------------
+// DEFAUT-CHAINE-MUETTE-SANS-RELEVE (Hugo's CANAL+, 25 Dec 2026 at 17:52): a
+// channel that opens and then sends nothing left the player black for 71 s,
+// and no other version was tried — only a failure starts one, and a stream
+// kept open never fails. The `muettes` portal: the FHD version of TF1, France
+// 2, M6 and Arte goes silent, each at another step (`silent-channels.ts`), its
+// HD version plays; CANAL+ HD, silent too, has no other version.
+// ---------------------------------------------------------------------------
+test.describe('Aurora: a channel that keeps the player waiting (DEFAUT-CHAINE-MUETTE-SANS-RELEVE)', () => {
+    test('gives way to its other version, whatever it does not send, and says so when it has none', async ({
+        dataDir,
+        request,
+    }, testInfo) => {
         test.setTimeout(900_000);
         await resetMockServers(request, ['xtream']);
         const app = await launchElectronApp(dataDir);
@@ -131,55 +144,73 @@ test.describe('Aurora: chaîne muette, relevé', () => {
             await waitForXtreamWorkspaceReady(page);
             await page.getByTestId('bar-tab-live').click();
 
-            const report: string[] = [];
             for (const [word, silent, other] of [
                 ['TF1', 10000, 10001],
                 ['FRANCE 2', 10002, 10003],
                 ['M6', 10004, 10005],
                 ['ARTE', 10006, 10007],
-                ['CANAL+', 10008, -1],
             ] as const) {
                 await expect(tile(page, word).first()).toBeVisible({
                     timeout: 60_000,
                 });
+                const given = page
+                    .waitForRequest(
+                        (asked) =>
+                            new RegExp(
+                                `(/|%2F)${other}\\.(ts|m3u8)\\b`,
+                                'i'
+                            ).test(asked.url()),
+                        { timeout: 40_000 }
+                    )
+                    .then(() => Date.now());
                 const clicked = Date.now();
-                const since = (at: number) =>
-                    ((at - clicked) / 1000).toFixed(1);
                 await tile(page, word).first().click();
-                const told: string[] = [];
-                let last = '';
-                let relayed = false;
-                while (Date.now() - clicked < 80_000 && !relayed) {
-                    const asked = await streamsAsked(request, 'muettes');
-                    const state = [
-                        (await page.getByText('slow to answer').count()) > 0
-                            ? 'mot'
-                            : '',
-                        (await failure.count()) > 0 ? 'panneau' : '',
-                        asked.includes(other) ? 'relève' : '',
-                    ].join(',');
-                    if (state !== last)
-                        told.push(`${since(Date.now())} s ${state}`);
-                    last = state;
-                    relayed = asked.includes(other);
-                    await page.waitForTimeout(250);
-                }
-                await page.screenshot({
-                    path: testInfo.outputPath(`muette-${silent}.png`),
-                });
-                const origin = (await streamsAsked(request, 'muettes')).filter(
-                    (id) => id === silent
-                ).length;
-                const asks = (await silentAsked(request, silent)).map(
-                    (ask) =>
-                        `${since(ask.at)}${ask.what[0]}${ask.heldMs === null ? '…' : ask.heldMs ? `(${(ask.heldMs / 1000).toFixed(1)})` : ''}`
-                );
-                report.push(
-                    `${word} : origine ${origin} fois ; ${told.join(' | ') || 'rien dit'} ; demandes ${asks.join(' ')}`
-                );
+                // Not before 12 s without a byte (a slow channel starts within
+                // 7.7 s on his account), and never the minute it took.
+                const seconds = ((await given) - clicked) / 1000;
+                expect(seconds, `${word} gave way`).toBeGreaterThan(11.5);
+                expect(seconds, `${word} gave way`).toBeLessThan(20);
+                await expectLiveFormatPlaying(page, 'html5');
+                // The silent one let go of the account's place.
+                await expect
+                    .poll(async () =>
+                        (await silentAsked(request, silent)).filter(
+                            (ask) => ask.heldMs === null
+                        )
+                    )
+                    .toEqual([]);
                 await page.keyboard.press('Alt+ArrowLeft');
             }
-            expect(report.join('\n')).toBe('LE RELEVÉ, ROUGE VOULU');
+
+            // A second click: straight to the version that played, the silent
+            // one is not asked again.
+            const before = await streamsAsked(request, 'muettes');
+            await expect(tile(page, 'ARTE').first()).toBeVisible({
+                timeout: 30_000,
+            });
+            await tile(page, 'ARTE').first().click();
+            await expectLiveFormatPlaying(page, 'html5');
+            const again = (await streamsAsked(request, 'muettes')).slice(
+                before.length
+            );
+            expect(again).toContain(10007);
+            expect(again).not.toContain(10006);
+            await page.keyboard.press('Alt+ArrowLeft');
+
+            // Nothing to try instead: the player says so, later.
+            await expect(tile(page, 'CANAL+').first()).toBeVisible({
+                timeout: 60_000,
+            });
+            const clicked = Date.now();
+            await tile(page, 'CANAL+').first().click();
+            await expect(failure).toBeVisible({ timeout: 45_000 });
+            const seconds = (Date.now() - clicked) / 1000;
+            expect(seconds, 'CANAL+ said to fail').toBeGreaterThan(24.5);
+            expect(seconds, 'CANAL+ said to fail').toBeLessThan(33);
+            await page.mouse.move(0, 0);
+            await page.screenshot({
+                path: testInfo.outputPath('direct-chaine-muette.png'),
+            });
         } finally {
             await closeElectronApp(app);
         }

@@ -159,7 +159,8 @@ export class HtmlVideoHls {
     }
 
     private fail(url: string, data: ErrorData): void {
-        this.silence?.stop();
+        // hls.js lets go of a silent piece every 10 s, and goes on.
+        if (data.fatal) this.silence?.stop();
         emitFatalHlsPlaybackError(
             url,
             data,
