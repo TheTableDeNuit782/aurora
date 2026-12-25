@@ -19,7 +19,6 @@ import {
 } from '@iptvnator/portal/shared/util';
 import {
     injectLiveSectionTitlesShown,
-    isLiveSectionTitle,
     liveChannelShownName,
     sameLiveLines,
     sinkStreamingPlatformChannels,
@@ -197,34 +196,13 @@ export class XtreamLiveChannelNavigationService {
                 ])
             )
     );
-    /**
-     * The section title he chose in the list himself, null for a channel: it
-     * keeps its place, so that ⏮ ⏭ go on from it. Apart too: from channel to
-     * channel it stays null, and the queue is not walked again.
-     */
-    private readonly titlePlaying = computed(() => {
-        const active = this.activeItem();
-        const row =
-            active && this.accessibleByCopy().get(channelCopyKey(active));
-        return row && isLiveSectionTitle(row) ? row.xtream_id : null;
-    });
-    /**
-     * What ⏮ ⏭ follow: the list as it was on screen, never a section title,
-     * even when the settings show them — nothing plays there, and a start
-     * that fails leaves the full screen
-     * (DEFAUT-SUIVANTE-TOMBE-SUR-FAUX-TITRE).
-     */
     readonly remoteChannels = computed(() => {
         const available = this.accessibleByCopy();
-        const titlePlaying = this.titlePlaying();
         return this.queue
             .items(this.owner())
             .map((item) => available.get(channelCopyKey(item)))
             .filter(
-                (item): item is XtreamLiveChannelItem =>
-                    item !== undefined &&
-                    (!isLiveSectionTitle(item) ||
-                        item.xtream_id === titlePlaying)
+                (item): item is XtreamLiveChannelItem => item !== undefined
             );
     });
     readonly canReveal = computed(() => {
