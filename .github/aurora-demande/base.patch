@@ -1,135 +1,122 @@
-diff --git a/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts b/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
-index 079194b8b..2832e561b 100644
---- a/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
-+++ b/apps/electron-backend-e2e/src/stalker-flat-series.e2e.ts
-@@ -291,9 +291,7 @@ for (const tmdb of [false, true]) {
-                 app.mainWindow.locator('[data-testid="series-quick-start"]')
-             ).toContainText('E03');
-             await expect(app.mainWindow.locator('.season-tabs')).toHaveCount(0);
--            // By its rank: a long season lays its rows a few an image, and the
--            // last one there would be any of them.
--            await app.mainWindow.locator('.episode-item').nth(188).click();
-+            await app.mainWindow.locator('.episode-item').last().click();
-             await expect
-                 .poll(() =>
-                     app.mainWindow
-diff --git a/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts b/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
-index 21f2a5775..9e811bf17 100644
---- a/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
-+++ b/apps/electron-backend-e2e/src/stalker-lazy-vod.e2e.ts
-@@ -77,14 +77,8 @@ test('@stalker @electron regression #1844: complete season and episode pages via
-                     .locator('.season-tabs__menu-item')
-                     .filter({ hasText: 'Season 20' })
-                     .click();
--                // Both seasons have 58 episodes: these are the chosen one's
--                // once the menu says its name. Then by its rank: the rows come
--                // a few an image, the last one there would be any of them.
--                await expect(
--                    page.locator('.season-tabs__dropdown')
--                ).toContainText('Season 20');
-                 await expect(episodes).toHaveCount(58);
--                await episodes.nth(57).click();
-+                await episodes.last().click();
-                 await expectEpisodeLoaded(
-                     page,
-                     `${stalkerMockServer}/stream/issue1844/30-320/58.mp4`
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
-index 386e0ea65..96642579a 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-header-line.spec.ts
-@@ -1,6 +1,10 @@
- import { readFileSync } from 'node:fs';
- import { resolve } from 'node:path';
--import { CATALOG_HEADER_BLOCK } from './catalog-header-line';
-+import {
-+    CATALOG_HEADER_BLOCK,
-+    readCatalogHeaderLine,
-+    watchCatalogHeaderLine,
-+} from './catalog-header-line';
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+index 507a4f379..f84a9c831 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+@@ -102,12 +102,6 @@ describe('warmPlayerChunk', () => {
+             return scheduled;
+         }
  
- type Callback = (entries: Partial<ResizeObserverEntry>[]) => void;
+-        function warmPicture(intro: Promise<unknown> | null = null) {
+-            return warm((router, doc, schedule) =>
+-                warmPlayerPicture(router, doc, intro, schedule)
+-            );
+-        }
+-
+         it('gets ready at rest with a silence, never played, then let go', () => {
+             Object.assign(window, { electron: {} });
+             const scheduled = warm();
+@@ -139,7 +133,7 @@ describe('warmPlayerChunk', () => {
  
-@@ -52,15 +56,7 @@ function page(withHeader = true) {
+         it('starts the decoder at rest with a black picture, never shown, then let go', () => {
+             Object.assign(window, { electron: {} });
+-            const scheduled = warmPicture();
++            const scheduled = warm(warmPlayerPicture);
+             expect(scheduled).toHaveLength(1);
+             expect(made(HTMLVideoElement)).toHaveLength(0);
+ 
+@@ -160,35 +154,13 @@ describe('warmPlayerChunk', () => {
+             expect(load).toHaveBeenCalledTimes(1);
+             expect(play).not.toHaveBeenCalled();
+             expect(shell()).toMatch(
+-                /\n {8}warmPlayerPicture\(\s+router,\s+inject\(DOCUMENT\),\s+inject\(STARTUP_INTRO_FINISHED, \{ optional: true \}\)\s+\);/
++                /\n {8}warmPlayerPicture\(router, inject\(DOCUMENT\)\);/
+             );
+         });
+ 
+-        // The graphics card draws every image of the startup intro, and gets
+-        // its decoder ready on the same thread.
+-        it('leaves the card to the startup intro until it has gone, even failed', async () => {
+-            Object.assign(window, { electron: {} });
+-            let gone: () => void = () => undefined;
+-            const intro = new Promise<void>((resolve) => (gone = resolve));
+-            const scheduled = warmPicture(intro);
+-            await Promise.resolve();
+-            expect(scheduled).toHaveLength(0);
+-
+-            // Gone: the rest comes first, then the picture.
+-            gone();
+-            await intro;
+-            expect(scheduled).toHaveLength(1);
+-            expect(made(HTMLVideoElement)).toHaveLength(0);
+-
+-            const failed = Promise.reject(new Error('no intro'));
+-            const after = warmPicture(failed);
+-            await failed.catch(() => undefined);
+-            expect(after).toHaveLength(1);
+-        });
+-
+         it('is left to the browser on a phone', () => {
+             expect(warm()).toHaveLength(0);
+-            expect(warmPicture()).toHaveLength(0);
++            expect(warm(warmPlayerPicture)).toHaveLength(0);
+         });
+     });
+ 
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+index cb0173ac7..d4af07fe9 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+@@ -59,25 +59,16 @@ export function warmPlayerSound(
+ /**
+  * Its picture the same way: the graphics card's decoder took 27 to 30 ms to
+  * get the first film of a session ready, 9 to 11 for the next one. A black
+- * picture, loaded at rest and never shown, starts it. The card gets it ready
+- * on the thread that draws the startup intro: it waits for `intro`, its end
+- * (`STARTUP_INTRO_FINISHED`, null when none plays), before that rest.
++ * picture, loaded at rest and never shown, starts it.
+  */
+ export function warmPlayerPicture(
+     router: Pick<Router, 'events' | 'navigated'>,
+     doc: Document,
+-    intro: Promise<unknown> | null,
+-    schedule: (run: () => void) => void = afterSettling
++    schedule?: (run: () => void) => void
+ ): void {
+     const black = () =>
+         Object.assign(doc.createElement('video'), { muted: true });
+-    const afterIntro = (run: () => void) => {
+-        const rest = () => schedule(run);
+-        // An intro that failed never holds it.
+-        if (intro) void intro.then(rest, rest);
+-        else rest();
+-    };
+-    warmMedia(black, BLACK_PICTURE, 'loadeddata', router, afterIntro);
++    warmMedia(black, BLACK_PICTURE, 'loadeddata', router, schedule);
  }
  
- describe('the line the cards scroll under: the header’s real bottom (4-12)', () => {
--    let readCatalogHeaderLine: typeof import('./catalog-header-line').readCatalogHeaderLine;
--    let watchCatalogHeaderLine: typeof import('./catalog-header-line').watchCatalogHeaderLine;
--
--    beforeEach(async () => {
--        // The heights read live as long as the app does: another test's would
--        // already be on the page here, whatever order they are played in.
--        jest.resetModules();
--        ({ readCatalogHeaderLine, watchCatalogHeaderLine } =
--            await import('./catalog-header-line'));
-+    beforeEach(() => {
-         FakeObserver.last = null;
-         jest.useFakeTimers();
-     });
-@@ -69,6 +65,32 @@ describe('the line the cards scroll under: the header’s real bottom (4-12)', (
-     /** The frame is drawn: what waited for it runs. */
-     const drawn = () => jest.runOnlyPendingTimers();
+ /** The PC only: on a phone, the browser plays by itself. */
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+index 20be69aae..804a57b79 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+@@ -60,7 +60,6 @@ import {
+     WorkspaceModalCoverService,
+     WorkspaceScrollMemoryService,
+     WorkspaceShellContextDrawerService,
+-    STARTUP_INTRO_FINISHED,
+ } from '@iptvnator/workspace/shell/util';
+ import {
+     CATALOG_LIST_SEARCH,
+@@ -241,11 +240,7 @@ export class WorkspaceShellComponent {
+         // longer waits for its system font (H26 4-6).
+         warmSheetSymbols(router, inject(DOCUMENT));
+         warmPlayerSound(router, inject(DOCUMENT));
+-        warmPlayerPicture(
+-            router,
+-            inject(DOCUMENT),
+-            inject(STARTUP_INTRO_FINISHED, { optional: true })
+-        );
++        warmPlayerPicture(router, inject(DOCUMENT));
  
-+    it('writes the header’s border-box height on its scroller once drawn, as it changes', () => {
-+        const { scroller, lead, header } = page();
-+        watchCatalogHeaderLine(lead, 'vod', Observer);
-+
-+        const observer = FakeObserver.last as FakeObserver;
-+        expect(observer.observed).toEqual([
-+            { target: header, options: { box: 'border-box' } },
-+        ]);
-+        observer.resize(97.5);
-+        // Not in the frame that opens the page: it would be restyled twice.
-+        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).not.toBe(
-+            '97.5px'
-+        );
-+        drawn();
-+        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
-+            '97.5px'
-+        );
-+        // The toolbar back on one row: the line follows, the last height read.
-+        observer.resize(80);
-+        observer.resize(68);
-+        drawn();
-+        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
-+            '68px'
-+        );
-+    });
-+
-     // 5-FILMS-SERIES-IMAGE-PLUS-TARD-QU-EN-NOVEMBRE-F5
-     it('gives the next page that line before its first layout, with nothing left to write', () => {
-         const first = page();
-@@ -199,33 +221,6 @@ describe('the line the cards scroll under: the header’s real bottom (4-12)', (
-         expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe('');
-     });
- 
--    // After two tests that read 97.5 too, on purpose: none of it is left here.
--    it('writes the header’s border-box height on its scroller once drawn, as it changes', () => {
--        const { scroller, lead, header } = page();
--        watchCatalogHeaderLine(lead, 'vod', Observer);
--
--        const observer = FakeObserver.last as FakeObserver;
--        expect(observer.observed).toEqual([
--            { target: header, options: { box: 'border-box' } },
--        ]);
--        observer.resize(97.5);
--        // Not in the frame that opens the page: it would be restyled twice.
--        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).not.toBe(
--            '97.5px'
--        );
--        drawn();
--        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
--            '97.5px'
--        );
--        // The toolbar back on one row: the line follows, the last height read.
--        observer.resize(80);
--        observer.resize(68);
--        drawn();
--        expect(scroller.style.getPropertyValue(CATALOG_HEADER_BLOCK)).toBe(
--            '68px'
--        );
--    });
--
-     it('watches nothing without a header, or without ResizeObserver', () => {
-         const { lead } = page(false);
-         expect(() =>
+         // A route swap lands in one task (workspace-route-swap.e2e.ts): the
+         // router puts the new page in at once, but this shell's own layout —
