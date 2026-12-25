@@ -217,7 +217,9 @@ const currentTime = (video: ReturnType<Page['locator']>) =>
 test('@web a live channel whose playlist is refused: for a few seconds while it plays it comes back without the failure panel, before it ever played it shows it', async ({
     page,
 }, testInfo) => {
-    test.setTimeout(480_000);
+    // 548 s on GitHub with the app's build (25 Dec 2026), too near the 480 this
+    // had: a slow machine was enough. Each wait below keeps its own limit.
+    test.setTimeout(720_000);
     const state = await routeLiveChannel(page);
     const video = await startChannel(page);
     const listUrl = page.url();
@@ -371,7 +373,7 @@ test('@web a live channel whose playlist is refused: for a few seconds while it 
 
         // Its engine's thirty tries last over 3 min: only for the pictures.
         if (process.env['CAPTURE_DIR']) {
-            test.setTimeout(600_000);
+            test.setTimeout(1_080_000);
             const stop = page.locator(
                 '[data-test-id="player-reconnecting-stop"]'
             );
