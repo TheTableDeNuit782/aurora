@@ -1,11 +1,108 @@
-diff --git a/libs/services/src/pc-library.ts b/libs/services/src/pc-library.ts
-index 116e0d17c..52e7481cb 100644
---- a/libs/services/src/pc-library.ts
-+++ b/libs/services/src/pc-library.ts
-@@ -1,6 +1,4 @@
- // « Mes fichiers »: the films and series of the PC's own disks. Its own entry:
- // only Downloads, its sheet and the phone's Home use it, never the start.
- export * from './lib/pc-library/pc-library-phone';
--export * from './lib/pc-library/pc-library-tmdb-page';
--export * from './lib/pc-library/pc-library-tmdb.service';
- export * from './lib/pc-library/pc-library.service';
+diff --git a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
+index 8334de1dc..3cda613d9 100644
+--- a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
+@@ -1,5 +1,4 @@
+ import {
+-    copyFileSync,
+     existsSync,
+     mkdirSync,
+     truncateSync,
+@@ -18,7 +17,6 @@ import {
+     resetMockServers,
+     test,
+     waitForXtreamWorkspaceReady,
+-    workspaceRoot,
+ } from './electron-test-fixtures';
+ import { startDownload } from './downloads.e2e-support';
+ import { openDownloads } from './workspace-bar.helpers';
+@@ -37,9 +35,7 @@ import { openTitleFurtherDown, placeOnceBack } from './list-place.helpers';
+  * « Lire »); « Effacer les échoués » never takes a file on the disk.
+  *
+  * « Mes fichiers » (Hugo, 25 Dec 2026 at 16:08) is the third: the films and
+- * series that were on his disks before Aurora, in the folders he chooses. An
+- * episode there is read for real, by the app's own player, and its sheet goes
+- * on where it was left.
++ * series that were on his disks before Aurora, in the folders he chooses.
+  */
+ 
+ async function getPlaylistId(page: Page, title: string): Promise<string> {
+@@ -239,14 +235,6 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
+             writeFileSync(video, '');
+             truncateSync(video, 11 * 1024 * 1024);
+         }
+-        // Sixty seconds that really play.
+-        copyFileSync(
+-            join(
+-                workspaceRoot,
+-                'apps/xtream-mock-server/src/fixtures/episode.mkv'
+-            ),
+-            videos[2]
+-        );
+         // Any picture does for the poster beside a film.
+         await page.screenshot({
+             path: join(own, 'Dune (2021)', 'poster.png'),
+@@ -291,50 +279,8 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
+             path: test.info().outputPath('mes-fichiers.png'),
+             animations: 'disabled',
+         });
+-
+-        // The sheet of a film, marked watched; the PC keeps it.
+-        const play = page.locator('[data-testid="pc-library-play"]');
+-        const watched = page.locator('[data-testid="pc-library-watched"]');
+-        await cards.nth(1).click();
+-        await page.waitForURL(/\/downloads\/files\/[^/?]+$/);
+-        await expect(play).toBeVisible();
+-        await watched.click();
+-        await expect(watched).toHaveAttribute('aria-pressed', 'true');
+-        await page.screenshot({
+-            path: test.info().outputPath('mes-fichiers-film.png'),
+-            animations: 'disabled',
+-        });
+-        await page.goBack();
+-
+         await page.getByTestId('downloads-files-kind-series').click();
+         await expect(cards).toHaveText([/Le Bureau/]);
+-        await cards.first().click();
+-        await expect(play).toContainText('S01E01');
+-        await play.click();
+-        const video = page.locator('app-portal-inline-player video').first();
+-        const at = () =>
+-            video.evaluate((element: HTMLVideoElement) => element.currentTime);
+-        await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(0);
+-        // From the disk, through the PC's own server.
+-        expect(
+-            await video.evaluate(
+-                (element: HTMLVideoElement) => element.currentSrc
+-            )
+-        ).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
+-        await video.evaluate((element: HTMLVideoElement) => {
+-            element.currentTime = 30;
+-        });
+-        await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(31);
+-        await page.goBack();
+-        await expect(cards).toHaveText([/Le Bureau/]);
+-        await cards.first().click();
+-        await expect(play).toContainText('Resume S01E01');
+-        await page.screenshot({
+-            path: test.info().outputPath('mes-fichiers-serie.png'),
+-            animations: 'disabled',
+-        });
+-        await page.goBack();
+-        await expect(cards).toHaveText([/Le Bureau/]);
+ 
+         // Off the list, and still on the disk.
+         await page
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+index ea7b5e520..85b094a4c 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+@@ -118,7 +118,7 @@ export class PcLibrarySheetComponent {
+         );
+         return [...films, ...series].find((title) => title.key === key) ?? null;
+     });
+-    /** A page nobody tells that the reading ended does not wait for it. */
++    /** A phone is never told that the reading ended: it does not wait for it. */
+     readonly loading = computed(
+         () =>
+             !this.title() &&

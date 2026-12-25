@@ -123,7 +123,8 @@ describe('pcLibraryUpNext', () => {
         const halfway = seriesOf(
             episode('Lost', 1, 1, left(100, 10)),
             episode('Lost', 1, 2, left(50, 20)),
-            episode('Lost', 1, 3)
+            // Marked as not watched since.
+            episode('Lost', 1, 3, left(0, 30))
         );
         expect(pcLibraryUpNext(halfway)).toMatchObject({
             episode: { episode: 2 },

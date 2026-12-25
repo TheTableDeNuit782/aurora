@@ -246,11 +246,19 @@ function lastNumber({ episodes }: PcLibrarySeason): number | undefined {
     return episodes[episodes.length - 1].episode;
 }
 
+/** One marked as not watched, or opened for a second, moves nothing. */
 function lastWatched({ seasons }: PcLibrarySeries): PcLibraryFile | undefined {
     let last: PcLibraryFile | undefined;
     for (const { episodes } of seasons) {
         for (const file of episodes) {
-            if ((file.place?.at ?? 0) > (last?.place?.at ?? 0)) last = file;
+            const position = pcLibraryPosition(file.place);
+            if (
+                (file.place?.at ?? 0) > (last?.place?.at ?? 0) &&
+                (isPortalPlaybackInProgress(position) ||
+                    isPortalPlaybackWatched(position))
+            ) {
+                last = file;
+            }
         }
     }
     return last;

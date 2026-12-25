@@ -198,7 +198,10 @@ describe('PcLibraryTmdbService', () => {
             await settle();
         };
         enrichMovie.mockRejectedValueOnce(new Error('offline'));
+        expect(service.waiting(DUNE)).toBe(true);
         await read();
+        // Its sheet waits for an answer, not for a page that never comes.
+        expect(service.waiting(DUNE)).toBe(false);
         await read();
         expect(enrichMovie).toHaveBeenCalledTimes(1);
 
@@ -222,6 +225,7 @@ describe('PcLibraryTmdbService', () => {
         enrichMovie.mockResolvedValue(DUNE_PAGE);
         const sheet = service.detail(DUNE);
         expect(sheet()).toBeNull();
+        expect(service.waiting(DUNE)).toBe(false);
         await settle();
         expect(enrichMovie).not.toHaveBeenCalled();
 
@@ -233,6 +237,7 @@ describe('PcLibraryTmdbService', () => {
             enrichMovie.mockClear();
             change();
             expect(sheet()).toBeNull();
+            expect(service.waiting(DUNE)).toBe(true);
             await settle();
             expect(enrichMovie).toHaveBeenCalledTimes(1);
             expect(sheet()?.title).toBe('Dune : Première partie');

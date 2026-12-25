@@ -6,38 +6,14 @@ import {
     type PcLibraryPlace,
 } from '@iptvnator/shared/interfaces';
 import type { KeptJson } from './kept-json';
-
-/** A file as the reading of the disk gives it, its place on it included. */
-export interface FileOnDisk {
-    readonly id: string;
-    readonly path: string;
-    readonly kind: 'film' | 'episode';
-    readonly title: string;
-    readonly year?: number;
-    readonly seriesTitle?: string;
-    readonly season?: number;
-    readonly episode?: number;
-    readonly tmdbId?: number;
-    readonly sizeBytes: number;
-    readonly modifiedAt: number;
-    readonly posterPath?: string;
-}
-
-export interface DiskReading {
-    readonly files: readonly FileOnDisk[];
-    /** Unplugged, or gone: what they held is not known to be lost. */
-    readonly missingRoots: readonly string[];
-}
+import type { DiskReading, FileOnDisk } from './pc-library-scan';
 
 export type KeptPlaces = Readonly<Record<string, PcLibraryPlace>>;
 
 export interface PcLibraryDeps {
     readonly scan: (folders: readonly string[]) => Promise<DiskReading>;
-    /** Tells when something moves in them; the answer stops it. */
-    readonly watch: (
-        folders: readonly string[],
-        onChange: () => void
-    ) => () => void;
+    /** Whether the disk still has this file. */
+    readonly there: (path: string) => Promise<boolean>;
     /** An address of this PC for a file of its disk. */
     readonly address: (path: string) => Promise<string>;
     readonly folders: KeptJson<readonly string[]>;
@@ -59,21 +35,23 @@ const isUnder = (path: string, folder: string): boolean => {
 
 /**
  * « Mes fichiers »: the films and episodes of the folders he chose. Only read:
- * nothing here renames, moves or deletes a file of his.
+ * nothing here renames, moves or deletes a file of his. The folders are not
+ * watched: Windows would hold a USB disk he wants to eject. They are read again
+ * when a page asks.
  */
 export class PcLibrary {
     private reading: Promise<void> | null = null;
-    /** Read at least once since the app started. */
-    private read = false;
-    /** Something moved while the disk was being read. */
-    private movedMeanwhile = false;
-    private stopWatching: (() => void) | null = null;
+    /**
+     * When the last reading ended, even refused by the disk: the page asks
+     * again at its end, and would start another without end.
+     */
+    private readAt = -Infinity;
 
     constructor(private readonly deps: PcLibraryDeps) {}
 
-    /** What is known at once; the first call wakes the disk behind it. */
-    async contents(): Promise<PcLibraryContents> {
-        if (!this.read && !this.reading) {
+    /** What is known at once; read again behind it when it is older. */
+    async contents(maxAgeMs = 5_000): Promise<PcLibraryContents> {
+        if (!this.reading && Date.now() - this.readAt > maxAgeMs) {
             void this.readDisk().catch((error: unknown) =>
                 console.error('[Mes fichiers] The disk was not read:', error)
             );
@@ -108,10 +86,10 @@ export class PcLibrary {
         return this.rescan();
     }
 
-    /** Of a file of the list, `null` for any other. */
+    /** Of a file of the list the disk still has, `null` for any other. */
     async pathOf(id: string): Promise<string | null> {
-        const { files } = await this.deps.lastReading.read();
-        return files.find((file) => file.id === id)?.path ?? null;
+        const path = (await this.fileOf(id))?.path;
+        return path && (await this.deps.there(path)) ? path : null;
     }
 
     async savePlace(
@@ -123,50 +101,36 @@ export class PcLibrary {
         const sound = [durationSeconds, positionSeconds].every(
             (seconds) => Number.isFinite(seconds) && seconds >= 0
         );
-        if (!sound || (await this.pathOf(id)) === null) return;
+        if (!sound || !(await this.fileOf(id))) return;
         await this.deps.places.update((places) => ({
             ...places,
             [id]: { at, durationSeconds, positionSeconds },
         }));
     }
 
-    stop(): void {
-        this.stopWatching?.();
-        this.stopWatching = null;
+    private async fileOf(id: string): Promise<FileOnDisk | undefined> {
+        const { files } = await this.deps.lastReading.read();
+        return files.find((file) => file.id === id);
     }
 
     private readDisk(): Promise<void> {
-        this.reading ??= this.readFolders().finally(() => {
+        if (this.reading) return this.reading;
+        const reading = this.readFolders().finally(() => {
             this.reading = null;
+            this.readAt = Date.now();
             this.deps.changed();
-            if (this.movedMeanwhile) this.readAgain();
         });
-        return this.reading;
+        this.reading = reading;
+        // A folder just added shows while its films are looked for.
+        this.deps.changed();
+        return reading;
     }
 
     private async readFolders(): Promise<void> {
-        this.movedMeanwhile = false;
-        const folders = await this.deps.folders.read();
-        this.stop();
-        // Heard before the reading: a film copied during it is not missed.
-        if (folders.length > 0) {
-            this.stopWatching = this.deps.watch(folders, () =>
-                this.readAgain()
-            );
-        }
-        const found = await this.deps.scan(folders);
+        const found = await this.deps.scan(await this.deps.folders.read());
         await this.deps.lastReading.update((before) =>
             withUnplugged(found, before)
         );
-        this.read = true;
-    }
-
-    private readAgain(): void {
-        if (this.reading) {
-            this.movedMeanwhile = true;
-            return;
-        }
-        void this.readDisk().catch(() => undefined);
     }
 
     private async known(): Promise<PcLibraryContents> {
@@ -199,10 +163,20 @@ export class PcLibrary {
         file: FileOnDisk,
         place: PcLibraryPlace | undefined
     ): Promise<PcLibraryFile> {
-        const { path, posterPath, ...said } = file;
+        const { path, posterPath } = file;
+        // Field by field: whatever else the reading knows stays on this PC.
         return {
-            ...said,
+            episode: file.episode,
+            id: file.id,
+            kind: file.kind,
+            modifiedAt: file.modifiedAt,
             playsHere: playsInApp(path),
+            season: file.season,
+            seriesTitle: file.seriesTitle,
+            sizeBytes: file.sizeBytes,
+            title: file.title,
+            tmdbId: file.tmdbId,
+            year: file.year,
             ...(posterPath
                 ? { posterUrl: await this.deps.address(posterPath) }
                 : {}),
