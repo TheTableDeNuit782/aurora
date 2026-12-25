@@ -1,110 +1,177 @@
-diff --git a/apps/electron-backend-e2e/src/list-place.helpers.ts b/apps/electron-backend-e2e/src/list-place.helpers.ts
-index fe1b5ce4b..3612b39c3 100644
---- a/apps/electron-backend-e2e/src/list-place.helpers.ts
-+++ b/apps/electron-backend-e2e/src/list-place.helpers.ts
-@@ -1,4 +1,4 @@
--import { expect, type Locator, type Page } from '@playwright/test';
-+import { expect, type Page } from '@playwright/test';
- 
- /** A list that scrolls in a box of its own, and its titles. */
- export interface ScrolledList {
-@@ -38,40 +38,26 @@ function readPlace(page: Page, list: ScrolledList) {
-     }, list);
+diff --git a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
+index 2d5c56ec7..146f9ea12 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
+@@ -109,9 +109,6 @@ async function expectDirectGrid(page: Page): Promise<void> {
+  * DEFAUT-LISTE-AUTRE-CATEGORIE-AU-MILIEU (24 Dec 2026): then the other
+  * category, chosen while that channel plays, opened at its end. It opens at
+  * its top; the channel's own, beside the channel.
+- *
+- * DEFAUT-RECHERCHE-CHAINES-AU-MILIEU (25 Dec 2026): a search over that list
+- * opened where the list stood, its first channels hidden above.
+  */
+ async function listKeptThroughDetours(page: Page): Promise<void> {
+     await addXtreamPortal(page, {
+@@ -181,22 +178,10 @@ async function listKeptThroughDetours(page: Page): Promise<void> {
+     await settle(page);
+     await expect(last.locator('.channel-name')).toHaveText(channel);
+     await expect(last).toBeInViewport();
+-
+-    // Every channel's name ends in « TV »: the one that plays stays the last.
+-    const search = page.locator('.sidebar').getByTestId('catalog-list-search');
+-    await search.fill('tv');
+-    await settle(page);
+-    await page.screenshot({
+-        path: test.info().outputPath('liste-chaines-recherche.png'),
+-    });
+-    expect(await top(), 'a search').toBe(0);
+-    await search.fill('');
+-    await settle(page);
+-    await expect(last, 'the word gone').toBeInViewport();
  }
  
--/**
-- * One notch of the wheel over a list, then its arrival, or the list's end;
-- * lost, it is sent again. Sent until the list had moved, a second one was
-- * still on its way when the place was read: the title was opened from
-- * further down than that (500 for 250, 25 Dec 2026).
-- */
--export async function wheelOnce(list: Locator, notch: number): Promise<void> {
--    await expect(async () => {
--        const to = notch + (await list.evaluate((box) => box.scrollTop));
--        await list.page().mouse.wheel(0, notch);
--        await expect
--            .poll(
--                () =>
--                    list.evaluate((box, asked) => {
--                        const end = box.scrollHeight - box.clientHeight;
--                        return Math.abs(box.scrollTop - Math.min(asked, end));
--                    }, to),
--                { timeout: 5_000 }
--            )
--            .toBeLessThan(1);
--    }).toPass({ timeout: 20_000 });
--}
-+/** One notch of the wheel, in pixels. */
-+const NOTCH = 250;
+ test.describe('Aurora: « précédent » takes one step at a time (S2-3a)', () => {
+-    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid; a long list of channels left and opened again: where it was left, another category and a search at their top", async ({
++    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid; a long list of channels left and opened again: where it was left, another category at its top", async ({
+         dataDir,
+         request,
+     }) => {
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+index 953f1236b..5eed0ee39 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+@@ -199,7 +199,7 @@ describe('PortalChannelsListComponent — its gestures', () => {
+     // down the list, the page goes aside beside the mini, alive but out of the
+     // document, then comes back. Its rows were still drawn far down, the list
+     // at its top: empty by Home, back at its first channels by Films.
+-    it('comes back from Home and from Films on the rows it was left at, and beside the next channel asked of the mini; another category opens at its top, or beside the channel that plays, and a search at its top', async () => {
++    it('comes back from Home and from Films on the rows it was left at, and beside the next channel asked of the mini; another category opens at its top, or beside the channel that plays', async () => {
+         let report: (() => void)[] = [];
+         Reflect.set(
+             globalThis,
+@@ -359,33 +359,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+             await choose(1, [...versions]);
+             expect(pane.scrollTop).toBe(20 * 68);
  
- /** Goes down a list by one notch of the wheel, and opens the title there. */
- export async function openTitleFurtherDown(
-     page: Page,
-     list: ScrolledList
- ): Promise<ListPlace> {
--    const box = page.locator(list.box).filter({ visible: true }).first();
--    await box.hover();
--    await wheelOnce(box, 250);
-+    await page.locator(list.box).first().hover();
-+    const top = async () => (await readPlace(page, list))?.top ?? 0;
-+    // One notch, then its arrival. Sent again until the list had moved, a
-+    // second one was still on its way when the place was read: the title was
-+    // opened from 500, not from 250 (25 Dec 2026).
-+    await expect(async () => {
-+        const end = (await top()) + NOTCH;
-+        await page.mouse.wheel(0, NOTCH);
-+        await expect.poll(top, { timeout: 5_000 }).toBe(end);
-+    }).toPass({ timeout: 20_000 });
-     const place = await readPlace(page, list);
-     if (!place) throw new Error(`no title in ${list.box}`);
--    expect(place.top, `${list.box}: too short to go down`).toBeGreaterThan(200);
-     // Where it is on screen: a locator's click may move the list first.
-     await page.mouse.click(place.x, place.y);
-     return { top: place.top, title: place.title };
-diff --git a/apps/electron-backend-e2e/src/search.e2e.ts b/apps/electron-backend-e2e/src/search.e2e.ts
-index 9fe561939..ad02e7ae0 100644
---- a/apps/electron-backend-e2e/src/search.e2e.ts
-+++ b/apps/electron-backend-e2e/src/search.e2e.ts
-@@ -29,7 +29,6 @@ import {
-     xtreamMockServer,
- } from './electron-test-fixtures';
- import { liftedCard } from './card-hover.helpers';
--import { wheelOnce } from './list-place.helpers';
- import { openBarTab } from './workspace-bar.helpers';
- 
- type XtreamCategory = {
-@@ -1705,14 +1704,27 @@ function searchResultsPlace(page: Page) {
- 
- /** Goes down the results with the wheel, past the first 20, and stops. */
- async function wheelDownResults(page: Page) {
--    const results = page.locator('app-search-results .results-container');
--    await results.hover();
-+    await page.locator('app-search-results .results-container').hover();
-+    await expect
-+        .poll(
-+            async () => {
-+                await page.mouse.wheel(0, 700);
-+                return (await searchResultsPlace(page)).index;
-+            },
-+            { intervals: [150], timeout: 30_000 }
-+        )
-+        .toBeGreaterThan(20);
-     let place = await searchResultsPlace(page);
--    await expect(async () => {
--        await wheelOnce(results, 700);
--        place = await searchResultsPlace(page);
--        expect(place.index).toBeGreaterThan(20);
--    }).toPass({ timeout: 30_000 });
-+    await expect
-+        .poll(
-+            async () => {
-+                const before = place;
-+                place = await searchResultsPlace(page);
-+                return place.index >= 0 && place.scrollTop === before.scrollTop;
-+            },
-+            { intervals: [300] }
-+        )
-+        .toBe(true);
-     return place;
- }
- 
+-            // DEFAUT-RECHERCHE-CHAINES-AU-MILIEU (25 Dec 2026): « france »
+-            // over the picture opened on « Chante France », FRANCE 2 to 5
+-            // hidden above. Each letter finds its first channels on screen,
+-            // even with the channel that plays among them, further down.
+-            const type = async (term: string) => {
+-                fixture.componentRef.setInput('searchTermInput', term);
+-                await render();
+-            };
+-            drawn.length = 0;
+-            await type('version 1');
+-            expect(pane.scrollTop).toBe(0);
+-            expect(drawn).toEqual([0]);
+-            pane.scrollTop = 5 * 68;
+-            pane.dispatchEvent(new Event('scroll'));
+-            await type('version');
+-            expect(pane.scrollTop).toBe(0);
+-            // A space more finds the same: he stays where he scrolled.
+-            pane.scrollTop = 20 * 68;
+-            pane.dispatchEvent(new Event('scroll'));
+-            await type('version ');
+-            expect(pane.scrollTop).toBe(20 * 68);
+-            // The word gone, beside the channel that plays, as it opens.
+-            await type('');
+-            expect(pane.scrollTop).toBe(7 * 68);
+-            expect(drawnAround(11)).toBe(true);
+-            await type('version');
+-
+             // Another one while the page is aside: beside the channel there.
+             await leave();
+             await choose(3, [...versions].reverse());
+@@ -466,11 +439,11 @@ describe('PortalChannelsListComponent — its gestures', () => {
+             fixture.detectChanges();
+             const viewport = component().viewport();
+             if (viewport) {
+-                // jsdom has no Element.scrollTo, which a search calls.
+-                Object.defineProperties(viewport.elementRef.nativeElement, {
+-                    clientHeight: { configurable: true, value: 520 },
+-                    scrollTo: { configurable: true, value: jest.fn() },
+-                });
++                Object.defineProperty(
++                    viewport.elementRef.nativeElement,
++                    'clientHeight',
++                    { configurable: true, value: 520 }
++                );
+             }
+             await settle();
+             // The CDK places its rows once more on its first frame. It is 16
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
+index c55945253..43dc31807 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
+@@ -46,7 +46,7 @@ export function injectListedChannels(
+ /**
+  * Keeps the list by the channel that plays: asked to show it, chosen
+  * elsewhere, or changed from the mini while the page is aside. Another
+- * category opens at its top, or beside that channel; a search, at its top.
++ * category opens at its top, or beside that channel.
+  *
+  * Must run in an injection context.
+  */
+@@ -55,7 +55,6 @@ export function placeListByChannel(list: {
+     readonly pane: Signal<ChannelScrollFocusDirective | undefined>;
+     readonly channels: Signal<readonly XtreamChannelListItem[]>;
+     readonly category: Signal<unknown>;
+-    readonly term: Signal<string>;
+     readonly revealRequest: Signal<{
+         readonly channelId: number;
+         readonly sequence: number;
+@@ -175,35 +174,26 @@ export function placeListByChannel(list: {
+     // (DEFAUT-LISTE-AUTRE-CATEGORIE-AU-MILIEU, 24 Dec 2026). They open as a
+     // list just born does. At the top first, before they are drawn: the rows
+     // of the middle never are, nor their programmes asked for.
+-    // What a search finds came the same way, its first channels hidden above
+-    // (DEFAUT-RECHERCHE-CHAINES-AU-MILIEU, 25 Dec 2026): it opens at its top,
+-    // at each letter; the word gone, beside the channel that plays.
+     let listedIn: {
+         category: unknown;
+-        term: string;
+         viewport: CdkVirtualScrollViewport;
+     } | null = null;
+     effect(() => {
+         const category = list.category();
+-        const term = list.term().trim();
+         const viewport = list.viewport();
+         if (!viewport) return;
+         const before = listedIn;
+-        listedIn = { category, term, viewport };
++        listedIn = { category, viewport };
+         // Just born, it opens beside the channel above.
+-        if (before?.viewport !== viewport) return;
+-        const searched = before.term !== term;
+-        if (before.category === category && !searched) return;
++        if (before?.viewport !== viewport || before.category === category)
++            return;
+         untracked(() => {
+             const channels = list.channels();
+             const rowHeight = list.rowHeight();
+             const playing = selectedChannelId();
+-            const index =
+-                searched && term
+-                    ? 0
+-                    : channels.findIndex(
+-                          (item) => Number(item.xtream_id) === playing
+-                      );
++            const index = channels.findIndex(
++                (item) => Number(item.xtream_id) === playing
++            );
+             const first = Math.max(0, index - ROWS_ABOVE_PLAYING);
+             const detour = list.pane()?.detour;
+             if (detour && detour.asideTop() !== null) {
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+index ec9cbfcf0..1f046b8d5 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+@@ -349,7 +349,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+             pane: this.pane,
+             channels: this.filteredChannels,
+             category: computed(() => this.listed().category),
+-            term: this.term,
+             revealRequest: this.revealRequest,
+             rowHeight: () => this.channelItemSize,
+         });
