@@ -1264,7 +1264,10 @@ describe('PlayingStreamsService tells the PC’s server its stops (C407 D)', () 
                     { provide: DownloadsService, useValue: { downloads } },
                 ],
             });
-            TestBed.inject(PlayingStreamsService).begin(FILM)();
+            const streams = TestBed.inject(PlayingStreamsService);
+            // As in the app: the list is followed before he opens a film.
+            TestBed.tick();
+            streams.begin(FILM)();
             TestBed.tick();
             expect(jest.getTimerCount()).toBe(0);
             // The downloads it lists are its PC's: not its own to keep.
