@@ -215,7 +215,7 @@ index 430627520..b28f976ef 100644
          "OFFLINE": "Hors ligne",
          "ON_PC": "Sur ton PC",
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-index de1547351..28b7959fa 100644
+index 09782272a..0c225f76d 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
 @@ -336,9 +336,6 @@
@@ -229,7 +229,7 @@ index de1547351..28b7959fa 100644
                   entries. -->
              <app-cast-crew-row [cast]="castMembers()" [interactive]="false" />
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
-index 063a7a863..a904caf9d 100644
+index db20ac1a2..a954bcf1f 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
 @@ -7,12 +7,11 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -492,7 +492,7 @@ index 08949fcc6..a04e8b331 100644
      margin-top: 8px;
  }
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
-index c4e60c914..2efc595e9 100644
+index ee3505288..c533629ce 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
 @@ -9,24 +9,16 @@ import {
@@ -521,7 +521,7 @@ index c4e60c914..2efc595e9 100644
  import type { Subject } from 'rxjs';
  import { PcLibraryTabComponent } from './pc-library-tab.component';
  
-@@ -100,65 +92,6 @@ const DISK: PcLibraryContents = {
+@@ -100,85 +92,6 @@ const DISK: PcLibraryContents = {
      folders: [FOLDER],
      reading: false,
  };
@@ -544,6 +544,7 @@ index c4e60c914..2efc595e9 100644
 -const STAR_WARS = { id: 10, name: 'Star Wars - Saga' };
 -const ALIEN = { id: 20, name: 'Alien - Saga' };
 -const MATRIX = { id: 30, name: 'Matrix - Saga' };
+-const GODZILLA = { id: 40, name: 'Godzilla - Saga' };
 -const SAGA_FILES: readonly PcLibraryFile[] = [
 -    film('f-jedi', 'Le Retour du Jedi'),
 -    film('f-star', 'La Guerre des etoiles', {
@@ -583,17 +584,38 @@ index c4e60c914..2efc595e9 100644
 -        ...MATRIX,
 -        parts: [part(301, 'Matrix', 1999), part(302, 'Matrix Reloaded', 2003)],
 -    },
+-    {
+-        ...GODZILLA,
+-        parts: [
+-            part(401, 'Godzilla', 2014),
+-            part(406, 'Shin Godzilla', 2016),
+-            part(402, 'Godzilla II Roi des monstres', 2019),
+-            part(403, 'Godzilla vs Kong', 2021),
+-            part(404, 'Godzilla, épisode I : Les Origines', 2023),
+-            part(405, 'Le Nouvel Empire', 2024),
+-        ],
+-    },
+-];
+-/** TMDB could not tell these: they have no page. */
+-const UNKNOWN_FILES: readonly PcLibraryFile[] = [
+-    film('f-nu', 'Godzilla'),
+-    film('f-un', 'Godzilla 1'),
+-    film('f-trois', 'Godzilla 3 Le Nouvel Empire'),
+-    // Another film, by its year.
+-    film('f-kong', 'Godzilla vs Kong', { year: 1962 }),
 -];
  const ON_THE_PC: readonly (keyof PcLibraryBridge)[] = [
      'pcLibraryGet',
      'pcLibraryRescan',
-@@ -177,39 +110,8 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
-         readonly rescan: jest.Mock;
+@@ -198,41 +111,8 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
      };
      let poster: jest.Mock;
+     let yearOf: jest.Mock;
 -    /** TMDB's answers so far; off, it has no saga to give. */
 -    const tmdbOn = signal(false);
--    const pages = signal<Readonly<Record<string, PcLibraryTmdbPage>>>({});
+-    const pages = signal<Readonly<Record<string, PcLibraryTmdbPage | null>>>(
+-        {}
+-    );
 -    const collections = signal<readonly TmdbCollection[]>([]);
 -    /** The titles his accounts have. */
 -    let inAccounts: ReadonlySet<string>;
@@ -627,12 +649,10 @@ index c4e60c914..2efc595e9 100644
          contents = signal<PcLibraryContents | null>(DISK);
          can = new Set(ON_THE_PC);
          library = {
-@@ -234,19 +136,7 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
-                         contents,
-                     },
+@@ -260,19 +140,8 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
                  },
--                {
--                    provide: PcLibraryTmdbService,
+                 {
+                     provide: PcLibraryTmdbService,
 -                    useValue: {
 -                        film: ({ key }: PcLibraryTmdbTitle) =>
 -                            pages()[key] ?? null,
@@ -640,15 +660,17 @@ index c4e60c914..2efc595e9 100644
 -                        poster,
 -                        saga: ({ id }: { id: number }) =>
 -                            collections().find((saga) => saga.id === id),
--                        waiting: ({ key }: PcLibraryTmdbTitle) => !pages()[key],
+-                        waiting: ({ key }: PcLibraryTmdbTitle) =>
+-                            !(key in pages()),
+-                        year: yearOf,
 -                    },
--                },
++                    useValue: { poster, year: yearOf },
+                 },
 -                { provide: CrossPortalSimilarService, useValue: accounts },
-+                { provide: PcLibraryTmdbService, useValue: { poster } },
              ],
          }).compileComponents();
          const translate = TestBed.inject(TranslateService);
-@@ -429,177 +319,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+@@ -463,220 +332,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
          expect(titles()).toHaveLength(3);
      });
  
@@ -757,6 +779,49 @@ index c4e60c914..2efc595e9 100644
 -                'http://127.0.0.1:1/etoiles.jpg',
 -                ...[102, 103, 104].map((id) => `https://image.test/${id}.jpg`),
 -            ]);
+-
+-            // Those that a film without a page may be: he may have them.
+-            const told = [
+-                film('f-roi', 'Godzilla 2'),
+-                film('f-shin', 'Shin Godzilla'),
+-            ];
+-            const late = film('f-tard', 'Zodiac');
+-            inAccounts = new Set(['Godzilla', 'Godzilla vs Kong']);
+-            pages.set({
+-                'f-roi': page(402, GODZILLA),
+-                'f-shin': page(406, GODZILLA),
+-                ...Object.fromEntries(
+-                    UNKNOWN_FILES.map(({ id }) => [id, null])
+-                ),
+-            });
+-            await show({ ...DISK, files: told });
+-            await settle();
+-            expect(sagas()).toEqual([
+-                [
+-                    'Godzilla',
+-                    'Godzilla | Dans ton IPTV',
+-                    'Shin Godzilla',
+-                    'Godzilla II Roi des monstres',
+-                    'Godzilla vs Kong | Dans ton IPTV',
+-                    'Godzilla, épisode I : Les Origines | Pas dans ton IPTV',
+-                    'Le Nouvel Empire | Pas dans ton IPTV',
+-                ],
+-            ]);
+-            // Not shown at any time, nor before the last film is told: a card
+-            // that leaves moves the others.
+-            await show({ ...DISK, files: [...told, ...UNKNOWN_FILES, late] });
+-            await settle();
+-            const shown = [
+-                'Godzilla',
+-                'Shin Godzilla',
+-                'Godzilla II Roi des monstres',
+-            ];
+-            expect(sagas()).toEqual([[...shown, 'Godzilla vs Kong']]);
+-            pages.update((some) => ({ ...some, 'f-tard': page(400) }));
+-            await settle();
+-            expect(sagas()).toEqual([
+-                [...shown, 'Godzilla vs Kong | Dans ton IPTV'],
+-            ]);
 -        });
 -
 -        it('opens his film’s sheet, or the one of his account, and nothing for a film nobody has', async () => {
@@ -827,7 +892,7 @@ index c4e60c914..2efc595e9 100644
          await open();
          expect(library.load).toHaveBeenCalledTimes(1);
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
-index 6d332753c..5e7241b73 100644
+index ea0e2f1c3..93db3c21b 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
 @@ -25,7 +25,6 @@ import {
@@ -924,17 +989,17 @@ index 6d332753c..5e7241b73 100644
 -        const kind = this.kind();
 -        const titles: readonly PcLibraryTitle[] =
 -            kind === 'sagas' ? [] : this.matching()[kind];
--        return titles.map((title) =>
+-        return titles.map((title) => {
 +    protected readonly cards = computed<GridListItem[]>(() =>
-+        this.matching()[this.kind()].map((title) =>
-             withPcLibraryPoster(
-                 pcLibraryCard(title),
-                 // Read when the card is drawn: a disk of a thousand films
-@@ -166,19 +143,8 @@ export class PcLibraryTabComponent {
-                     title.posterUrl ??
-                     this.tmdb.poster(pcLibraryTmdbTitle(title))
-             )
--        );
++        this.matching()[this.kind()].map((title) => {
+             const { posterUrl, year } = title;
+             const asked = pcLibraryTmdbTitle(title);
+             // Both read when the card is drawn: a disk of a thousand films
+@@ -168,19 +145,8 @@ export class PcLibraryTabComponent {
+                 ),
+                 () => posterUrl ?? this.tmdb.poster(asked)
+             );
+-        });
 -    });
 -    /** By the saga's name, or by one of its films'. */
 -    protected readonly sagaRows = computed(() => {
@@ -947,12 +1012,12 @@ index 6d332753c..5e7241b73 100644
 -                    items.some(({ title }) => isNamed(title))
 -            );
 -    });
-+        )
++        })
 +    );
      protected readonly total = computed(() => {
          const files = this.files();
          const bytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
-@@ -190,7 +156,6 @@ export class PcLibraryTabComponent {
+@@ -192,7 +158,6 @@ export class PcLibraryTabComponent {
          const contents = this.library.contents();
          if (!contents) return this.failed() ? 'failed' : 'loading';
          if (this.files().length > 0) {
@@ -960,7 +1025,7 @@ index 6d332753c..5e7241b73 100644
              return this.cards().length > 0 ? null : 'no-match';
          }
          // The folders stay on the PC: its phone is told none.
-@@ -202,19 +167,6 @@ export class PcLibraryTabComponent {
+@@ -204,19 +169,6 @@ export class PcLibraryTabComponent {
              : 'nothing';
      });
  
@@ -980,7 +1045,7 @@ index 6d332753c..5e7241b73 100644
      constructor() {
          // On opening, and when he comes back from the Explorer.
          fromEvent(window, 'focus')
-@@ -263,12 +215,6 @@ export class PcLibraryTabComponent {
+@@ -265,12 +217,6 @@ export class PcLibraryTabComponent {
          );
      }
  
@@ -1077,13 +1142,294 @@ index 8529e7224..7cbae9905 100644
  /**
   * Idea 20 (CHOISIES.md:94): « Saga — Star Wars » on a film's sheet, above
   * « Similaires », as the old sheet had it (MovieDetailPage.tsx:643-650): the
+diff --git a/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts b/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
+index abb045507..58a52a8e9 100644
+--- a/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
++++ b/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
+@@ -8,7 +8,7 @@ import {
+ import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
+ import { TmdbRuntimeService } from '../tmdb/tmdb-runtime.service';
+ import { PcLibraryFilmByLength } from './pc-library-film-by-length';
+-import { pcLibraryKinOf, pcLibraryMayBe } from './pc-library-title-kin';
++import { pcLibraryKinOf } from './pc-library-title-kin';
+ 
+ interface Film {
+     readonly id: number;
+@@ -94,70 +94,6 @@ describe('pcLibraryKinOf', () => {
+     });
+ });
+ 
+-describe('pcLibraryMayBe', () => {
+-    /** The years of the films a file may be, in a saga whose films are given. */
+-    const saga = (
+-        name: string,
+-        ...films: [title: string, year: number, original?: string][]
+-    ) => {
+-        const mayBe = pcLibraryMayBe(
+-            films.map(([title, year, original_title]) => ({
+-                original_title,
+-                release_date: `${year}-06-01`,
+-                title,
+-            })),
+-            `${name} - Saga`
+-        );
+-        return (title: string, year?: number) =>
+-            mayBe({ title, year }).map(({ release_date }) =>
+-                Number(release_date.slice(0, 4))
+-            );
+-    };
+-
+-    it('doubts the film of that name or number, else every film the file may be', () => {
+-        const saw = saga(
+-            'Saw',
+-            ['Saw', 2004],
+-            ['Saw II', 2005],
+-            ['Saw 3D : Chapitre final', 2010, 'Saw 3D']
+-        );
+-        expect(saw('Saw')).toEqual([2004]);
+-        expect(saw('Saw 1')).toEqual([2004]);
+-        expect(saw('Saw 2')).toEqual([2005]);
+-        expect(saw('Chainsaw')).toEqual([]);
+-
+-        const starWars = saga(
+-            'Star Wars',
+-            ['La Guerre des étoiles', 1977, 'Star Wars'],
+-            ["L'Empire contre-attaque", 1980, 'The Empire Strikes Back'],
+-            ['Star Wars, épisode I - La Menace fantôme', 1999],
+-            ["Star Wars, épisode II - L'Attaque des clones", 2002]
+-        );
+-        expect(starWars('Star Wars 1')).toEqual([1977, 1999]);
+-        expect(starWars('Star Wars Episode II')).toEqual([2002]);
+-        expect(starWars("Star Wars 5 L'Empire contre-attaque")).toEqual([1980]);
+-
+-        // The saga's name alone, or a part of it.
+-        const jones = saga(
+-            'Indiana Jones',
+-            ["Les Aventuriers de l'arche perdue", 1981],
+-            ['Indiana Jones et le Temple maudit', 1984]
+-        );
+-        expect(jones('Indiana Jones 1')).toEqual([1981, 1984]);
+-        const narnia = saga(
+-            'Le Monde de Narnia',
+-            ['Le Monde de Narnia : Le Lion', 2005],
+-            ['Le Monde de Narnia, chapitre 2 : Le Prince Caspian', 2008],
+-            ["Le Monde de Narnia : L'Odyssée", 2010]
+-        );
+-        expect(narnia('Narnia 1')).toEqual([2005, 2010]);
+-
+-        const bond = saga('James Bond', ['Casino Royale', 2006]);
+-        expect(bond('James Bond Casino Royale')).toEqual([2006]);
+-        expect(bond('James Bond Casino Royale', 1967)).toEqual([]);
+-    });
+-});
+-
+ describe('PcLibraryFilmByLength', () => {
+     const searchMovie = jest.fn();
+     const getDetailsForMatch = jest.fn();
+diff --git a/libs/services/src/lib/pc-library/pc-library-title-kin.ts b/libs/services/src/lib/pc-library/pc-library-title-kin.ts
+index 09525b630..29024a7a7 100644
+--- a/libs/services/src/lib/pc-library/pc-library-title-kin.ts
++++ b/libs/services/src/lib/pc-library/pc-library-title-kin.ts
+@@ -8,12 +8,6 @@ interface ReadName {
+     readonly episode: boolean;
+ }
+ 
+-/** A file of his disk, as its name was read. */
+-interface NamedFile {
+-    readonly title: string;
+-    readonly year?: number;
+-}
+-
+ /** What a film TMDB proposes is called. */
+ export interface ProposedFilm {
+     readonly title?: string;
+@@ -91,31 +85,39 @@ const namesOf = ({ original_title, title }: ProposedFilm): ReadName[] =>
+ const share = (some: readonly number[], others: readonly number[]): boolean =>
+     some.some((number) => others.includes(number));
+ 
+-/** A file that writes no year may be of any. */
+-const inItsYear = ({ release_date }: ProposedFilm, year?: number): boolean =>
+-    !year || Math.abs(Number(release_date?.slice(0, 4)) - year) <= 1;
+-
+-/** The saga's own words, without those TMDB adds to them. */
+-const sagaWordsOf = (saga: string): readonly string[] =>
+-    read(saga).words.filter((word) => !SAGA.test(word));
+-
+-const isFirstOne = ({ numbers }: ReadName): boolean =>
+-    numbers.length === 1 && numbers[0] === 1;
+-
+-/** Both write a number, and not the same. */
+-const isAnotherOne = (file: ReadName, names: readonly ReadName[]): boolean =>
+-    file.numbers.length > 0 &&
+-    names.some(
+-        ({ numbers }) => numbers.length > 0 && !share(numbers, file.numbers)
+-    );
+-
+-function kinOf(
+-    file: ReadName,
+-    names: readonly ReadName[]
++/**
++ * Whether a film TMDB proposes for a file's name may be that film:
++ * - `same`: it bears that very name, or that of a saga's first film for its
++ *   « 1 » (« Transformers 1 »);
++ * - `kin`: one of the two names holds the other (« John Wick 4 », « John
++ *   Wick : Chapitre 4 »). A sequel is told by its number or by a name of its
++ *   own: « Godzilla 2 » is no film called « Godzilla », « Mission Impossible 4
++ *   Ghost Protocol » is « Mission: Impossible - Ghost Protocol »;
++ * - `null`: another film, by its name, its number or its year.
++ *
++ * It proves nothing alone: the length does (`PcLibraryFilmByLength`), or a
++ * name said whole (`pcLibrarySaysWhole`).
++ */
++export function pcLibraryKinOf(
++    { title, year }: { readonly title: string; readonly year?: number },
++    film: ProposedFilm
+ ): 'kin' | 'same' | null {
++    if (year) {
++        const released = Number(film.release_date?.slice(0, 4));
++        if (!(Math.abs(released - year) <= 1)) return null;
++    }
++    const file = read(title);
++    const names = namesOf(film);
+     const numbered = file.numbers.length > 0;
+-    const isFirst = isFirstOne(file);
+-    if (isAnotherOne(file, names)) return null;
++    const isFirst = file.numbers.length === 1 && file.numbers[0] === 1;
++    if (
++        numbered &&
++        names.some(
++            ({ numbers }) => numbers.length > 0 && !share(numbers, file.numbers)
++        )
++    ) {
++        return null;
++    }
+     const isSame = names.some(
+         (name) =>
+             sameWords(name, file) &&
+@@ -135,38 +137,6 @@ function kinOf(
+     return isKin ? 'kin' : null;
+ }
+ 
+-const saysWhole = (
+-    file: ReadName,
+-    names: readonly ReadName[],
+-    sagaWords: readonly string[]
+-): boolean =>
+-    names.some((name) =>
+-        name.numbers.length > 0
+-            ? name.episode && name.subtitled && sameWords(name, file)
+-            : sagaWords.length > 0 &&
+-              sameWords({ words: [...sagaWords, ...name.words] }, file)
+-    );
+-
+-/**
+- * Whether a film TMDB proposes for a file's name may be that film:
+- * - `same`: it bears that very name, or that of a saga's first film for its
+- *   « 1 » (« Transformers 1 »);
+- * - `kin`: one of the two names holds the other (« John Wick 4 », « John
+- *   Wick : Chapitre 4 »). A sequel is told by its number or by a name of its
+- *   own: « Godzilla 2 » is no film called « Godzilla », « Mission Impossible 4
+- *   Ghost Protocol » is « Mission: Impossible - Ghost Protocol »;
+- * - `null`: another film, by its name, its number or its year.
+- *
+- * It proves nothing alone: the length does (`PcLibraryFilmByLength`), or a
+- * name said whole (`pcLibrarySaysWhole`).
+- */
+-export function pcLibraryKinOf(
+-    { title, year }: NamedFile,
+-    film: ProposedFilm
+-): 'kin' | 'same' | null {
+-    return inItsYear(film, year) ? kinOf(read(title), namesOf(film)) : null;
+-}
+-
+ /**
+  * Whether a file's name says all of a film's, its number aside: « Star Wars La
+  * Menace fantôme » is « Star Wars, épisode I - La Menace fantôme », and « Star
+@@ -180,7 +150,14 @@ export function pcLibrarySaysWhole(
+     film: ProposedFilm,
+     saga = ''
+ ): boolean {
+-    return saysWhole(read(title), namesOf(film), sagaWordsOf(saga));
++    const file = read(title);
++    const sagaWords = read(saga).words.filter((word) => !SAGA.test(word));
++    return namesOf(film).some((name) =>
++        name.numbers.length > 0
++            ? name.episode && name.subtitled && sameWords(name, file)
++            : sagaWords.length > 0 &&
++              sameWords({ words: [...sagaWords, ...name.words] }, file)
++    );
+ }
+ 
+ /**
+@@ -198,61 +175,6 @@ export function pcLibraryAreNamesakes(
+     );
+ }
+ 
+-/**
+- * Those of a saga's films that a file TMDB could not tell may be. It is no
+- * answer, a doubt: wider than `pcLibraryKinOf`, for « Star Wars 1 » may be
+- * « Star Wars, épisode I ». Those that bear its name or its number first:
+- * « Saw » is no « Saw II ». Else all that it may be: « Indiana Jones 1 » names
+- * the saga alone, and its first film has another title altogether.
+- *
+- * Asked at each answer of TMDB, for each such file and each saga: a name is
+- * read once, and a file's films are kept.
+- */
+-export function pcLibraryMayBe<T extends ProposedFilm>(
+-    films: readonly T[],
+-    saga = ''
+-): (file: NamedFile) => readonly T[] {
+-    const named = films.map((film) => ({ film, names: namesOf(film) }));
+-    const sagaWords = sagaWordsOf(saga);
+-    const kept = new Map<string, readonly T[]>();
+-
+-    const find = ({ title, year }: NamedFile): readonly T[] => {
+-        const file = read(title);
+-        const isSaga =
+-            sagaWords.length > 0 && sameWords({ words: sagaWords }, file);
+-        // TMDB writes no « 1 » in a first film's name.
+-        const bare = isFirstOne(file) ? { ...file, numbers: [] } : file;
+-        const kin: T[] = [];
+-        const same: T[] = [];
+-        for (const { film, names } of named) {
+-            if (!inItsYear(film, year)) continue;
+-            if (
+-                kinOf(file, names) === 'same' ||
+-                saysWhole(file, names, sagaWords) ||
+-                names.some(
+-                    ({ numbers }, at) =>
+-                        share(numbers, file.numbers) && holds(names[at], file)
+-                )
+-            ) {
+-                same.push(film);
+-            } else if (
+-                !isAnotherOne(file, names) &&
+-                (isSaga || kinOf(bare, names))
+-            ) {
+-                kin.push(film);
+-            }
+-        }
+-        return same.length > 0 ? same : kin;
+-    };
+-
+-    return (file) => {
+-        const id = `${file.year ?? ''} ${file.title}`;
+-        const known = kept.get(id) ?? find(file);
+-        kept.set(id, known);
+-        return known;
+-    };
+-}
+-
+ /** What TMDB is asked: a saga's first film bears no « 1 » there. */
+ export function pcLibrarySoughtName(title: string): string {
+     return title.replace(/ (?:I|1)$/i, '');
 diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts b/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
-index 50ae61e63..211a2058f 100644
+index e58d0cfa2..cf6a61b59 100644
 --- a/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
 +++ b/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
-@@ -2,10 +2,7 @@ import type {
-     DownloadMetadataPerson,
-     PcLibraryFile,
+@@ -3,10 +3,7 @@ import {
+     extractYear,
+     type PcLibraryFile,
  } from '@iptvnator/shared/interfaces';
 -import {
 -    isGenericEpisodeTitle,
@@ -1093,7 +1439,7 @@ index 50ae61e63..211a2058f 100644
  import {
      enrichedCast,
      fullCast,
-@@ -79,8 +76,6 @@ export interface PcLibraryTmdb {
+@@ -83,8 +80,6 @@ export interface PcLibraryTmdb {
  export interface PcLibraryTmdbPage {
      readonly tmdbId: number;
      readonly seasons: readonly number[];
@@ -1102,7 +1448,7 @@ index 50ae61e63..211a2058f 100644
      readonly shown: PcLibraryTmdb;
  }
  
-@@ -127,10 +122,8 @@ export function pcLibraryTmdbPage(
+@@ -131,10 +126,8 @@ export function pcLibraryTmdbPage(
      const film = details as TmdbMovieDetails;
      const series = details as TmdbTvDetails;
      const { vote_average: average, vote_count: votes } = details;
@@ -1191,7 +1537,7 @@ index e68c80376..66a95a7b4 100644
          }
          return best?.id ?? null;
 diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts b/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
-index f5e67e34b..d52017691 100644
+index 69c9a5854..7fe87662c 100644
 --- a/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
 +++ b/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
 @@ -1,7 +1,6 @@
@@ -1202,7 +1548,7 @@ index f5e67e34b..d52017691 100644
  import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
  import { PcLibraryFilmByLength } from './pc-library-film-by-length';
  import { pcLibraryTitleForms } from './pc-library-title-forms';
-@@ -40,7 +39,6 @@ describe('PcLibraryTmdbService', () => {
+@@ -42,7 +41,6 @@ describe('PcLibraryTmdbService', () => {
      const enrichTv = jest.fn();
      const getSeason = jest.fn();
      const findByLength = jest.fn();
@@ -1210,7 +1556,7 @@ index f5e67e34b..d52017691 100644
      let service: PcLibraryTmdbService;
  
      /** Everything asked is answered, told and drawn. */
-@@ -56,7 +54,6 @@ describe('PcLibraryTmdbService', () => {
+@@ -58,7 +56,6 @@ describe('PcLibraryTmdbService', () => {
          enrichTv.mockReset().mockResolvedValue(null);
          getSeason.mockReset().mockResolvedValue(null);
          findByLength.mockReset().mockResolvedValue(null);
@@ -1218,7 +1564,7 @@ index f5e67e34b..d52017691 100644
          TestBed.configureTestingModule({
              providers: [
                  {
-@@ -70,10 +67,6 @@ describe('PcLibraryTmdbService', () => {
+@@ -72,10 +69,6 @@ describe('PcLibraryTmdbService', () => {
                      },
                  },
                  { provide: TmdbCacheService, useValue: { clears } },
@@ -1229,7 +1575,7 @@ index f5e67e34b..d52017691 100644
                  {
                      provide: PcLibraryFilmByLength,
                      useValue: { find: findByLength },
-@@ -281,42 +274,6 @@ describe('PcLibraryTmdbService', () => {
+@@ -293,42 +286,6 @@ describe('PcLibraryTmdbService', () => {
          expect(asked()[0]).toBe('Dune');
      });
  
@@ -1273,7 +1619,7 @@ index f5e67e34b..d52017691 100644
          const read = async () => {
              service.poster(DUNE);
 diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts b/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
-index c1fcdf944..8e2edfd35 100644
+index a9c7b0047..488997d3a 100644
 --- a/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
 +++ b/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
 @@ -5,9 +5,7 @@ import {
@@ -1323,7 +1669,7 @@ index c1fcdf944..8e2edfd35 100644
      /** A sheet's last reading, the same object while nothing new came. */
      private readonly sheets = new WeakMap<
          PcLibraryTmdbPage,
-@@ -78,33 +71,7 @@ export class PcLibraryTmdbService {
+@@ -78,38 +71,12 @@ export class PcLibraryTmdbService {
  
      /** For a card: read it when the card is drawn (`withPcLibraryPoster`). */
      poster(title: PcLibraryTmdbTitle): string | null {
@@ -1357,8 +1703,14 @@ index c1fcdf944..8e2edfd35 100644
 +        return this.page(title, false)?.shown.posterUrl ?? null;
      }
  
+     /** For a card too: the file's own year while TMDB says none. */
+     year(title: PcLibraryTmdbTitle): number | undefined {
+-        return this.page(title, 'card')?.shown.year ?? title.year;
++        return this.page(title, false)?.shown.year ?? title.year;
+     }
+ 
      /**
-@@ -125,7 +92,7 @@ export class PcLibraryTmdbService {
+@@ -130,7 +97,7 @@ export class PcLibraryTmdbService {
      /** For a sheet: the title's page, then its episodes, season by season. */
      detail(title: PcLibraryTmdbTitle): Signal<PcLibraryTmdb | null> {
          return computed(() => {
@@ -1367,7 +1719,7 @@ index c1fcdf944..8e2edfd35 100644
              if (!page || title.kind === 'film') return page?.shown ?? null;
              const seasons = (title.seasons ?? page.seasons).map((season) =>
                  this.episodes(page.tmdbId, season)
-@@ -149,9 +116,9 @@ export class PcLibraryTmdbService {
+@@ -154,9 +121,9 @@ export class PcLibraryTmdbService {
  
      private page(
          title: PcLibraryTmdbTitle,
@@ -1379,7 +1731,7 @@ index c1fcdf944..8e2edfd35 100644
          const measured = measuredOf(title);
          const { durationSeconds, title: name, year } = title;
          if (
-@@ -162,7 +129,7 @@ export class PcLibraryTmdbService {
+@@ -167,7 +134,7 @@ export class PcLibraryTmdbService {
          ) {
              return named;
          }
@@ -1388,7 +1740,7 @@ index c1fcdf944..8e2edfd35 100644
              const details = await this.byLength.find({
                  durationSeconds,
                  title: name,
-@@ -174,10 +141,10 @@ export class PcLibraryTmdbService {
+@@ -179,10 +146,10 @@ export class PcLibraryTmdbService {
  
      private named(
          title: PcLibraryTmdbTitle,
@@ -1401,7 +1753,7 @@ index c1fcdf944..8e2edfd35 100644
              const ask = (query: Omit<PcLibraryTmdbTitle, 'key' | 'kind'>) =>
                  kind === 'film'
                      ? this.tmdb.enrichMovie(query)
-@@ -195,8 +162,7 @@ export class PcLibraryTmdbService {
+@@ -200,8 +167,7 @@ export class PcLibraryTmdbService {
          tmdbId: number,
          season: number
      ): PcLibraryTmdbEpisodes | null {
@@ -1411,7 +1763,7 @@ index c1fcdf944..8e2edfd35 100644
              const details = await this.tmdb.getSeason(tmdbId, season);
              return details && pcLibraryTmdbEpisodes(season, details);
          });
-@@ -212,7 +178,7 @@ export class PcLibraryTmdbService {
+@@ -217,7 +183,7 @@ export class PcLibraryTmdbService {
      private read<T>(
          kept: Map<string, Kept<T>>,
          what: readonly unknown[],
@@ -1420,7 +1772,7 @@ index c1fcdf944..8e2edfd35 100644
          ask: () => Promise<T | null>
      ): T | null {
          this.answers();
-@@ -221,7 +187,7 @@ export class PcLibraryTmdbService {
+@@ -226,7 +192,7 @@ export class PcLibraryTmdbService {
          const known = kept.get(id);
          if (known?.value) return known.value;
          if (!known || Date.now() - known.at >= MISS_KEPT_MS) {
@@ -1429,7 +1781,7 @@ index c1fcdf944..8e2edfd35 100644
                  const value = await ask().catch(() => null);
                  kept.set(id, { value, at: Date.now() });
                  this.tell();
-@@ -247,7 +213,6 @@ export class PcLibraryTmdbService {
+@@ -252,7 +218,6 @@ export class PcLibraryTmdbService {
          };
          forget(this.pages);
          forget(this.seasons);

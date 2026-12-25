@@ -157,16 +157,18 @@ export class PcLibraryTabComponent {
         const kind = this.kind();
         const titles: readonly PcLibraryTitle[] =
             kind === 'sagas' ? [] : this.matching()[kind];
-        return titles.map((title) =>
-            withPcLibraryPoster(
-                pcLibraryCard(title),
-                // Read when the card is drawn: a disk of a thousand films
-                // asks for those on the screen.
-                () =>
-                    title.posterUrl ??
-                    this.tmdb.poster(pcLibraryTmdbTitle(title))
-            )
-        );
+        return titles.map((title) => {
+            const { posterUrl, year } = title;
+            const asked = pcLibraryTmdbTitle(title);
+            // Both read when the card is drawn: a disk of a thousand films
+            // asks for those on the screen, without a picture beside them.
+            return withPcLibraryPoster(
+                pcLibraryCard(title, () =>
+                    posterUrl ? year : this.tmdb.year(asked)
+                ),
+                () => posterUrl ?? this.tmdb.poster(asked)
+            );
+        });
     });
     /** By the saga's name, or by one of its films'. */
     protected readonly sagaRows = computed(() => {

@@ -119,6 +119,7 @@ const part = (
 const STAR_WARS = { id: 10, name: 'Star Wars - Saga' };
 const ALIEN = { id: 20, name: 'Alien - Saga' };
 const MATRIX = { id: 30, name: 'Matrix - Saga' };
+const GODZILLA = { id: 40, name: 'Godzilla - Saga' };
 const SAGA_FILES: readonly PcLibraryFile[] = [
     film('f-jedi', 'Le Retour du Jedi'),
     film('f-star', 'La Guerre des etoiles', {
@@ -158,6 +159,25 @@ const COLLECTIONS: readonly TmdbCollection[] = [
         ...MATRIX,
         parts: [part(301, 'Matrix', 1999), part(302, 'Matrix Reloaded', 2003)],
     },
+    {
+        ...GODZILLA,
+        parts: [
+            part(401, 'Godzilla', 2014),
+            part(406, 'Shin Godzilla', 2016),
+            part(402, 'Godzilla II Roi des monstres', 2019),
+            part(403, 'Godzilla vs Kong', 2021),
+            part(404, 'Godzilla, épisode I : Les Origines', 2023),
+            part(405, 'Le Nouvel Empire', 2024),
+        ],
+    },
+];
+/** TMDB could not tell these: they have no page. */
+const UNKNOWN_FILES: readonly PcLibraryFile[] = [
+    film('f-nu', 'Godzilla'),
+    film('f-un', 'Godzilla 1'),
+    film('f-trois', 'Godzilla 3 Le Nouvel Empire'),
+    // Another film, by its year.
+    film('f-kong', 'Godzilla vs Kong', { year: 1962 }),
 ];
 const ON_THE_PC: readonly (keyof PcLibraryBridge)[] = [
     'pcLibraryGet',
@@ -177,9 +197,12 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
         readonly rescan: jest.Mock;
     };
     let poster: jest.Mock;
+    let yearOf: jest.Mock;
     /** TMDB's answers so far; off, it has no saga to give. */
     const tmdbOn = signal(false);
-    const pages = signal<Readonly<Record<string, PcLibraryTmdbPage>>>({});
+    const pages = signal<Readonly<Record<string, PcLibraryTmdbPage | null>>>(
+        {}
+    );
     const collections = signal<readonly TmdbCollection[]>([]);
     /** The titles his accounts have. */
     let inAccounts: ReadonlySet<string>;
@@ -219,6 +242,7 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
             rescan: jest.fn(async () => true),
         };
         poster = jest.fn(() => null);
+        yearOf = jest.fn(({ year }: { year?: number }) => year);
         await TestBed.configureTestingModule({
             imports: [
                 PcLibraryTabComponent,
@@ -243,7 +267,9 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
                         poster,
                         saga: ({ id }: { id: number }) =>
                             collections().find((saga) => saga.id === id),
-                        waiting: ({ key }: PcLibraryTmdbTitle) => !pages()[key],
+                        waiting: ({ key }: PcLibraryTmdbTitle) =>
+                            !(key in pages()),
+                        year: yearOf,
                     },
                 },
                 { provide: CrossPortalSimilarService, useValue: accounts },
@@ -329,9 +355,12 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
         expect(titles()).toEqual(['Le Bureau | À SUIVRE', 'Atypique | Vu']);
     });
 
-    it('asks TMDB for the drawn films without a picture of their own, by title, year and length', async () => {
+    it('asks TMDB for the drawn films without a picture of their own, by title, year and length, and tells their year', async () => {
         poster.mockImplementation(({ key }: { key: string }) =>
             key === 'f-dune' ? 'https://image.test/dune.jpg' : null
+        );
+        yearOf.mockImplementation(({ key }: { key: string }) =>
+            key === 'f-dune' ? 2020 : 2001
         );
         const byNameAlone = jest.spyOn(
             TestBed.inject(TmdbCardPostersService),
@@ -358,6 +387,11 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
         expect(
             new Set(poster.mock.calls.map(([{ key }]) => key as string))
         ).toEqual(new Set(['f-dune', 'f-amelie']));
+        expect(titles()).toEqual([
+            'Dune (2020)',
+            'Amélie (2001) | Vu',
+            'Éléphant blanc',
+        ]);
     });
 
     it('finds a title without its accents, in both kinds, and says when nothing has that name', async () => {
@@ -533,6 +567,49 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
             ).toEqual([
                 'http://127.0.0.1:1/etoiles.jpg',
                 ...[102, 103, 104].map((id) => `https://image.test/${id}.jpg`),
+            ]);
+
+            // Those that a film without a page may be: he may have them.
+            const told = [
+                film('f-roi', 'Godzilla 2'),
+                film('f-shin', 'Shin Godzilla'),
+            ];
+            const late = film('f-tard', 'Zodiac');
+            inAccounts = new Set(['Godzilla', 'Godzilla vs Kong']);
+            pages.set({
+                'f-roi': page(402, GODZILLA),
+                'f-shin': page(406, GODZILLA),
+                ...Object.fromEntries(
+                    UNKNOWN_FILES.map(({ id }) => [id, null])
+                ),
+            });
+            await show({ ...DISK, files: told });
+            await settle();
+            expect(sagas()).toEqual([
+                [
+                    'Godzilla',
+                    'Godzilla | Dans ton IPTV',
+                    'Shin Godzilla',
+                    'Godzilla II Roi des monstres',
+                    'Godzilla vs Kong | Dans ton IPTV',
+                    'Godzilla, épisode I : Les Origines | Pas dans ton IPTV',
+                    'Le Nouvel Empire | Pas dans ton IPTV',
+                ],
+            ]);
+            // Not shown at any time, nor before the last film is told: a card
+            // that leaves moves the others.
+            await show({ ...DISK, files: [...told, ...UNKNOWN_FILES, late] });
+            await settle();
+            const shown = [
+                'Godzilla',
+                'Shin Godzilla',
+                'Godzilla II Roi des monstres',
+            ];
+            expect(sagas()).toEqual([[...shown, 'Godzilla vs Kong']]);
+            pages.update((some) => ({ ...some, 'f-tard': page(400) }));
+            await settle();
+            expect(sagas()).toEqual([
+                [...shown, 'Godzilla vs Kong | Dans ton IPTV'],
             ]);
         });
 

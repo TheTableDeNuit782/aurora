@@ -1,8 +1,13 @@
 import { inject, Injectable, signal } from '@angular/core';
 import type { TmdbRecommendation } from '@iptvnator/shared/interfaces';
-import { sagaNameShown, type TmdbCollectionRef } from '@iptvnator/shared/tmdb';
+import {
+    sagaNameShown,
+    type TmdbCollection,
+    type TmdbCollectionRef,
+} from '@iptvnator/shared/tmdb';
 import { contentLanguageRevision } from '../content-language-changes';
 import { CrossPortalSimilarService } from '../cross-portal-similar.service';
+import { pcLibraryMayBe, type ProposedFilm } from './pc-library-title-kin';
 import type {
     PcLibraryTmdbPage,
     PcLibraryTmdbTitle,
@@ -62,6 +67,18 @@ interface OwnFilm {
     readonly page: PcLibraryTmdbPage;
 }
 
+/** His films, as TMDB tells them. */
+interface Disk {
+    readonly groups: ReadonlyMap<number, Group>;
+    /** TMDB has answered for every film. */
+    readonly told: boolean;
+    /** Those it has no page of: each may be any film of its name. */
+    readonly unknown: readonly PcLibraryTmdbTitle[];
+}
+
+type MayBe = ReturnType<
+    typeof pcLibraryMayBe<ProposedFilm & { readonly tmdbId: number }>
+>;
 type Offers = ReadonlyMap<number, PcLibrarySagaOffer>;
 
 const alphabet = new Intl.Collator('fr', {
@@ -76,7 +93,9 @@ const alphabet = new Intl.Collator('fr', {
  *
  * To read while drawn, as `PcLibraryTmdbService`. A film is his by TMDB's
  * number, never by its name alone; so his accounts are searched only once
- * every film of the disk is told, or one he has would be proposed to him.
+ * every film of the disk is told, or one he has would be proposed to him. And
+ * TMDB cannot tell them all: the film « Godzilla 1 » may be is not shown, he
+ * may have it.
  */
 @Injectable({ providedIn: 'root' })
 export class PcLibrarySagasService {
@@ -89,6 +108,7 @@ export class PcLibrarySagasService {
         string,
         { readonly at: number; readonly found: Offers }
     >();
+    private readonly doubts = new WeakMap<TmdbCollection, MayBe>();
 
     /** The sagas come from TMDB: without it, there are none to show. */
     isAvailable(): boolean {
@@ -103,11 +123,11 @@ export class PcLibrarySagasService {
         films: readonly PcLibraryTmdbTitle[],
         isHidden: PcLibraryHiddenFilm
     ): PcLibrarySagas {
-        const { groups, told } = this.grouped(films);
-        let sorting = !told;
+        const disk = this.diskOf(films);
+        let sorting = !disk.told;
         const sagas: PcLibrarySaga[] = [];
-        for (const group of groups.values()) {
-            const { known, saga } = this.whole(group, told, isHidden, 'saga');
+        for (const group of disk.groups.values()) {
+            const { known, saga } = this.whole(group, disk, isHidden, 'saga');
             if (!known) sorting = true;
             if (group.own.size > 1 || saga.films.some(({ offer }) => offer)) {
                 sagas.push(saga);
@@ -126,27 +146,25 @@ export class PcLibrarySagasService {
         const open = films.find((film) => film.key === key);
         const page = open && this.tmdb.film(open);
         if (!page?.saga) return null;
-        const { groups, told } = this.grouped(films);
-        const group = groups.get(page.saga.id);
+        const disk = this.diskOf(films);
+        const group = disk.groups.get(page.saga.id);
         if (!group) return null;
-        const { saga } = this.whole(group, told, isHidden, 'sheet');
+        const { saga } = this.whole(group, disk, isHidden, 'sheet');
         return {
             ...saga,
             films: saga.films.filter(({ tmdbId }) => tmdbId !== page.tmdbId),
         };
     }
 
-    private grouped(films: readonly PcLibraryTmdbTitle[]): {
-        readonly groups: ReadonlyMap<number, Group>;
-        /** TMDB has answered for every film. */
-        readonly told: boolean;
-    } {
+    private diskOf(films: readonly PcLibraryTmdbTitle[]): Disk {
         const groups = new Map<number, Group>();
+        const unknown: PcLibraryTmdbTitle[] = [];
         let told = true;
         for (const title of films) {
             const page = this.tmdb.film(title);
             if (!page) {
-                told = told && !this.tmdb.waiting(title);
+                if (this.tmdb.waiting(title)) told = false;
+                else unknown.push(title);
                 continue;
             }
             if (!page.saga) continue;
@@ -159,17 +177,18 @@ export class PcLibrarySagasService {
                 group.own.set(page.tmdbId, { page, title });
             }
         }
-        return { groups, told };
+        return { groups, told, unknown };
     }
 
     private whole(
         { own, ref }: Group,
-        told: boolean,
+        { told, unknown }: Disk,
         isHidden: PcLibraryHiddenFilm,
         reader: PcLibraryTmdbReader
     ): { readonly known: boolean; readonly saga: PcLibrarySaga } {
         const collection = this.tmdb.saga(ref);
         const parts = collection?.parts ?? [];
+        const maybeHis = this.maybeHis(collection, unknown);
         const thisYear = new Date().getFullYear();
         // Not out yet, there is nothing to get; and where no account can be
         // searched, nobody can say what he lacks.
@@ -177,6 +196,7 @@ export class PcLibrarySagasService {
             (part) =>
                 this.accounts.isAvailable &&
                 !own.has(part.tmdbId) &&
+                !maybeHis.has(part.tmdbId) &&
                 part.year !== null &&
                 part.year <= thisYear &&
                 !isHidden(part)
@@ -209,7 +229,7 @@ export class PcLibrarySagasService {
                 posterUrl: page.shown.posterUrl ?? null,
                 title: page.shown.title ?? title.title,
                 tmdbId,
-                year: title.year ?? null,
+                year: page.shown.year ?? title.year ?? null,
             }))
             .sort((a, b) => (a.year ?? Infinity) - (b.year ?? Infinity));
         return {
@@ -220,6 +240,31 @@ export class PcLibrarySagasService {
                 name: sagaNameShown(collection?.name ?? ref.name),
             },
         };
+    }
+
+    /** The films of a saga that those TMDB could not tell may be. */
+    private maybeHis(
+        collection: TmdbCollection | null | undefined,
+        unknown: readonly PcLibraryTmdbTitle[]
+    ): ReadonlySet<number> {
+        const films = new Set<number>();
+        if (!collection) return films;
+        const mayBe =
+            this.doubts.get(collection) ??
+            pcLibraryMayBe(
+                collection.parts.map((part) => ({
+                    original_title: part.originalTitle,
+                    release_date: String(part.year),
+                    title: part.title,
+                    tmdbId: part.tmdbId,
+                })),
+                collection.name ?? ''
+            );
+        this.doubts.set(collection, mayBe);
+        for (const file of unknown) {
+            for (const { tmdbId } of mayBe(file)) films.add(tmdbId);
+        }
+        return films;
     }
 
     /** `undefined` until his accounts have been searched for these films. */
