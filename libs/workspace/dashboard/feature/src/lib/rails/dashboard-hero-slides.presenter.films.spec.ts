@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { PortalAddedItem } from '@iptvnator/shared/interfaces';
+import { TOUCH_PHONE_MEDIA } from '@iptvnator/workspace/shell/util';
 import {
     dashboardHeroItemKey,
     type DashboardHeroSource,
@@ -312,6 +313,8 @@ describe('DashboardHeroSlidesPresenter', () => {
                 expect(presenter.thumbnails()).toEqual({
                     waiting: [0, 2],
                     order: [1],
+                    // A provider's image has no small rendition to draw.
+                    ahead: [],
                 });
 
                 done['https://images.example.test/wide-3.jpg']();
@@ -319,6 +322,7 @@ describe('DashboardHeroSlidesPresenter', () => {
                 expect(presenter.thumbnails()).toEqual({
                     waiting: [0],
                     order: [1, 2],
+                    ahead: [],
                 });
 
                 done['https://images.example.test/wide-1.jpg']();
@@ -327,6 +331,7 @@ describe('DashboardHeroSlidesPresenter', () => {
                 expect(presenter.thumbnails()).toEqual({
                     waiting: [],
                     order: [],
+                    ahead: [],
                 });
             });
 
@@ -419,6 +424,7 @@ describe('DashboardHeroSlidesPresenter', () => {
                 expect(presenter.thumbnails()).toEqual({
                     waiting: [1, 2, 3, 4],
                     order: [0],
+                    ahead: [],
                 });
 
                 // The provider's own next, then TMDB's with its text.
@@ -475,8 +481,21 @@ describe('DashboardHeroSlidesPresenter', () => {
                 done[tmdb('wide-1')]();
                 await settle();
                 TestBed.tick();
-                // Another title's is still on its way: nothing more yet.
+                // Another title's is still on its way: nothing more yet,
+                // but its thumbnail (5-SERIES-BOUGE-ENCORE-450MS-F8).
                 expect(visit.slides()).toHaveLength(1);
+                expect(visit.thumbnails()).toEqual({
+                    waiting: [1],
+                    order: [0],
+                    ahead: [
+                        {
+                            place: 1,
+                            id: `added:${dashboardHeroItemKey(second)}`,
+                            title: 'Film 2',
+                            picture: tmdb('wide-2'),
+                        },
+                    ],
+                });
                 expect(draw).not.toHaveBeenCalled();
 
                 done[tmdb('wide-2')]();
@@ -559,30 +578,71 @@ describe('DashboardHeroSlidesPresenter', () => {
                 );
             });
 
-            it('leaves the home page showing its wide images at once, drawing none for later', () => {
+            it('leaves the home page showing its wide images at once, drawing none for later; nor does a phone held upright, nor a showcase of posters', async () => {
                 pending();
-                const draw = jest.fn();
-                TestBed.configureTestingModule({
-                    providers: [
-                        { provide: DASHBOARD_HERO_STILL_MAKER, useValue: draw },
-                    ],
-                });
+                const draw = jest.fn().mockResolvedValue(null);
+                const open = (...page: Parameters<typeof create>) => {
+                    TestBed.resetTestingModule();
+                    TestBed.configureTestingModule({
+                        providers: [
+                            {
+                                provide: DASHBOARD_HERO_STILL_MAKER,
+                                useValue: draw,
+                            },
+                        ],
+                    });
+                    const presenter = create(...page);
+                    TestBed.tick();
+                    return presenter;
+                };
                 // One title alone, its image TMDB's: the one Films would draw.
                 const backdropUrl =
                     'https://image.tmdb.org/t/p/original/parallel.jpg';
-                addedItems.set([{ ...import1, backdrop_url: backdropUrl }]);
+                const wideOne = { ...import1, backdrop_url: backdropUrl };
+                addedItems.set([wideOne]);
                 favorites.set([]);
                 recentItems.set([]);
-                const presenter = create(2560);
-                TestBed.tick();
 
-                expect(presenter.slides()).toEqual([
+                expect(open(2560).slides()).toEqual([
                     expect.objectContaining({
                         backdropUrl,
                         backdropSource: 'backdrop',
                     }),
                 ]);
                 expect(draw).not.toHaveBeenCalled();
+
+                setDecodeImage(jest.fn().mockResolvedValue(undefined));
+                const drawnByFilms = async (item: PortalAddedItem) => {
+                    const films = open(2560, filmsOwn(added([item])), true);
+                    for (let turn = 0; turn < 2; turn++) {
+                        await settle();
+                        TestBed.tick();
+                    }
+                    expect(films.slides()).toHaveLength(1);
+                    return draw.mock.calls.map(([url]) => url);
+                };
+                // Upright, it would come back stretched across the screen.
+                expect(
+                    await drawnByFilms({
+                        ...noWide(1),
+                        poster_url:
+                            'https://image.tmdb.org/t/p/w500/upright.jpg',
+                    })
+                ).toEqual([]);
+                // The phone's cards draw their own: one more to fetch.
+                const { matchMedia } = window;
+                window.matchMedia = jest.fn((media: string) => ({
+                    matches: media === TOUCH_PHONE_MEDIA,
+                    addEventListener: jest.fn(),
+                    removeEventListener: jest.fn(),
+                })) as unknown as typeof window.matchMedia;
+                try {
+                    expect(await drawnByFilms(wideOne)).toEqual([]);
+                } finally {
+                    window.matchMedia = matchMedia;
+                }
+                // The same title, on the PC, is drawn.
+                expect(await drawnByFilms(wideOne)).toEqual([backdropUrl]);
             });
         });
 
