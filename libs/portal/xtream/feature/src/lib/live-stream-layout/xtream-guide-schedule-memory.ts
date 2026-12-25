@@ -52,7 +52,17 @@ export class XtreamGuideScheduleMemory {
 
     constructor() {
         // THROWAWAY, never on master: every gesture starts knowing nothing.
-        Object.assign(globalThis, { __f5vider: () => this.cache.clear() });
+        Object.assign(globalThis, {
+            __f5vider: () => {
+                // Not its clear(): it stops what is being read, whose rows fail.
+                const { cached, foreseen } = this.cache as unknown as Record<
+                    'cached' | 'foreseen',
+                    Map<string, unknown>
+                >;
+                cached.clear();
+                foreseen.clear();
+            },
+        });
         const { imported$, edited$ } = inject(EpgSourceSettingsService);
         merge(imported$, edited$)
             .pipe(takeUntilDestroyed())
