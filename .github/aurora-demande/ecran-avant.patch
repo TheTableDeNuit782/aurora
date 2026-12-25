@@ -1,0 +1,88 @@
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+index 662c6806c5..83c1ef0949 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+@@ -22,11 +22,6 @@
+                         | translate: { size }
+                 }}</app-meta-chip>
+             }
+-            @if (filmQuality.quality(); as quality) {
+-                <app-meta-chip data-test-id="offline-quality">{{
+-                    quality
+-                }}</app-meta-chip>
+-            }
+             @if (heading().language; as language) {
+                 <app-meta-chip
+                     variant="language"
+@@ -145,12 +140,6 @@
+                         )
+                     "
+                 />
+-                <!-- Last: it comes later, and moves no button. -->
+-                <app-pc-library-better-button
+-                    [film]="offlineDetail.item.id"
+-                    [quality]="filmQuality.quality()"
+-                    [wanted]="filmQuality.wanted()"
+-                />
+             }
+         </ng-template>
+ 
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
+index 84fee5b99f..68ac995787 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
+@@ -41,7 +41,6 @@ import { PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
+ import type { DownloadFileActionType } from '../download-actions';
+ import { DownloadLibraryNavigationService } from '../download-library-navigation.service';
+ import { DownloadManagerActionsService } from '../download-manager-actions.service';
+-import { PcLibraryBetterButtonComponent } from '../pc-library/pc-library-better-button.component';
+ import {
+     buildDownloadOfflineDetail,
+     type DownloadOfflineEpisode,
+@@ -76,7 +75,6 @@ import { DownloadOfflineProviderCoordinatorService } from './download-offline-pr
+ import { createDownloadOfflineRouteContext } from './download-offline-route-context';
+ import { DownloadOfflineSeasonSelectionService } from './download-offline-season-selection.service';
+ import { injectOfflineHeading } from './offline-heading';
+-import { injectOfflineQuality } from './offline-quality';
+ 
+ @Component({
+     selector: 'app-download-offline-detail',
+@@ -91,7 +89,6 @@ import { injectOfflineQuality } from './offline-quality';
+         MatIconModule,
+         MatMenuModule,
+         MatTooltipModule,
+-        PcLibraryBetterButtonComponent,
+         PortalDetailShellComponent,
+         PortalInlinePlayerComponent,
+         SheetPrefetchDirective,
+@@ -175,14 +172,13 @@ export class DownloadOfflineDetailComponent {
+             .downloads()
+             .find(({ id }) => id === this.downloadId())
+     );
+-    /** What its account and TMDB say of it, once both have answered. */
+-    private readonly resolvedMetadata = computed(() => {
+-        const { key, snapshot } = this.metadataResolution.resolution();
+-        return key === this.metadataResolutionKey() ? snapshot : undefined;
+-    });
+     readonly metadata = computed(() => {
+         const detail = this.detail();
+-        return detail && (this.resolvedMetadata() ?? detail.snapshot);
++        if (!detail) return undefined;
++        const resolved = this.metadataResolution.resolution();
++        return resolved.key === this.metadataResolutionKey()
++            ? (resolved.snapshot ?? detail.snapshot)
++            : detail.snapshot;
+     });
+     /** The title and its language, written as on the title's own sheet. */
+     readonly heading = injectOfflineHeading(
+@@ -270,10 +266,6 @@ export class DownloadOfflineDetailComponent {
+         );
+     });
+     readonly count = computed(() => offlineEpisodeCount(this.selectedSeason()));
+-    readonly filmQuality = injectOfflineQuality(
+-        this.detail,
+-        this.resolvedMetadata
+-    );
+     readonly movieFileSize = computed(() => {
+         const detail = this.detail();
+         return detail?.kind === 'movie'

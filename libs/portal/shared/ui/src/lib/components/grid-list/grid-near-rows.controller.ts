@@ -115,6 +115,8 @@ export function createGridRows<T extends object>(
     let cancelPainted: (() => void) | null = null;
     /** The layout is the last page's: this one's is not read yet. */
     let guessed = false;
+    /** The grid's width as last read. */
+    let readWidth = 0;
 
     const tops = computed(() => {
         const drawn = layout();
@@ -206,6 +208,7 @@ export function createGridRows<T extends object>(
             return null;
         }
         guessed = false;
+        readWidth = grid.getBoundingClientRect().width;
         lastLayout.keep(host, seen.layout);
         const { look, columns } = seen.layout;
         let news: boolean | null;
@@ -287,9 +290,7 @@ export function createGridRows<T extends object>(
             joined.update((count) => count + 1);
             if (!sameGridRows(drawn.window, range())) draw();
         }
-        const tenu = drag.holds(before.columns);
-        sonde(`${tenu ? 'T' : 'N'}${Math.round(drag.line)}`);
-        return tenu;
+        return drag.holds(before.columns);
     };
 
     /**
@@ -322,7 +323,6 @@ export function createGridRows<T extends object>(
                 return;
             }
             if (!wasDragged && before.look === seen.look) {
-                sonde(`S${Math.round(before.line)}>${Math.round(seen.line)}`);
                 layout.set(seen);
                 scrollTop.set(host.scrollTop);
                 return;
@@ -330,16 +330,9 @@ export function createGridRows<T extends object>(
             const title = wasDragged
                 ? drag.title
                 : drag.note(before, tops(), scrollTop());
-            sonde(
-                `B${wasDragged ? `P${Math.round(drag.line)}` : 'L'}:${Math.round(before.line)}>${Math.round(seen.line)}:${before.columns}>${seen.columns}`
-            );
             layout.set(seen);
             if (title && title.place < items().length) {
-                bring(
-                    title.place,
-                    title.above,
-                    wasDragged ? drag.line : undefined
-                );
+                bring(title.place, title.above, drag.line);
             } else {
                 scrollTop.set(host.scrollTop);
                 draw();
@@ -362,12 +355,20 @@ export function createGridRows<T extends object>(
         }
     });
 
-    /** Where the list stands: its lead may have grown above it since. */
+    /**
+     * Where the list stands: its lead may have grown above it since. Beside a
+     * column that slides, the scroll's event comes on a page already laid out
+     * at the next width, before the resize's: where the grid starts there is
+     * not where the rows known did, and the title at the top went up by the
+     * row the header had lost. `measure` reads it all, in that same frame.
+     */
     const follow = (): void => {
         const now = layout();
         const grid = gridElement();
         if (!now || !grid) return;
-        layout.set({ ...now, gridOffset: gridOffsetIn(host, grid) });
+        if (grid.getBoundingClientRect().width === readWidth) {
+            layout.set({ ...now, gridOffset: gridOffsetIn(host, grid) });
+        }
         scrollTop.set(host.scrollTop);
     };
     /** The rows as the signals want them, once they are measured. */
@@ -485,10 +486,4 @@ export function createGridRows<T extends object>(
             ready();
         },
     };
-}
-
-/** LA SONDE, jamais commitée : par où passe chaque mesure. */
-function sonde(dit: string): void {
-    const { __sonde } = globalThis as unknown as { __sonde?: string[] };
-    __sonde?.push(dit);
 }
