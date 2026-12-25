@@ -1,289 +1,111 @@
-diff --git a/apps/web-e2e/src/player-controls-keyboard.e2e.ts b/apps/web-e2e/src/player-controls-keyboard.e2e.ts
-index 8dccb2b3c..f6f4ca633 100644
---- a/apps/web-e2e/src/player-controls-keyboard.e2e.ts
-+++ b/apps/web-e2e/src/player-controls-keyboard.e2e.ts
-@@ -468,33 +468,6 @@ test('@web @playback the settings of the player: from the speed chip, from the k
-         await openAt(500, 300);
-         await expect(row('fullscreen')).toContainText('Exit fullscreen');
-         await pictureForCase(page, 'MENU-CLIC-DROIT-plein-ecran');
--        // As low and as far right as the picture goes, over the dock: still
--        // at the pointer, slid up and left just enough (C83 B).
--        const corner = await page.evaluate(() => {
--            const { innerWidth: width, innerHeight: height } = window;
--            const x = width - 60;
--            let y = height - 8;
--            const onDock = () =>
--                document
--                    .elementsFromPoint(x, y)
--                    .some((under) => under.closest('.player-controls-host'));
--            while (onDock()) y -= 4;
--            return { width, height, x, y };
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
+index b681ac88b..3a22d2e55 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
+@@ -1,7 +1,6 @@
+ import { signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+-import { eachRowItsLine } from './live-lines.test-fixture';
+ import type { XtreamLiveChannelItem } from './xtream-live-channel-navigation.service';
+ import {
+     LIVE_CHANNEL_MEMORY_SIZE,
+@@ -62,27 +61,15 @@ describe('XtreamLiveChannelRecall — Direct’s « previous channel »', () =>
+     let recall: XtreamLiveChannelRecall;
+     let tune: jest.Mock;
+     let host: HTMLElement;
+-    /** The numbers of one channel's versions, sharing one line. */
+-    let versions: number[];
+ 
+     beforeEach(() => {
+         account.set({ id: 'a' });
+-        versions = [];
+-        const lines = eachRowItsLine({
+-            rowsOf: <T extends { xtream_id: number }>(row: T) =>
+-                versions.includes(row.xtream_id)
+-                    ? versions.map((xtream_id) => ({ ...row, xtream_id }))
+-                    : [row],
 -        });
--        await page.mouse.click(corner.x, corner.y, { button: 'right' });
--        await expect(page.locator('.mat-mdc-menu-panel')).toHaveCount(1);
--        await expect(menu).toHaveCSS('opacity', '1');
--        await page.screenshot({
--            path: test.info().outputPath('menu-lecteur-bord.png'),
--            animations: 'disabled',
--        });
--        const ends = () =>
--            menu.evaluate((panel) => {
--                const pane = panel.closest('.cdk-overlay-pane') ?? panel;
--                const { right, bottom } = pane.getBoundingClientRect();
--                return [Math.round(right), Math.round(bottom)];
--            });
--        await expect.poll(ends).toEqual([corner.width - 20, corner.height - 4]);
-         // The click that closes it is not one on the picture.
-         await page.mouse.click(60, 60);
-         await expect(menu).toHaveCount(0);
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
-index 7ae70c488..ad6df17c5 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-card-menu/catalog-card-menu.component.ts
-@@ -7,7 +7,7 @@ import {
-     viewChild,
- } from '@angular/core';
- import { MatIconModule } from '@angular/material/icon';
--import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
-+import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
- import { TranslatePipe } from '@ngx-translate/core';
- import {
-     type GridCardMenuRequest,
-@@ -172,7 +172,8 @@ export class CatalogCardMenuComponent {
-     /** The card the menu was opened on; kept while the menu closes. */
-     protected readonly item = signal<Record<string, unknown> | null>(null);
-     private readonly trigger = viewChild.required(MatMenuTrigger);
--    private readonly atPointer = injectMenuAtPointer(this.trigger);
-+    private readonly menu = viewChild.required(MatMenu);
-+    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
-     protected readonly position = this.atPointer.position;
-     private readonly toast = injectHiddenTitleToast();
- 
-diff --git a/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts b/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
-index 9f89b79d0..2d6f28a6a 100644
---- a/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
-+++ b/libs/ui/components/src/lib/channel-list-container/channel-context-menu/channel-context-menu.component.ts
-@@ -8,7 +8,7 @@ import {
- } from '@angular/core';
- import { MatDividerModule } from '@angular/material/divider';
- import { MatIconModule } from '@angular/material/icon';
--import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
-+import { MatMenu, MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
- import { TranslatePipe } from '@ngx-translate/core';
- import {
-     injectMenuAtPointer,
-@@ -61,8 +61,9 @@ export class ChannelContextMenuComponent {
-     );
- 
-     private readonly trigger = viewChild.required(MatMenuTrigger);
-+    private readonly menu = viewChild.required(MatMenu);
-     /** Near an edge it stays at the pointer, as a card's menu (C83 B). */
--    private readonly atPointer = injectMenuAtPointer(this.trigger);
-+    private readonly atPointer = injectMenuAtPointer(this.trigger, this.menu);
-     protected readonly position = this.atPointer.position;
- 
-     /** Opens the menu at the pointer, replacing a menu that is still open. */
-diff --git a/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts b/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
-index 6faba4495..9c3afac99 100644
---- a/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
-+++ b/libs/ui/components/src/lib/menu-at-pointer/menu-at-pointer.ts
-@@ -8,7 +8,7 @@ import {
-     type Signal,
-     signal,
- } from '@angular/core';
--import type { MatMenuTrigger } from '@angular/material/menu';
-+import type { MatMenu, MatMenuTrigger } from '@angular/material/menu';
- 
- /** Where a menu was asked for: a right click, a long press, or the menu key. */
- export type MenuPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
-@@ -38,18 +38,21 @@ export interface MenuAtPointer {
- }
- 
- /**
-- * Call what it gives right after a menu was opened at a point: near an edge
-- * of the window, the menu goes back to that point. `place` moves the menu's
-- * anchor, in the window. Call it where the component's fields are made.
-+ * A right click's menu, opened at the pointer and kept there near an edge of
-+ * the window: a film's card, a channel's tile and row. Call it where the
-+ * component's fields are made.
-  */
--export function injectKeepMenuAtPointer(
--    trigger: () => MatMenuTrigger | undefined,
--    place: (x: number, y: number) => void
--): (point: MenuPoint) => void {
-+export function injectMenuAtPointer(
-+    trigger: () => MatMenuTrigger,
-+    menu: () => MatMenu
-+): MenuAtPointer {
-     const changeDetector = inject(ChangeDetectorRef);
-     const injector = inject(Injector);
-     const document = inject(DOCUMENT);
-     const viewport = inject(ViewportRuler);
-+    const position = signal({ x: '0px', y: '0px' });
-+    const place = (x: number, y: number) =>
-+        position.set({ x: `${x}px`, y: `${y}px` });
- 
-     /**
-      * C83 B (Hugo, 19 Nov 2026 at 17:12): near an edge, the old menu stayed
-@@ -62,11 +65,10 @@ export function injectKeepMenuAtPointer(
-      * pushes in), its place stays.
-      */
-     const keepAtPointer = ({ clientX, clientY }: MenuPoint): void => {
--        const opened = trigger();
-         const pane = document
--            .getElementById(opened?.menu?.panelId ?? '')
-+            .getElementById(menu().panelId)
-             ?.closest('.cdk-overlay-pane');
--        if (!opened?.menuOpen || !pane) return;
-+        if (!trigger().menuOpen || !pane) return;
-         const box = pane.getBoundingClientRect();
-         const near = (a: number, b: number) => Math.abs(a - b) < 1;
-         const after = near(box.left, clientX);
-@@ -89,28 +91,9 @@ export function injectKeepMenuAtPointer(
-         if (near(x, clientX) && near(y, clientY)) return;
-         place(x, y);
-         changeDetector.detectChanges();
--        opened.updatePosition();
-+        trigger().updatePosition();
-     };
- 
--    // Material places it once the page has rendered, before the paint: right
--    // after that, put it back at the pointer (C83 B).
--    return (point) => afterNextRender(() => keepAtPointer(point), { injector });
--}
+         TestBed.configureTestingModule({
+             providers: [
+                 XtreamLiveChannelRecall,
+                 {
+                     provide: XtreamStore,
+-                    useValue: {
+-                        currentPlaylist: account,
+-                        liveLines: () => lines,
+-                    },
++                    useValue: { currentPlaylist: account },
+                 },
+             ],
+         });
+@@ -139,15 +126,6 @@ describe('XtreamLiveChannelRecall — Direct’s « previous channel »', () =>
+             expect.objectContaining({ xtream_id: 2 })
+         );
+         expect(recall.previousName()).toBe('Channel 1');
 -
--/**
-- * A right click's menu, opened at the pointer and kept there near an edge of
-- * the window: a film's card, a channel's tile and row. Call it where the
-- * component's fields are made.
-- */
--export function injectMenuAtPointer(
--    trigger: () => MatMenuTrigger
--): MenuAtPointer {
--    const changeDetector = inject(ChangeDetectorRef);
--    const position = signal({ x: '0px', y: '0px' });
--    const place = (x: number, y: number) =>
--        position.set({ x: `${x}px`, y: `${y}px` });
--    const keepAtPointer = injectKeepMenuAtPointer(trigger, place);
--
-     return {
-         position: position.asReadonly(),
-         open(point) {
-@@ -122,7 +105,9 @@ export function injectMenuAtPointer(
-             if (trigger().menuOpen) trigger().closeMenu();
-             queueMicrotask(() => {
-                 trigger().openMenu();
--                keepAtPointer(point);
-+                // Material places it once the page has rendered, before the
-+                // paint: right after that, put it back at the pointer (C83 B).
-+                afterNextRender(() => keepAtPointer(point), { injector });
-             });
-         },
-     };
-diff --git a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.spec.ts b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.spec.ts
-index ad5ef9812..6ccf76f3c 100644
---- a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.spec.ts
-+++ b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.spec.ts
-@@ -1,6 +1,5 @@
- import { WritableSignal, signal } from '@angular/core';
- import { ComponentFixture, TestBed } from '@angular/core/testing';
--import { MatMenuTrigger } from '@angular/material/menu';
- import { TranslateModule, TranslateService } from '@ngx-translate/core';
- import {
-     DEFAULT_PLAYER_CAPABILITIES,
-@@ -218,40 +217,6 @@ describe('the right-click menu of the player', () => {
-         expect(component.anyMenuOpen()).toBe(false);
+-        // DEFAUT-CHAINE-PRECEDENTE-MEME-CHAINE (25 Dec 2026): another version
+-        // of the channel playing is that channel still. The one before stays
+-        // the one before, and coming back gives the version picked.
+-        versions = [2, 22];
+-        recall.record(channel(22));
+-        expect(recall.previousName()).toBe('Channel 1');
+-        recall.goBack();
+-        expect(recall.previousName()).toBe('Channel 22');
      });
  
--    // C83 B: each edge, and the margins, are held by the card's menu
--    // (`catalog-card-menu.component.spec.ts`), on the same code.
--    it('stays at the pointer in the corner of the window, slid up and left just enough', async () => {
--        const [x, y] = [window.innerWidth - 30, window.innerHeight - 20];
--        const native = Element.prototype.getBoundingClientRect;
--        jest.spyOn(
--            Element.prototype,
--            'getBoundingClientRect'
--        ).mockImplementation(function (this: Element) {
--            if (this === fixture.nativeElement) {
--                return new DOMRect(100, 50, 800, 600);
--            }
--            // Where Material puts it there: before and above the pointer.
--            return this.classList.contains('cdk-overlay-pane')
--                ? new DOMRect(x - 230, y - 120, 230, 120)
--                : native.call(this);
--        });
--        const placedAgain = jest.spyOn(
--            MatMenuTrigger.prototype,
--            'updatePosition'
--        );
--        rightClick(picture, { clientX: x, clientY: y });
--        await fixture.whenStable();
--
--        // In the player, which starts at 100, 50.
--        expect(place()).toEqual([
--            `${window.innerWidth - 20 - 100}px`,
--            `${window.innerHeight - 4 - 50}px`,
--        ]);
--        expect(placedAgain).toHaveBeenCalledTimes(1);
--        // Still the same menu, on screen.
--        expect(panels()).toHaveLength(1);
--    });
--
-     it('keeps the controls on screen while it is open, and closes ⚙', () => {
-         jest.useFakeTimers();
-         component.settings.open();
-diff --git a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
-index 1adb9dee2..b30d2d3a6 100644
---- a/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
-+++ b/libs/ui/playback/src/lib/player-controls/player-context-menu.component.ts
-@@ -17,7 +17,6 @@ import {
- import { MatIconModule } from '@angular/material/icon';
- import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
- import { TranslatePipe } from '@ngx-translate/core';
--import { injectKeepMenuAtPointer } from '@iptvnator/ui/components';
- import { contextMenuGroups } from './controls-context-menu';
- import type { ControlsMenuSelection } from './controls-menu-selection';
- import type { ControlsMenuState } from './controls-menu-state';
-@@ -81,14 +80,6 @@ export class PlayerContextMenuComponent {
-         inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-     private readonly document = inject(DOCUMENT);
-     private readonly changeDetector = inject(ChangeDetectorRef);
--    /** Near an edge it stays at the pointer, as a card's menu (C83 B). */
--    private readonly keepAtPointer = injectKeepMenuAtPointer(
--        this.anchor,
--        (x, y) =>
--            this.openings.update((openings) =>
--                openings.map(({ id }) => ({ id, ...this.inPlayer(x, y) }))
--            )
--    );
-     private readonly phone = isTouchPhone();
-     private opened = 0;
- 
-@@ -176,24 +167,19 @@ export class PlayerContextMenuComponent {
-             return;
-         }
-         event.preventDefault();
-+        const player = this.host.parentElement?.getBoundingClientRect();
-         this.settings().listTracks();
-         this.menus().openContext();
-         this.openings.set([
-             {
-                 id: ++this.opened,
--                ...this.inPlayer(event.clientX, event.clientY),
-+                x: event.clientX - (player?.left ?? 0),
-+                y: event.clientY - (player?.top ?? 0),
-             },
-         ]);
-         // Without a zone the view renders a frame later: the menu and the
-         // place it opens from, now.
-         this.changeDetector.detectChanges();
-         this.anchor()?.openMenu();
--        this.keepAtPointer(event);
--    }
--
--    /** A point of the window, from the player's corner: the anchor's own. */
--    private inPlayer(x: number, y: number): { x: number; y: number } {
--        const player = this.host.parentElement?.getBoundingClientRect();
--        return { x: x - (player?.left ?? 0), y: y - (player?.top ?? 0) };
+     it('follows the account Direct shows', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
+index dc77392db..1e5691300 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
+@@ -34,26 +34,16 @@ export class LiveChannelMemory {
+         return list.length > 1 ? list[list.length - 2] : null;
      }
- }
+ 
+-    /**
+-     * `versions`: every row of that channel. Another one of them picked is
+-     * still that channel: « previous » gave M6's old version back, not the
+-     * channel before M6 (DEFAUT-CHAINE-PRECEDENTE-MEME-CHAINE, 25 Dec 2026).
+-     */
+-    record(
+-        account: string,
+-        channel: XtreamLiveChannelItem,
+-        versions: readonly XtreamLiveChannelItem[] = [channel]
+-    ): void {
++    record(account: string, channel: XtreamLiveChannelItem): void {
+         const list = this.channels(account);
+         if (list[list.length - 1]?.xtream_id === channel.xtream_id) return;
+-        const own = new Set(versions.map(({ xtream_id }) => xtream_id));
+-        own.add(channel.xtream_id);
+         const next = new Map(this.lists());
+         next.set(
+             account,
+-            [...list.filter((kept) => !own.has(kept.xtream_id)), channel].slice(
+-                -LIVE_CHANNEL_MEMORY_SIZE
+-            )
++            [
++                ...list.filter((kept) => kept.xtream_id !== channel.xtream_id),
++                channel,
++            ].slice(-LIVE_CHANNEL_MEMORY_SIZE)
+         );
+         this.lists.set(next);
+     }
+@@ -99,15 +89,10 @@ export class XtreamLiveChannelRecall implements PlayerChannelRecallHost {
+         this.tune = tune;
+     }
+ 
+-    /**
+-     * A channel Direct has just started. Its versions are one channel while
+-     * they share one line; with that setting off, each is its own.
+-     */
++    /** A channel Direct has just started. */
+     record(channel: XtreamLiveChannelItem): void {
+         const account = this.account();
+-        if (!account || !channel.xtream_id) return;
+-        const versions = this.store.liveLines().rowsOf(channel);
+-        this.memory.record(account, channel, versions);
++        if (account && channel.xtream_id) this.memory.record(account, channel);
+     }
+ 
+     readonly goBack = (): void => {
