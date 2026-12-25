@@ -24,7 +24,7 @@ const CARD = [
     '--use-angle=d3d11-warp',
 ];
 const CATEGORIES = ['devtools.timeline', 'toplevel', 'blink.user_timing', 'cc'];
-const TOURS = 12;
+const TOURS = 18;
 /** Notches and the time between two, a fast wheel; `jouer` slows it down. */
 const RYTHME = { crans: 50, ms: 25 };
 const ZERO = 'f8-zero';
@@ -699,7 +699,7 @@ export async function jouer(
     const app = await launchElectronApp(dataDir, { args: CARD });
     const page = app.mainWindow;
     const gestes: string[] =
-        banc === 'vrais' ? ['barre', 'piste', 'roue'] : Object.keys(GESTES);
+        banc === 'vrais' ? ['barre', 'piste'] : Object.keys(GESTES);
     const releves = new Map<string, Record<string, number>[]>();
     const noter = (cle: string, lu: Record<string, number>) =>
         releves.set(cle, [...(releves.get(cle) ?? []), lu]);
@@ -795,7 +795,12 @@ export async function jouer(
             const debut = Date.now();
             if (debut - depuis + plusLong > 17 * 60_000) break;
             for (let n = 0; n < FACONS.length; n++)
-                await jouerUn(FACONS[(n + tour) % FACONS.length], tour, true);
+                // Six distances: each of them in the three orders, over 18 turns.
+                await jouerUn(
+                    FACONS[(n + tour + Math.floor(tour / 6)) % FACONS.length],
+                    tour,
+                    true
+                );
             tours++;
             plusLong = Math.max(plusLong, Date.now() - debut);
         }
@@ -819,6 +824,20 @@ export async function jouer(
                         .join('')} ${quoi}`
                 );
         }
+        // Each turn, in its order: these times go by steps, their middle lies.
+        for (const geste of banc === 'vrais' ? gestes : [])
+            for (const nom of FACONS)
+                lignes.push(
+                    `chaque tour, ${geste}, ${nom} : ${(
+                        releves.get(`${geste} | ${nom}`) ?? []
+                    )
+                        .map((lu) =>
+                            lu[
+                                'plus rien en attente après le dernier pas'
+                            ].toFixed(0)
+                        )
+                        .join(' ')}`
+                );
         // Each jump, in its order: the middle hides which row was the last.
         for (const nom of banc === 'saut' ? FACONS : [])
             lignes.push(
