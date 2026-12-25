@@ -6,7 +6,6 @@ import { Subject } from 'rxjs';
 import {
     warmBarPages,
     warmPlayerChunk,
-    warmPlayerPicture,
     warmPlayerSound,
 } from './warm-player-chunk';
 
@@ -66,19 +65,14 @@ describe('warmPlayerChunk', () => {
 
     // 5-FILM-1ER-LANCE-PLUS-LENT-F7: the first film waited for Chromium to
     // start the process that plays sound (inline-player-close.e2e.ts sees it).
-    describe('the sound and the picture of the first film', () => {
+    describe('the sound of the first film', () => {
         const play = jest.spyOn(HTMLMediaElement.prototype, 'play');
         const load = jest.spyOn(HTMLMediaElement.prototype, 'load');
         const create = jest.spyOn(document, 'createElement');
-        const made = <T extends HTMLMediaElement>(kind: new () => T) =>
+        const sounds = () =>
             create.mock.results
-                .map(({ value }) => value as unknown)
-                .filter((element): element is T => element instanceof kind);
-        const shell = () =>
-            readFileSync(
-                join(__dirname, 'workspace-shell.component.ts'),
-                'utf8'
-            );
+                .map(({ value }) => value as HTMLElement)
+                .filter((made) => made instanceof HTMLAudioElement);
 
         beforeEach(() => {
             play.mockReset().mockResolvedValue(undefined);
@@ -90,10 +84,10 @@ describe('warmPlayerChunk', () => {
             for (const spy of [play, load, create]) spy.mockRestore();
         });
 
-        function warm(ahead = warmPlayerSound) {
+        function warm() {
             const events = new Subject<unknown>();
             const scheduled: Array<() => void> = [];
-            ahead(
+            warmPlayerSound(
                 { events, navigated: false } as unknown as Router,
                 document,
                 (run) => scheduled.push(run)
@@ -106,10 +100,10 @@ describe('warmPlayerChunk', () => {
             Object.assign(window, { electron: {} });
             const scheduled = warm();
             expect(scheduled).toHaveLength(1);
-            expect(made(HTMLAudioElement)).toHaveLength(0);
+            expect(sounds()).toHaveLength(0);
 
             scheduled[0]();
-            const [sound, ...others] = made(HTMLAudioElement);
+            const [sound, ...others] = sounds() as HTMLAudioElement[];
             expect(others).toEqual([]);
             expect(sound.preload).toBe('auto');
             expect(sound.isConnected).toBe(false);
@@ -126,41 +120,17 @@ describe('warmPlayerChunk', () => {
             expect(play).not.toHaveBeenCalled();
 
             // The workspace asks for it as it opens.
-            expect(shell()).toMatch(
-                /\n {8}warmPlayerSound\(router, inject\(DOCUMENT\)\);/
+            const shell = readFileSync(
+                join(__dirname, 'workspace-shell.component.ts'),
+                'utf8'
             );
-        });
-
-        it('starts the decoder at rest with a black picture, never shown, then let go', () => {
-            Object.assign(window, { electron: {} });
-            const scheduled = warm(warmPlayerPicture);
-            expect(scheduled).toHaveLength(1);
-            expect(made(HTMLVideoElement)).toHaveLength(0);
-
-            scheduled[0]();
-            const [picture, ...others] = made(HTMLVideoElement);
-            expect(others).toEqual([]);
-            expect(picture.preload).toBe('auto');
-            expect(picture.muted).toBe(true);
-            expect(picture.isConnected).toBe(false);
-            // H.264, and 360 lines: under them, the processor decodes.
-            const mp4 = Buffer.from(picture.src.split('base64,')[1], 'base64');
-            const track = mp4.lastIndexOf('avc1');
-            expect(mp4.readUInt16BE(track + 28)).toBe(640);
-            expect(mp4.readUInt16BE(track + 30)).toBe(360);
-
-            picture.dispatchEvent(new Event('loadeddata'));
-            expect(picture.hasAttribute('src')).toBe(false);
-            expect(load).toHaveBeenCalledTimes(1);
-            expect(play).not.toHaveBeenCalled();
-            expect(shell()).toMatch(
-                /\n {8}warmPlayerPicture\(router, inject\(DOCUMENT\)\);/
+            expect(shell).toMatch(
+                /\n {8}warmPlayerSound\(router, inject\(DOCUMENT\)\);/
             );
         });
 
         it('is left to the browser on a phone', () => {
             expect(warm()).toHaveLength(0);
-            expect(warm(warmPlayerPicture)).toHaveLength(0);
         });
     });
 
