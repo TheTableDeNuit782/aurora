@@ -194,7 +194,11 @@ available after restart and after the source archive expires.
   retain it (the row keeps `filePath` so a later retry can finish without
   re-downloading); pause and restart recovery keep partials. A retry resumes
   through If-Range when a validator was stored and through overlap
-  verification otherwise.
+  verification otherwise. An answer whose size differs from the film's known
+  one never rewrites the `.part` (`refuseAnotherFile`): the row fails with
+  `DOWNLOAD_ANOTHER_FILE` and keeps its bytes, until the right file comes back
+  or the row is removed. Only a bigger file of which the `.part` would hold
+  less than a tenth starts over.
   Re-downloading such a failed row from a detail page
   (`DOWNLOADS_START`) deletes the retained `.part` before the row is reset.
 - **Derived file readiness and recovery**

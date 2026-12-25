@@ -1,108 +1,455 @@
-diff --git a/apps/electron-backend/project.json b/apps/electron-backend/project.json
-index 2700b7b9c..9e5b944e7 100644
---- a/apps/electron-backend/project.json
-+++ b/apps/electron-backend/project.json
-@@ -40,13 +40,7 @@
-                     }
-                 ],
-                 "tsConfig": "apps/electron-backend/tsconfig.app.json",
--                "webpackConfig": "apps/electron-backend/webpack.config.cjs",
--                "externalDependencies": [
--                    "better-sqlite3",
--                    "electron-conf/main",
--                    "ffmpeg-static",
--                    "koffi"
--                ]
-+                "webpackConfig": "apps/electron-backend/webpack.config.cjs"
-             },
-             "configurations": {
-                 "production": {
-@@ -108,13 +102,7 @@
-                     }
-                 ],
-                 "tsConfig": "apps/electron-backend/tsconfig.app.json",
--                "webpackConfig": "apps/electron-backend/webpack.config.cjs",
--                "externalDependencies": [
--                    "better-sqlite3",
--                    "electron-conf/main",
--                    "ffmpeg-static",
--                    "koffi"
--                ]
-+                "webpackConfig": "apps/electron-backend/webpack.config.cjs"
-             }
-         },
-         "serve": {
-diff --git a/apps/electron-backend/src/main.spec.ts b/apps/electron-backend/src/main.spec.ts
-index d9f48c0ff..aa5f9f60a 100644
---- a/apps/electron-backend/src/main.spec.ts
-+++ b/apps/electron-backend/src/main.spec.ts
-@@ -95,42 +95,6 @@ describe('what Aurora loads before its window', () => {
-         ).toEqual([]);
-     });
+diff --git a/apps/electron-backend/src/app/events/database/download-not-a-film.ts b/apps/electron-backend/src/app/events/database/download-not-a-film.ts
+index 71eae883c..ccbef9586 100644
+--- a/apps/electron-backend/src/app/events/database/download-not-a-film.ts
++++ b/apps/electron-backend/src/app/events/database/download-not-a-film.ts
+@@ -42,41 +42,6 @@ export async function refuseAPage(
+     throw toRefusedTransfer(page, retainedBytes, task.totalBytes) ?? page;
+ }
  
--    it.each(['build', 'build-e2e'])(
--        'has its packages in its own file, two hundred fewer to read (%s)',
--        (target) => {
--            // 5-LANCEMENT-GAIN-PERDU-AVANT-L-INTRO-F1: loaded after the
--            // window, axios and drizzle-orm still held the thread that opens
--            // it, file after file. Only what cannot be bundled stays outside:
--            // the packages with a native file or a binary, and the settings.
--            const { targets } = JSON.parse(
--                readFileSync(
--                    join(ROOT, 'apps/electron-backend/project.json'),
--                    'utf8'
--                )
+-/**
+- * The address gives another file than the film begun: a clip in its place, or
+- * a film the provider replaced. Starting over would empty what is on the disk
+- * for it, so that stays and the row says why. Two known sizes that differ
+- * prove it; the same size, or an unknown one, says nothing. A bigger file of
+- * which the disk would hold less than a tenth starts over all the same: the
+- * clip came first, or almost nothing was here. Refused, the answer is left
+- * unread.
+- */
+-export function refuseAnotherFile(
+-    task: DownloadTask,
+-    answeredBytes: number | null,
+-    retainedBytes: number,
+-    answer?: Readable
+-): void {
+-    if (
+-        answeredBytes === null ||
+-        task.totalBytes == null ||
+-        answeredBytes === task.totalBytes ||
+-        (answeredBytes > task.totalBytes && retainedBytes * 10 < answeredBytes)
+-    ) {
+-        return;
+-    }
+-    const refusal = toRefusedTransfer(
+-        new Error(
+-            'DOWNLOAD_ANOTHER_FILE: The provider answered with another file'
+-        ),
+-        retainedBytes,
+-        task.totalBytes
+-    );
+-    if (!refusal) return;
+-    if (answer) abandonAnswer(answer);
+-    throw refusal;
+-}
+-
+ /**
+  * Leaves a body nobody will read. Its error events are swallowed, so that
+  * destroying a stream nobody is piping cannot crash the process.
+diff --git a/apps/electron-backend/src/app/events/database/download-overlap-resume.spec.ts b/apps/electron-backend/src/app/events/database/download-overlap-resume.spec.ts
+index b850a1ef6..56523f10b 100644
+--- a/apps/electron-backend/src/app/events/database/download-overlap-resume.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-overlap-resume.spec.ts
+@@ -664,7 +664,10 @@ describe('download overlap resume', () => {
+ 
+         try {
+             harness.runtime.enqueueDownload(
+-                createTask({ filePath: '/downloads/movie.mp4' })
++                createTask({
++                    filePath: '/downloads/movie.mp4',
++                    totalBytes: 300_016,
++                })
+             );
+             while (
+                 harness.requestWithValidatedRedirects.mock.calls.length < 1
+@@ -1049,7 +1052,10 @@ describe('download overlap resume', () => {
+         });
+ 
+         harness.runtime.enqueueDownload(
+-            createTask({ filePath: '/downloads/movie.mp4' })
++            createTask({
++                filePath: '/downloads/movie.mp4',
++                totalBytes: 300_016,
++            })
+         );
+         await waitForStatus(harness.set, 'completed');
+ 
+@@ -1091,7 +1097,10 @@ describe('download overlap resume', () => {
+         });
+ 
+         harness.runtime.enqueueDownload(
+-            createTask({ filePath: '/downloads/movie.mp4' })
++            createTask({
++                filePath: '/downloads/movie.mp4',
++                totalBytes: 300_016,
++            })
+         );
+         await waitForStatus(harness.set, 'completed');
+ 
+diff --git a/apps/electron-backend/src/app/events/database/download-resume.spec.ts b/apps/electron-backend/src/app/events/database/download-resume.spec.ts
+index 4c2e64ba6..e88edcc00 100644
+--- a/apps/electron-backend/src/app/events/database/download-resume.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-resume.spec.ts
+@@ -160,64 +160,49 @@ describe('download resume validation', () => {
+         );
+         expect(harness.truncate).not.toHaveBeenCalled();
+     });
+-    // Another size keeps the partial (download-retained-partial.spec.ts),
+-    // unless it was the clip that came before the film.
+-    it.each([
+-        ['of an unknown size', 4, null],
+-        ['ten times as large', 600, 600],
+-    ])(
+-        'restarts from byte zero when a resume request is answered with 200, %s',
+-        async (_label, size, totalBytes) => {
+-            const harness = await setupResumeHarness({
+-                finalSize: size,
+-                partialSize: 50,
+-                response: {
+-                    data: Readable.from([Buffer.alloc(size)]),
+-                    headers: {
+-                        etag: '"etag-2"',
+-                        ...(totalBytes && {
+-                            'content-length': String(totalBytes),
+-                        }),
+-                    },
+-                    status: 200,
+-                },
+-            });
+-            const consoleWarn = jest
+-                .spyOn(console, 'warn')
+-                .mockImplementation(() => undefined);
++    it('restarts from byte zero when a resume request is answered with 200', async () => {
++        const harness = await setupResumeHarness({
++            finalSize: 4,
++            partialSize: 50,
++            response: {
++                data: Readable.from([Buffer.from('full')]),
++                headers: { 'content-length': '4', etag: '"etag-2"' },
++                status: 200,
++            },
++        });
++        const consoleWarn = jest
++            .spyOn(console, 'warn')
++            .mockImplementation(() => undefined);
+ 
+-            try {
+-                harness.runtime.enqueueDownload(
+-                    createTask({
+-                        filePath: '/downloads/movie.mp4',
+-                        resumeValidator: '"etag-1"',
+-                        totalBytes: 54,
+-                    })
+-                );
+-                await waitForStatus(harness.set, 'completed');
++        try {
++            harness.runtime.enqueueDownload(
++                createTask({
++                    filePath: '/downloads/movie.mp4',
++                    resumeValidator: '"etag-1"',
++                    totalBytes: 54,
++                })
++            );
++            await waitForStatus(harness.set, 'completed');
+ 
+-                expect(harness.createWriteStream).toHaveBeenCalledWith(
+-                    '/downloads/movie.mp4.part',
+-                    { flags: 'w' }
+-                );
+-                expect(harness.set).toHaveBeenCalledWith(
+-                    expect.objectContaining({
+-                        bytesDownloaded: 0,
+-                        resumeValidator: '"etag-2"',
+-                        totalBytes,
+-                    })
+-                );
+-                expect(harness.set).not.toHaveBeenCalledWith(
+-                    expect.objectContaining({ status: 'failed' })
+-                );
+-                expect(
+-                    harness.removePartialDownloadFile
+-                ).not.toHaveBeenCalled();
+-            } finally {
+-                consoleWarn.mockRestore();
+-            }
++            expect(harness.createWriteStream).toHaveBeenCalledWith(
++                '/downloads/movie.mp4.part',
++                { flags: 'w' }
++            );
++            expect(harness.set).toHaveBeenCalledWith(
++                expect.objectContaining({
++                    bytesDownloaded: 0,
++                    resumeValidator: '"etag-2"',
++                    totalBytes: 4,
++                })
++            );
++            expect(harness.set).not.toHaveBeenCalledWith(
++                expect.objectContaining({ status: 'failed' })
++            );
++            expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
++        } finally {
++            consoleWarn.mockRestore();
+         }
+-    );
++    });
+     it('fails the transfer when the 206 response starts at the wrong offset', async () => {
+         const body = new PassThrough();
+         body.write('rest');
+diff --git a/apps/electron-backend/src/app/events/database/download-retained-partial.spec.ts b/apps/electron-backend/src/app/events/database/download-retained-partial.spec.ts
+index a8c1d59f6..16441d0fc 100644
+--- a/apps/electron-backend/src/app/events/database/download-retained-partial.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-retained-partial.spec.ts
+@@ -707,85 +707,6 @@ describe('partials kept when the disk refuses the writing', () => {
+         }
+     );
+ 
+-    // DEFAUT-TELECHARGEMENT-ECRASE: 1,684 of the 2,116 MB of a film were
+-    // emptied for a file of 30 MB that came at its address (24 Dec 2026).
+-    const other = (length: number, etag?: string) => ({
+-        data: bytes(length / 10),
+-        headers: { 'content-length': String(length), ...(etag && { etag }) },
+-        status: 200,
+-    });
+-    const endsBefore = {
+-        requestError: Object.assign(
+-            new Error('Request failed with status code 416'),
+-            {
+-                response: {
+-                    headers: { 'content-range': 'bytes */30' },
+-                    status: 416,
+-                },
+-            }
+-        ),
+-    };
+-    const cutOnceWhole = async function* () {
+-        yield Buffer.alloc(30, 'r');
+-        await new Promise((resolve) => setImmediate(resolve));
+-        throw Object.assign(new Error('socket hang up'), {
+-            code: 'ECONNRESET',
+-        });
+-    };
+-    const reset = () => ({
+-        ...other(30),
+-        data: Readable.from(cutOnceWhole(), { objectMode: false }),
+-    });
+-    const had = (length: number, byte = 'k') => Buffer.alloc(length, byte);
+-    it.each([
+-        // Hardly begun, it is no reason to save the clip as the film.
+-        ['a shorter file', '"etag-disk"', had(2), () => other(30, '"new"')],
+-        ['a longer file', '"etag-disk"', had(40), () => other(200, '"new"')],
+-        [
+-            'a file that ends before it',
+-            '"etag-disk"',
+-            had(40),
+-            () => endsBefore,
+-        ],
+-        // Without a validator, its bytes are compared with the film's first.
+-        ['a file of other bytes', null, had(40), () => other(30)],
+-        ['a file cut from the same bytes', null, had(40, 'r'), () => other(30)],
+-        ['a whole shorter file, then a reset,', null, had(40, 'r'), reset],
+-    ])(
+-        'keeps a film begun earlier when %s comes in its place',
+-        async (_label, resumeValidator, onDisk, answers) => {
+-            const response = answers();
+-            const { failed, harness } = await downloadOnto(
+-                soundDisk(),
+-                {
+-                    partialSize: onDisk.length,
+-                    partialTail: onDisk,
+-                    response,
+-                },
+-                { ...begun, resumeValidator }
 -            );
 -
--            expect(targets[target].options.externalDependencies).toEqual([
--                'better-sqlite3',
--                'electron-conf/main',
--                'ffmpeg-static',
--                'koffi',
--            ]);
+-            expect(harness.createWriteStream).not.toHaveBeenCalledWith(
+-                '/downloads/movie.mp4.part',
+-                { flags: 'w' }
+-            );
+-            expect(harness.truncate).not.toHaveBeenCalled();
+-            expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
+-            // Left open, it would keep the account's place.
+-            expect(response).not.toHaveProperty('data.destroyed', false);
+-            expect(failed).toMatchObject({
+-                bytesDownloaded: onDisk.length,
+-                errorMessage: expect.stringContaining('DOWNLOAD_ANOTHER_FILE'),
+-                filePath: '/downloads/movie.mp4',
+-                resumeValidator,
+-                totalBytes: 100,
+-            });
+-            expect(harness.requestWithValidatedRedirects).toHaveBeenCalledTimes(
+-                1
+-            );
 -        }
 -    );
 -
--    it('keeps them in the two files the installed app is made of', () => {
--        // Moved by webpack into a third file, they would be missing there: the
--        // packaging takes main.app.js and deferred-events.js alone, while every
--        // test runs beside the whole build.
--        const configure = jest.requireActual<
--            (config: object) => { optimization: object }
--        >(join(ROOT, 'apps/electron-backend/webpack.config.cjs'));
--
--        expect(
--            configure({ optimization: { minimize: false } }).optimization
--        ).toEqual({ minimize: false, splitChunks: false });
--    });
--
-     it('takes its few names where they are written, not the whole shared library', () => {
-         // Its index alone brings 148 files, for a name or two each time.
-         const { files } = loadedAtOnceBy('main.ts');
-diff --git a/apps/electron-backend/webpack.config.cjs b/apps/electron-backend/webpack.config.cjs
-index 13610d49c..0923ee17a 100644
---- a/apps/electron-backend/webpack.config.cjs
-+++ b/apps/electron-backend/webpack.config.cjs
-@@ -5,22 +5,11 @@
-  * relative dynamic import with a `.js` extension (main.ts loads
-  * `./app/startup/deferred-events.js`). webpack must map that back onto the
-  * `.ts` source, which is what `resolve.extensionAlias` does.
-- *
-- * The packages written in plain JavaScript are built into the bundle: left
-- * beside it, axios and drizzle-orm alone were 200 small files read one by one
-- * at every launch, on the thread that opens the window. project.json's
-- * `externalDependencies` names the ones that stay outside: a native file or
-- * a binary of their own (better-sqlite3, koffi, ffmpeg-static), and the
-- * settings (electron-conf). main.spec.ts holds that list.
-  */
- module.exports = (config) => {
-     // Async chunks keep their webpackChunkName instead of a numeric id, so
-     // packaging and the layout check can list them by name.
-     config.output = { ...config.output, chunkFilename: '[name].js' };
--    // One file for each: webpack would otherwise move the packages of a chunk
--    // loaded later into a file of their own, which the packaging does not take
--    // (project.json, `files`). The installed app would not open.
--    config.optimization = { ...config.optimization, splitChunks: false };
-     config.resolve = {
-         ...config.resolve,
-         extensionAlias: {
+     it('never saves a page as the film', async () => {
+         const { failed, harness } = await downloadOnto(soundDisk(), {
+             response: expired(),
+diff --git a/apps/electron-backend/src/app/events/database/download-transfer.ts b/apps/electron-backend/src/app/events/database/download-transfer.ts
+index 79e948359..73202e1f0 100644
+--- a/apps/electron-backend/src/app/events/database/download-transfer.ts
++++ b/apps/electron-backend/src/app/events/database/download-transfer.ts
+@@ -9,11 +9,7 @@ import {
+     type ReservedPartialDownloadFile,
+ } from './download-file-path';
+ import { letFilmEndBeAsked } from './download-film-end';
+-import {
+-    abandonAnswer,
+-    refuseAnotherFile,
+-    refuseAPage,
+-} from './download-not-a-film';
++import { abandonAnswer, refuseAPage } from './download-not-a-film';
+ import {
+     persistProgress,
+     persistTransferStart,
+@@ -105,10 +101,8 @@ export async function transferToPartialFile(
+         abortController.abort();
+     }
+     const restartFromScratch = async (
+-        answeredBytes: number | null,
+-        reason = 'retained partial does not match the server content'
++        reason: string
+     ): Promise<TransferProgress> => {
+-        refuseAnotherFile(task, answeredBytes, retainedOffset);
+         console.warn(
+             `[Downloads] Restarting ${reservation.filename} from the beginning (${reason})`
+         );
+@@ -169,7 +163,6 @@ export async function transferToPartialFile(
+             // the current entity instead of deleting the partial as a
+             // generic failure.
+             return restartFromScratch(
+-                confirmedTotal,
+                 'the resume range is beyond the server content'
+             );
+         }
+@@ -228,10 +221,8 @@ export async function transferToPartialFile(
+         });
+     }
+ 
+-    const responseTotal = getTotalBytes(response.headers, effectiveOffset);
+     const appendsToRetained = effectiveOffset > 0 || verifyOverlap;
+     if (!appendsToRetained && retainedOffset > 0) {
+-        refuseAnotherFile(task, responseTotal, retainedOffset, readable);
+         // The response rewrites the file from byte zero (a 200 answer to a
+         // Range request): report the restart so the reconnect loop opens a
+         // fresh progress epoch for the rebuilt file.
+@@ -243,9 +234,8 @@ export async function transferToPartialFile(
+     // reconnect classifiable as a retained interruption instead of generic
+     // partial-deleting cleanup — and is dropped once the bytes on disk
+     // falsify it. A fresh or restarted transfer carries nothing forward.
++    const responseTotal = getTotalBytes(response.headers, effectiveOffset);
+     const indeterminateEnd = getIndeterminateRangeEnd(response.headers);
+-    const indeterminateRange =
+-        responseTotal === null && indeterminateEnd !== null;
+     // A carried total is dropped the moment ANY evidence contradicts it: the
+     // bytes already on disk reaching it, or this response's advertised range
+     // extending past it — waiting for the bytes to arrive would leave a
+@@ -370,7 +360,9 @@ export async function transferToPartialFile(
+             // The server is serving a different entity than the partial came
+             // from. Nothing was appended; discard the partial and download
+             // the current entity from scratch.
+-            return restartFromScratch(responseTotal);
++            return restartFromScratch(
++                'retained partial does not match the server content'
++            );
+         }
+         if (verifyOverlap && overlapVerifier?.isComplete()) {
+             // The overlap fully matched before the failure: the proof holds
+@@ -384,7 +376,8 @@ export async function transferToPartialFile(
+             if (
+                 !task.resumeValidator &&
+                 bytesDownloaded === retainedOffset &&
+-                indeterminateRange
++                responseTotal === null &&
++                indeterminateEnd !== null
+             ) {
+                 // Verified zero-growth replay of an indeterminate range that
+                 // ended in a reset: same as the clean-EOF case, the partial
+@@ -408,7 +401,9 @@ export async function transferToPartialFile(
+                 // window: the entity is provably shorter than the partial —
+                 // the same shrink the clean-EOF path restarts on, just with a
+                 // reset ending instead of a close.
+-                return restartFromScratch(responseTotal);
++                return restartFromScratch(
++                    'retained partial does not match the server content'
++                );
+             }
+             if (
+                 overlapProven &&
+@@ -473,7 +468,9 @@ export async function transferToPartialFile(
+             // so the retained partial belongs to a different entity. Only an
+             // AUTHORITATIVE total proves that; an indeterminate range end
+             // stays a retained interruption below.
+-            return restartFromScratch(responseTotal);
++            return restartFromScratch(
++                'retained partial does not match the server content'
++            );
+         }
+         // The stream died early: an ordinary retained interruption. The
+         // response's total stays uncommitted — the overlap never matched.
+@@ -492,6 +489,8 @@ export async function transferToPartialFile(
+         task.resumeValidator = getResponseValidator(response.headers);
+         task.totalBytes = totalBytes;
+     }
++    const indeterminateRange =
++        responseTotal === null && indeterminateEnd !== null;
+     // A clean delivery can outgrow a stale carried total; keep the persisted
+     // AND in-memory totals consistent with the bytes on disk, or the next
+     // reconnect's resume-offset guard would reject the retained partial into
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 53735864f..e912ce8bd 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -2115,7 +2115,6 @@
+             "REFUSED": "Your provider refuses this download for now. Try again in a moment.",
+             "NOT_FOUND": "Your provider cannot find this file. Try again later.",
+             "NOT_A_FILM": "Your provider sent a message instead of the video. Check your account, then try again.",
+-            "ANOTHER_FILE": "Your provider sends a different file. What you already have is kept: try again later, or remove it from the list to start over.",
+             "UNREACHABLE": "Your provider does not answer. Check your connection, then try again.",
+             "GAME_RUNNING": "You are playing: it will start once your game is over.",
+             "ACCOUNT_IN_USE": "You are watching something on your account: it starts on its own after it.",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index a4d47b7bd..dd93274b2 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -2115,7 +2115,6 @@
+             "REFUSED": "Ton fournisseur refuse ce téléchargement pour l’instant. Réessaie dans un moment.",
+             "NOT_FOUND": "Ton fournisseur ne trouve pas ce fichier. Réessaie plus tard.",
+             "NOT_A_FILM": "Ton fournisseur a envoyé un message au lieu de la vidéo. Vérifie ton compte, puis réessaie.",
+-            "ANOTHER_FILE": "Ton fournisseur envoie un autre fichier. Ce que tu as déjà est gardé : réessaie plus tard, ou retire-le de la liste pour repartir de zéro.",
+             "UNREACHABLE": "Ton fournisseur ne répond pas. Vérifie ta connexion, puis réessaie.",
+             "GAME_RUNNING": "Tu joues : il partira à la fin de ta partie.",
+             "ACCOUNT_IN_USE": "Tu regardes quelque chose sur ton compte : il partira tout seul après.",
+diff --git a/libs/portal/downloads/feature/src/lib/download-failure-key.ts b/libs/portal/downloads/feature/src/lib/download-failure-key.ts
+index 2518ce8be..20f891190 100644
+--- a/libs/portal/downloads/feature/src/lib/download-failure-key.ts
++++ b/libs/portal/downloads/feature/src/lib/download-failure-key.ts
+@@ -19,7 +19,6 @@ const FAILURE_KEYS: readonly (readonly [RegExp, string])[] = [
+         'DOWNLOADS.FAILURE.APP_CLOSED',
+     ],
+     [/^DOWNLOAD_NOT_A_FILM\b/, 'DOWNLOADS.FAILURE.NOT_A_FILM'],
+-    [/^DOWNLOAD_ANOTHER_FILE\b/, 'DOWNLOADS.FAILURE.ANOTHER_FILE'],
+     // axios's own message too: refused before the first byte.
+     [
+         /^(DOWNLOAD_REFUSED \(|Request failed with status code )(404|410)\b/,
+diff --git a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
+index 9e20cae02..36fa574cf 100644
+--- a/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/download-queue.component.spec.ts
+@@ -68,7 +68,6 @@ const TEST_TRANSLATIONS = {
+             REFUSED: 'Your provider refuses it',
+             NOT_FOUND: 'Your provider did not find it',
+             NOT_A_FILM: 'Your provider sent a page',
+-            ANOTHER_FILE: 'Your provider sent another file',
+             UNREACHABLE: 'Your provider does not answer',
+             ACCOUNT_IN_USE: 'Your account is in use',
+             GAME_RUNNING: 'You are playing',
+@@ -872,10 +871,6 @@ describe('DownloadQueueComponent', () => {
+             'DOWNLOAD_NOT_A_FILM: The provider answered with a page',
+             'Your provider sent a page',
+         ],
+-        [
+-            'DOWNLOAD_ANOTHER_FILE: The provider answered with another file',
+-            'Your provider sent another file',
+-        ],
+         // Refused before its first byte: axios's own message.
+         ['Request failed with status code 503', 'Your provider refuses it'],
+         [

@@ -9,7 +9,11 @@ import {
     type ReservedPartialDownloadFile,
 } from './download-file-path';
 import { letFilmEndBeAsked } from './download-film-end';
-import { abandonAnswer, refuseAPage } from './download-not-a-film';
+import {
+    abandonAnswer,
+    refuseAnotherFile,
+    refuseAPage,
+} from './download-not-a-film';
 import {
     persistProgress,
     persistTransferStart,
@@ -101,8 +105,10 @@ export async function transferToPartialFile(
         abortController.abort();
     }
     const restartFromScratch = async (
-        reason: string
+        answeredBytes: number | null,
+        reason = 'retained partial does not match the server content'
     ): Promise<TransferProgress> => {
+        refuseAnotherFile(task, answeredBytes, retainedOffset);
         console.warn(
             `[Downloads] Restarting ${reservation.filename} from the beginning (${reason})`
         );
@@ -163,6 +169,7 @@ export async function transferToPartialFile(
             // the current entity instead of deleting the partial as a
             // generic failure.
             return restartFromScratch(
+                confirmedTotal,
                 'the resume range is beyond the server content'
             );
         }
@@ -221,8 +228,10 @@ export async function transferToPartialFile(
         });
     }
 
+    const responseTotal = getTotalBytes(response.headers, effectiveOffset);
     const appendsToRetained = effectiveOffset > 0 || verifyOverlap;
     if (!appendsToRetained && retainedOffset > 0) {
+        refuseAnotherFile(task, responseTotal, retainedOffset, readable);
         // The response rewrites the file from byte zero (a 200 answer to a
         // Range request): report the restart so the reconnect loop opens a
         // fresh progress epoch for the rebuilt file.
@@ -234,8 +243,9 @@ export async function transferToPartialFile(
     // reconnect classifiable as a retained interruption instead of generic
     // partial-deleting cleanup — and is dropped once the bytes on disk
     // falsify it. A fresh or restarted transfer carries nothing forward.
-    const responseTotal = getTotalBytes(response.headers, effectiveOffset);
     const indeterminateEnd = getIndeterminateRangeEnd(response.headers);
+    const indeterminateRange =
+        responseTotal === null && indeterminateEnd !== null;
     // A carried total is dropped the moment ANY evidence contradicts it: the
     // bytes already on disk reaching it, or this response's advertised range
     // extending past it — waiting for the bytes to arrive would leave a
@@ -360,9 +370,7 @@ export async function transferToPartialFile(
             // The server is serving a different entity than the partial came
             // from. Nothing was appended; discard the partial and download
             // the current entity from scratch.
-            return restartFromScratch(
-                'retained partial does not match the server content'
-            );
+            return restartFromScratch(responseTotal);
         }
         if (verifyOverlap && overlapVerifier?.isComplete()) {
             // The overlap fully matched before the failure: the proof holds
@@ -376,8 +384,7 @@ export async function transferToPartialFile(
             if (
                 !task.resumeValidator &&
                 bytesDownloaded === retainedOffset &&
-                responseTotal === null &&
-                indeterminateEnd !== null
+                indeterminateRange
             ) {
                 // Verified zero-growth replay of an indeterminate range that
                 // ended in a reset: same as the clean-EOF case, the partial
@@ -401,9 +408,7 @@ export async function transferToPartialFile(
                 // window: the entity is provably shorter than the partial —
                 // the same shrink the clean-EOF path restarts on, just with a
                 // reset ending instead of a close.
-                return restartFromScratch(
-                    'retained partial does not match the server content'
-                );
+                return restartFromScratch(responseTotal);
             }
             if (
                 overlapProven &&
@@ -468,9 +473,7 @@ export async function transferToPartialFile(
             // so the retained partial belongs to a different entity. Only an
             // AUTHORITATIVE total proves that; an indeterminate range end
             // stays a retained interruption below.
-            return restartFromScratch(
-                'retained partial does not match the server content'
-            );
+            return restartFromScratch(responseTotal);
         }
         // The stream died early: an ordinary retained interruption. The
         // response's total stays uncommitted — the overlap never matched.
@@ -489,8 +492,6 @@ export async function transferToPartialFile(
         task.resumeValidator = getResponseValidator(response.headers);
         task.totalBytes = totalBytes;
     }
-    const indeterminateRange =
-        responseTotal === null && indeterminateEnd !== null;
     // A clean delivery can outgrow a stale carried total; keep the persisted
     // AND in-memory totals consistent with the bytes on disk, or the next
     // reconnect's resume-offset guard would reject the retained partial into

@@ -160,49 +160,64 @@ describe('download resume validation', () => {
         );
         expect(harness.truncate).not.toHaveBeenCalled();
     });
-    it('restarts from byte zero when a resume request is answered with 200', async () => {
-        const harness = await setupResumeHarness({
-            finalSize: 4,
-            partialSize: 50,
-            response: {
-                data: Readable.from([Buffer.from('full')]),
-                headers: { 'content-length': '4', etag: '"etag-2"' },
-                status: 200,
-            },
-        });
-        const consoleWarn = jest
-            .spyOn(console, 'warn')
-            .mockImplementation(() => undefined);
+    // Another size keeps the partial (download-retained-partial.spec.ts),
+    // unless it was the clip that came before the film.
+    it.each([
+        ['of an unknown size', 4, null],
+        ['ten times as large', 600, 600],
+    ])(
+        'restarts from byte zero when a resume request is answered with 200, %s',
+        async (_label, size, totalBytes) => {
+            const harness = await setupResumeHarness({
+                finalSize: size,
+                partialSize: 50,
+                response: {
+                    data: Readable.from([Buffer.alloc(size)]),
+                    headers: {
+                        etag: '"etag-2"',
+                        ...(totalBytes && {
+                            'content-length': String(totalBytes),
+                        }),
+                    },
+                    status: 200,
+                },
+            });
+            const consoleWarn = jest
+                .spyOn(console, 'warn')
+                .mockImplementation(() => undefined);
 
-        try {
-            harness.runtime.enqueueDownload(
-                createTask({
-                    filePath: '/downloads/movie.mp4',
-                    resumeValidator: '"etag-1"',
-                    totalBytes: 54,
-                })
-            );
-            await waitForStatus(harness.set, 'completed');
+            try {
+                harness.runtime.enqueueDownload(
+                    createTask({
+                        filePath: '/downloads/movie.mp4',
+                        resumeValidator: '"etag-1"',
+                        totalBytes: 54,
+                    })
+                );
+                await waitForStatus(harness.set, 'completed');
 
-            expect(harness.createWriteStream).toHaveBeenCalledWith(
-                '/downloads/movie.mp4.part',
-                { flags: 'w' }
-            );
-            expect(harness.set).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    bytesDownloaded: 0,
-                    resumeValidator: '"etag-2"',
-                    totalBytes: 4,
-                })
-            );
-            expect(harness.set).not.toHaveBeenCalledWith(
-                expect.objectContaining({ status: 'failed' })
-            );
-            expect(harness.removePartialDownloadFile).not.toHaveBeenCalled();
-        } finally {
-            consoleWarn.mockRestore();
+                expect(harness.createWriteStream).toHaveBeenCalledWith(
+                    '/downloads/movie.mp4.part',
+                    { flags: 'w' }
+                );
+                expect(harness.set).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        bytesDownloaded: 0,
+                        resumeValidator: '"etag-2"',
+                        totalBytes,
+                    })
+                );
+                expect(harness.set).not.toHaveBeenCalledWith(
+                    expect.objectContaining({ status: 'failed' })
+                );
+                expect(
+                    harness.removePartialDownloadFile
+                ).not.toHaveBeenCalled();
+            } finally {
+                consoleWarn.mockRestore();
+            }
         }
-    });
+    );
     it('fails the transfer when the 206 response starts at the wrong offset', async () => {
         const body = new PassThrough();
         body.write('rest');

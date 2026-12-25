@@ -43,6 +43,41 @@ export async function refuseAPage(
 }
 
 /**
+ * The address gives another file than the film begun: a clip in its place, or
+ * a film the provider replaced. Starting over would empty what is on the disk
+ * for it, so that stays and the row says why. Two known sizes that differ
+ * prove it; the same size, or an unknown one, says nothing. A bigger file of
+ * which the disk would hold less than a tenth starts over all the same: the
+ * clip came first, or almost nothing was here. Refused, the answer is left
+ * unread.
+ */
+export function refuseAnotherFile(
+    task: DownloadTask,
+    answeredBytes: number | null,
+    retainedBytes: number,
+    answer?: Readable
+): void {
+    if (
+        answeredBytes === null ||
+        task.totalBytes == null ||
+        answeredBytes === task.totalBytes ||
+        (answeredBytes > task.totalBytes && retainedBytes * 10 < answeredBytes)
+    ) {
+        return;
+    }
+    const refusal = toRefusedTransfer(
+        new Error(
+            'DOWNLOAD_ANOTHER_FILE: The provider answered with another file'
+        ),
+        retainedBytes,
+        task.totalBytes
+    );
+    if (!refusal) return;
+    if (answer) abandonAnswer(answer);
+    throw refusal;
+}
+
+/**
  * Leaves a body nobody will read. Its error events are swallowed, so that
  * destroying a stream nobody is piping cannot crash the process.
  */
