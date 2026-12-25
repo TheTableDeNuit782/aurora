@@ -631,15 +631,17 @@ describe('a download and whoever is on its account', () => {
         partialSizes.set('/downloads/film-44.mp4', 25);
         runtime.enqueueDownload(film(42));
         runtime.enqueueDownload(film(43));
+        await waitUntil(() => coming === 1);
+
+        account = 'new.example/movie/u/q';
+        // Begun earlier, asked again since: its validator is the new address's.
         runtime.enqueueDownload({
             ...film(44),
+            url: at(44),
             filePath: '/downloads/film-44.mp4',
             resumeValidator: RESUMABLE.etag,
             totalBytes: 100,
         });
-        await waitUntil(() => coming === 1);
-
-        account = 'new.example/movie/u/q';
         const asked = [film(42).url, at(43), at(44)];
         await runtime.pauseDownload(42);
         await waitUntil(() => coming === 2);
