@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
@@ -539,6 +540,59 @@ test('launched, the probe rests until the page is calm; SPEED_CALME=0 gives the 
     };
     assert.match(said(), /attente : calme de \d+ ms/);
     assert.match(said({ SPEED_CALME: '0' }), /attente : fixe/);
+});
+
+test('the night replay of the fifth suite plays only the scenes its ceilings judge, each whole with its way in and out; none known, the whole suite', () => {
+    const told = process.env.SPEED_CEILINGS;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-5-'));
+    // The probe as in tools/, its ceilings one folder up; only loaded, it opens nothing.
+    const played = (name, judged) => {
+        const probe = path.join(folder, name, 'gestures-f6', 'suite.cjs');
+        fs.mkdirSync(path.dirname(probe), { recursive: true });
+        fs.copyFileSync(
+            path.join(__dirname, 'gestures-f6', 'measure-suite-5.cjs'),
+            probe
+        );
+        if (judged)
+            fs.writeFileSync(
+                path.join(folder, name, 'ceilings.json'),
+                JSON.stringify({ verrous: [{ ecran: judged }] })
+            );
+        return require(probe).SUITE.map((e) => e.geste ?? Object.keys(e)[0]);
+    };
+    try {
+        process.env.SPEED_CEILINGS = 'ceilings.json';
+        const whole = played('none');
+        const without = (first, last) => {
+            const from = whole.indexOf(first);
+            assert.ok(from > 0, first);
+            return whole.toSpliced(from, whole.lastIndexOf(last) - from + 1);
+        };
+        assert.deepEqual(played('column', 'colonne-chercher-vider'), [
+            'va',
+            'reglages-page',
+            'va',
+            'va',
+            'va',
+            'calme',
+            'colonne-chercher',
+            'colonne-chercher-vider',
+            'revenir',
+        ]);
+        assert.deepEqual(
+            played('guide', 'guide-gauche'),
+            without('pleinEcran', 'pleinEcran')
+        );
+        // The way into the guide is the step just before its first gesture.
+        const screen = without('guide-bas', 'fermer');
+        screen.splice(screen.lastIndexOf('va'), 1);
+        assert.deepEqual(played('screen', 'plein-chaines-fermer'), screen);
+        assert.deepEqual(played('other', 'films'), whole);
+    } finally {
+        if (told === undefined) delete process.env.SPEED_CEILINGS;
+        else process.env.SPEED_CEILINGS = told;
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
 });
 
 test('no ceiling of this probe reads « complet », which the short wait no longer says', () => {
