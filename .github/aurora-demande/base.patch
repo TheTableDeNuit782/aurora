@@ -1,69 +1,345 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-index 217e76c5e..8ad4f53f6 100644
---- a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
-@@ -695,42 +695,28 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
-                     'let go as it moves: the column, frame after frame'
-                 ).toEqual(['420px', '420px']);
-                 await page.mouse.up();
--                for (let click = 1; click <= 5; click++) {
--                    if (click > 1) {
--                        await allThere();
--                        await page.mouse.move(x, y);
--                        await page.mouse.down();
--                        await page.mouse.move(x + 160, y, { steps: 10 });
--                        await page.mouse.up();
--                        await expect.poll(columnWidth).toBe(420);
--                    }
--                    await expect.poll(columns).toBeLessThan(drawn);
--                    await allThere();
--                    await page.mouse.dblclick(x + 160, y);
--                    await expect.poll(columnWidth).toBe(260);
--                    await expect.poll(columns).toBe(drawn);
--                    await frames(page);
--                    await page.screenshot({
--                        path: test.info().outputPath('colonne-double-clic.png'),
--                    });
--                    // The header tells its line at rest (`catalog-header-line.ts`).
--                    await expect
--                        .poll(() => titleAtTop(grid, anchor.key), {
--                            message: 'the double-click on the handle',
--                        })
--                        .toMatchObject({
--                            inTopRow: true,
--                            lineUnderHeader: true,
--                        });
--                    // The header lost a row on the way: the title did not follow.
--                    expect(
--                        Math.abs(
--                            (await titleAtTop(grid, anchor.key)).top -
--                                before.top
--                        ),
--                        `the double-click ${click}: px the title is from its place`
--                    ).toBeLessThanOrEqual(2);
--                }
-+                await expect.poll(columns).toBeLessThan(drawn);
-+                await allThere();
-+                await page.mouse.dblclick(x + 160, y);
-+                await expect.poll(columnWidth).toBe(260);
-+                await expect.poll(columns).toBe(drawn);
-+                await frames(page);
-+                await page.screenshot({
-+                    path: test.info().outputPath('colonne-double-clic.png'),
-+                });
-+                // The header tells its line at rest (`catalog-header-line.ts`).
-+                await expect
-+                    .poll(() => titleAtTop(grid, anchor.key), {
-+                        message: 'the double-click on the handle',
-+                    })
-+                    .toMatchObject({ inTopRow: true, lineUnderHeader: true });
-+                // The header lost a row on the way: the title did not follow.
-+                expect(
-+                    Math.abs(
-+                        (await titleAtTop(grid, anchor.key)).top - before.top
-+                    ),
-+                    'the double-click: px the title is from its place'
-+                ).toBeLessThanOrEqual(2);
-             });
+diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+index a2a89efdf..791b90fd4 100644
+--- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+@@ -1,5 +1,4 @@
+ import { m3uChannels } from './m3u-channels.helpers';
+-import { execFileSync } from 'node:child_process';
+ import { readFileSync } from 'node:fs';
+ import { createServer } from 'node:http';
+ import type { AddressInfo } from 'node:net';
+@@ -48,13 +47,7 @@ interface MediaCounters {
+ }
  
-             // 4-12-RETOUR-REGLAGES-F4 (C123 2, its rest): the size changed in
+ test.use({
+-    launchOptions: {
+-        args: [
+-            '--autoplay-policy=no-user-gesture-required',
+-            // 150 by default, a minute of 20 Mb/s: here, twenty `segment`.
+-            '--mse-video-buffer-size-limit-mb=6',
+-        ],
+-    },
++    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
+     serviceWorkers: 'block',
+ });
+ 
+@@ -63,26 +56,6 @@ test.skip(
+     'media assertions target Chromium'
+ );
+ 
+-/** As long as `segment`, five times heavier: the fourth no longer fits. */
+-function heavySegment() {
+-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+-    const ffmpeg = require('ffmpeg-static') as string;
+-    return execFileSync(
+-        ffmpeg,
+-        [
+-            ...['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i'],
+-            `testsrc2=size=640x360:rate=25:duration=${SEGMENT_SECONDS},noise=alls=100:allf=t`,
+-            ...['-f', 'lavfi', '-i'],
+-            `sine=frequency=440:sample_rate=48000:duration=${SEGMENT_SECONDS}`,
+-            ...['-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50'],
+-            ...['-pix_fmt', 'yuv420p', '-sc_threshold', '0'],
+-            ...['-b:v', '2.2M', '-minrate', '2.2M', '-maxrate', '2.2M'],
+-            ...['-bufsize', '2.2M', '-c:a', 'aac', '-f', 'mpegts', 'pipe:1'],
+-        ],
+-        { maxBuffer: 50e6 }
+-    );
+-}
+-
+ /**
+  * A live channel: a window of three segments that slides every six seconds,
+  * each after a discontinuity (the same file replayed restarts its
+@@ -101,7 +74,6 @@ async function routeLiveChannel(page: Page) {
+         bySession: false,
+         sessions: 0,
+         frozen: 0,
+-        piece: segment as Buffer,
+     };
+     const startedAt = Date.now();
+     await page.route(`${origin}/**`, async (route) => {
+@@ -112,10 +84,7 @@ async function routeLiveChannel(page: Page) {
+         if (!pathname.endsWith('.m3u8')) {
+             // Left open without a byte: neither a refusal nor a cut.
+             if (session > 0 && session <= state.frozen) return undefined;
+-            return route.fulfill({
+-                contentType: 'video/mp2t',
+-                body: state.piece,
+-            });
++            return route.fulfill({ contentType: 'video/mp2t', body: segment });
+         }
+         if (state.refuse > 0) {
+             state.refuse--;
+@@ -521,76 +490,6 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+         state.bySession = false;
+     });
+ 
+-    // DEFAUT-CHAINE-LOURDE-PAUSE-IMAGE-FIGEE. jest holds its rules; here, a
+-    // memory really full, and Chromium, whose sound goes on three seconds over
+-    // the last picture before it says that it waits.
+-    await test.step('heavy, left in pause until the list dropped what follows all it can hold, it goes to the broadcast without its picture ever stopping', async () => {
+-        state.piece = heavySegment();
+-        await page.goto(listUrl);
+-        const openedAt = Date.now();
+-        await m3uChannels(page).first().click();
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 30_000 })
+-            .toBeGreaterThan(1);
+-        await video.evaluate((v: HTMLVideoElement) => v.pause());
+-        // Its first list starts at 0, and slides a piece at a time; the player
+-        // reads it again every six seconds.
+-        const dropped = async () =>
+-            (Date.now() - openedAt) / 1000 -
+-            SEGMENT_SECONDS -
+-            (await video.evaluate((v: HTMLVideoElement) => v.buffered.end(0)));
+-        await expect
+-            .poll(dropped, {
+-                message: 'its memory is full, the list goes on without it',
+-                timeout: 90_000,
+-            })
+-            .toBeGreaterThan(SEGMENT_SECONDS + 1);
+-
+-        const seen = await video.evaluate(
+-            (v: HTMLVideoElement) =>
+-                new Promise<{ still: number; jump: number }>((resolve) => {
+-                    const pictures = () =>
+-                        v.getVideoPlaybackQuality().totalVideoFrames;
+-                    const from = performance.now();
+-                    let [count, place, movedAt] = [
+-                        pictures(),
+-                        v.currentTime,
+-                        from,
+-                    ];
+-                    let [still, jump, end] = [0, 0, from + 60_000];
+-                    const look = setInterval(() => {
+-                        const now = performance.now();
+-                        if (v.currentTime - place > 2) {
+-                            jump = v.currentTime - place;
+-                            end = now + 4_000;
+-                        }
+-                        place = v.currentTime;
+-                        still = Math.max(still, now - movedAt);
+-                        if (pictures() !== count) movedAt = now;
+-                        count = pictures();
+-                        if (now < end) return;
+-                        clearInterval(look);
+-                        resolve({ still, jump });
+-                    }, 50);
+-                    void v.play();
+-                })
+-        );
+-        await page.screenshot({
+-            animations: 'disabled',
+-            path: testInfo.outputPath('hls-live-heavy-pause.png'),
+-        });
+-        const told = JSON.stringify(seen);
+-        expect(seen.jump, `it goes to the broadcast: ${told}`).toBeGreaterThan(
+-            2
+-        );
+-        // 3150 ms before (GitHub, 25 Dec 2026).
+-        expect(seen.still, `its picture never stops: ${told}`).toBeLessThan(
+-            1_500
+-        );
+-        expect((await counters(page)).failurePanelSeen).toBe(false);
+-        state.piece = segment;
+-    });
+-
+     await test.step('refused before it ever played, it still shows the failure panel', async () => {
+         state.refuse = 1_000;
+         await page.goto(listUrl);
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+index e941e55a2..4286b64b3 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+@@ -10,10 +10,7 @@ import {
+     showFirstPieceAsItComes,
+ } from '../web-video-support/hls-live-first-piece';
+ import type { HlsListAhead } from '../web-video-support/hls-list-ahead';
+-import {
+-    HLS_LIVE_HELD,
+-    jumpWhatTheListDropped,
+-} from '../web-video-support/hls-live-held';
++import { HLS_LIVE_HELD } from '../web-video-support/hls-live-held';
+ import type { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
+ import { LongPause } from '../web-video-support/long-pause';
+ import { PausedCut } from '../web-video-support/paused-cut';
+@@ -54,7 +51,6 @@ export class HtmlVideoHls {
+     private recovery: HlsFatalRecovery | null = null;
+     private longPause: LongPause | null = null;
+     private silence: SilentStream | null = null;
+-    private stopJumping: (() => void) | null = null;
+ 
+     /**
+      * What both live engines ask of the player is the same; `handover` hands
+@@ -108,10 +104,7 @@ export class HtmlVideoHls {
+             this.handleError(url, data);
+         });
+         hls.attachMedia(this.config.video());
+-        if (isLive) {
+-            showFirstPieceAsItComes(hls, this.config.video());
+-            this.stopJumping = jumpWhatTheListDropped(hls, this.config.video());
+-        }
++        if (isLive) showFirstPieceAsItComes(hls, this.config.video());
+         beforeLoad(hls);
+         hls.loadSource(url);
+         this.config.play();
+@@ -121,8 +114,6 @@ export class HtmlVideoHls {
+     stop(): void {
+         this.silence?.stop();
+         this.silence = null;
+-        this.stopJumping?.();
+-        this.stopJumping = null;
+         this.longPause?.stop();
+         this.longPause = null;
+         this.recovery?.dispose();
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+index eb5f84d97..d97b98ade 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+@@ -334,81 +334,6 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+             expect(ask).toHaveBeenCalledTimes(1);
+         });
+ 
+-        // DEFAUT-CHAINE-LOURDE-PAUSE-IMAGE-FIGEE: `hls-live-recovery.e2e.ts`
+-        // holds what the real browser does of it.
+-        it('its memory full, jumps over what the list dropped at its last picture, and only then', () => {
+-            const { component, hls, video } = playedLive();
+-            let place = 0;
+-            let held: [number, number][] = [];
+-            Object.defineProperties(video, {
+-                currentTime: {
+-                    configurable: true,
+-                    get: () => place,
+-                    set: (to: number) => (place = to),
+-                },
+-                buffered: {
+-                    configurable: true,
+-                    get: () => ({
+-                        length: held.length,
+-                        start: (i: number) => held[i][0],
+-                        end: (i: number) => held[i][1],
+-                    }),
+-                },
+-            });
+-            const playsAt = (at: number): number => {
+-                place = at;
+-                video.dispatchEvent(new Event('timeupdate'));
+-                return place;
+-            };
+-            const hole: typeof held = [
+-                [0, 60],
+-                [200, 230],
+-            ];
+-
+-            hls.latestLevelDetails = { fragmentStart: 190 };
+-            held = hole;
+-            expect(playsAt(59.5)).toBe(59.5);
+-            expect(playsAt(59.8)).toBe(200);
+-            // The sound alone went on.
+-            expect(playsAt(62)).toBe(200);
+-
+-            // Nothing behind the hole yet: as soon as it comes.
+-            held = [[0, 60]];
+-            expect(playsAt(60)).toBe(60);
+-            held = hole;
+-            hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            expect(place).toBe(200);
+-
+-            // Two pieces that hardly miss each other: the browser goes on.
+-            held = [
+-                [0, 60],
+-                [60.1, 90],
+-            ];
+-            expect(playsAt(59.8)).toBe(59.8);
+-
+-            // What follows is still in the list: hls.js loads it.
+-            held = hole;
+-            hls.latestLevelDetails = { fragmentStart: 50 };
+-            expect(playsAt(59.8)).toBe(59.8);
+-
+-            // Nor in a pause, nor while he goes somewhere, nor once he left.
+-            hls.latestLevelDetails = { fragmentStart: 190 };
+-            setPaused(video, true);
+-            expect(playsAt(59.8)).toBe(59.8);
+-            setPaused(video, false);
+-            Object.defineProperty(video, 'seeking', {
+-                configurable: true,
+-                value: true,
+-                writable: true,
+-            });
+-            expect(playsAt(59.8)).toBe(59.8);
+-            Object.assign(video, { seeking: false });
+-            component.playChannel(TEST_CHANNEL);
+-            expect(playsAt(59.8)).toBe(59.8);
+-            hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            expect(place).toBe(59.8);
+-        });
+-
+         it('leaves a film as it was: loaded again, never played', async () => {
+             const { letGo, video, play, cut, hls } = playedLive(false);
+             setPaused(video, true);
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
+index 4711c8de8..7b86cff2b 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
+@@ -102,7 +102,6 @@ export class MockHls {
+     media: HTMLMediaElement | null = null;
+     hasEnoughToStart = false;
+     liveSyncPosition: number | null = null;
+-    latestLevelDetails: { fragmentStart: number } | null = null;
+     targetLatency: number | null = null;
+ 
+     constructor(readonly config: unknown = {}) {
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-live-held.ts b/libs/ui/playback/src/lib/web-video-support/hls-live-held.ts
+index d81d268fd..fc4754615 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-live-held.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-live-held.ts
+@@ -1,4 +1,4 @@
+-import Hls, { type HlsConfig } from 'hls.js';
++import type { HlsConfig } from 'hls.js';
+ 
+ /**
+  * Idea 43: what hls.js keeps of a live channel, to go back in. Three minutes
+@@ -12,42 +12,3 @@ export const HLS_LIVE_HELD: Partial<HlsConfig> = {
+     backBufferLength: 180,
+     maxBufferLength: 600,
+ };
+-
+-/** `timeupdate` comes every quarter of a second: never past the last picture. */
+-const LAST_PICTURES = 0.3;
+-/** Less than this is no hole: two pieces that hardly miss each other. */
+-const HOLE = 1;
+-
+-/**
+- * DEFAUT-CHAINE-LOURDE-PAUSE-IMAGE-FIGEE: a heavy channel left in pause fills
+- * the memory the browser gives it (150 MB: 45 s of 26 Mb/s), hls.js stops
+- * loading, and the list drops the pieces that follow. Played again, hls.js
+- * loads the broadcast, behind a hole, and jumps there once the browser says it
+- * waits. Chromium says it three seconds late, the sound going on over a still
+- * picture (3150 ms, 25 Dec 2026): the jump is made at the last picture.
+- * Returns what stops the watch.
+- */
+-export function jumpWhatTheListDropped(
+-    hls: Hls,
+-    video: HTMLVideoElement
+-): () => void {
+-    const jump = (): void => {
+-        const { buffered, currentTime, paused, seeking } = video;
+-        const listed = hls.latestLevelDetails?.fragmentStart ?? 0;
+-        // Still in the list: hls.js loads what follows.
+-        if (paused || seeking || currentTime >= listed) return;
+-        for (let i = 0; i < buffered.length; i++) {
+-            if (buffered.end(i) - currentTime < LAST_PICTURES) continue;
+-            const next = buffered.start(i);
+-            if (next - currentTime > HOLE) video.currentTime = next;
+-            return;
+-        }
+-    };
+-    video.addEventListener('timeupdate', jump);
+-    // What is behind the hole may come once the picture stopped already.
+-    hls.on(Hls.Events.FRAG_BUFFERED, jump);
+-    return () => {
+-        video.removeEventListener('timeupdate', jump);
+-        hls.off(Hls.Events.FRAG_BUFFERED, jump);
+-    };
+-}
