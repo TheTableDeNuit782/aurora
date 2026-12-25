@@ -60,7 +60,6 @@ describe('ChannelContextMenuComponent', () => {
             showMapEpg: true,
             showDetails: true,
             openInPlaylistName: 'Living room',
-            showHide: true,
             showRemoveFromHistory: true,
         });
 
@@ -76,14 +75,12 @@ describe('ChannelContextMenuComponent', () => {
             'settings_remote CHANNELS.MAP_EPG',
             'info CHANNELS.SHOW_DETAILS',
             'open_in_new PORTALS.VIEW_IN_PORTAL_TOOLTIP',
-            'visibility_off CHANNELS.HIDE_CHANNEL',
             'delete WORKSPACE.DASHBOARD.REMOVE_FROM_HISTORY',
         ]);
         expect(rows()[2].dataset['testid']).toBe('channel-open-in-playlist');
-        expect(rows()[3].dataset['testid']).toBe('channel-hide');
-        expect(rows()[4].classList).toContain('app-menu-item--danger');
+        expect(rows()[3].classList).toContain('app-menu-item--danger');
         const divider = panel()?.querySelector('mat-divider');
-        expect(divider?.nextElementSibling).toBe(rows()[4]);
+        expect(divider?.nextElementSibling).toBe(rows()[3]);
     });
 
     it('renders only the rows the host asks for, without a divider before a lone Remove', async () => {
@@ -125,17 +122,15 @@ describe('ChannelContextMenuComponent', () => {
             showMapEpg: true,
             showDetails: true,
             openInPlaylistName: 'Living room',
-            showHide: true,
             showRemoveFromHistory: true,
         });
         const picked: string[] = [];
         menu.mapEpg.subscribe(() => picked.push('map-epg'));
         menu.details.subscribe(() => picked.push('details'));
         menu.openInPlaylist.subscribe(() => picked.push('open-in-playlist'));
-        menu.hideChannel.subscribe(() => picked.push('hide'));
         menu.removeFromHistory.subscribe(() => picked.push('remove'));
 
-        for (let index = 0; index < 5; index++) {
+        for (let index = 0; index < 4; index++) {
             await openAt(10, 20);
             rows()[index].click();
             fixture.detectChanges();
@@ -145,7 +140,6 @@ describe('ChannelContextMenuComponent', () => {
             'map-epg',
             'details',
             'open-in-playlist',
-            'hide',
             'remove',
         ]);
     });

@@ -192,8 +192,9 @@ describe('buildCatalogTitleIndex / lookupCatalogTitle', () => {
             { stream_id: 8, name: 'FR - Heat 4K' },
             { stream_id: 9, name: 'Heat (2013)', category_id: '9' },
             { name: 'Heat', category_id: '9' },
+            { stream_id: 10, name: 'FR - Heat (1995) HQ', category_id: '9' },
         ]);
-        expect(lookupCatalogRows(rows, 'Heat', 1995)).toEqual([8, 7]);
+        expect(lookupCatalogRows(rows, 'Heat', 1995)).toEqual([8, 10, 7]);
         expect(lookupCatalogRows(rows, 'Heat', 2013)).toEqual([8, 9]);
         expect(lookupCatalogRows(rows, 'Alien', 1979)).toEqual([]);
         expect(lookupCatalogRows(rows, '', null)).toEqual([]);
