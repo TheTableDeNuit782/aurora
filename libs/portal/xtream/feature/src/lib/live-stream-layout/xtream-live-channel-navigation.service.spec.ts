@@ -542,6 +542,22 @@ describe('XtreamLiveChannelNavigationService', () => {
             channelId: first.xtream_id,
             categoryId: 20,
         });
+
+        // The version chosen in the menu, filed elsewhere: its line's
+        // (DEFAUT-VERSION-CHOISIE-ROUVRE-AUTRE-CATEGORIE, 25 Dec 2026).
+        liveLines.set(
+            eachRowItsLine({
+                homeOf: <T>(row: T) =>
+                    ((row as unknown) === copy ? first : row) as T,
+            })
+        );
+        selectedCategoryId.set(30);
+        await service.reveal();
+        expect(selectedCategoryId()).toBe(10);
+        expect(service.revealRequest()).toMatchObject({
+            channelId: copy.xtream_id,
+            categoryId: 10,
+        });
     });
 
     it.each([false, true])(
