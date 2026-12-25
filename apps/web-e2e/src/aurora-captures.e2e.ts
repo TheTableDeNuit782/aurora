@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import axe from 'axe-core';
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
+import sharp from 'sharp';
 import { expect, test } from './fixtures';
 import { configureMockProviderBackend } from './provider-target-route';
 import {
@@ -184,6 +188,84 @@ async function ouvrir(page: Page, ecran: Ecran, base: string): Promise<void> {
     await auRepos(page);
 }
 
+/**
+ * THROWAWAY (window 8, 25 Dec 2026), never on master: the new picture of a
+ * sheet, told exactly. What it changes in its reference, byte by byte, in grey
+ * squares that a JPEG does not blur (window 7's coding); 5-CAPTURES-FICHES-FILM-SERIE-ROUGES-F2.
+ */
+async function envoyer(
+    nom: string,
+    reference: string,
+    neuve: string,
+    vers: (image: string) => string
+): Promise<string> {
+    const lire = (f: string) =>
+        sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const a = await lire(reference);
+    const b = await lire(neuve);
+    if (a.data.length !== b.data.length) throw new Error('two sizes');
+    const large = a.info.width;
+    const PAR_IMAGE = 4656;
+    const IMAGES = 3;
+    const comptes: { seuil: number; points: number; boite: number[] }[] = [];
+    for (const seuil of [0, 1, 2, 4, 8]) {
+        const ecart = Buffer.alloc(a.data.length);
+        const boite = [large, a.info.height, 0, 0];
+        let points = 0;
+        for (let i = 0; i < ecart.length; i += 3) {
+            const plus = Math.max(
+                Math.abs(a.data[i] - b.data[i]),
+                Math.abs(a.data[i + 1] - b.data[i + 1]),
+                Math.abs(a.data[i + 2] - b.data[i + 2])
+            );
+            if (plus <= seuil) continue;
+            points++;
+            const x = (i / 3) % large;
+            const y = Math.floor(i / 3 / large);
+            boite[0] = Math.min(boite[0], x);
+            boite[1] = Math.min(boite[1], y);
+            boite[2] = Math.max(boite[2], x);
+            boite[3] = Math.max(boite[3], y);
+            for (let k = i; k < i + 3; k++)
+                ecart[k] = (b.data[k] - a.data[k]) & 255;
+        }
+        comptes.push({ seuil, points, boite });
+        const tete = Buffer.from(
+            JSON.stringify({
+                nom,
+                comptes,
+                neuve: createHash('sha256').update(b.data).digest('hex'),
+            })
+        );
+        const taille = Buffer.alloc(2);
+        taille.writeUInt16BE(tete.length);
+        const tout = Buffer.concat([taille, tete, brotliCompressSync(ecart)]);
+        if (tout.length > IMAGES * PAR_IMAGE) continue;
+        for (let n = 0; n * PAR_IMAGE < tout.length; n++) {
+            const part = tout.subarray(n * PAR_IMAGE, (n + 1) * PAR_IMAGE);
+            const octets = Buffer.alloc((137 * 136) >> 2);
+            octets.writeUInt16BE(part.length);
+            part.copy(octets, 2);
+            const points8 = Buffer.alloc(1096 * 1088);
+            for (let i = 0; i < 137 * 136; i++) {
+                const gris = ((octets[i >> 2] >> (6 - 2 * (i & 3))) & 3) * 85;
+                for (let y = 0; y < 8; y++) {
+                    const debut =
+                        (Math.floor(i / 137) * 8 + y) * 1096 + (i % 137) * 8;
+                    points8.fill(gris, debut, debut + 8);
+                }
+            }
+            await sharp(points8, {
+                raw: { width: 1096, height: 1088, channels: 1 },
+            })
+                .png()
+                .toFile(vers(`${nom}-carres-${n + 1}.png`));
+        }
+        return `${nom}: ${JSON.stringify(comptes)}, ${tout.length} bytes`;
+    }
+    return `${nom}: too much to send, ${JSON.stringify(comptes)}`;
+}
+
 test.use({
     serviceWorkers: 'block',
     viewport: { width: 1600, height: 900 },
@@ -203,7 +285,7 @@ test.beforeEach(async ({ page, request }) => {
 test('@captures chaque écran d’Aurora reste tel qu’on l’a validé', async ({
     page,
 }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     // Le compte s'ajoute avec les mots anglais des aides d'IPTVnator, puis l'app passe en français, comme chez Hugo.
     await addXtreamPortal(page, COMPTE);
     const base = page.url().replace(/\/vod(?:[/?#].*)?$/, '');
@@ -240,6 +322,24 @@ test('@captures chaque écran d’Aurora reste tel qu’on l’a validé', async
             });
             await auRepos(page);
             await photographier(page, nom);
+            const info = test.info();
+            const prise = readdirSync(info.outputDir).find((f) =>
+                f.endsWith(`${nom}-actual.png`)
+            );
+            console.log(
+                prise
+                    ? await envoyer(
+                          nom,
+                          path.join(
+                              path.dirname(info.file),
+                              'aurora-captures.e2e.ts-snapshots',
+                              `${nom}-chromium-win32.png`
+                          ),
+                          path.join(info.outputDir, prise),
+                          (image) => info.outputPath(image)
+                      )
+                    : `${nom}: like its reference`
+            );
         });
     }
 
