@@ -298,14 +298,12 @@ const halfHideFourthRow = (grid: Locator) =>
 
 
 /* eslint-disable */
-// LA SONDE (la 3, 25 déc. 2026), jamais commitée : rouge exprès, son relevé dans le message.
-const CHARGE = 20;
-const TOURS = 3;
-for (let tour = 1; tour <= TOURS; tour++) {
-    test(`SONDE charge ${CHARGE} tour ${tour}`, async ({ dataDir, request }) => {
-        test.setTimeout(20 * 60_000);
+// LA SONDE DES 17 PX (la 3, 25 déc. 2026), jamais commitée : rouge exprès, son relevé dans le message.
+const COUPEE: boolean = false;
+const CHARGE: number = 2;
+    test('SONDE17', async ({ dataDir, request }) => {
+        test.setTimeout(14 * 60_000);
         const notes: string[] = [];
-        const compte = { gestes: 0, perdus: 0, horsPrise: 0, etrangers: 0, mouvMax: 0, repos: 0, vif: '', double: '' };
         let fini = '';
         await resetMockServers(request, ['xtream']);
         const app = await launchElectronApp(dataDir);
@@ -460,30 +458,34 @@ for (let tour = 1; tour <= TOURS; tour++) {
                 expect(await grid.evaluate((host) => host.scrollTop)).toBe(0);
             });
 
-
-            // ——— les gestes
+            const reste: string[] = [];
             const allThere = async () => {
                 let known = -1;
-                try {
-                    await expect
-                        .poll(
-                            async () => {
-                                const before = known;
-                                known = await grid.locator('mat-card').count();
-                                return known === before;
-                            },
-                            { intervals: [1_000], timeout: 90_000 }
-                        )
-                        .toBe(true);
-                } catch {
-                    compte.repos += 1;
-                }
+                await expect
+                    .poll(
+                        async () => {
+                            const before = known;
+                            known = await grid.locator('mat-card').count();
+                            return known === before;
+                        },
+                        { intervals: [1_000], timeout: 60_000 }
+                    )
+                    .toBe(true);
             };
+            await allThere();
             const cdp = await app.electronApp.context().newCDPSession(page);
             if (CHARGE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CHARGE });
-            await allThere();
-            let anchor = await halfHideRow(grid, 12);
-            await allThere();
+            const column = page.locator('aside.context-panel--showcase');
+            const handle = column.locator(':scope > .resize-handle');
+            const largeur = () => column.evaluate((el) => Number.parseFloat(getComputedStyle(el).width));
+            await page.evaluate((coupee) => {
+                const w = window as any;
+                w.__sonde = [];
+                if (!coupee) return;
+                const feuille = new CSSStyleSheet();
+                feuille.replaceSync('.context-panel.is-resizing { transition: none !important; }');
+                document.adoptedStyleSheets = [...document.adoptedStyleSheets, feuille];
+            }, COUPEE);
             const by = await grid.evaluate((host) => {
                 const list = host.querySelector(':scope > .grid-list__grid') as Element;
                 const room = getComputedStyle(list)
@@ -491,29 +493,6 @@ for (let tour = 1; tour <= TOURS; tour++) {
                     .reduce((sum, px) => sum + Number.parseFloat(px) - 172, 0);
                 return room > 50 ? 40 : -40;
             });
-            const column = page.locator('aside.context-panel--showcase');
-            const handle = column.locator(':scope > .resize-handle');
-            await page.evaluate(() => {
-                const w = window as any;
-                w.__sonde = [];
-                const vu = { images: 0, mouv: 0, max: 0 };
-                addEventListener('mousedown', () => {
-                    Object.assign(vu, { images: 0, mouv: 0, max: 0 });
-                    w.__sonde.push({ t: Math.round(performance.now()), quoi: 'bas' });
-                }, true);
-                addEventListener('mousemove', () => { vu.mouv += 1; }, true);
-                addEventListener('mouseup', () => {
-                    w.__sonde.push({ t: Math.round(performance.now()), quoi: 'haut', images: vu.images, max: Math.max(vu.max, vu.mouv) });
-                }, true);
-                const image = () => {
-                    vu.images += 1;
-                    vu.max = Math.max(vu.max, vu.mouv);
-                    vu.mouv = 0;
-                    requestAnimationFrame(image);
-                };
-                requestAnimationFrame(image);
-            });
-            const largeur = () => column.evaluate((el) => Number.parseFloat(getComputedStyle(el).width));
             const poignee = async () => {
                 const at = await box(handle);
                 return {
@@ -521,83 +500,141 @@ for (let tour = 1; tour <= TOURS; tour++) {
                     y: Math.round(Math.max(at.y + 10, Math.min(at.y + at.height / 2, 880))),
                 };
             };
-            /** Le geste joué, puis ce que la grille en a fait, et si le titre est encore dans la rangée du haut. */
-            const geste = async (nom: string, voulu: number, jouer: () => Promise<void>) => {
-                await page.evaluate(() => { (window as any).__sonde.length = 0; });
+            /** Chaque image PEINTE (p), chaque rappel de l'observateur (o), le lâcher (L) : la largeur, la grille, l'en-tête, la place du film. */
+            const ecouter = (key: string | undefined) =>
+                grid.evaluate((host, cle) => {
+                    const w = window as any;
+                    const list = host.querySelector(':scope > .grid-list__grid') as HTMLElement;
+                    const aside = document.querySelector('aside.context-panel--showcase') as HTMLElement;
+                    const header = host.querySelector('.catalog-showcase-header') as HTMLElement;
+                    const chercher = () =>
+                        [...list.children].find((el) => (el as HTMLElement).dataset['catalogFocusKey'] === cle) as HTMLElement | undefined;
+                    let card = chercher();
+                    const place = () => {
+                        if (!card?.isConnected) card = chercher();
+                        return card ? card.getBoundingClientRect().top : Number.NaN;
+                    };
+                    const debut = performance.now();
+                    const depart = place();
+                    const vu = { fini: false, rows: [] as any[] };
+                    w.__sonde.length = 0;
+                    const prendre = (src: string) => {
+                        if (vu.fini) return;
+                        const c = getComputedStyle(aside);
+                        vu.rows.push({
+                            t: Math.round(performance.now() - debut),
+                            src,
+                            w: Math.round(Number.parseFloat(c.width)),
+                            s: Math.round(Number.parseFloat(aside.style.width)),
+                            r: aside.classList.contains('is-resizing') ? 1 : 0,
+                            a: aside.getAnimations().length,
+                            d: c.transitionProperty + ' ' + c.transitionDuration,
+                            c: getComputedStyle(list).gridTemplateColumns.split(' ').length,
+                            h: Math.round(header.getBoundingClientRect().height),
+                            b: Math.round(Number.parseFloat(host.style.getPropertyValue('--catalog-header-block'))),
+                            y: Math.round(host.scrollTop),
+                            p: Math.round((place() - depart) * 10) / 10,
+                            app: w.__sonde.splice(0).join(','),
+                        });
+                    };
+                    new ResizeObserver(() => prendre('o')).observe(list);
+                    const apres = new MessageChannel();
+                    apres.port1.onmessage = () => prendre('p');
+                    const image = () => {
+                        if (vu.fini) return;
+                        apres.port2.postMessage(0);
+                        requestAnimationFrame(image);
+                    };
+                    requestAnimationFrame(image);
+                    addEventListener('mouseup', () => prendre('L'), { capture: true, once: true });
+                    w.__vu = vu;
+                }, key);
+            type Compte = { n: number; saut: number; peint: number; max: number; decale: number; perdu: number; cols: number; retard: number; fin: number };
+            const comptes: Record<string, Compte> = {};
+            let pendant = '';
+            const geste = async (nom: string, voulu: number, key: string | undefined, jouer: () => Promise<void>) => {
                 await jouer();
-                await expect.poll(largeur, { timeout: 60_000 }).toBe(voulu);
+                await expect.poll(largeur, { timeout: 30_000 }).toBe(voulu);
                 await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
                 await frames(page);
-                const now = await titleAtTop(grid, anchor.key);
-                const journal: any[] = await page.evaluate(() => (window as any).__sonde.slice());
-                const debut = journal[0]?.t ?? 0;
-                const hors = journal.filter((e) => e.quoi === 'mesure' && !e.prise && e.de !== e.a);
-                const mains = journal.filter((e) => e.quoi === 'main');
-                compte.gestes += 1;
-                compte.horsPrise += hors.length;
-                compte.etrangers += mains.length;
-                for (const e of journal) if (e.quoi === 'haut') compte.mouvMax = Math.max(compte.mouvMax, e.max);
-                const perdu = !now.inTopRow;
-                let suite = '';
-                if (perdu) {
-                    // Lu trop tôt sur une machine lente ? Relu une fois la liste au repos.
-                    await allThere();
-                    const repos = await titleAtTop(grid, anchor.key);
-                    suite = repos.inTopRow ? ', REVENU au repos' : ', resté (' + Math.round(repos.fromLine) + ')';
-                    if (!repos.inTopRow) compte.perdus += 1;
+                const rows: any[] = await page.evaluate(() => {
+                    const { __vu } = window as any;
+                    __vu.fini = true;
+                    return __vu.rows;
+                });
+                const { inTopRow } = await titleAtTop(grid, key);
+                const c = (comptes[nom] ??= { n: 0, saut: 0, peint: 0, max: 0, decale: 0, perdu: 0, cols: 0, retard: 0, fin: 0 });
+                const lache = rows.findIndex((r) => r.src === 'L');
+                const l = rows[lache];
+                const suite = rows.slice(lache + 1);
+                const loin = (src: string) => Math.max(0, ...rows.filter((r) => r.src === src).map((r) => Math.abs(r.p) || 0));
+                const bouge = suite.filter((r, i) => r.w !== (suite[i - 1] ?? l).w);
+                c.n += 1;
+                if (loin('o') > 2) c.saut += 1;
+                if (loin('p') > 2) c.peint += 1;
+                c.max = Math.max(c.max, loin('o'), loin('p'));
+                if (Math.abs(rows[rows.length - 1].p) > 2) c.decale += 1;
+                if (!inTopRow) c.perdu += 1;
+                if (suite.some((r, i) => r.c !== (suite[i - 1] ?? l).c)) c.cols += 1;
+                c.retard = Math.max(c.retard, Math.abs(l.w - l.s));
+                c.fin = Math.max(c.fin, bouge.length ? bouge[bouge.length - 1].t - l.t : 0);
+                pendant ||= rows.find((r) => r.r === 1)?.d ?? '';
+                const ou = rows.findIndex((r, i) => i > 0 && Math.abs(r.p - rows[i - 1].p) > 2);
+                if (ou > 0) {
+                    const lignes = rows
+                        .slice(Math.max(0, ou - 2), ou + 3)
+                        .map((r) => `${r.t - l.t}${r.src} ${r.w}/${r.s} r${r.r}a${r.a} c${r.c} h${r.h}/${r.b} y${r.y} p${r.p}${r.app ? ` [${r.app.slice(-60)}]` : ''}`);
+                    const dit = `${nom}#${c.n} fin p${rows[rows.length - 1].p}${inTopRow ? '' : ' PERDU'} : ${lignes.join(' ; ')}`;
+                    if (nom === 'g4') notes.push(dit);
+                    else reste.push(dit);
                 }
-                const dire = (e: any) => {
-                    const { t, quoi, ...reste } = e;
-                    return `${quoi}+${t - debut} ${Object.entries(reste).map(([k, v]) => `${k}=${v}`).join(' ')}`;
-                };
-                if (perdu || hors.length || mains.length || /^(vif|double)/.test(nom)) {
-                    notes.push(`${nom} ${perdu ? 'PERDU' : 'tenu'}${suite} ligne=${Math.round(now.fromLine)} : ${journal.slice(-9).map(dire).join(' ; ')}`);
-                }
-                if (perdu) anchor = await halfHideRow(grid, 12);
                 await allThere();
-                return perdu;
             };
-            const tirer = (way: number) => async () => {
+            const tirer = (way: number, key: string | undefined) => async () => {
                 const { x, y } = await poignee();
                 await page.mouse.move(x, y);
                 await page.mouse.down();
                 await frames(page);
+                for (const px of [6, -6]) {
+                    await grid.evaluate((host, more) => {
+                        host.scrollTop += more;
+                    }, px);
+                    await frames(page);
+                }
+                await ecouter(key);
                 await page.mouse.move(x + way, y, { steps: 40 });
                 await frames(page);
                 await page.mouse.up();
             };
-            const limite = Date.now() + 6 * 60_000;
+            const limite = Date.now() + 5 * 60_000;
             let cycle = 0;
             while (cycle < 12 && Date.now() < limite) {
                 cycle += 1;
-                await geste(`c${cycle} g1`, 260 + by, tirer(by));
-                await geste(`c${cycle} g2`, 260, tirer(-by));
-                await geste(`c${cycle} g3`, 420, tirer(160));
-                await geste(`c${cycle} g4`, 260, tirer(-160));
+                const { key } = await halfHideRow(grid, 12);
+                await allThere();
+                await geste('g1', 260 + by, key, tirer(by, key));
+                await geste('g2', 260, key, tirer(-by, key));
+                await geste('g3', 420, key, tirer(160, key));
+                await geste('g4', 260, key, tirer(-160, key));
             }
-            // Deux gestes de Hugo : la colonne ramenée d'un geste vif, puis d'un double-clic sur la poignée.
-            for (let fois = 1; fois <= 3; fois++) {
-                await geste(`elargie ${fois}`, 420, tirer(160));
-                compte.vif += (await geste(`vif ${fois}`, 260, async () => {
+            for (let fois = 1; fois <= 2; fois++) {
+                const { key } = await halfHideRow(grid, 12);
+                await allThere();
+                await geste('large', 420, key, tirer(160, key));
+                await geste('double', 260, key, async () => {
                     const { x, y } = await poignee();
-                    await page.mouse.move(x, y);
-                    await page.mouse.down();
-                    await frames(page);
-                    await Promise.all([page.mouse.move(x - 160, y), page.mouse.up()]);
-                })) ? 'P' : 't';
-                await geste(`elargie ${fois} bis`, 420, tirer(160));
-                compte.double += (await geste(`double-clic ${fois}`, 260, async () => {
-                    const { x, y } = await poignee();
+                    await ecouter(key);
                     await page.mouse.dblclick(x, y);
-                })) ? 'P' : 't';
+                });
             }
             fini = `${cycle} cycles`;
+            notes.unshift(`pendant la prise : ${pendant}`, ...Object.entries(comptes).map(([nom, c]) => `${nom} ${JSON.stringify(c).replace(/["{}]/g, '')}`));
+            notes.push(...reste);
         } catch (e) {
-            notes.push(`ARRÊTÉ : ${String((e as Error)?.message ?? e).split('\n').slice(0, 3).join(' ').slice(0, 300)}`);
+            notes.push(`ARRÊTÉ : ${String((e as Error)?.message ?? e).split('\n').slice(0, 5).join(' ').slice(0, 400)}`);
         } finally {
             await closeElectronApp(app);
         }
-        const tete = `SONDE charge ${CHARGE} tour ${tour} : ${fini || 'pas fini'} ; ${JSON.stringify(compte)}`;
-        throw new Error([tete, '- Expected  - 1', '+ Received  + 1', ...notes].join('\n').slice(0, 7_000));
+        const tete = `SONDE17 ${COUPEE ? 'COUPÉE' : 'TELLE QUELLE'} charge ${CHARGE} : ${fini || 'pas fini'}`;
+        throw new Error([tete, '- Expected  - 1', '+ Received  + 1', ...notes].join('\n').slice(0, 3_500));
     });
-}

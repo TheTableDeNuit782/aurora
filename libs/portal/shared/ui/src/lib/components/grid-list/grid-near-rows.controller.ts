@@ -11,7 +11,7 @@ import {
     untracked,
 } from '@angular/core';
 import { ColumnDrag } from '@iptvnator/ui/components';
-import { GridColumnDrag, gridTitleAtTop, sonde } from './grid-column-drag';
+import { GridColumnDrag } from './grid-column-drag';
 import { oncePainted } from './grid-first-screen';
 import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
 import {
@@ -287,7 +287,9 @@ export function createGridRows<T extends object>(
             joined.update((count) => count + 1);
             if (!sameGridRows(drawn.window, range())) draw();
         }
-        return drag.holds(before.columns);
+        const tenu = drag.holds(before.columns);
+        sonde(`${tenu ? 'T' : 'N'}${Math.round(drag.line)}`);
+        return tenu;
     };
 
     /**
@@ -320,21 +322,17 @@ export function createGridRows<T extends object>(
                 return;
             }
             if (!wasDragged && before.look === seen.look) {
+                sonde(`S${Math.round(before.line)}>${Math.round(seen.line)}`);
                 layout.set(seen);
                 scrollTop.set(host.scrollTop);
                 return;
             }
             const title = wasDragged
                 ? drag.title
-                : gridTitleAtTop(before, tops(), scrollTop());
-            sonde('mesure', {
-                prise: wasDragged,
-                encore: dragged(),
-                de: before.columns,
-                a: seen.columns,
-                rend: title?.place ?? null,
-                tenu: drag.title?.place ?? null,
-            });
+                : drag.note(before, tops(), scrollTop());
+            sonde(
+                `B${wasDragged ? `P${Math.round(drag.line)}` : 'L'}:${Math.round(before.line)}>${Math.round(seen.line)}:${before.columns}>${seen.columns}`
+            );
             layout.set(seen);
             if (title && title.place < items().length) {
                 bring(
@@ -487,4 +485,10 @@ export function createGridRows<T extends object>(
             ready();
         },
     };
+}
+
+/** LA SONDE, jamais commitée : par où passe chaque mesure. */
+function sonde(dit: string): void {
+    const { __sonde } = globalThis as unknown as { __sonde?: string[] };
+    __sonde?.push(dit);
 }
