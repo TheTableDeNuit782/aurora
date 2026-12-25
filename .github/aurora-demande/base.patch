@@ -1,122 +1,477 @@
-diff --git a/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts b/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
-index 487884441..abb045507 100644
---- a/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
-+++ b/libs/services/src/lib/pc-library/pc-library-film-by-length.spec.ts
-@@ -152,43 +152,6 @@ describe('pcLibraryMayBe', () => {
-         );
-         expect(narnia('Narnia 1')).toEqual([2005, 2010]);
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-saga-rows.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-saga-rows.ts
+index f5c3b0209..066b2c92c 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-saga-rows.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-saga-rows.ts
+@@ -11,6 +11,7 @@ import {
+     type PcLibrarySaga,
+     type PcLibrarySagaFilm,
+     PcLibrarySagasService,
++    pcLibraryTmdbTitle,
+ } from '@iptvnator/services/pc-library';
+ import {
+     normalizeTitleKeys,
+@@ -18,12 +19,11 @@ import {
+     titleYearsCompatible,
+ } from '@iptvnator/shared/interfaces';
+ import type { SimilarRailItem } from '@iptvnator/ui/components';
+-import { injectPcLibraryOwnFilms } from './pc-library-own-films';
  
--        // The number of a half is not its place in the saga.
--        const potter = saga(
--            'Harry Potter',
--            ["Harry Potter à l'école des sorciers", 2001],
--            [
--                'Harry Potter et les Reliques de la mort : 1ère partie',
--                2010,
--                'Harry Potter and the Deathly Hallows: Part 1',
--            ],
--            [
--                'Harry Potter et les Reliques de la mort : 2ème partie',
--                2011,
--                'Harry Potter and the Deathly Hallows: Part 2',
--            ]
--        );
--        expect(potter('Harry Potter 1')).toEqual([2001, 2010, 2011]);
--        expect(potter('Harry Potter 7')).toEqual([2001, 2010, 2011]);
--        const twilight = saga(
--            'Twilight',
--            ['Twilight, chapitre 1 : Fascination', 2008, 'Twilight'],
--            [
--                'Twilight, chapitre 4 : Révélation, 1re partie',
--                2011,
--                'The Twilight Saga: Breaking Dawn - Part 1',
--            ]
--        );
--        expect(twilight('Twilight 1')).toEqual([2008]);
--        expect(twilight('Twilight 5')).toEqual([]);
--        const godfather = saga(
--            'Le Parrain',
--            ['Le Parrain', 1972, 'The Godfather'],
--            ['Le Parrain, 2e partie', 1974, 'The Godfather Part II'],
--            ['Le Parrain, 3e partie', 1990, 'The Godfather Part III']
--        );
--        expect(godfather('Le Parrain 1')).toEqual([1972]);
--        expect(godfather('Le Parrain 2')).toEqual([1972, 1974]);
+-/** A film of a saga, and the sheet it opens: his film's, or an account's. */
++/** A film of a saga, and the sheet it opens: his file's, or an account's. */
+ interface PcLibrarySagaItem extends SimilarRailItem {
+     readonly key: string;
+-    readonly isHis?: boolean;
++    readonly file?: string;
+     readonly link?: readonly string[];
+ }
+ 
+@@ -68,28 +68,18 @@ export function injectPcLibrarySagaRows(films: () => readonly PcLibraryFilm[]) {
+     const hiddenTitles = inject(XtreamHiddenTitlesService);
+     const router = inject(Router);
+     const isHidden = computed(() => hiddenFilms(hiddenTitles.titles()));
+-    const own = injectPcLibraryOwnFilms(films);
+-    const his = computed(() => ({
+-        films: own.films().map(({ asked }) => asked),
+-        listed: own.listed(),
+-    }));
+-    const byKey = computed(
+-        () => new Map(own.films().map((film) => [film.asked.key, film]))
++    const asked = computed(() => films().map(pcLibraryTmdbTitle));
++    const pictures = computed(
++        () => new Map(films().map(({ key, posterUrl }) => [key, posterUrl]))
+     );
+ 
+     const itemOf = (film: PcLibrarySagaFilm): PcLibrarySagaItem => {
+         const { key, offer, posterUrl, title, tmdbId, year } = film;
+         const shown = { key: String(tmdbId), posterUrl, title, year };
+-        const hisFilm = key === undefined ? undefined : byKey().get(key);
+-        if (hisFilm) {
+-            const { link, posterUrl: picture } = hisFilm;
++        if (key !== undefined) {
+             // The picture beside his file first, as on its card.
+-            return {
+-                ...shown,
+-                isHis: true,
+-                link,
+-                posterUrl: picture ?? posterUrl,
+-            };
++            const own = pictures().get(key) ?? posterUrl;
++            return { ...shown, file: key, posterUrl: own };
+         }
+         if (!offer) {
+             const elsewhere = offer === null ? 'absent' : 'unknown';
+@@ -111,24 +101,21 @@ export function injectPcLibrarySagaRows(films: () => readonly PcLibraryFilm[]) {
+     return {
+         isAvailable: () => sagas.isAvailable(),
+         all: computed(() => {
+-            const found = sagas.all(his(), isHidden());
++            const found = sagas.all(asked(), isHidden());
+             return { rows: found.sagas.map(rowOf), sorting: found.sorting };
+         }),
+         /** What he can open of the film's saga; `null`: nothing. */
+         around(key: string): PcLibrarySagaRow | null {
+-            const saga = sagas.around(key, his(), isHidden());
++            const saga = sagas.around(key, asked(), isHidden());
+             if (!saga) return null;
+             const row = rowOf(saga);
+-            const items = row.items.filter(({ link }) => link);
++            const items = row.items.filter(({ file, link }) => file ?? link);
+             return items.length > 0 ? { ...row, items } : null;
+         },
+-        open({ isHis, link }: PcLibrarySagaItem): void {
+-            if (!link) return;
+-            if (!isHis) {
+-                void router.navigate([...link]);
+-                return;
+-            }
+-            void router.navigate([...link], {
++        open({ file, link }: PcLibrarySagaItem): void {
++            if (link) void router.navigate([...link]);
++            if (!file) return;
++            void router.navigate(['/workspace', 'downloads', 'files', file], {
+                 state: { returnUrl: router.url },
+             });
+         },
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
+index ec1ce48d6..ee3505288 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
+@@ -11,11 +11,8 @@ import {
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+ import {
+     CrossPortalSimilarService,
+-    DownloadsService,
+-    type SettledDownload,
+     TmdbCardPostersService,
+ } from '@iptvnator/services';
+-import { PcFilmsService } from '@iptvnator/services/pc-films';
+ import {
+     PcLibraryService,
+     type PcLibraryTmdbPage,
+@@ -23,7 +20,6 @@ import {
+     type PcLibraryTmdbTitle,
+ } from '@iptvnator/services/pc-library';
+ import type {
+-    AuroraPcFilm,
+     PcLibraryBridge,
+     PcLibraryContents,
+     PcLibraryFile,
+@@ -183,21 +179,6 @@ const UNKNOWN_FILES: readonly PcLibraryFile[] = [
+     // Another film, by its year.
+     film('f-kong', 'Godzilla vs Kong', { year: 1962 }),
+ ];
+-/** One Aurora downloaded: « Mes fichiers » leaves it to « Sur le disque ». */
+-const downloaded = (
+-    id: number,
+-    title: string,
+-    more: Partial<SettledDownload> = {}
+-): SettledDownload => ({
+-    contentType: 'vod',
+-    filePath: `D:\\Aurora\\${id}.mkv`,
+-    id,
+-    playlistId: 'iptv',
+-    status: 'completed',
+-    title,
+-    xtreamId: 900 + id,
+-    ...more,
+-});
+ const ON_THE_PC: readonly (keyof PcLibraryBridge)[] = [
+     'pcLibraryGet',
+     'pcLibraryRescan',
+@@ -223,12 +204,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+         {}
+     );
+     const collections = signal<readonly TmdbCollection[]>([]);
+-    /** What Aurora downloaded, read on the PC or by its phone. */
+-    const downloads = signal<readonly SettledDownload[]>([]);
+-    const downloadsRead = signal(true);
+-    const isThePc = signal(true);
+-    const pcFilms = signal<readonly AuroraPcFilm[]>([]);
+-    const askFilm = jest.fn();
+     /** The titles his accounts have. */
+     let inAccounts: ReadonlySet<string>;
+     let accounts: {
+@@ -242,15 +217,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+         tmdbOn.set(false);
+         pages.set({});
+         collections.set([]);
+-        downloads.set([]);
+-        downloadsRead.set(true);
+-        isThePc.set(true);
+-        pcFilms.set([]);
+-        askFilm
+-            .mockReset()
+-            .mockImplementation(
+-                ({ key }: PcLibraryTmdbTitle) => pages()[key] ?? null
+-            );
+         inAccounts = new Set(['L’Empire contre-attaque', 'Aliens']);
+         accounts = {
+             buildLink: jest.fn(({ title }) => ['/account', title]),
+@@ -295,7 +261,8 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+                 {
+                     provide: PcLibraryTmdbService,
+                     useValue: {
+-                        film: askFilm,
++                        film: ({ key }: PcLibraryTmdbTitle) =>
++                            pages()[key] ?? null,
+                         isEnabled: tmdbOn,
+                         poster,
+                         saga: ({ id }: { id: number }) =>
+@@ -306,22 +273,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+                     },
+                 },
+                 { provide: CrossPortalSimilarService, useValue: accounts },
+-                {
+-                    provide: DownloadsService,
+-                    useValue: {
+-                        hasLoadedDownloads: downloadsRead,
+-                        isAvailable: isThePc,
+-                        settledDownloads: downloads,
+-                    },
+-                },
+-                {
+-                    provide: PcFilmsService,
+-                    useValue: {
+-                        films: pcFilms,
+-                        onChecked: () => () => undefined,
+-                        refresh: async () => true,
+-                    },
+-                },
+             ],
+         }).compileComponents();
+         const translate = TestBed.inject(TranslateService);
+@@ -684,114 +635,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+             expect(offered.title).toBe('L’Empire contre-attaque — Mon IPTV');
+         });
+ 
+-        it('counts the films Aurora downloaded, once their list is read, and opens their own sheet', async () => {
+-            const poster = 'https://iptv.test/empire.jpg';
+-            downloads.set([
+-                downloaded(20, 'FR - L’Empire contre-attaque (1980) [4K]', {
+-                    keptImages: { [poster]: 'http://127.0.0.1:1/empire.jpg' },
+-                    metadataSnapshot: { tmdbId: 102, year: 1980 },
+-                    posterUrl: poster,
+-                }),
+-                // The only one of its saga, with another to get.
+-                downloaded(21, 'Godzilla (2014)'),
+-                // No film of his: an episode, one on its way, one deleted.
+-                downloaded(22, 'Aliens', { contentType: 'episode' }),
+-                downloaded(23, 'Aliens', { status: 'downloading' }),
+-                downloaded(24, 'Aliens', { fileAvailability: 'missing' }),
+-            ]);
+-            downloadsRead.set(false);
+-            inAccounts = new Set([...inAccounts, 'Godzilla vs Kong']);
+-            await openSagas();
+-            pages.set({
+-                ...SAGA_PAGES,
+-                'aurora-20': page(102, STAR_WARS),
+-                'aurora-21': page(401, GODZILLA),
+-            });
+-            collections.set(COLLECTIONS);
+-            await settle();
+-            expect(accounts.matchRecommendations).not.toHaveBeenCalled();
 -
-         const bond = saga('James Bond', ['Casino Royale', 2006]);
-         expect(bond('James Bond Casino Royale')).toEqual([2006]);
-         expect(bond('James Bond Casino Royale', 1967)).toEqual([]);
-diff --git a/libs/services/src/lib/pc-library/pc-library-title-kin.ts b/libs/services/src/lib/pc-library/pc-library-title-kin.ts
-index baae5cbb1..09525b630 100644
---- a/libs/services/src/lib/pc-library/pc-library-title-kin.ts
-+++ b/libs/services/src/lib/pc-library/pc-library-title-kin.ts
-@@ -24,8 +24,6 @@ export interface ProposedFilm {
- const ROMANS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
- /** What introduces the number of a film: one spelling has it, not all. */
- const PART = /^(?:episode|chapitre|chapter)$/;
--/** « Mockingjay - Part 1 », « La Révolte, partie 1 ». */
--const HALF = /^(?:part|partie)$/;
- /** « Fast and Furious », « Fast & Furious ». */
- const AND = /^(?:and|et)$/;
- /** What TMDB adds to a saga's name: « Star Wars - Saga ». */
-@@ -104,24 +102,6 @@ const sagaWordsOf = (saga: string): readonly string[] =>
- const isFirstOne = ({ numbers }: ReadName): boolean =>
-     numbers.length === 1 && numbers[0] === 1;
+-            downloadsRead.set(true);
+-            await settle();
+-            const [alien, godzilla, starWars] = sagas();
+-            expect(alien).toEqual(ALL[0]);
+-            expect(godzilla.slice(0, 2)).toEqual(['Godzilla', 'Godzilla']);
+-            expect(godzilla).toContain('Godzilla vs Kong | Dans ton IPTV');
+-            expect(starWars).toEqual([
+-                'Star Wars',
+-                'La Guerre des étoiles',
+-                'L’Empire contre-attaque',
+-                'Le Retour du Jedi',
+-                'La Menace fantôme | Pas dans ton IPTV',
+-            ]);
+-            // Asked by the number of its sheet, else by its bare name.
+-            const asked = askFilm.mock.calls.map(([title]) => title);
+-            expect(asked).toContainEqual({
+-                key: 'aurora-20',
+-                kind: 'film',
+-                title: 'L’Empire contre-attaque',
+-                tmdbId: 102,
+-                year: 1980,
+-            });
+-            expect(asked).toContainEqual({
+-                key: 'aurora-21',
+-                kind: 'film',
+-                title: 'Godzilla',
+-                year: 2014,
+-            });
+-
+-            const router = TestBed.inject(Router);
+-            const navigate = jest
+-                .spyOn(router, 'navigate')
+-                .mockResolvedValue(true);
+-            const own = films(rows()[2])[1];
+-            expect(own.querySelector('img')?.getAttribute('src')).toBe(
+-                'http://127.0.0.1:1/empire.jpg'
+-            );
+-            own.click();
+-            expect(navigate.mock.calls).toEqual([
+-                [
+-                    ['/workspace', 'downloads', '20'],
+-                    { state: { returnUrl: router.url } },
+-                ],
+-            ]);
+-        });
+-
+-        it('counts on its phone the films its PC downloaded, played from their account’s sheet', async () => {
+-            isThePc.set(false);
+-            downloadsRead.set(false);
+-            const onItsPc: AuroraPcFilm = {
+-                categoryId: 7,
+-                contentType: 'vod',
+-                id: 20,
+-                playlistId: 'iptv',
+-                title: 'L’Empire contre-attaque (1980)',
+-                xtreamId: 920,
+-            };
+-            pcFilms.set([
+-                onItsPc,
+-                { ...onItsPc, contentType: 'episode', id: 21 },
+-            ]);
+-            await openSagas();
+-            pages.set({ ...SAGA_PAGES, 'aurora-20': page(102, STAR_WARS) });
+-            collections.set(COLLECTIONS);
+-            await settle();
+-            expect(sagas()[1][2]).toBe('L’Empire contre-attaque');
+-            const router = TestBed.inject(Router);
+-            const navigate = jest
+-                .spyOn(router, 'navigate')
+-                .mockResolvedValue(true);
+-            films(rows()[1])[1].click();
+-            expect(navigate.mock.calls[0][0]).toEqual([
+-                '/workspace',
+-                'xtreams',
+-                'iptv',
+-                'vod',
+-                '7',
+-                '920',
+-            ]);
+-        });
+-
+         it('proposes no film hidden by hand, and finds a saga by its name or a film', async () => {
+             localStorage.setItem(
+                 AURORA_HIDDEN_TITLES_STORAGE_KEY,
+diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
+index e767c715a..f65cede62 100644
+--- a/libs/services/src/index.ts
++++ b/libs/services/src/index.ts
+@@ -9,10 +9,7 @@ export * from './lib/lazy-snack-bar/lazy-snack-bar';
+ export * from './lib/database-electron.service';
+ export * from './lib/downloads.models';
+ export * from './lib/downloads.service';
+-export {
+-    hasAvailableCompletedFile,
+-    type SettledDownload,
+-} from './lib/settled-downloads';
++export type { SettledDownload } from './lib/settled-downloads';
+ export * from './lib/download-speed-test.service';
+ export * from './lib/download-file-deletion.service';
+ export * from './lib/download-queue-order.service';
+diff --git a/libs/services/src/lib/downloads.service.spec.ts b/libs/services/src/lib/downloads.service.spec.ts
+index 8506ae1d2..a37b4e365 100644
+--- a/libs/services/src/lib/downloads.service.spec.ts
++++ b/libs/services/src/lib/downloads.service.spec.ts
+@@ -235,7 +235,6 @@ describe('DownloadsService', () => {
+             ...createDownload(1),
+             filePath: 'C:/films/1.mp4',
+             keptImages: { 'https://example.com/1.jpg': 'file:///1.jpg' },
+-            metadataSnapshot,
+         };
+         const running: DownloadItem = {
+             ...createDownload(2),
+@@ -247,14 +246,6 @@ describe('DownloadsService', () => {
+             [done, { ...running, status: 'completed', filePath: 'C:/2.mp4' }],
+             [{ ...done, fileAvailability: 'missing' }, running],
+             [{ ...done, keptImages: {} }, running],
+-            // Its page read again: TMDB's number, then the film's year.
+-            ...[{ tmdbId: 7 }, { year: 1980 }].map((read) => [
+-                {
+-                    ...done,
+-                    metadataSnapshot: { ...metadataSnapshot, ...read },
+-                },
+-                running,
+-            ]),
+             [done, running, createDownload(3)],
+             [running],
+         ];
+diff --git a/libs/services/src/lib/pc-library/pc-library-sagas.service.ts b/libs/services/src/lib/pc-library/pc-library-sagas.service.ts
+index 7339a7466..ceaaae65f 100644
+--- a/libs/services/src/lib/pc-library/pc-library-sagas.service.ts
++++ b/libs/services/src/lib/pc-library/pc-library-sagas.service.ts
+@@ -33,7 +33,7 @@ export interface PcLibrarySagaFilm {
+     readonly title: string;
+     readonly year: number | null;
+     readonly posterUrl: string | null;
+-    /** He has it: its key among his films. */
++    /** On his disk: its key in « Mes fichiers ». */
+     readonly key?: string;
+     /** Else, where he has it; `null`: nowhere. Absent: not known yet. */
+     readonly offer?: PcLibrarySagaOffer | null;
+@@ -53,13 +53,6 @@ export interface PcLibrarySagas {
+     readonly sorting: boolean;
+ }
  
--/**
-- * Whether its number is that of a half, not its place in the saga: « The Deathly
-- * Hallows: Part 1 » is no « Harry Potter 1 ». After the name of the saga, or of
-- * a film of it, it is its place: « The Godfather Part II ».
-- */
--function isHalf(
--    { numbers, subtitled, words }: ReadName,
--    wholes: ReadonlySet<string>
--): boolean {
--    const last = words.length - 1;
--    return (
--        numbers.length === 1 &&
--        !subtitled &&
--        HALF.test(words[last]) &&
--        !wholes.has(words.slice(0, last).join(''))
--    );
+-/** The films he has, whatever put them on his disk. */
+-export interface PcLibraryHisFilms {
+-    readonly films: readonly PcLibraryTmdbTitle[];
+-    /** None is still to come. */
+-    readonly listed: boolean;
 -}
 -
- /** Both write a number, and not the same. */
- const isAnotherOne = (file: ReadName, names: readonly ReadName[]): boolean =>
-     file.numbers.length > 0 &&
-@@ -223,8 +203,7 @@ export function pcLibraryAreNamesakes(
-  * answer, a doubt: wider than `pcLibraryKinOf`, for « Star Wars 1 » may be
-  * « Star Wars, épisode I ». Those that bear its name or its number first:
-  * « Saw » is no « Saw II ». Else all that it may be: « Indiana Jones 1 » names
-- * the saga alone, and its first film has another title altogether. Such a file
-- * counts the saga's films: the number of a half is none of theirs.
-+ * the saga alone, and its first film has another title altogether.
-  *
-  * Asked at each answer of TMDB, for each such file and each saga: a name is
-  * read once, and a file's films are kept.
-@@ -235,16 +214,6 @@ export function pcLibraryMayBe<T extends ProposedFilm>(
- ): (file: NamedFile) => readonly T[] {
-     const named = films.map((film) => ({ film, names: namesOf(film) }));
-     const sagaWords = sagaWordsOf(saga);
--    const wholes = new Set([sagaWords.join('')]);
--    for (const { names } of named) {
--        for (const { words } of names) wholes.add(words.join(''));
--    }
--    const counted = named.map(({ film, names }) => ({
--        film,
--        names: names.map((name) =>
--            isHalf(name, wholes) ? { ...name, numbers: [] } : name
--        ),
--    }));
-     const kept = new Map<string, readonly T[]>();
+ /** A film hidden by hand is not proposed. */
+ export type PcLibraryHiddenFilm = (film: TmdbRecommendation) => boolean;
  
-     const find = ({ title, year }: NamedFile): readonly T[] => {
-@@ -255,7 +224,7 @@ export function pcLibraryMayBe<T extends ProposedFilm>(
-         const bare = isFirstOne(file) ? { ...file, numbers: [] } : file;
-         const kin: T[] = [];
-         const same: T[] = [];
--        for (const { film, names } of isSaga ? counted : named) {
-+        for (const { film, names } of named) {
-             if (!inItsYear(film, year)) continue;
-             if (
-                 kinOf(file, names) === 'same' ||
+@@ -77,7 +70,7 @@ interface OwnFilm {
+ /** His films, as TMDB tells them. */
+ interface Disk {
+     readonly groups: ReadonlyMap<number, Group>;
+-    /** Every film is known, and TMDB has answered for each. */
++    /** TMDB has answered for every film. */
+     readonly told: boolean;
+     /** Those it has no page of: each may be any film of its name. */
+     readonly unknown: readonly PcLibraryTmdbTitle[];
+@@ -126,8 +119,11 @@ export class PcLibrarySagasService {
+      * Those he has two films of, or one and another to get: one film alone,
+      * with nothing to add to it, is already in « Films ».
+      */
+-    all(his: PcLibraryHisFilms, isHidden: PcLibraryHiddenFilm): PcLibrarySagas {
+-        const disk = this.diskOf(his);
++    all(
++        films: readonly PcLibraryTmdbTitle[],
++        isHidden: PcLibraryHiddenFilm
++    ): PcLibrarySagas {
++        const disk = this.diskOf(films);
+         let sorting = !disk.told;
+         const sagas: PcLibrarySaga[] = [];
+         for (const group of disk.groups.values()) {
+@@ -144,13 +140,13 @@ export class PcLibrarySagasService {
+     /** The other films of one film's saga, for its sheet. */
+     around(
+         key: string,
+-        his: PcLibraryHisFilms,
++        films: readonly PcLibraryTmdbTitle[],
+         isHidden: PcLibraryHiddenFilm
+     ): PcLibrarySaga | null {
+-        const open = his.films.find((film) => film.key === key);
++        const open = films.find((film) => film.key === key);
+         const page = open && this.tmdb.film(open);
+         if (!page?.saga) return null;
+-        const disk = this.diskOf(his);
++        const disk = this.diskOf(films);
+         const group = disk.groups.get(page.saga.id);
+         if (!group) return null;
+         const { saga } = this.whole(group, disk, isHidden, 'sheet');
+@@ -160,10 +156,10 @@ export class PcLibrarySagasService {
+         };
+     }
+ 
+-    private diskOf({ films, listed }: PcLibraryHisFilms): Disk {
++    private diskOf(films: readonly PcLibraryTmdbTitle[]): Disk {
+         const groups = new Map<number, Group>();
+         const unknown: PcLibraryTmdbTitle[] = [];
+-        let told = listed;
++        let told = true;
+         for (const title of films) {
+             const page = this.tmdb.film(title);
+             if (!page) {
+diff --git a/libs/services/src/lib/settled-downloads.ts b/libs/services/src/lib/settled-downloads.ts
+index 6c96918f1..1e96e5038 100644
+--- a/libs/services/src/lib/settled-downloads.ts
++++ b/libs/services/src/lib/settled-downloads.ts
+@@ -1,4 +1,3 @@
+-import type { DownloadMetadataSnapshot } from '@iptvnator/shared/interfaces';
+ import type { DownloadItem } from './downloads.models';
+ 
+ /** What a download is, whatever part of its file is already there. */
+@@ -19,13 +18,7 @@ const SETTLED_FIELDS = [
+ export type SettledDownload = Pick<
+     DownloadItem,
+     (typeof SETTLED_FIELDS)[number] | 'keptImages'
+-> & {
+-    /** What tells the film: the rest of its page is for its own sheet. */
+-    readonly metadataSnapshot?: Pick<
+-        DownloadMetadataSnapshot,
+-        'tmdbId' | 'year'
+-    >;
+-};
++>;
+ 
+ /** The download of a film or of an episode, in one list or the other. */
+ export function rowOf<T extends SettledDownload>(
+@@ -68,12 +61,8 @@ function sameSettledDownload(
+     before: SettledDownload,
+     after: SettledDownload
+ ): boolean {
+-    const page = before.metadataSnapshot;
+-    const next = after.metadataSnapshot;
+     return (
+         SETTLED_FIELDS.every((field) => before[field] === after[field]) &&
+-        page?.tmdbId === next?.tmdbId &&
+-        page?.year === next?.year &&
+         sameImages(before.keptImages, after.keptImages)
+     );
+ }

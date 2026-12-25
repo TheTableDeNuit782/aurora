@@ -11,8 +11,11 @@ import {
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
     CrossPortalSimilarService,
+    DownloadsService,
+    type SettledDownload,
     TmdbCardPostersService,
 } from '@iptvnator/services';
+import { PcFilmsService } from '@iptvnator/services/pc-films';
 import {
     PcLibraryService,
     type PcLibraryTmdbPage,
@@ -20,6 +23,7 @@ import {
     type PcLibraryTmdbTitle,
 } from '@iptvnator/services/pc-library';
 import type {
+    AuroraPcFilm,
     PcLibraryBridge,
     PcLibraryContents,
     PcLibraryFile,
@@ -179,6 +183,21 @@ const UNKNOWN_FILES: readonly PcLibraryFile[] = [
     // Another film, by its year.
     film('f-kong', 'Godzilla vs Kong', { year: 1962 }),
 ];
+/** One Aurora downloaded: « Mes fichiers » leaves it to « Sur le disque ». */
+const downloaded = (
+    id: number,
+    title: string,
+    more: Partial<SettledDownload> = {}
+): SettledDownload => ({
+    contentType: 'vod',
+    filePath: `D:\\Aurora\\${id}.mkv`,
+    id,
+    playlistId: 'iptv',
+    status: 'completed',
+    title,
+    xtreamId: 900 + id,
+    ...more,
+});
 const ON_THE_PC: readonly (keyof PcLibraryBridge)[] = [
     'pcLibraryGet',
     'pcLibraryRescan',
@@ -204,6 +223,12 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
         {}
     );
     const collections = signal<readonly TmdbCollection[]>([]);
+    /** What Aurora downloaded, read on the PC or by its phone. */
+    const downloads = signal<readonly SettledDownload[]>([]);
+    const downloadsRead = signal(true);
+    const isThePc = signal(true);
+    const pcFilms = signal<readonly AuroraPcFilm[]>([]);
+    const askFilm = jest.fn();
     /** The titles his accounts have. */
     let inAccounts: ReadonlySet<string>;
     let accounts: {
@@ -217,6 +242,15 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
         tmdbOn.set(false);
         pages.set({});
         collections.set([]);
+        downloads.set([]);
+        downloadsRead.set(true);
+        isThePc.set(true);
+        pcFilms.set([]);
+        askFilm
+            .mockReset()
+            .mockImplementation(
+                ({ key }: PcLibraryTmdbTitle) => pages()[key] ?? null
+            );
         inAccounts = new Set(['L’Empire contre-attaque', 'Aliens']);
         accounts = {
             buildLink: jest.fn(({ title }) => ['/account', title]),
@@ -261,8 +295,7 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
                 {
                     provide: PcLibraryTmdbService,
                     useValue: {
-                        film: ({ key }: PcLibraryTmdbTitle) =>
-                            pages()[key] ?? null,
+                        film: askFilm,
                         isEnabled: tmdbOn,
                         poster,
                         saga: ({ id }: { id: number }) =>
@@ -273,6 +306,22 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
                     },
                 },
                 { provide: CrossPortalSimilarService, useValue: accounts },
+                {
+                    provide: DownloadsService,
+                    useValue: {
+                        hasLoadedDownloads: downloadsRead,
+                        isAvailable: isThePc,
+                        settledDownloads: downloads,
+                    },
+                },
+                {
+                    provide: PcFilmsService,
+                    useValue: {
+                        films: pcFilms,
+                        onChecked: () => () => undefined,
+                        refresh: async () => true,
+                    },
+                },
             ],
         }).compileComponents();
         const translate = TestBed.inject(TranslateService);
@@ -633,6 +682,114 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
             ]);
             expect(absent.getAttribute('aria-disabled')).toBe('true');
             expect(offered.title).toBe('L’Empire contre-attaque — Mon IPTV');
+        });
+
+        it('counts the films Aurora downloaded, once their list is read, and opens their own sheet', async () => {
+            const poster = 'https://iptv.test/empire.jpg';
+            downloads.set([
+                downloaded(20, 'FR - L’Empire contre-attaque (1980) [4K]', {
+                    keptImages: { [poster]: 'http://127.0.0.1:1/empire.jpg' },
+                    metadataSnapshot: { tmdbId: 102, year: 1980 },
+                    posterUrl: poster,
+                }),
+                // The only one of its saga, with another to get.
+                downloaded(21, 'Godzilla (2014)'),
+                // No film of his: an episode, one on its way, one deleted.
+                downloaded(22, 'Aliens', { contentType: 'episode' }),
+                downloaded(23, 'Aliens', { status: 'downloading' }),
+                downloaded(24, 'Aliens', { fileAvailability: 'missing' }),
+            ]);
+            downloadsRead.set(false);
+            inAccounts = new Set([...inAccounts, 'Godzilla vs Kong']);
+            await openSagas();
+            pages.set({
+                ...SAGA_PAGES,
+                'aurora-20': page(102, STAR_WARS),
+                'aurora-21': page(401, GODZILLA),
+            });
+            collections.set(COLLECTIONS);
+            await settle();
+            expect(accounts.matchRecommendations).not.toHaveBeenCalled();
+
+            downloadsRead.set(true);
+            await settle();
+            const [alien, godzilla, starWars] = sagas();
+            expect(alien).toEqual(ALL[0]);
+            expect(godzilla.slice(0, 2)).toEqual(['Godzilla', 'Godzilla']);
+            expect(godzilla).toContain('Godzilla vs Kong | Dans ton IPTV');
+            expect(starWars).toEqual([
+                'Star Wars',
+                'La Guerre des étoiles',
+                'L’Empire contre-attaque',
+                'Le Retour du Jedi',
+                'La Menace fantôme | Pas dans ton IPTV',
+            ]);
+            // Asked by the number of its sheet, else by its bare name.
+            const asked = askFilm.mock.calls.map(([title]) => title);
+            expect(asked).toContainEqual({
+                key: 'aurora-20',
+                kind: 'film',
+                title: 'L’Empire contre-attaque',
+                tmdbId: 102,
+                year: 1980,
+            });
+            expect(asked).toContainEqual({
+                key: 'aurora-21',
+                kind: 'film',
+                title: 'Godzilla',
+                year: 2014,
+            });
+
+            const router = TestBed.inject(Router);
+            const navigate = jest
+                .spyOn(router, 'navigate')
+                .mockResolvedValue(true);
+            const own = films(rows()[2])[1];
+            expect(own.querySelector('img')?.getAttribute('src')).toBe(
+                'http://127.0.0.1:1/empire.jpg'
+            );
+            own.click();
+            expect(navigate.mock.calls).toEqual([
+                [
+                    ['/workspace', 'downloads', '20'],
+                    { state: { returnUrl: router.url } },
+                ],
+            ]);
+        });
+
+        it('counts on its phone the films its PC downloaded, played from their account’s sheet', async () => {
+            isThePc.set(false);
+            downloadsRead.set(false);
+            const onItsPc: AuroraPcFilm = {
+                categoryId: 7,
+                contentType: 'vod',
+                id: 20,
+                playlistId: 'iptv',
+                title: 'L’Empire contre-attaque (1980)',
+                xtreamId: 920,
+            };
+            pcFilms.set([
+                onItsPc,
+                { ...onItsPc, contentType: 'episode', id: 21 },
+            ]);
+            await openSagas();
+            pages.set({ ...SAGA_PAGES, 'aurora-20': page(102, STAR_WARS) });
+            collections.set(COLLECTIONS);
+            await settle();
+            expect(sagas()[1][2]).toBe('L’Empire contre-attaque');
+            const router = TestBed.inject(Router);
+            const navigate = jest
+                .spyOn(router, 'navigate')
+                .mockResolvedValue(true);
+            films(rows()[1])[1].click();
+            expect(navigate.mock.calls[0][0]).toEqual([
+                '/workspace',
+                'xtreams',
+                'iptv',
+                'vod',
+                '7',
+                '920',
+            ]);
         });
 
         it('proposes no film hidden by hand, and finds a saga by its name or a film', async () => {
