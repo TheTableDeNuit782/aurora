@@ -1,286 +1,216 @@
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
-index cb329cc36..b47047af8 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
-@@ -38,7 +38,6 @@ interface FiledLiveChannel extends LiveChannelSearchText {
-  * `category`, where a click on `line` goes, unless `word` finds none of the
-  * channel's `rows` there: then one where it does, the line's own first.
-  * `version`, the one chosen by then, shows in `category` wherever it is filed.
-- * Null, nowhere to go, when it finds none of them at all.
-  */
- export function categoryUnderWord(
-     word: string,
-@@ -46,12 +45,12 @@ export function categoryUnderWord(
-     category: number,
-     line: FiledLiveChannel,
-     version: FiledLiveChannel
--): number | null {
-+): number {
-     if (!word.trim()) return category;
-     const found = searchLiveChannels(rows, word);
--    if (found.length === 0) return null;
-     const filed = found.map((row) => Number(row.category_id));
-     if (
-+        filed.length === 0 ||
-         filed.includes(category) ||
-         found.some((row) => row.xtream_id === version.xtream_id)
-     )
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
-index f9ab9b692..3fdf7b8e5 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
-@@ -182,7 +182,7 @@ describe('Xtream live auto-open playback queue', () => {
-         { category: null, query: '' },
-     ])(
-         'auto-opens with the destination category queue from $category',
--        async ({ category, query: previousQuery }) => {
-+        ({ category, query: previousQuery }) => {
-             selectedCategoryId.set(category);
-             categorySearchTerm.set(previousQuery);
-             query.next(convertToParamMap({ q: previousQuery }));
-@@ -201,34 +201,6 @@ describe('Xtream live auto-open playback queue', () => {
-             ]);
-             component['handleRemoteChannelChange']('down');
-             expect(store.constructStreamUrl).toHaveBeenLastCalledWith(zulu);
--
--            // DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): in
--            // the full screen's list, with its own word, he picks a channel
--            // the word still typed on the left does not find. The list he
--            // searched there stays; without a word, the category opens.
--            const picked = (item: typeof target) => {
--                store.setSelectedCategory.mockClear();
--                component.onLiveTileClick(item, [alpha, target, zulu]);
--                expect(store.constructStreamUrl).toHaveBeenLastCalledWith(item);
--                return store.setSelectedCategory.mock.calls;
--            };
--            const opened = previousQuery ? [] : [[7]];
--            expect(picked(alpha)).toEqual(opened);
--            // Nor does a channel handed over, then given up in « Compte
--            // plein », leave its category to the next click on it.
--            accountFull.holds.mockReturnValue(false);
--            accountFull.confirmStart.mockResolvedValue(false);
--            window.history.replaceState(
--                { openXtreamLiveItemId: target.xtream_id },
--                ''
+diff --git a/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
+index 1e562eb4f..4dbba79ea 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-twins.e2e.ts
+@@ -237,48 +237,6 @@ test.describe('Aurora: a channel sent twice under one name (idea 3)', () => {
+             await expect(rows).toHaveCount(1);
+             await fillLiveSidebarListSearch(page, '');
+ 
+-            // DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): over
+-            // every channel, « m6 » typed on the left; the full screen's
+-            // list, with its own word, plays a channel « m6 » does not find.
+-            // Its category opened under « m6 », empty: the list stays.
+-            const chosenCategory = page.locator(
+-                'app-workspace-context-panel .category-item[aria-current="true"]:visible'
 -            );
--            events.next(new NavigationEnd(2, '/live', '/live'));
--            fixture.detectChanges();
--            await new Promise<void>((resolve) => setTimeout(resolve));
--            expect(accountFull.confirmStart).toHaveBeenCalledTimes(1);
--            expect(store.constructStreamUrl).toHaveBeenLastCalledWith(alpha);
--            accountFull.holds.mockReturnValue(true);
--            expect(picked(target)).toEqual(opened);
-         }
-     );
- 
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-index f975f99d1..879fe9b2a 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-@@ -175,12 +175,6 @@ const LIVE_VERSION_CHOICES = 6;
- /** 3R-SONDE-ATTENTE-VISIBLE: no tile starts (one set: set again, no change). */
- const NO_LIVE_STARTING: ReadonlySet<string> = new Set<string>();
- 
--/** See `startAsked`. */
--interface LiveStartAsked {
--    readonly category: number | null;
--    readonly picked: boolean;
--}
+-            await chosenCategory.click();
+-            await expect(chosenCategory).toHaveCount(0);
+-            await fillLiveSidebarListSearch(page, 'm6');
+-            await expect(rows).toHaveCount(1);
+-            const inFullscreen = () =>
+-                page.evaluate(() => document.fullscreenElement !== null);
+-            await page.locator('app-web-player-view').hover();
+-            await page
+-                .getByRole('button', { name: 'Enter fullscreen' })
+-                .click();
+-            await expect.poll(inFullscreen).toBe(true);
+-            await page.keyboard.press('c');
+-            await page
+-                .getByTestId('fullscreen-channel-panel-search')
+-                .fill('tf1');
+-            const pictureRows = page
+-                .getByTestId('fullscreen-channel-panel')
+-                .getByTestId('channel-item');
+-            await expect(pictureRows).toHaveCount(1);
+-            await pictureRows.click();
+-            await expect
+-                .poll(() => streams, { timeout: 60_000 })
+-                .toContainEqual({ id: '10001', status: 200 });
+-            await expectLiveFormatPlaying(page, 'html5');
+-            await page.evaluate(() => document.exitFullscreen());
+-            await expect.poll(inFullscreen).toBe(false);
+-            await expect(pictureRows).toHaveCount(0);
+-            await page.mouse.move(0, 0);
+-            await page.screenshot({
+-                path: testInfo.outputPath('direct-plein-ecran-mot-garde.png'),
+-            });
+-            await expect(rows).toHaveCount(1);
+-            await expect(rows).toContainText('M6');
+-            await fillLiveSidebarListSearch(page, '');
 -
- @Component({
-     selector: 'app-live-stream-layout',
-     templateUrl: './live-stream-layout.component.html',
-@@ -474,13 +468,11 @@ export class LiveStreamLayoutComponent
-         this.liveRootFavorites,
-         () => this.liveRootItems()
+             // Defect (n), seen by the fifth window on 23 Nov 2026 at 05:07:
+             // the guide's « All channels » listed each twin, where Direct
+             // shows one tile. It lists the four channels Direct shows.
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-live-twins.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-live-twins.spec.ts
+index 17d0d3f4c..f232c3f6f 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-live-twins.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection-live-twins.spec.ts
+@@ -306,14 +306,8 @@ describe('Direct shows one line per channel, whatever its versions (idea 44)', (
+         expect(shown()).toEqual([1, 3, 6, 7, 9]);
+         versions.choose(fhd);
+         expect(shown()).toEqual([1, 3, 6, 7, 10]);
+-        // No word: the very rows, folded once for both.
+-        const all = store.liveVersionRows();
+-        expect(store.liveRowsBeforeSearch()).toBe(all);
+         store.setCategorySearchTerm('canal+ 4k');
+         expect(shown()).toEqual([8]);
+-        // What a word typed over the picture looks through.
+-        expect(ids(store.liveVersionRows())).toEqual([8]);
+-        expect(store.liveRowsBeforeSearch()).toBe(all);
+         // The line said the FHD: a word that finds it leaves it there.
+         store.setCategorySearchTerm('canal');
+         expect(shown()).toEqual([10]);
+diff --git a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
+index 54ebddce8..e95a0fb9e 100644
+--- a/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
++++ b/libs/portal/xtream/data-access/src/lib/stores/features/with-selection.feature.ts
+@@ -351,13 +351,6 @@ export function withSelection() {
+                  */
+                 liveVersionRows: keptContent,
+ 
+-                /**
+-                 * The same before the word typed over the list, the very
+-                 * array when there is none: the list over the picture has a
+-                 * word of its own.
+-                 */
+-                liveRowsBeforeSearch: searchedContent,
+-
+                 /**
+                  * Whether the filtered list extends beyond the current render
+                  * window.
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+index a8e9c9ad1..953f1236b 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
+@@ -33,8 +33,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+     const currentPlaylist = signal<unknown>(null);
+     /** Every version of the category, which a search reads (idea 44). */
+     const versionRows = signal<unknown[]>([]);
+-    /** Them all, when the sidebar holds a word; null: it holds none. */
+-    const rowsBeforeSearch = signal<unknown[] | null>(null);
+     const liveLines = signal(eachRowItsLine());
+     const categorySearchTerm = signal('');
+     const liveCategories = signal<unknown[]>([]);
+@@ -59,7 +57,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+         testWindow.electron = { platform: 'darwin' };
+         selectedChannels.set([]);
+         versionRows.set([]);
+-        rowsBeforeSearch.set(null);
+         liveLines.set(eachRowItsLine());
+         categorySearchTerm.set('');
+         liveCategories.set([]);
+@@ -83,8 +80,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
+                     useValue: {
+                         selectItemsFromSelectedCategory: selectedChannels,
+                         liveVersionRows: versionRows,
+-                        liveRowsBeforeSearch: () =>
+-                            rowsBeforeSearch() ?? versionRows(),
+                         liveLines,
+                         categorySearchTerm,
+                         getCategoriesBySelectedType: liveCategories,
+@@ -792,33 +787,18 @@ describe('PortalChannelsListComponent — its gestures', () => {
+         });
+ 
+         // A version chosen under a search shows until another word is typed:
+-        // the panel tells its own, the sidebar's is the page's. It looks
+-        // through every channel, though « m6 » is still typed on the left
+-        // (DEFAUT-CHERCHER-SUR-L-IMAGE-MOT-DE-GAUCHE); empty, it shows them.
++        // the panel tells its own, the sidebar's is the page's.
+         it.each([true, false])(
+             'tells the word typed over the picture, the panel’s: %s',
+             (panel) => {
+                 const searchFor = jest.fn();
+                 liveLines.set(eachRowItsLine({ searchFor }));
+-                const m6 = { title: 'FR - M6', xtream_id: 52 };
+-                selectedChannels.set([m6]);
+-                versionRows.set([m6]);
+-                rowsBeforeSearch.set([hd, fourK, m6]);
+-                const found = () =>
+-                    fixture.componentInstance
+-                        .filteredChannels()
+-                        .map((channel) => channel.xtream_id);
+                 fixture.componentRef.setInput('fullscreenPanelCopy', panel);
+-                expect(found()).toEqual([52]);
+-                fixture.componentRef.setInput('searchTermInput', 'canal+ 4k');
++                fixture.componentRef.setInput('searchTermInput', 'canal 4k');
+                 fixture.detectChanges();
+-                expect(found()).toEqual(panel ? [51] : []);
+                 expect(searchFor.mock.calls).toEqual(
+-                    panel ? [['canal+ 4k']] : []
++                    panel ? [['canal 4k']] : []
+                 );
+-                // Another list handed in is looked through itself.
+-                fixture.componentRef.setInput('channelsOverride', [hd]);
+-                expect(found()).toEqual([]);
+             }
+         );
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+index b50f4c1e4..f3a14e248 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+@@ -71,7 +71,6 @@ describe('PortalChannelsListComponent', () => {
+     const storeSignals = {
+         selectItemsFromSelectedCategory: selectedChannels,
+         liveVersionRows: selectedChannels,
+-        liveRowsBeforeSearch: selectedChannels,
+         liveLines: () => eachRowItsLine(),
+         getCategoriesBySelectedType: liveCategories,
+         selectedItem,
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+index 8dbae3eb0..1c95d8ce0 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+@@ -210,10 +210,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+     private readonly versionRows = injectHeldAside(
+         () => this.xtreamStore.liveVersionRows() as XtreamChannelListItem[]
+     );
+-    /** Them all, whatever word the sidebar holds. */
+-    private readonly rowsBeforeSearch = injectHeldAside(
+-        () => this.xtreamStore.liveRowsBeforeSearch() as XtreamChannelListItem[]
+-    );
+     /**
+      * A line stands at its first version's place, whichever it shows, as its
+      * tile does (idea 44): the versions are put in order, never the lines —
+@@ -242,29 +238,16 @@ export class PortalChannelsListComponent implements OnDestroy {
+             this.showsStoreList() ? this.versionRows() : this.channels()
+         )
      );
 -    /**
--     * What the next `playLive` opens on the left, null to leave that list as
--     * it is: the category of its line for a version just picked in a menu
--     * (`picked`), its own for a channel handed over by another screen,
--     * whatever word is still typed.
+-     * What a word typed here looks through. The panel's has nothing to do with
+-     * the sidebar's: « m6 » left there, « tf1 » typed over the picture looked
+-     * through « m6 » and found nothing (DEFAUT-CHERCHER-SUR-L-IMAGE-MOT-DE-GAUCHE,
+-     * 25 Dec 2026). Its field empty, the panel shows the sidebar's rows.
 -     */
--    private startAsked: LiveStartAsked | null = null;
-+    /** The version just picked in a menu, and the category of its line. */
-+    private versionAsked: {
-+        readonly row: XtreamLiveChannelItem;
-+        readonly category: number;
-+    } | null = null;
-     /** The programme on air under each tile on screen (C88 A). */
-     readonly liveTileEpg = injectLiveTileEpg();
-     /** The tiles, or one row per channel (`direct.md` § 6 point 5). */
-@@ -954,10 +946,6 @@ export class LiveStreamLayoutComponent
-                 return;
-             }
- 
--            this.startAsked = {
--                category: this.channelNavigation.categoryOf(item),
--                picked: false,
--            };
-             this.playLive(
-                 item,
-                 undefined,
-@@ -1081,8 +1069,6 @@ export class LiveStreamLayoutComponent
-         onConfirmed?: () => void,
-         keepStarting = false
-     ): void {
--        const asked = this.startAsked;
--        this.startAsked = null;
-         const request = this.tuneRequests.begin();
-         const playlist = this.xtreamStore.currentPlaylist();
-         const account = playlist && { ...playlist, _id: playlist.id };
-@@ -1114,7 +1100,6 @@ export class LiveStreamLayoutComponent
-                         startPlayback,
-                         displayedChannels,
-                         remote,
--                        asked,
-                         onConfirmed
-                     );
-                     this.slowStart.placeGiven();
-@@ -1147,7 +1132,6 @@ export class LiveStreamLayoutComponent
-             startPlayback,
-             displayedChannels,
-             remote,
--            asked,
-             onConfirmed
-         );
-     }
-@@ -1157,9 +1141,11 @@ export class LiveStreamLayoutComponent
-         startPlayback: boolean,
-         displayedChannels: readonly XtreamLiveChannelItem[] | undefined,
-         remote: boolean,
--        asked: LiveStartAsked | null,
-         onConfirmed?: () => void
-     ): void {
-+        const asked =
-+            this.versionAsked?.row === item ? this.versionAsked : null;
-+        this.versionAsked = null;
-         const streamUrl = this.guide.isOpen()
-             ? this.xtreamStore.constructStreamUrl(item, (signal) =>
-                   this.readGuideSchedule(item, signal)
-@@ -1179,9 +1165,7 @@ export class LiveStreamLayoutComponent
-         // under its own tile, title and guide — as a twin takes over (idea 3).
-         // Never in place of the version he just picked himself (idea 44).
-         const standIn =
--            streamUrl && !asked?.picked
--                ? this.workingLiveVersionOf(item)
--                : null;
-+            streamUrl && !asked ? this.workingLiveVersionOf(item) : null;
-         const playedUrl = standIn
-             ? this.xtreamStore.constructStreamUrl(standIn, undefined, false)
-             : streamUrl;
-@@ -1377,7 +1361,7 @@ export class LiveStreamLayoutComponent
-             this.tuneRequests.invalidate();
-             return;
+-    private readonly wordRows = computed(() =>
+-        this.fullscreenPanelCopy() &&
+-        this.showsStoreList() &&
+-        this.rowsBeforeSearch() !== this.versionRows()
+-            ? this.inOrder(this.rowsBeforeSearch())
+-            : this.searchedChannels()
+-    );
+     readonly filteredChannels = computed(() => {
+         const term = this.term();
+         if (!term.trim()) {
+-            prepareLiveChannelSearch(this.wordRows);
++            prepareLiveChannelSearch(this.searchedChannels);
+             return this.sortedChannels();
          }
--        this.startAsked = { category, picked: true };
-+        this.versionAsked = { row, category };
-         this.playLive(row, true, queue ?? listed?.(), !!queue);
-     }
- 
-@@ -1979,15 +1963,13 @@ export class LiveStreamLayoutComponent
-     /**
-      * `categoryId`: its line's, for a version just picked, often filed
-      * elsewhere (idea 44); clicked again since, it opens the same one. An
--     * open category that shows this very row keeps the screen. Null: the list
--     * searched, where this channel is not, stays.
-+     * open category that shows this very row keeps the screen.
-      */
-     private selectLiveItemCategory(
-         item: XtreamLiveChannelItem,
-         categoryId = this.channelNavigation.categoryToOpen(item)
-     ): void {
--        if (!categoryId || !Number.isFinite(categoryId) || categoryId < 0)
--            return;
-+        if (!Number.isFinite(categoryId) || categoryId <= 0) return;
-         const open = this.selectedCategoryId();
-         const shown: readonly unknown[] =
-             open && Number(open) !== categoryId
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-index 51d008e09..fc336e166 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-@@ -176,18 +176,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
-         );
-         expect(component['activeGuideItem']()).toBe(belgian);
-         expect(bar(fixture)).toEqual([]);
--
--        // Handed over by another screen, the Accueil say: that version too.
--        window.history.replaceState(
--            { openXtreamLiveItemId: belgian.xtream_id },
--            ''
--        );
--        const handed = open([belgian, france2, france2Hd]).component;
--        window.history.replaceState({}, '');
--        expect(handed['activeGuideItem']()).toBe(belgian);
--        expect(handed.activePlayback()?.streamUrl).toBe(
--            urlOf(france2Hd.xtream_id)
--        );
+         // The sorted list is folded once, not at each letter (3R-FILTRES-PLI-LENTEUR-F5).
+         return this.xtreamStore
+             .liveLines()
+-            .linesOf(searchLiveChannels(this.wordRows(), term), {
++            .linesOf(searchLiveChannels(this.searchedChannels(), term), {
+                 searched: true,
+             }) as XtreamChannelListItem[];
      });
- 
-     // Idea 44: « FHD ▾ » on the channel's line and « Version » in the player.
-@@ -502,20 +490,8 @@ describe('Direct plays the version that plays, for a channel that just failed',
-         const choices = fixture.debugElement.queryAll(
-             By.css('[data-test-id="live-version-choice"]')
-         );
--        // DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): « fhd »,
--        // still typed, found the channel that failed, not Belgium’s: its
--        // category would empty the list he searched, which stays.
--        const word = jest
--            .spyOn(
--                component.channelNavigation as unknown as { query(): string },
--                'query'
--            )
--            .mockReturnValue('fhd');
--        xtreamStore.setSelectedCategory.mockClear();
-         choices[1].nativeElement.click();
-         fixture.detectChanges();
--        expect(xtreamStore.setSelectedCategory).not.toHaveBeenCalled();
--        word.mockRestore();
- 
-         // Another country is another channel, maybe: it plays as itself.
-         expect(component['activeGuideItem']()).toBe(belgian);
-@@ -530,8 +506,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
-         expect(zapped()).toEqual([belgian, france2Hd, tf1]);
-         component.playLiveVersion(france2Hd);
-         expect(zapped()).toEqual([belgian, france2Hd, tf1]);
--        // No word typed: its category opens, as before.
--        expect(xtreamStore.setSelectedCategory.mock.calls).toEqual([[1]]);
-     });
- 
-     it('shows the bar once the channel has failed', () => {
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-index 3920e0115..eaf5411c6 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-@@ -352,10 +352,8 @@ describe('XtreamLiveChannelNavigationService', () => {
-         expect(opens('', uhd, hd)).toBe(10);
-         // The 4K itself, clicked: it shows there, chosen.
-         expect(opens('4k')).toBe(10);
--        // It finds none of the channel's versions, picked in the bar or in
--        // the full screen's list: the list he searched stays
--        // (DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE).
--        expect(opens('cinema', uhd, hd)).toBeNull();
-+        // A word typed over another list: nothing to keep.
-+        expect(opens('cinema', uhd, hd)).toBe(10);
-         // The HD chosen since, back in « Tout », « 4k » still typed.
-         chosen = hd;
-         expect(opens('4k', hd)).toBe(30);
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-index f89b7afd8..bb722e679 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-@@ -303,11 +303,9 @@ export class XtreamLiveChannelNavigationService {
-      * finds the channel. « 4k » had found a 4K chosen before, the HD picked
-      * on that line opened the HD's category, and the list went empty
-      * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
--     * shows in its line's category too (`filedIn`). Null when the word finds
--     * the channel nowhere: the list he searched stays
--     * (DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE).
-+     * shows in its line's category too (`filedIn`).
-      */
--    categoryToOpen(line: XtreamLiveChannelItem, version = line): number | null {
-+    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
-         const rows = this.store.liveLines().rowsOf(line);
-         const category = this.categoryOf(line);
-         return categoryUnderWord(this.query(), rows, category, line, version);
