@@ -1,1083 +1,1411 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-index 99a61994c..de95e6390 100644
---- a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
-@@ -106,11 +106,6 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
-             );
-             await expect.poll(barWidth).toBeGreaterThan(0);
-             await field.clear();
--            // The tiles are asked for one after the other: this one told, two
--            // turns later at least, « Archive Cinema » has its answer too.
--            await expect(
--                tileOf('Overflow Live 2').locator('.channel-tile-now-title')
--            ).toHaveText(/\S/, { timeout: 20_000 });
+diff --git a/apps/xtream-mock-server/src/app/aurora-scenarios.ts b/apps/xtream-mock-server/src/app/aurora-scenarios.ts
+index cbf41b550..e1f2360c3 100644
+--- a/apps/xtream-mock-server/src/app/aurora-scenarios.ts
++++ b/apps/xtream-mock-server/src/app/aurora-scenarios.ts
+@@ -1,7 +1,6 @@
+ // The fixture accounts Aurora added for its own screens (17-18 Nov 2026),
+ // kept apart from IPTVnator's table in scenarios.ts, which spreads them last.
+ import type { ScenarioConfig } from './scenarios.js';
+-import { SILENT_SCENARIOS } from './silent-channels.js';
  
-             // A category: its tiles, each with what the guide has for it.
-             await clickCategoryByNameExact(page, fixture.categoryName);
-@@ -144,15 +139,6 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
-             await page.screenshot({
-                 path: test.info().outputPath('direct-tuiles-emission.png'),
-             });
--            // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR (25 Dec 2026): a guide
--            // that stopped days ago has nothing for its channel either — its
--            // last programme stayed there, days after its end.
--            const stopped = tileOf('Archive Cinema');
--            await expect(stopped).toBeVisible();
--            await expect(
--                stopped.locator('.channel-tile-now-title')
--            ).toHaveCount(0);
--            await expect(stopped.locator('.channel-tile-bar')).toHaveCount(0);
+ /**
+  * Optional local stream fixture. `slow-series` throttles series episodes
+@@ -308,7 +307,6 @@ export const AURORA_SCENARIOS: Record<string, ScenarioConfig> = {
+         downloadStreamFixture: 'looping-live',
+         liveTwinFixture: 'dead-twins',
+     },
+-    ...SILENT_SCENARIOS,
+     'guide-fr:guide-fr': {
+         name: 'channel-french-guide',
+         description:
+diff --git a/apps/xtream-mock-server/src/app/fixture-resets.ts b/apps/xtream-mock-server/src/app/fixture-resets.ts
+index 4a48bcc1f..9946a34e2 100644
+--- a/apps/xtream-mock-server/src/app/fixture-resets.ts
++++ b/apps/xtream-mock-server/src/app/fixture-resets.ts
+@@ -1,5 +1,4 @@
+ import { resetAccount, resetAll } from './data-store.js';
+-import { resetSilentLive } from './silent-live.js';
+ import { resetStreamsAsked } from './streams-asked.js';
  
-             // The Favourites, opened twice: the second time, the tile
-             // says it from its first picture. It came empty, then filled.
-diff --git a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-index 7a64b8570..9216bbe78 100644
---- a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-+++ b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
-@@ -535,22 +535,6 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
-             await expect(channelRow).toBeVisible({ timeout: 20000 });
-             await expect(noProgramRow).toBeVisible({ timeout: 20000 });
- 
--            // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR (25 Dec 2026): a guide
--            // that stopped days ago has nothing for its row either — its last
--            // programme stayed there, days after its end.
--            const stoppedRow = channelItemByTitle(
--                app.mainWindow,
--                'Archive Cinema'
--            ).first();
--            await expect(stoppedRow).toBeVisible();
--            await app.mainWindow
--                .locator('app-live-stream-layout .sidebar')
--                .screenshot({
--                    path: test.info().outputPath('direct-lignes-emission.png'),
--                });
--            await expect(stoppedRow.locator('.epg-placeholder')).toBeVisible();
--            await expect(stoppedRow.locator('.epg-title')).toHaveCount(0);
--
-             const currentTitle = channelRow.locator('.epg-title');
-             const progressTrack = channelRow.locator('.epg-progress-track');
-             const favoriteAction = channelRow.locator('.favorite-button');
-diff --git a/apps/xtream-mock-server/src/app/data-store.ts b/apps/xtream-mock-server/src/app/data-store.ts
-index 65c20cd18..80c3e8f6b 100644
---- a/apps/xtream-mock-server/src/app/data-store.ts
-+++ b/apps/xtream-mock-server/src/app/data-store.ts
-@@ -16,7 +16,6 @@ import {
-     buildEpgListing,
-     buildLiveStream,
-     generateLiveStreams,
--    generateStoppedEpgListings,
-     RawEpgListing,
-     RawLiveStream,
- } from './generators/live.generator.js';
-@@ -310,7 +309,7 @@ function buildTimezoneFixture(
-     const epgListingsByStreamId = new Map<number, RawEpgListing[]>();
-     epgListingsByStreamId.set(10_000, buildTimezoneNewsEpg(10_000, pastTitle));
-     epgListingsByStreamId.set(10_001, []);
--    epgListingsByStreamId.set(10_002, generateStoppedEpgListings(10_002));
-+    epgListingsByStreamId.set(10_002, []);
- 
-     return {
-         liveCategories,
-diff --git a/apps/xtream-mock-server/src/app/generators/live.generator.ts b/apps/xtream-mock-server/src/app/generators/live.generator.ts
-index 914994221..40ff6f9ce 100644
---- a/apps/xtream-mock-server/src/app/generators/live.generator.ts
-+++ b/apps/xtream-mock-server/src/app/generators/live.generator.ts
-@@ -110,26 +110,6 @@ export function generateEpgListings(streamId: number): RawEpgListing[] {
-     return listings;
+ /**
+@@ -13,5 +12,4 @@ export function resetFixtures(account?: {
+     if (account) resetAccount(account.username, account.password);
+     else resetAll();
+     resetStreamsAsked(account?.username, account?.password);
+-    resetSilentLive();
  }
+diff --git a/apps/xtream-mock-server/src/app/live-versions-fixture.spec.ts b/apps/xtream-mock-server/src/app/live-versions-fixture.spec.ts
+index cf4cca58b..6abc0b896 100644
+--- a/apps/xtream-mock-server/src/app/live-versions-fixture.spec.ts
++++ b/apps/xtream-mock-server/src/app/live-versions-fixture.spec.ts
+@@ -1,7 +1,6 @@
+ import { getPortalData, resetAll } from './data-store.js';
+ import { createXtreamMockApp } from './server.js';
+-import { type SilentAsk, silentPlaylist } from './silent-live.js';
+-import { startLoopbackServer, waitFor } from './testing/http-server.fixture.js';
++import { startLoopbackServer } from './testing/http-server.fixture.js';
  
--/**
-- * A guide its provider stopped filling six days ago: `get_short_epg` and
-- * `get_simple_data_table` both still answer with its last programme, long
-- * over.
-- */
--export function generateStoppedEpgListings(streamId: number): RawEpgListing[] {
--    const startTimestamp = Math.floor(Date.now() / 1000) - 6 * 24 * 60 * 60;
--    return [
--        buildEpgListing({
--            id: `${streamId}-stopped`,
--            epgId: `channel-${streamId}.mock`,
--            title: 'Last Week Premiere',
--            description: 'Last programme of a guide that has stopped.',
--            startTimestamp,
--            stopTimestamp: startTimestamp + 2 * 60 * 60,
--            channelId: `channel-${streamId}.mock`,
--        }),
--    ];
--}
--
- /** The programme on air in {@link generateClockAlignedEpgListings}, from its even hour, before the margins. */
- const CLOCK_ALIGNED_ON_AIR_MINUTES = 210;
- /** How far that programme starts before its even hour and runs past its length. */
-diff --git a/apps/xtream-mock-server/src/app/server.spec.ts b/apps/xtream-mock-server/src/app/server.spec.ts
-index 1f1e2e7d7..813b1b2af 100644
---- a/apps/xtream-mock-server/src/app/server.spec.ts
-+++ b/apps/xtream-mock-server/src/app/server.spec.ts
-@@ -876,7 +876,7 @@ describe('Xtream mock server factory', () => {
-         }
-     });
- 
--    it('keeps a non-EPG timezone stream empty across repeated short-EPG requests, and answers a stopped guide with its last programme', async () => {
-+    it('keeps a non-EPG timezone stream empty across repeated short-EPG requests', async () => {
-         const running = await startLoopbackServer(
-             createXtreamMockApp({ host: '127.0.0.1', port: 0 })
-         );
-@@ -891,14 +891,6 @@ describe('Xtream mock server factory', () => {
- 
-             expect(firstResponse.epg_listings).toHaveLength(0);
-             expect(secondResponse.epg_listings).toHaveLength(0);
--
--            const stopped = await fetch(
--                requestUrl.replace('stream_id=10001', 'stream_id=10002')
--            ).then((response) => response.json());
--            expect(stopped.epg_listings).toHaveLength(1);
--            expect(
--                Number(stopped.epg_listings[0].stop_timestamp) * 1000
--            ).toBeLessThan(Date.now() - 5 * 24 * 60 * 60 * 1000);
-         } finally {
+ // The same fixed generators as server.spec.ts, so the accounts hold the
+ // same channels and categories there and here.
+@@ -229,110 +228,4 @@ describe('Xtream mock live versions fixtures', () => {
              await running.close();
          }
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
-index 33a6f6c35..ee15b189d 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
-@@ -1,7 +1,6 @@
- import {
-     type EpgItem,
-     hasEpgItemOnAirAtProviderClock,
--    windowEpgItemsAtProviderClock,
- } from '@iptvnator/shared/interfaces';
- 
- /** Past this many answers, those too old to be one go, the oldest first. */
-@@ -18,17 +17,6 @@ function isOld({ heardAt }: KeptAnswer): boolean {
-     return Date.now() - heardAt > GOOD_FOR_MS;
- }
- 
--/**
-- * Nothing in it is on or to come: a guide that has stopped says no more than
-- * an empty one (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
-- */
--export function hasRunOut(
--    items: readonly EpgItem[],
--    offsetMinutes: number
--): boolean {
--    return !windowEpgItemsAtProviderClock(items, offsetMinutes, 1).length;
--}
+     });
 -
- /**
-  * What the guide of each channel said last, for `EpgQueueService`. A too old
-  * answer is one no more, and stays for what it has on air
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-index 352949f7d..7ba6d32d1 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-@@ -121,17 +121,11 @@ describe('EpgQueueService', () => {
-     });
- 
-     // 3R-GUIDE-SOURCE-AJOUTEE-CHAINE-QUI-JOUE-F4: the empty answer held a
--    // channel without its programme for five minutes after the import; a guide
--    // that has stopped does the same (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
-+    // channel without its programme for five minutes after the import.
-     it('forgets its empty answers when a source’s programmes are in, and keeps the others', async () => {
-         await priv().fetchEpg(credentials, 42);
-         xtreamApi.getShortEpg.mockResolvedValue([listing('On air', -15, 30)]);
-         await priv().fetchEpg(credentials, 43);
--        xtreamApi.getShortEpg.mockResolvedValue([
--            listing('Six days ago', -8640, 35),
--        ]);
--        await priv().fetchEpg(credentials, 45);
--        expect(service.getCached(45)).toHaveLength(1);
-         let answer!: (items: EpgItem[]) => void;
-         xtreamApi.getShortEpg.mockReturnValueOnce(
-             new Promise<EpgItem[]>((resolve) => (answer = resolve))
-@@ -149,7 +143,6 @@ describe('EpgQueueService', () => {
-         expect(service.getCached(42)).toBeNull();
-         expect(service.getCached(43)).toHaveLength(1);
-         expect(service.getCached(44)).toBeNull();
--        expect(service.getCached(45)).toBeNull();
-     });
- 
-     it('keeps using the cheap short EPG without an offset and drops the cache when the offset changes', async () => {
-@@ -293,16 +286,8 @@ describe('EpgQueueService', () => {
-         expect(priv().shouldFetch(202)).toBe(true);
-     });
- 
--    // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR: a guide that has stopped says no
--    // more than an empty one.
--    it.each([
--        ['nothing', (): EpgItem[] => []],
--        [
--            'a guide that has stopped',
--            (): EpgItem[] => [listing('Six days ago', -8640, 35)],
--        ],
--    ])('falls back to fetched XMLTV when Xtream says %s', async (_, said) => {
--        xtreamApi.getShortEpg.mockResolvedValue(said());
-+    it('falls back to pre-fetched XMLTV when Xtream returns empty', async () => {
-+        xtreamApi.getShortEpg.mockResolvedValue([]);
-         const xmltvItem = seedXmltvPreview(303, 'rtl.de');
- 
-         await priv().fetchEpg(credentials, 303);
-@@ -971,18 +956,15 @@ describe('EpgQueueService', () => {
-     });
- });
- 
--/** An hour, half of it gone. */
- function makeEpgItem(channelId: string, title: string): EpgItem {
--    const start = new Date(Date.now() - 30 * 60_000).toISOString();
--    const stop = new Date(Date.now() + 30 * 60_000).toISOString();
-     return {
-         id: `${channelId}|x`,
-         epg_id: '',
-         title,
-         lang: '',
--        start,
--        end: stop,
--        stop,
-+        start: '2026-05-07T08:00:00Z',
-+        end: '2026-05-07T09:00:00Z',
-+        stop: '2026-05-07T09:00:00Z',
-         description: '',
-         channel_id: channelId,
-         start_timestamp: '0',
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-index 36fa6d99a..7fee6ac43 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-@@ -9,7 +9,7 @@ import {
-     EpgSourceSettingsService,
-     SettingsStore,
- } from '@iptvnator/services';
--import { hasRunOut, KeptEpgAnswers } from './epg-kept-answers';
-+import { KeptEpgAnswers } from './epg-kept-answers';
- import {
-     askedFirst,
-     type EpgQueueEntry,
-@@ -69,18 +69,15 @@ export class EpgQueueService implements OnDestroy {
-     );
-     /**
-      * A source's programmes are in: « nothing on this channel », answered or
--     * on its way, may be wrong now, and so may a guide that has stopped. The
--     * programmes on or to come stay.
-+     * on its way, may be wrong now. The programmes known stay.
-      */
-     private readonly importSubscription = this.sources.imported$.subscribe(
-         () => {
--            const offsetMinutes = this.epgOffsetMinutes();
-             for (const id of new Set([
-                 ...this.answers.streamIds(),
-                 ...this.inFlight,
-             ])) {
--                const items = this.answers.last(id) ?? [];
--                if (hasRunOut(items, offsetMinutes)) this.invalidate(id);
-+                if (!this.answers.last(id)?.length) this.invalidate(id);
-             }
-         }
-     );
-@@ -503,13 +500,13 @@ export class EpgQueueService implements OnDestroy {
-                 return;
-             }
- 
--            // Run out, this PC's guide stands in, as in Favorites.
--            const { items } = outcome;
-+            if (outcome.items.length > 0) {
-+                this.recordSuccess(streamId, outcome.items);
-+                return;
-+            }
-+
-             const xmltv = this.xmltvPreviewByStreamId.get(streamId);
--            this.recordSuccess(
--                streamId,
--                xmltv && hasRunOut(items, offsetMinutes) ? [xmltv] : items
--            );
-+            this.recordSuccess(streamId, xmltv ? [xmltv] : []);
-         } finally {
-             // Only release the in-flight marker if this request still owns it.
-             // When invalidate() cleared it mid-flight, a later re-enqueue may
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-index 11ee6abf5..6fe4d4873 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
-@@ -166,17 +166,8 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
- 
-     it('shows a cached tile at once and asks the queue for the others, with the tiles on screen', () => {
-         cache.set(101, [JOURNAL, FILM]);
--        // Its guide stopped six days ago: the tile names nothing
--        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
--        cache.set(103, [item('Il y a six jours', -8640, -8605)]);
-         const { epg } = create();
--        epg.onVisible([
--            tile(101),
--            tile(102),
--            tile(103),
--            tile('pas-un-id'),
--            tile(0),
--        ]);
-+        epg.onVisible([tile(101), tile(102), tile('pas-un-id'), tile(0)]);
- 
-         expect(titles(epg)).toEqual({ '101': 'Le Journal' });
-         expect(epg.programs()?.get('101')?.progress).toBeCloseTo(25);
-@@ -185,7 +176,7 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         expect(
-             entries.map((entry: { streamId: number }) => entry.streamId)
-         ).toEqual([102]);
--        expect([...onScreen]).toEqual([101, 102, 103]);
-+        expect([...onScreen]).toEqual([101, 102]);
-     });
- 
-     // The lock of the cause (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4):
-@@ -257,20 +248,16 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         results.next({ streamId: 102, items: [FILM] });
-         expect(titles(epg)).toEqual({ '102': 'Le Film' });
- 
--        // Only finished programmes in a later answer: the tile keeps its own,
--        // and one that shows nothing stays so.
-+        // Only finished programmes in a later answer: the tile keeps its own.
-         results.next({ streamId: 102, items: [item('Avant', -60, -30)] });
--        results.next({ streamId: 103, items: [item('Avant', -60, -30)] });
-         expect(titles(epg)).toEqual({ '102': 'Le Film' });
-     });
- 
--    it('moves the bar every minute, swaps a finished programme from the cache, asks again once, and names it no more after five minutes', () => {
-+    it('moves the bar every minute, swaps a finished programme from the cache, and asks again once', () => {
-         cache.set(101, [JOURNAL]);
-         cache.set(102, [JOURNAL]);
-         const { epg } = create();
-         epg.onVisible([tile(101), tile(102)]);
--        // A tile off the screen.
--        results.next({ streamId: 109, items: [JOURNAL] });
-         expect(epg.programs()?.get('101')?.progress).toBeCloseTo(25);
- 
-         now = BASE + 30 * 60_000; // 20:30
-@@ -293,23 +280,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
-         queue.invalidate.mockClear();
-         expect(collect?.()).toBeNull();
-         expect(queue.invalidate).not.toHaveBeenCalled();
--        expect(titles(epg)).toEqual({
--            '101': 'Le Film',
--            '102': 'Le Journal',
--            '109': 'Le Journal',
--        });
--
--        // 20:46: nothing came after it.
--        now = BASE + 46 * 60_000;
--        expect(collect?.()).toBeNull();
--        expect(titles(epg)).toEqual({ '101': 'Le Film' });
--
--        // 21:36, the film over too, with no tile on screen (a search that
--        // finds nothing).
--        epg.onVisible([]);
--        now = BASE + 96 * 60_000;
--        expect(collect?.()).toBeNull();
--        expect(titles(epg)).toEqual({});
-     });
- 
-     it('picks the tiles again in the new clock when the display offset moves', () => {
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-index b6de2cb80..049e70398 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
-@@ -31,8 +31,8 @@ import {
- import {
-     epgProgramProgressPercent,
-     hasEpgProgramEnded,
--    isEpgProgramLongOver,
-     pickAiringOrUpcomingEpgItem,
-+    pickEpgPreviewItem,
-     toSharedEpgProgram,
- } from '../portal-channels-list/epg-preview-program';
- import { EpgRefillLimiter } from '../portal-channels-list/epg-refill-limiter.service';
-@@ -156,19 +156,23 @@ export function injectLiveTileEpg(): LiveTileEpg {
-     };
-     const apply = (streamId: number, item: EpgItem): void =>
-         set(new Map([[String(streamId), entryOf(streamId, item)]]));
-+    const has = (streamId: number) => untracked(shown).has(String(streamId));
-     /** Nothing on its tile yet, or a programme that is over. */
-     const lacks = (streamId: number): boolean => {
-         const held = untracked(shown).get(String(streamId));
-         return !held || hasEpgProgramEnded(held.program, clockMs());
-     };
--    // The list's `pickProgram`: never a programme that is over (#767).
--    const pick = (items: EpgItem[]): EpgItem | null =>
--        pickAiringOrUpcomingEpgItem(items, clockMs());
-+    // The earliest-item fallback only for a tile that shows nothing yet (the
-+    // list's `pickProgramFor`, #767).
-+    const pickFor = (streamId: number, items: EpgItem[]): EpgItem | null =>
-+        has(streamId)
-+            ? pickAiringOrUpcomingEpgItem(items, clockMs())
-+            : pickEpgPreviewItem(items, clockMs());
-     /** All of them in one render, and none over a programme still on. */
-     const show = (programs: ReadonlyMap<number, EpgItem[]>): boolean => {
-         const changes = new Map<string, GridTileProgram>();
-         for (const [streamId, items] of programs) {
--            const item = lacks(streamId) ? pick(items) : null;
-+            const item = lacks(streamId) ? pickFor(streamId, items) : null;
-             if (item) changes.set(String(streamId), entryOf(streamId, item));
-         }
-         set(changes);
-@@ -239,30 +243,20 @@ export function injectLiveTileEpg(): LiveTileEpg {
-         items: EpgItem[];
-     }): void => {
-         if (!isOn()) return;
--        const program = pick(items);
-+        const program = pickFor(streamId, items);
-         if (program) apply(streamId, program);
-     };
- 
--    /** On screen or not (the list's method of the same name). */
--    const dropProgramsLongOver = (now: number): void => {
--        const over = new Map<string, null>();
--        for (const [key, { program }] of untracked(shown)) {
--            if (isEpgProgramLongOver(program, now)) over.set(key, null);
--        }
--        set(over);
--    };
--
-     // The minute tick (#767): an airing programme only moves its bar; a
-     // finished one is replaced from what was heard last, however old, and
--    // refetched once. When nothing has come after it, its tile is emptied.
-+    // refetched once.
-     const collect = (): EpgRefreshContribution | null => {
--        const now = clockMs();
--        dropProgramsLongOver(now);
-         const account = playlist();
-         if (!isOn() || !account || visible.length === 0) return null;
-+        const now = clockMs();
-         const wallClockNow = Date.now();
-         const stale: TileChannel[] = [];
--        const changes = new Map<string, GridTileProgram>();
-+        const changes = new Map<string, GridTileProgram | null>();
-         const current = untracked(shown);
-         for (const channel of visible) {
-             const key = String(channel.xtream_id);
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
-index 9dac7fb89..38fc72d3b 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
-@@ -2,8 +2,8 @@ import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
- import {
-     epgProgramProgressPercent,
-     hasEpgProgramEnded,
--    isEpgProgramLongOver,
-     pickAiringOrUpcomingEpgItem,
-+    pickEpgPreviewItem,
-     toSharedEpgProgram,
- } from './epg-preview-program';
- 
-@@ -55,26 +55,6 @@ describe('pickAiringOrUpcomingEpgItem', () => {
-         ).toBeNull();
-     });
- 
--    it('keeps the last program begun when its end does not parse, unless another has begun since', () => {
--        // Not known to be over: without it the row stays empty and is asked
--        // for again at every refill, for nothing.
--        const endless = (program: EpgItem): EpgItem => ({
--            ...program,
--            end: 'not-a-date',
--            stop: 'not-a-date',
--            stop_timestamp: '',
--        });
--        const now = at('2026-04-05T07:00:00Z');
--        const lateEndless = endless(late);
--
--        expect(pickAiringOrUpcomingEpgItem([lateEndless, early], now)).toBe(
--            lateEndless
--        );
+-    // DEFAUT-CHAINE-MUETTE-SANS-RELEVE: `muettes` leaves the player waiting,
+-    // each FHD version at another step, where `mortes` closes at once.
+-    it('leaves the muettes channels silent, each at its own step, and says what was asked', async () => {
+-        const channels = getPortalData('muettes', 'muettes').liveStreams;
 -        expect(
--            pickAiringOrUpcomingEpgItem([endless(early), late], now)
--        ).toBeNull();
--    });
--
-     it('returns null for an empty guide', () => {
-         expect(
-             pickAiringOrUpcomingEpgItem([], at('2026-04-05T07:00:00Z'))
-@@ -94,6 +74,25 @@ describe('pickAiringOrUpcomingEpgItem', () => {
-     });
- });
- 
-+describe('pickEpgPreviewItem', () => {
-+    it('falls back to the earliest item so a first paint is never blank', () => {
-+        const early = item(
-+            'Early',
-+            '2026-04-05T05:00:00Z',
-+            '2026-04-05T05:30:00Z'
-+        );
-+        const late = item(
-+            'Late',
-+            '2026-04-05T05:30:00Z',
-+            '2026-04-05T06:00:00Z'
-+        );
-+
-+        expect(
-+            pickEpgPreviewItem([late, early], at('2026-04-05T07:00:00Z'))
-+        ).toBe(early);
-+    });
-+});
-+
- describe('hasEpgProgramEnded', () => {
-     let shown: ReturnType<typeof toSharedEpgProgram>;
-     beforeEach(() => {
-@@ -111,15 +110,6 @@ describe('hasEpgProgramEnded', () => {
-         );
-     });
- 
--    it('is long over only once a refill has had the time to bring the next one', () => {
--        expect(isEpgProgramLongOver(shown, at('2026-04-05T06:05:00Z'))).toBe(
--            false
--        );
--        expect(isEpgProgramLongOver(shown, at('2026-04-05T06:05:01Z'))).toBe(
--            true
--        );
--    });
--
-     it('keeps a program with an unreadable end time on screen', () => {
-         // Answering "ended" would re-request this row once a minute forever.
-         const broken: EpgProgram = {
-@@ -131,9 +121,6 @@ describe('hasEpgProgramEnded', () => {
-         expect(hasEpgProgramEnded(broken, at('2026-04-05T09:00:00Z'))).toBe(
-             false
-         );
--        expect(isEpgProgramLongOver(broken, at('2026-04-05T09:00:00Z'))).toBe(
--            false
--        );
-     });
- });
- 
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
-index 41f4f8351..e5f6167c1 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
-@@ -1,5 +1,4 @@
- import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
--import { EPG_REFILL_MIN_INTERVAL_MS } from './epg-refill-limiter.service';
- 
- /**
-  * Selection rules for the "current program" line under a channel row, kept
-@@ -51,24 +50,12 @@ function epgItemEndMs(item: EpgItem): number {
- }
- 
- /**
-- * The programme to show for a row or a tile: the one on air at `nowMs`, else
-- * the next one to start.
-+ * The programme on air at `nowMs`, else the next one to start.
-  *
-  * `null` when every item has already ended: a finished programme must never
-  * be presented as the current one, which is the whole point of the periodic
-  * refresh. Returning the newest ended item instead would be just as wrong —
-  * the row would still name a programme that is over.
-- *
-- * True of a row that shows nothing yet, too. It used to take the earliest
-- * known item rather than stay blank: a channel whose guide had stopped then
-- * named a programme six days old as if it were on
-- * (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR). Blank, it says it has no
-- * programme, and is asked for again no more often: an ended programme and
-- * none at all are the same to the refresh.
-- *
-- * The last programme begun whose end does not parse is not known to be over:
-- * it shows, as `hasEpgProgramEnded` keeps it, rather than have its row asked
-- * for again at every refill. Another one begun since proves it over.
-  */
- export function pickAiringOrUpcomingEpgItem(
-     items: readonly EpgItem[],
-@@ -86,16 +73,34 @@ export function pickAiringOrUpcomingEpgItem(
-         (item) => nowMs >= epgItemStartMs(item) && nowMs < epgItemEndMs(item)
-     );
- 
--    const known =
--        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs);
--    if (known) return known;
-+    return (
-+        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs) ?? null
-+    );
-+}
-+
-+/**
-+ * The programme to show for a row that has none yet. Falls back to the
-+ * earliest known item so a first paint shows what the guide holds rather
-+ * than an empty line; the refresh path deliberately does NOT use this
-+ * fallback, because re-applying it to a row that already advanced could
-+ * move it backwards to an older programme.
-+ */
-+export function pickEpgPreviewItem(
-+    items: readonly EpgItem[],
-+    nowMs: number
-+): EpgItem | null {
-+    if (items.length === 0) {
-+        return null;
-+    }
-+
-+    const airingOrUpcoming = pickAiringOrUpcomingEpgItem(items, nowMs);
-+    if (airingOrUpcoming) {
-+        return airingOrUpcoming;
-+    }
- 
--    const lastBegun = byStart
--        .filter((item) => epgItemStartMs(item) <= nowMs)
--        .pop();
--    return lastBegun && !Number.isFinite(epgItemEndMs(lastBegun))
--        ? lastBegun
--        : null;
-+    return [...items].sort(
-+        (left, right) => epgItemStartMs(left) - epgItemStartMs(right)
-+    )[0];
- }
- 
- function epgProgramStartMs(program: EpgProgram): number {
-@@ -124,21 +129,6 @@ export function hasEpgProgramEnded(
-     return Number.isFinite(endMs) ? endMs <= nowMs : false;
- }
- 
--/**
-- * Whether the programme on screen ended so long ago that nothing is coming
-- * after it. For one refill interval it stays, its successor being asked for:
-- * a refreshing row never blanks out. Past it, the guide has stopped, and the
-- * row says so rather than name a programme that is over.
-- *
-- * An unreadable end time answers `false`, as above.
-- */
--export function isEpgProgramLongOver(
--    program: EpgProgram,
--    nowMs: number
--): boolean {
--    return nowMs - epgProgramEndMs(program) > EPG_REFILL_MIN_INTERVAL_MS;
--}
--
- /** Elapsed percentage, or `null` while `nowMs` sits outside the programme. */
- export function epgProgramProgressPercent(
-     program: EpgProgram,
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-index f3a14e248..47b9022f1 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
-@@ -452,22 +452,10 @@ describe('PortalChannelsListComponent', () => {
-         selectedChannels.set([
-             { title: 'Cartoon Network', xtream_id: 50 },
-             { title: 'Boomerang', xtream_id: 51 },
--            { title: 'M6', xtream_id: 52 },
-         ]);
-         currentPlaylist.set(demoPlaylist);
--        // The guide of the third stopped six days ago
--        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
--        const stopped = buildProgram(
--            'Six Days Old',
--            '2026-03-30T12:15:00.000Z',
--            '2026-03-30T12:50:00.000Z'
--        );
--        const cached = new Map([
--            [50, [current]],
--            [52, [stopped]],
+-            channels.map((channel) => [channel.name, channel.stream_id])
+-        ).toEqual([
+-            ['FR - TF1 FHD', 10000],
+-            ['FR - TF1 HD', 10001],
+-            ['FR - FRANCE 2 FHD', 10002],
+-            ['FR - FRANCE 2 HD', 10003],
+-            ['FR - M6 FHD', 10004],
+-            ['FR - M6 HD', 10005],
+-            ['FR - ARTE FHD', 10006],
+-            ['FR - ARTE HD', 10007],
+-            ['FR - CANAL+ HD', 10008],
 -        ]);
--        epgQueueService.getCached.mockImplementation(
--            (streamId: number) => cached.get(streamId) ?? null
-+        epgQueueService.getCached.mockImplementation((streamId: number) =>
-+            streamId === 50 ? [current] : null
-         );
- 
-         fixture.detectChanges();
-@@ -482,9 +470,9 @@ describe('PortalChannelsListComponent', () => {
-         const rows = fixture.debugElement
-             .queryAll(By.directive(ChannelListItemComponent))
-             .map((row) => row.injector.get(ChannelListItemComponent));
--        expect(rows).toHaveLength(3);
-+        expect(rows).toHaveLength(2);
-         const titles = rows.map((row) => row.epgProgram()?.title ?? null);
--        expect(titles).toEqual(['Current Show', null, null]);
-+        expect(titles).toEqual(['Current Show', null]);
-         // …read from the cache only: nothing was asked of the provider, and
-         // the row nobody knows is not given anything.
-         expect(epgQueueService.enqueue).not.toHaveBeenCalled();
-@@ -500,23 +488,52 @@ describe('PortalChannelsListComponent', () => {
-             expect.objectContaining({ serverUrl: 'http://demo.example' })
-         );
-         expect(component.epgPrograms.get(50)?.title).toBe('Current Show');
--        expect(component.epgPrograms.has(52)).toBe(false);
-     });
- 
-     it('re-picks a channel current program once its end time passes, without a scroll or re-entry (#767)', async () => {
--        await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
 -
--        const firstProgram = buildProgram(
--            'Current Show',
--            '2026-04-05T05:30:00.000Z',
--            '2026-04-05T06:00:00.000Z'
-+        jest.useFakeTimers();
-+        const firstStartTimestamp = Math.floor(
-+            Date.parse('2026-04-05T05:30:00.000Z') / 1000
-         );
--        const secondProgram = buildProgram(
--            'Next Show',
--            '2026-04-05T06:00:00.000Z',
--            '2026-04-05T06:30:00.000Z'
-+        const firstStopTimestamp = Math.floor(
-+            Date.parse('2026-04-05T06:00:00.000Z') / 1000
-+        );
-+        const secondStartTimestamp = firstStopTimestamp;
-+        const secondStopTimestamp = Math.floor(
-+            Date.parse('2026-04-05T06:30:00.000Z') / 1000
-         );
- 
-+        jest.setSystemTime(new Date('2026-04-05T05:45:00.000Z'));
-+
-+        selectedTypeContentLoading.set(false);
-+        selectedChannels.set([
-+            {
-+                title: 'Cartoon Network',
-+                xtream_id: 50,
-+            },
-+        ]);
-+        currentPlaylist.set(demoPlaylist);
-+
-+        fixture.detectChanges();
-+        await renderViewport(fixture);
-+
-+        const firstProgram = buildEpgItem({
-+            id: 'first',
-+            title: 'Current Show',
-+            start: '2026-04-05T05:30:00.000Z',
-+            stop: '2026-04-05T06:00:00.000Z',
-+            startTimestamp: firstStartTimestamp,
-+            stopTimestamp: firstStopTimestamp,
-+        });
-+        const secondProgram = buildEpgItem({
-+            id: 'second',
-+            title: 'Next Show',
-+            start: '2026-04-05T06:00:00.000Z',
-+            stop: '2026-04-05T06:30:00.000Z',
-+            startTimestamp: secondStartTimestamp,
-+            stopTimestamp: secondStopTimestamp,
-+        });
-+
-         epgResults$.next({
-             streamId: 50,
-             items: [firstProgram, secondProgram],
-@@ -551,16 +568,36 @@ describe('PortalChannelsListComponent', () => {
-         // The queue's own cache is short-lived (a 5 minute TTL); a channel
-         // left on screen without a scroll event needs the periodic refresh
-         // to re-fetch it, not just re-pick from a cache entry that is gone.
--        await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
-+        jest.useFakeTimers();
-+        jest.setSystemTime(new Date('2026-04-05T05:45:00.000Z'));
-+
-+        selectedTypeContentLoading.set(false);
-+        selectedChannels.set([
-+            {
-+                title: 'Cartoon Network',
-+                xtream_id: 50,
-+            },
-+        ]);
-+        currentPlaylist.set(demoPlaylist);
-+
-+        fixture.detectChanges();
-+        await renderViewport(fixture);
- 
-         epgResults$.next({
-             streamId: 50,
-             items: [
--                buildProgram(
--                    'Current Show',
--                    '2026-04-05T05:30:00.000Z',
--                    '2026-04-05T06:00:00.000Z'
--                ),
-+                buildEpgItem({
-+                    id: 'first',
-+                    title: 'Current Show',
-+                    start: '2026-04-05T05:30:00.000Z',
-+                    stop: '2026-04-05T06:00:00.000Z',
-+                    startTimestamp: Math.floor(
-+                        Date.parse('2026-04-05T05:30:00.000Z') / 1000
-+                    ),
-+                    stopTimestamp: Math.floor(
-+                        Date.parse('2026-04-05T06:00:00.000Z') / 1000
-+                    ),
-+                }),
-             ],
-         });
-         fixture.detectChanges();
-@@ -571,8 +608,7 @@ describe('PortalChannelsListComponent', () => {
-         epgQueueService.getCached.mockReturnValue(null);
-         epgQueueService.enqueue.mockClear();
- 
--        // 06:03: over for less than the five minutes a refill is given.
--        jest.advanceTimersByTime(18 * 60 * 1000);
-+        jest.advanceTimersByTime(20 * 60 * 1000);
- 
-         expect(epgQueueService.enqueue).toHaveBeenCalledWith(
-             expect.arrayContaining([expect.objectContaining({ streamId: 50 })]),
-@@ -587,11 +623,18 @@ describe('PortalChannelsListComponent', () => {
-         epgResults$.next({
-             streamId: 50,
-             items: [
--                buildProgram(
--                    'Next Show',
--                    '2026-04-05T06:00:00.000Z',
--                    '2026-04-05T06:30:00.000Z'
--                ),
-+                buildEpgItem({
-+                    id: 'second',
-+                    title: 'Next Show',
-+                    start: '2026-04-05T06:00:00.000Z',
-+                    stop: '2026-04-05T06:30:00.000Z',
-+                    startTimestamp: Math.floor(
-+                        Date.parse('2026-04-05T06:00:00.000Z') / 1000
-+                    ),
-+                    stopTimestamp: Math.floor(
-+                        Date.parse('2026-04-05T06:30:00.000Z') / 1000
-+                    ),
-+                }),
-             ],
-         });
-         fixture.detectChanges();
-@@ -683,7 +726,8 @@ describe('PortalChannelsListComponent', () => {
-         expect(component.epgPrograms.get(50)?.title).toBe('Early Show');
- 
-         // 05:45 -> 06:03: both cached programs are now over. The row must not
--        // rewind to the oldest one.
-+        // rewind to the oldest one, which is what the preview pick returns
-+        // when nothing is on air.
-         jest.advanceTimersByTime(18 * 60 * 1000);
- 
-         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
-@@ -710,11 +754,10 @@ describe('PortalChannelsListComponent', () => {
-         expect(component.epgPrograms.get(50)?.title).toBe('Live Show');
-     });
- 
--    it('keeps the last program when a refill answers with the same stale guide, then empties the row', async () => {
-+    it('keeps the last program when a refill answers with the same stale guide', async () => {
-         // The provider has simply stopped publishing for this channel, so the
--        // refill returns the window that is already over: it must not walk the
--        // row back to the oldest entry, nor leave the last one there for days
--        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
-+        // refill returns the window that is already over. Feeding that through
-+        // the first-paint fallback would walk the row back to the oldest entry.
-         await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
- 
-         const early = buildProgram(
-@@ -731,8 +774,6 @@ describe('PortalChannelsListComponent', () => {
-             streamId === 50 ? [early, short] : null
-         );
-         epgResults$.next({ streamId: 50, items: [early, short] });
--        // A row off the screen.
--        epgResults$.next({ streamId: 51, items: [early] });
-         fixture.detectChanges();
- 
-         jest.advanceTimersByTime(18 * 60 * 1000);
-@@ -743,34 +784,6 @@ describe('PortalChannelsListComponent', () => {
-         fixture.detectChanges();
- 
-         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
--        expect(component.epgPrograms.has(51)).toBe(true);
+-        const running = await startLoopbackServer(
+-            createXtreamMockApp({ host: '127.0.0.1', port: 0 })
+-        );
+-        const live = (id: number, ext: string, signal?: AbortSignal) =>
+-            fetch(`${running.origin}/live/muettes/muettes/${id}.${ext}`, {
+-                signal,
+-            });
+-        const soon = () => AbortSignal.timeout(400);
+-        try {
+-            // The playlist, redirected, lists six segments of ten seconds and
+-            // moves on; none of them answers, or its headers alone.
+-            for (const [id, headers] of [
+-                [10000, false],
+-                [10002, true],
+-                [10008, false],
+-            ] as const) {
+-                const list = await live(id, 'm3u8');
+-                expect(list.redirected).toBe(true);
+-                const text = await list.text();
+-                const first = Number(/SEQUENCE:(\d+)/u.exec(text)?.[1]);
+-                const segments = text
+-                    .split('\n')
+-                    .filter((line) => line.endsWith('.ts'));
+-                expect(segments).toHaveLength(6);
+-                expect(segments[0]).toBe(`${first}.ts`);
+-                const segment = fetch(new URL(segments[5], list.url), {
+-                    signal: soon(),
+-                });
+-                if (headers) {
+-                    const answer = await segment;
+-                    expect(answer.status).toBe(200);
+-                    await expect(answer.arrayBuffer()).rejects.toThrow();
+-                } else {
+-                    await expect(segment).rejects.toThrow();
+-                }
+-            }
+-            expect(silentPlaylist(20_000_000)).toContain('SEQUENCE:1994\n');
+-            expect(silentPlaylist(20_010_000)).toContain('SEQUENCE:1995\n');
 -
--        // 06:08: over for more than five minutes, and nothing came after it.
--        jest.advanceTimersByTime(5 * 60 * 1000);
--        expect(component.epgPrograms.size).toBe(0);
--        expect(component.currentProgramsProgress.size).toBe(0);
--        fixture.detectChanges();
--        const row = fixture.debugElement.query(
--            By.directive(ChannelListItemComponent)
--        ).componentInstance as ChannelListItemComponent;
--        expect(row.epgProgram()).toBeNull();
+-            // The playlist itself, then the `.ts` behind a refused playlist.
+-            await expect(live(10004, 'm3u8', soon())).rejects.toThrow();
+-            expect((await live(10006, 'm3u8')).status).toBe(404);
+-            const stream = await live(10006, 'ts', soon());
+-            expect(stream.status).toBe(200);
+-            await expect(stream.arrayBuffer()).rejects.toThrow();
 -
--        // The same with no row on screen: a search that finds nothing.
--        epgResults$.next({
--            streamId: 50,
--            items: [
--                buildProgram(
--                    'Late Show',
--                    '2026-04-05T06:05:00.000Z',
--                    '2026-04-05T06:10:00.000Z'
--                ),
--            ],
--        });
--        selectedChannels.set([]);
--        fixture.detectChanges();
--        expect(component.epgPrograms.get(50)?.title).toBe('Late Show');
--        jest.advanceTimersByTime(8 * 60 * 1000);
--        expect(component.epgPrograms.size).toBe(0);
-     });
- 
-     it('refills an exhausted guide at most once per cache lifetime', async () => {
-@@ -789,18 +802,12 @@ describe('PortalChannelsListComponent', () => {
-         );
-         epgResults$.next({ streamId: 50, items: [finished] });
-         fixture.detectChanges();
--        // The row says it has no programme, and asks no more often for that.
--        const { epgPrograms } = fixture.componentInstance;
--        expect(epgPrograms.has(50)).toBe(false);
- 
-         jest.advanceTimersByTime(4 * 60 * 1000);
-         expect(epgQueueService.invalidate).toHaveBeenCalledTimes(1);
--        expect(epgQueueService.enqueue).toHaveBeenCalledTimes(1);
- 
-         jest.advanceTimersByTime(2 * 60 * 1000);
-         expect(epgQueueService.invalidate).toHaveBeenCalledTimes(2);
--        expect(epgQueueService.enqueue).toHaveBeenCalledTimes(2);
--        expect(epgPrograms.has(50)).toBe(false);
-     });
- 
-     it('shares the refill floor between the sidebar list and its fullscreen copy', async () => {
-@@ -873,9 +880,9 @@ describe('PortalChannelsListComponent', () => {
- 
-     it('does not walk a row back when the selected channel guide has run out', async () => {
-         // Selecting a row loads the provider's full guide. When that guide
--        // holds only finished programmes, none of them may undo what the
--        // refresh advanced to, nor fill the row once it is emptied.
--        await renderSingleChannel(fixture, '2026-04-05T06:01:00.000Z');
-+        // holds only finished programmes, the first-paint fallback would pick
-+        // the earliest of them and undo what the refresh advanced to.
-+        await renderSingleChannel(fixture, '2026-04-05T06:03:00.000Z');
- 
-         const early = buildProgram(
-             'Early Show',
-@@ -892,18 +899,11 @@ describe('PortalChannelsListComponent', () => {
-         const component = fixture.componentInstance;
-         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
- 
--        jest.advanceTimersByTime(2 * 60 * 1000); // 06:03
-         selectedItem.set({ xtream_id: 50 });
-         epgItems.set([early, short]);
-         fixture.detectChanges();
- 
-         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
+-            // Their other versions play, by their `.ts`.
+-            for (const id of [10001, 10003, 10005, 10007]) {
+-                expect((await live(id, 'm3u8')).status).toBe(404);
+-                const answer = await live(id, 'ts');
+-                expect(answer.status).toBe(200);
+-                await answer.body?.cancel();
+-            }
 -
--        jest.advanceTimersByTime(5 * 60 * 1000); // 06:08
--        epgItems.set([early, short]);
--        fixture.detectChanges();
--
--        expect(component.epgPrograms.has(50)).toBe(false);
-     });
- 
-     it('leaves a channel the provider has no EPG for alone', async () => {
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-index 1c95d8ce0..ec9cbfcf0 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-@@ -75,8 +75,8 @@ import {
- import {
-     epgProgramProgressPercent,
-     hasEpgProgramEnded,
--    isEpgProgramLongOver,
-     pickAiringOrUpcomingEpgItem,
-+    pickEpgPreviewItem,
-     toSharedEpgProgram,
- } from './epg-preview-program';
- import { EpgRefillLimiter } from './epg-refill-limiter.service';
-@@ -371,7 +371,10 @@ export class PortalChannelsListComponent implements OnDestroy {
- 
-             // Same rule as a queue result: selecting a row must not walk it
-             // back when the provider's guide holds only finished programmes.
--            const program = this.pickProgram(epgItems);
-+            const program = this.pickProgramFor(
-+                selectedItem.xtream_id,
-+                epgItems
-+            );
-             if (!program) return;
- 
-             this.applyProgram(selectedItem.xtream_id, program);
-@@ -463,11 +466,13 @@ export class PortalChannelsListComponent implements OnDestroy {
-                 this.epgQueueService.epgResult$.subscribe(
-                     ({ streamId, items }) => {
-                         if (!this.supportsProviderEpg) return;
--                        // Only a programme on air or upcoming: a refill
-+                        // The earliest-item fallback belongs to a row that has
-+                        // nothing to show yet. Once a row holds a programme,
-+                        // only one on air or upcoming may replace it: a refill
-                         // answered with the same finished window would
-                         // otherwise walk the row back to an older programme,
-                         // the very thing the refresh exists to prevent (#767).
--                        const program = this.pickProgram(items);
-+                        const program = this.pickProgramFor(streamId, items);
-                         if (program) this.applyProgram(streamId, program);
-                     }
-                 )
-@@ -528,7 +533,7 @@ export class PortalChannelsListComponent implements OnDestroy {
-         let changed = false;
-         for (const [streamId, items] of programs) {
-             if (!this.lacksProgram(streamId)) continue;
--            const program = this.pickProgram(items);
-+            const program = this.pickProgramFor(streamId, items);
-             if (!program) continue;
-             this.setProgram(streamId, program);
-             changed = true;
-@@ -564,9 +569,17 @@ export class PortalChannelsListComponent implements OnDestroy {
-         return visible.length ? visible : this.filteredChannels().slice(0, 50);
-     }
- 
--    /** The programme on air or the next; never one that is over (#767). */
--    private pickProgram(items: EpgItem[]): EpgItem | null {
--        return pickAiringOrUpcomingEpgItem(items, this.epgClockMs());
-+    /**
-+     * The programme to show for `streamId`. A row with nothing yet may take
-+     * the earliest known item so it is not blank; a row that already holds one
-+     * accepts only an airing or upcoming programme, or a guide that has run
-+     * out would walk it backwards (#767).
-+     */
-+    private pickProgramFor(streamId: number, items: EpgItem[]): EpgItem | null {
-+        const now = this.epgClockMs();
-+        return this.epgPrograms.has(streamId)
-+            ? pickAiringOrUpcomingEpgItem(items, now)
-+            : pickEpgPreviewItem(items, now);
-     }
- 
-     /** Wall-clock now in the provider's EPG clock (`epg-display-offset.util.ts`). */
-@@ -597,7 +610,10 @@ export class PortalChannelsListComponent implements OnDestroy {
-         for (const channel of channels) {
-             const cached = this.epgQueueService.getCached(channel.xtream_id);
-             if (cached !== null) {
--                const previewProgram = this.pickProgram(cached);
-+                const previewProgram = pickEpgPreviewItem(
-+                    cached,
-+                    this.epgClockMs()
-+                );
-                 if (
-                     previewProgram &&
-                     !this.epgPrograms.has(channel.xtream_id)
-@@ -627,24 +643,22 @@ export class PortalChannelsListComponent implements OnDestroy {
-      * the queue heard last, however old, and a cache holding nothing on air
-      * or upcoming is dropped so the next fetch can refill it. A finished
-      * programme is never re-applied — it would keep presenting itself as
--     * current. What is on screen stays there until a replacement arrives, so
--     * a refreshing row never blanks out; when none has come after a refill
--     * interval, the guide has stopped and the row is emptied.
-+     * current, and the earliest-item fallback used for a first paint could
-+     * even move the row backwards. What is on screen stays there until a
-+     * replacement arrives, so a refreshing row never blanks out.
-      *
-      * Deciding all this costs nothing but local state, so every mounted list
-      * does it for itself; what it cannot do alone is ASK, which is why the
-      * rows to fetch are handed back to the coordinator to merge.
-      */
-     private collectEpgRefresh(): EpgRefreshContribution | null {
--        const now = this.epgClockMs();
--        if (this.dropProgramsLongOver(now)) this.cdr.markForCheck();
--
-         const channels = this.visibleChannelsNow();
-         if (!this.supportsProviderEpg || channels.length === 0) return null;
- 
-         const playlist = this.xtreamStore.currentPlaylist();
-         if (!playlist) return null;
- 
-+        const now = this.epgClockMs();
-         const wallClockNow = Date.now();
-         const staleChannels: XtreamChannelListItem[] = [];
-         let movedProgress = false;
-@@ -710,21 +724,6 @@ export class PortalChannelsListComponent implements OnDestroy {
-         };
-     }
- 
--    /**
--     * Of the rows off the screen too, even with none on it (a search that
--     * finds nothing): they come back with what they hold.
--     */
--    private dropProgramsLongOver(now: number): boolean {
--        let dropped = false;
--        for (const [streamId, shown] of this.epgPrograms) {
--            if (!isEpgProgramLongOver(shown, now)) continue;
--            this.epgPrograms.delete(streamId);
--            this.currentProgramsProgress.delete(streamId);
--            dropped = true;
+-            const told = async () => {
+-                const answer = await fetch(
+-                    `${running.origin}/silent-live/asked`
+-                );
+-                return ((await answer.json()) as { asked: SilentAsk[] }).asked;
+-            };
+-            await waitFor(async () =>
+-                expect((await told()).map((ask) => ask.heldMs)).not.toContain(
+-                    null
+-                )
+-            );
+-            expect(
+-                (await told()).map((ask) => [
+-                    ask.id,
+-                    ask.what,
+-                    ask.heldMs !== 0,
+-                ])
+-            ).toEqual([
+-                [10000, 'playlist', false],
+-                [10000, 'segment', true],
+-                [10002, 'playlist', false],
+-                [10002, 'segment', true],
+-                [10008, 'playlist', false],
+-                [10008, 'segment', true],
+-                [10004, 'playlist', true],
+-                [10006, 'stream', true],
+-            ]);
+-            await fetch(`${running.origin}/reset`, { method: 'POST' });
+-            expect(await told()).toEqual([]);
+-        } finally {
+-            await running.close();
 -        }
--        return dropped;
+-    });
+ });
+diff --git a/apps/xtream-mock-server/src/app/scenario-fixtures.ts b/apps/xtream-mock-server/src/app/scenario-fixtures.ts
+index 2659daef7..c3ab30b31 100644
+--- a/apps/xtream-mock-server/src/app/scenario-fixtures.ts
++++ b/apps/xtream-mock-server/src/app/scenario-fixtures.ts
+@@ -8,7 +8,6 @@ import {
+ import type { RawSeriesItem } from './generators/series.generator.js';
+ import type { RawVodStream } from './generators/vod.generator.js';
+ import { PREFIXED_CATEGORY_NAMES, ScenarioConfig } from './scenarios.js';
+-import { SILENT_VERSION_CHANNELS } from './silent-channels.js';
+ 
+ /**
+  * Renames the generated categories of `type` as the scenario's
+@@ -290,7 +289,6 @@ const VERSION_FIXTURES: Readonly<
+     versions: VERSION_CHANNELS,
+     'french-guide': FRENCH_GUIDE_CHANNELS,
+     'dead-twins': DEAD_TWIN_CHANNELS,
+-    'silent-versions': SILENT_VERSION_CHANNELS,
+ };
+ 
+ const versionChannelsOf = (scenario: ScenarioConfig) =>
+diff --git a/apps/xtream-mock-server/src/app/scenarios.ts b/apps/xtream-mock-server/src/app/scenarios.ts
+index e24586b15..4c430f5c0 100644
+--- a/apps/xtream-mock-server/src/app/scenarios.ts
++++ b/apps/xtream-mock-server/src/app/scenarios.ts
+@@ -131,16 +131,8 @@ export interface ScenarioConfig {
+      * `french-guide`: Belgium's channels on France's guides (C330 b).
+      * `dead-twins`: one channel sent twice under one name, both answering
+      * 200 without a byte (3R-JUMELLES-MORTES-WARN).
+-     * `silent-versions`: channels that leave the player waiting, their
+-     * connection open, each beside a version that plays, and one without
+-     * (`silent-channels.ts`, DEFAUT-CHAINE-MUETTE-SANS-RELEVE).
+      */
+-    liveTwinFixture?:
+-        | 'twins'
+-        | 'versions'
+-        | 'french-guide'
+-        | 'dead-twins'
+-        | 'silent-versions';
++    liveTwinFixture?: 'twins' | 'versions' | 'french-guide' | 'dead-twins';
+     /**
+      * `frames` frames the channel names, as providers do (22 Nov 2026, on
+      * Hugo's account: 495 « ##### SPORT ##### » section titles filed among
+diff --git a/apps/xtream-mock-server/src/app/server.ts b/apps/xtream-mock-server/src/app/server.ts
+index 3b80f73dc..cf19fdf48 100644
+--- a/apps/xtream-mock-server/src/app/server.ts
++++ b/apps/xtream-mock-server/src/app/server.ts
+@@ -23,7 +23,6 @@ import {
+ } from './performance-control.js';
+ import { dispatchAction } from './routes/dispatch.js';
+ import { getScenario, type ScenarioConfig } from './scenarios.js';
+-import { answerSilentLive, installSilentLive } from './silent-live.js';
+ import { answerStoppedTwin } from './stopped-twin.js';
+ import { installMarketingAssetRoutes } from './marketing-asset-routes.js';
+ import { renderDemoXmltv } from './demo-xmltv.js';
+@@ -143,10 +142,7 @@ export function createXtreamMockApp(
+             dispatchAction(request, response)
+         );
+     });
+-    if (!controlEnabled) {
+-        installLiveFormatFixture(app);
+-        installSilentLive(app);
+-    }
++    if (!controlEnabled) installLiveFormatFixture(app);
+     const vodTarget = installLocalVod(app, options.localVod, HLS_STUB);
+     installStreamRoutes(app, controlEnabled, vodTarget);
+     app.get('/xtream', (request, response, next) => {
+@@ -271,7 +267,6 @@ function installStreamRoutes(
+             return;
+         }
+         if (answerStoppedTwin(request, response)) return;
+-        if (answerSilentLive(request, response)) return;
+         if (downloadStreamFixtureOf(request) === 'muted-titles') {
+             answerMuted(request, response);
+             return;
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
+index 518a26a50..91cf40e35 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
+@@ -4,7 +4,7 @@ import {
+     XtreamApiService,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+-import { DownloadsService, NetworkStatusService } from '@iptvnator/services';
++import { DownloadsService } from '@iptvnator/services';
+ import { PlayingStreamsService } from '@iptvnator/ui/playback';
+ import {
+     LIVE_FAILED_ANSWER_MS,
+@@ -34,8 +34,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+     const currentPlaylist = signal<{ id: string } | null>({ id: 'p1' });
+     const refused = new Map<string, number | null>();
+     const answeredAt = new Map<string, number>();
+-    const silentAt = new Map<string, number>();
+-    const offlineSince = signal<number | null>(null);
+     const getAccountInfo = jest.fn(async () => {
+         if (userInfo instanceof Error) throw userInfo;
+         return { user_info: userInfo };
+@@ -45,7 +43,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+             { provide: XtreamStore, useValue: { currentPlaylist } },
+             { provide: XtreamApiService, useValue: { getAccountInfo } },
+             { provide: DownloadsService, useValue: { downloads: () => [] } },
+-            { provide: NetworkStatusService, useValue: { offlineSince } },
+             {
+                 provide: PlayingStreamsService,
+                 useValue: {
+@@ -55,7 +52,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+                     stoppedWithin: () => [],
+                     answeredWithin: () => [],
+                     answeredAt: (url: string) => answeredAt.get(url),
+-                    silences: { at: (url: string) => silentAt.get(url) },
+                 },
+             },
+         ],
+@@ -70,8 +66,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+         currentPlaylist,
+         refused,
+         answeredAt,
+-        silentAt,
+-        offlineSince,
+         getAccountInfo,
+     };
+ }
+@@ -206,21 +200,12 @@ describe('What Direct remembers of the channels he started', () => {
+         expect(direct().failed(7)).toBe(true);
+     });
+ 
+-    it('only a fresh answer of the server, or a fresh silence, belongs to this failure', () => {
+-        const { starts, answeredAt, silentAt, offlineSince } = setup();
++    it('only a fresh answer of the server belongs to this failure', () => {
++        const { starts, answeredAt } = setup();
+         expect(starts.answeredNow(URL_7)).toBe(false);
+-        expect(starts.silentNow(URL_7)).toBe(false);
+         answeredAt.set(URL_7, Date.now());
+         expect(starts.answeredNow(URL_7)).toBe(true);
+-        expect(starts.silentNow(URL_7)).toBe(false);
+-        silentAt.set(URL_7, Date.now());
+-        expect(starts.silentNow(URL_7)).toBe(true);
+-        // Without the Internet, nothing says anything.
+-        offlineSince.set(Date.now());
+-        expect(starts.silentNow(URL_7)).toBe(false);
+-        offlineSince.set(null);
+         jest.advanceTimersByTime(LIVE_FAILED_ANSWER_MS);
+         expect(starts.answeredNow(URL_7)).toBe(false);
+-        expect(starts.silentNow(URL_7)).toBe(false);
+     });
+ });
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
+index faa027adf..c8b706c3a 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
+@@ -86,17 +86,14 @@ export function injectLiveSessionFailures() {
+         const playlistId = store.currentPlaylist()?.id;
+         return playlistId ? starts.of(playlistId, channelId) : null;
+     };
+-    const noConnection = (streamUrl: string): boolean =>
+-        missesConnection(streamUrl, network.offlineSince(), probes);
+-    const justNow = (at: number | undefined): boolean =>
+-        at !== undefined && Date.now() - at < LIVE_FAILED_ANSWER_MS;
+     return {
+         /** It failed on its own account less than 30 min ago. */
+         failed: (channelId: number): boolean => lastOf(channelId) === false,
+         /** Its picture came less than 30 min ago. */
+         works: (channelId: number): boolean => lastOf(channelId) === true,
+         /** The player says « Pas de connexion Internet » of this address. */
+-        noConnection,
++        noConnection: (streamUrl: string): boolean =>
++            missesConnection(streamUrl, network.offlineSince(), probes),
+         /** The address refused while somebody else is on the account (C179). */
+         accountInUse: accountInUse.asReadonly(),
+         /**
+@@ -124,18 +121,11 @@ export function injectLiveSessionFailures() {
+          * 3R-WARN-DES-ECHEC: its server answered our player (a 2xx) right
+          * before it failed — a 407 or no answer never did.
+          */
+-        answeredNow: (streamUrl: string): boolean =>
+-            justNow(streams.answeredAt(streamUrl)),
+-        /**
+-         * DEFAUT-CHAINE-MUETTE-SANS-RELEVE: our player just gave up waiting
+-         * for it. Without the Internet, that says nothing of the channel.
+-         */
+-        silentNow: (streamUrl: string): boolean =>
+-            justNow(streams.silences.at(streamUrl)) && !noConnection(streamUrl),
+-        /**
+-         * No picture, and no doubt it is the channel's: its server answered,
+-         * or it said nothing while another version of it plays. Dead now.
+-         */
++        answeredNow(streamUrl: string): boolean {
++            const at = streams.answeredAt(streamUrl);
++            return at !== undefined && Date.now() - at < LIVE_FAILED_ANSWER_MS;
++        },
++        /** It failed after its server answered, with no picture: dead now. */
+         failedWithoutPicture(
+             account: Pick<RefusalAccount, 'id'>,
+             channel: PlayedChannel
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
+index 9f371248b..f1c964686 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout-stubs.spec-data.ts
+@@ -104,7 +104,6 @@ export class StubWebPlayerViewComponent {
+     readonly playbackFailed = output<PlaybackDiagnosticCode>();
+     readonly playbackReconnecting = output<void>();
+     readonly accountInUse = input(false);
+-    readonly anotherVersion = input<(() => boolean) | null>(null);
+     readonly hasStartedPlayback = signal(false);
+     readonly retryFailedPlayback = jest.fn(() => false);
+     readonly pausedByAurora = jest.fn(() => false);
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
+index 6efe0dc4e..e9c00688b 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
+@@ -223,7 +223,6 @@
+                 [playback]="activePlayback()"
+                 [timelineSegments]="catchupTimelineSegments()"
+                 [accountInUse]="accountInUse()"
+-                [anotherVersion]="anotherVersion"
+                 (playbackStarted)="onInlinePlaybackStarted($event)"
+                 (playbackFailed)="onInlinePlaybackFailed($event)"
+                 (playbackReconnecting)="onInlinePlaybackReconnecting()"
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 26f75965c..8fd70526f 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -613,12 +613,6 @@ export class LiveStreamLayoutComponent
+          * fresh at its failure, given once nothing takes over.
+          */
+         readonly dead: XtreamLiveChannelItem[];
+-        /**
+-         * DEFAUT-CHAINE-MUETTE-SANS-RELEVE: those that sent nothing until the
+-         * player gave up. Known dead only once another version's picture
+-         * came: all of them silent is a provider down, not dead channels.
+-         */
+-        readonly silent: XtreamLiveChannelItem[];
+     } | null = null;
+     /** 3R-WARN-DES-ECHEC: the last playback whose picture came. */
+     private livePictureFor: ResolvedPortalPlayback | null = null;
+@@ -1183,8 +1177,9 @@ export class LiveStreamLayoutComponent
+             thumbnail: item.poster_url ?? item.stream_icon ?? null,
+             isLive: true,
+         };
+-        this.liveTwinTries = null;
+-        if (standIn) this.liveTriesOf(item).tried.add(standIn.xtream_id);
++        this.liveTwinTries = standIn
++            ? { item, tried: new Set([standIn.xtream_id]), dead: [] }
++            : null;
+         this.liveStandIn.set(standIn);
+         this.panelCatchupProgram.set(null);
+         // The PC's list on the left shows the channel's category; a phone
+@@ -1254,12 +1249,12 @@ export class LiveStreamLayoutComponent
+             channelId: item.xtream_id,
+             playback,
+         });
+-        // The versions that died, or said nothing, before this one: the next
+-        // click on the channel starts the one that plays at once, without
+-        // losing on them the seconds they just took (3R-JUMELLES-MORTES-WARN).
++        // The versions that died before this one: the next click on the
++        // channel starts the one that plays at once, without losing on them
++        // the seconds they just took (3R-JUMELLES-MORTES-WARN).
+         const tries = this.liveTwinTries;
+         if (tries?.item !== this.activeGuideItem()) return;
+-        for (const row of [...tries.dead.splice(0), ...tries.silent.splice(0)])
++        for (const row of tries.dead.splice(0))
+             this.liveStarts.failedWithoutPicture(account, row);
+     }
+ 
+@@ -1442,7 +1437,10 @@ export class LiveStreamLayoutComponent
+             !playback?.streamUrl ||
+             !item ||
+             !account ||
+-            this.nothingTakesOver()
++            this.panelCatchupProgram() ||
++            // The PC locked or asleep, its window hidden: another version
++            // would speak by itself (3R-DIRECT-EN-PAUSE-REPART-SEUL-F8).
++            this.inlinePlayer()?.pausedByAurora()
+         ) {
+             // Nothing takes over: the spinner kept since « Compte plein »
+             // goes (3R-CASE-ROND-SONDE).
+@@ -1470,15 +1468,11 @@ export class LiveStreamLayoutComponent
+         }
+         const played = this.playingLiveRow() ?? item;
+         const twin = this.nextLiveTwin(item);
+-        const noPicture = this.livePictureFor !== playback;
+         // 3R-WARN-DES-ECHEC: its server answered, and no picture came — a
+         // dead stream, read now, while the failure's answer is fresh.
+         const answered =
+-            noPicture && this.liveStarts.answeredNow(playback.streamUrl);
+-        // DEFAUT-CHAINE-MUETTE-SANS-RELEVE: nothing came until the player
+-        // gave up, read now too.
+-        const silent =
+-            noPicture && this.liveStarts.silentNow(playback.streamUrl);
++            this.livePictureFor !== playback &&
++            this.liveStarts.answeredNow(playback.streamUrl);
+         // 3R-JUMELLES-MORTES-WARN (the 5th window, 5 Dec 2026): the versions
+         // tried before that died so, each read at its own failure (C236 a),
+         // are known dead too once nothing follows: with both versions of a
+@@ -1495,10 +1489,8 @@ export class LiveStreamLayoutComponent
+             (moved) => {
+                 // Known dead at once, unless another address takes over: then
+                 // what was read on the old one no longer holds.
+-                if (moved) {
+-                    tries?.dead.splice(0);
+-                    tries?.silent.splice(0);
+-                } else
++                if (moved) tries?.dead.splice(0);
++                else
+                     for (const row of dead)
+                         this.liveStarts.failedWithoutPicture(account, row);
+                 // A newer click took the mark, or the stop or Direct left
+@@ -1515,11 +1507,7 @@ export class LiveStreamLayoutComponent
+                 if (moved)
+                     this.playLive(item, true, undefined, true, undefined, true);
+                 else if (twin) {
+-                    // 3R-JUMELLES-MORTES-WARN: known dead later, once
+-                    // the last try failed or another version played.
+-                    const kept = this.liveTriesOf(item);
+-                    if (answered) kept.dead.push(played);
+-                    else if (silent) kept.silent.push(played);
++                    if (answered) this.keepDeadVersion(item, played);
+                     this.playLiveTwin(item, twin, playback);
+                 } else {
+                     this.dropLiveStarting(starting);
+@@ -1535,40 +1523,22 @@ export class LiveStreamLayoutComponent
+         );
+     }
+ 
+-    /** The tries of this start of the channel, begun at its first one. */
+-    private liveTriesOf(item: XtreamLiveChannelItem) {
+-        if (this.liveTwinTries?.item !== item)
+-            this.liveTwinTries = {
+-                item,
+-                tried: new Set(),
+-                dead: [],
+-                silent: [],
+-            };
+-        return this.liveTwinTries;
 -    }
 -
      /**
-      * Queues EPG for `channels`. `visibleChannels` is the full viewport slice:
-      * the queue drops anything outside the visible set it was last handed, so
+-     * No other version starts by itself: under a programme replayed, nor
+-     * with the PC locked or asleep, its window hidden — it would speak on
+-     * its own (3R-DIRECT-EN-PAUSE-REPART-SEUL-F8).
++     * 3R-JUMELLES-MORTES-WARN: a version whose server answered with no
++     * picture while a twin is left — known dead once the last try failed.
+      */
+-    private nothingTakesOver(): boolean {
+-        return (
+-            !!this.panelCatchupProgram() ||
+-            !!this.inlinePlayer()?.pausedByAurora()
+-        );
++    private keepDeadVersion(
++        item: XtreamLiveChannelItem,
++        row: XtreamLiveChannelItem
++    ): void {
++        const tries =
++            this.liveTwinTries?.item === item
++                ? this.liveTwinTries
++                : { item, tried: new Set<number>(), dead: [] };
++        tries.dead.push(row);
++        this.liveTwinTries = tries;
+     }
+ 
+-    /**
+-     * DEFAUT-CHAINE-MUETTE-SANS-RELEVE: whether another version would take
+-     * over from the stream playing. Asked by the player while nothing comes:
+-     * it waits less for a channel that has one. Always the same function.
+-     */
+-    readonly anotherVersion = (): boolean => {
+-        const item = this.activePlayback() && this.activeGuideItem();
+-        return !!item && !this.nothingTakesOver() && !!this.nextLiveTwin(item);
+-    };
+-
+     /**
+      * The channel's next twin to try: not tried yet, not known to fail — its
+      * twins under the very same name first (idea 3), then its versions in
+@@ -1629,7 +1599,12 @@ export class LiveStreamLayoutComponent
+         twin: XtreamLiveChannelItem,
+         playback: ResolvedPortalPlayback
+     ): void {
+-        this.liveTriesOf(item).tried.add(twin.xtream_id);
++        const tries =
++            this.liveTwinTries?.item === item
++                ? this.liveTwinTries
++                : { item, tried: new Set<number>(), dead: [] };
++        tries.tried.add(twin.xtream_id);
++        this.liveTwinTries = tries;
+         this.liveStandIn.set(twin);
+         const playlist = this.xtreamStore.currentPlaylist();
+         this.panelPlayback.set({
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-twins.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-twins.spec.ts
+index f434a3e24..07f981b30 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-twins.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-twins.spec.ts
+@@ -1,6 +1,5 @@
+ import { TestBed } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+-import type { PlaybackDiagnostic } from '@iptvnator/playback/util';
+ import type { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { PlayingStreamsService } from '@iptvnator/ui/playback';
+ import { LiveStreamLayoutComponent } from './live-stream-layout.component';
+@@ -55,14 +54,14 @@ describe('Direct hands a stopped channel to its twin', () => {
+             component.onInlinePlaybackFailed('network-error');
+             await settle();
+         };
+-        const player = fixture.debugElement.query(
+-            By.directive(StubWebPlayerViewComponent)
+-        ).componentInstance as StubWebPlayerViewComponent;
+-        return { fixture, component, fail, player };
++        return { fixture, component, fail };
+     }
+ 
+     it('plays the twin’s stream under the channel, once no other address answers', async () => {
+-        const { component, player } = playing([sampleChannel, other, twin]);
++        const { fixture, component } = playing([sampleChannel, other, twin]);
++        const player = fixture.debugElement.query(
++            By.directive(StubWebPlayerViewComponent)
++        ).componentInstance as StubWebPlayerViewComponent;
+ 
+         player.playbackFailed.emit('network-error');
+         await settle();
+@@ -197,39 +196,6 @@ describe('Direct hands a stopped channel to its twin', () => {
+         );
+     });
+ 
+-    // DEFAUT-CHAINE-MUETTE-SANS-RELEVE (25 Dec 2026): a channel that sends
+-    // nothing is waited for less when another version of it may follow.
+-    it('tells the player whether another version may follow, always by the same function', async () => {
+-        const { fixture, component, fail, player } = playing([
+-            sampleChannel,
+-            twin,
+-            other,
+-        ]);
+-        const follows = player.anotherVersion();
+-        expect(follows?.()).toBe(true);
+-
+-        // As its failure would be answered: nothing takes over here.
+-        player.pausedByAurora.mockReturnValue(true);
+-        expect(follows?.()).toBe(false);
+-        player.pausedByAurora.mockReturnValue(false);
+-        component['panelCatchupProgram'].set({
+-            title: 'Journal',
+-        } as EpgProgram);
+-        expect(follows?.()).toBe(false);
+-        component['panelCatchupProgram'].set(null);
+-        expect(follows?.()).toBe(true);
+-
+-        // The twin plays, and it is the last.
+-        await fail();
+-        fixture.detectChanges();
+-        expect(follows?.()).toBe(false);
+-        expect(player.anotherVersion()).toBe(follows);
+-
+-        // A channel with a single version.
+-        component.playLive(other, true);
+-        expect(follows?.()).toBe(false);
+-    });
+-
+     // 3R-JUMELLES-MORTES-WARN (the 5th window, 5 Dec 2026, case
+     // jumelle-1209 in the exe): both versions of Hugo's « PPV 132 » answered
+     // and sent nothing; the second alone was known dead, and each click lost
+@@ -237,17 +203,6 @@ describe('Direct hands a stopped channel to its twin', () => {
+     describe('3R-JUMELLES-MORTES-WARN: each dead version is known dead', () => {
+         const answered = (id: number) =>
+             TestBed.inject(PlayingStreamsService).answered(urlOf(id));
+-        /** Its player gave up waiting (DEFAUT-CHAINE-MUETTE-SANS-RELEVE). */
+-        const silent = (id: number) =>
+-            TestBed.inject(PlayingStreamsService).silences.note(urlOf(id), {
+-                hls: { failure: 'timeout' },
+-            } as PlaybackDiagnostic);
+-        const started = (component: LiveStreamLayoutComponent, id: number) => {
+-            const playback = component.activePlayback();
+-            if (playback?.streamUrl !== urlOf(id))
+-                throw new Error(`${id} does not play.`);
+-            component.onInlinePlaybackStarted(playback);
+-        };
+ 
+         it('the versions tried before too, once none is left', async () => {
+             const { component, fail } = playing([sampleChannel, twin]);
+@@ -267,39 +222,24 @@ describe('Direct hands a stopped channel to its twin', () => {
+             expect(startOf(twin.xtream_id)).toBe(false);
+         });
+ 
+-        it.each([
+-            ['answered', answered],
+-            ['silent', silent],
+-        ])(
+-            'the version tried before (%s), once its twin plays: the next click starts the twin at once',
+-            async (_, failed) => {
+-                const { component, fail } = playing([sampleChannel, twin]);
+-
+-                failed(sampleChannel.xtream_id);
+-                await fail();
+-                expect(startOf(sampleChannel.xtream_id)).toBeNull();
+-                started(component, twin.xtream_id);
+-
+-                expect(startOf(sampleChannel.xtream_id)).toBe(false);
+-                expect(startOf(twin.xtream_id)).toBe(true);
+-
+-                component.playLive(sampleChannel, true);
+-
+-                expect(component.activePlayback()?.streamUrl).toBe(
+-                    urlOf(twin.xtream_id)
+-                );
+-            }
+-        );
+-
+-        it('never a version whose picture had come, silent since', async () => {
++        it('the version tried before, once its twin plays: the next click starts the twin at once', async () => {
+             const { component, fail } = playing([sampleChannel, twin]);
+ 
+-            started(component, sampleChannel.xtream_id);
+-            silent(sampleChannel.xtream_id);
++            answered(sampleChannel.xtream_id);
+             await fail();
+-            started(component, twin.xtream_id);
++            const playback = component.activePlayback();
++            if (playback?.streamUrl !== urlOf(twin.xtream_id))
++                throw new Error('The twin does not play.');
++            component.onInlinePlaybackStarted(playback);
++
++            expect(startOf(sampleChannel.xtream_id)).toBe(false);
++            expect(startOf(twin.xtream_id)).toBe(true);
++
++            component.playLive(sampleChannel, true);
+ 
+-            expect(startOf(sampleChannel.xtream_id)).toBe(true);
++            expect(component.activePlayback()?.streamUrl).toBe(
++                urlOf(twin.xtream_id)
++            );
+         });
+ 
+         it('a version tried before, even when the last sent no answer', async () => {
+@@ -307,26 +247,21 @@ describe('Direct hands a stopped channel to its twin', () => {
+ 
+             answered(sampleChannel.xtream_id);
+             await fail();
+-            silent(twin.xtream_id);
+             await fail();
+ 
+             expect(startOf(sampleChannel.xtream_id)).toBe(false);
+             expect(startOf(twin.xtream_id)).toBeNull();
+         });
+ 
+-        it('never a version that sent no answer (a 407 or nothing), while no other plays', async () => {
+-            const { fail } = playing([sampleChannel, twin, third]);
++        it('never a version that sent no answer (a 407 or nothing)', async () => {
++            const { fail } = playing([sampleChannel, twin]);
+ 
+             await fail();
+-            // All silent: the provider is down, not each channel.
+-            silent(twin.xtream_id);
+-            await fail();
+-            answered(third.xtream_id);
++            answered(twin.xtream_id);
+             await fail();
+ 
+             expect(startOf(sampleChannel.xtream_id)).toBeNull();
+-            expect(startOf(twin.xtream_id)).toBeNull();
+-            expect(startOf(third.xtream_id)).toBe(false);
++            expect(startOf(twin.xtream_id)).toBe(false);
+         });
+ 
+         it('none when another address of the account takes over', async () => {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+index ac45f5aae..2d993d2a8 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+@@ -14,7 +14,6 @@ import { HLS_LIVE_HELD } from '../web-video-support/hls-live-held';
+ import type { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
+ import { LongPause } from '../web-video-support/long-pause';
+ import { PausedCut } from '../web-video-support/paused-cut';
+-import { hlsReceived, SilentStream } from '../web-video-support/silent-stream';
+ import type { HtmlVideoMpegTsConfig } from './html-video-mpegts';
+ import {
+     emitFatalHlsPlaybackError,
+@@ -29,16 +28,6 @@ const LEFT_IN_PAUSE: ErrorData = {
+     error: new Error('Left in pause'),
+ };
+ 
+-/** A channel that opens and receives nothing ({@link SilentStream}). */
+-const nothingReceived = (listed: boolean): ErrorData => ({
+-    type: ErrorTypes.NETWORK_ERROR,
+-    details: listed
+-        ? ErrorDetails.FRAG_LOAD_TIMEOUT
+-        : ErrorDetails.MANIFEST_LOAD_TIMEOUT,
+-    fatal: true,
+-    error: new Error('Nothing received'),
+-});
+-
+ /**
+  * The HTML5 player's hls.js engine: an HLS manifest, or a raw `.ts` stream
+  * where mpegts.js is unavailable. A played stream comes back by itself after
+@@ -50,7 +39,6 @@ export class HtmlVideoHls {
+     player: Hls | null = null;
+     private recovery: HlsFatalRecovery | null = null;
+     private longPause: LongPause | null = null;
+-    private silence: SilentStream | null = null;
+ 
+     /**
+      * What both live engines ask of the player is the same; `handover` hands
+@@ -93,7 +81,6 @@ export class HtmlVideoHls {
+                 this.fail(url, LEFT_IN_PAUSE)
+             )
+         );
+-        if (isLive) this.silence = this.watchSilence(hls, url);
+         // A replaced engine's late events are not the channel's.
+         hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+             if (this.player !== hls) return;
+@@ -112,8 +99,6 @@ export class HtmlVideoHls {
+ 
+     /** Another source, or none: the engine goes and no reload waits. */
+     stop(): void {
+-        this.silence?.stop();
+-        this.silence = null;
+         this.longPause?.stop();
+         this.longPause = null;
+         this.recovery?.dispose();
+@@ -129,22 +114,6 @@ export class HtmlVideoHls {
+         this.handover.release();
+     }
+ 
+-    /** Until its first picture; hls.js then stops as at a fatal error. */
+-    private watchSilence(hls: Hls, url: string): SilentStream {
+-        let listed = false;
+-        const silence = new SilentStream(hlsReceived(hls), {
+-            paused: () => this.config.video().paused,
+-            another: () => this.config.anotherVersion?.() ?? false,
+-            silent: () => {
+-                hls.stopLoad();
+-                this.handleError(url, nothingReceived(listed));
+-            },
+-        });
+-        hls.on(Hls.Events.MANIFEST_PARSED, () => (listed = true));
+-        hls.on(Hls.Events.FRAG_BUFFERED, () => silence.stop());
+-        return silence;
+-    }
+-
+     private handleManifestParsed(url: string, data: ManifestParsedData): void {
+         emitUnsupportedHlsManifestCodecs(
+             url,
+@@ -159,8 +128,6 @@ export class HtmlVideoHls {
+     }
+ 
+     private fail(url: string, data: ErrorData): void {
+-        // hls.js lets go of a silent piece every 10 s, and goes on.
+-        if (data.fatal) this.silence?.stop();
+         emitFatalHlsPlaybackError(
+             url,
+             data,
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+index bb349ec99..5c9365068 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+@@ -5,10 +5,6 @@ import { MpegTsLiveRecovery } from '../web-video-support/mpegts-live-recovery';
+ import { LongPause } from '../web-video-support/long-pause';
+ import { PausedCut } from '../web-video-support/paused-cut';
+ import type { AskPlaceBeforeRestart } from '../web-video-support/place-before-restart';
+-import {
+-    mpegTsReceived,
+-    SilentStream,
+-} from '../web-video-support/silent-stream';
+ import { emitMpegTsPlaybackError } from './html-video-player-diagnostics';
+ 
+ export interface HtmlVideoMpegTsConfig {
+@@ -21,8 +17,6 @@ export interface HtmlVideoMpegTsConfig {
+     readonly onReconnecting?: () => void;
+     /** The question before each restart, read when a channel starts. */
+     readonly askPlace?: () => AskPlaceBeforeRestart | null;
+-    /** Another version may follow a channel that sends nothing. */
+-    readonly anotherVersion?: () => boolean;
+     /** Somebody paused what was playing ({@link PausedCut}). */
+     readonly paused: () => boolean;
+     /** Cut in pause, a channel gives its place up until « Lecture ». */
+@@ -38,13 +32,6 @@ const CLOSED_FOR_GOOD = {
+     info: { code: -1, msg: 'The provider closed the stream' },
+ };
+ 
+-/** What mpegts.js never says of a stream open and silent. */
+-const NOTHING_RECEIVED = {
+-    type: 'NetworkError',
+-    details: 'ConnectingTimeout',
+-    info: { code: -1, msg: 'Nothing received' },
+-};
+-
+ /**
+  * 5-TS-DEMANDE-DES-LE-DEPART-F5: how long the element has to say an empty
+  * answer itself. Asked for at once, that answer can end before the element's
+@@ -64,7 +51,6 @@ export class HtmlVideoMpegTs {
+     player: mpegts.Player | null = null;
+     private recovery: MpegTsLiveRecovery | null = null;
+     private longPause: LongPause | null = null;
+-    private silence: SilentStream | null = null;
+     /** See {@link answeredEmpty}. */
+     private endedEmpty = false;
+     private emptyTimer: ReturnType<typeof setTimeout> | undefined;
+@@ -112,8 +98,6 @@ export class HtmlVideoMpegTs {
+ 
+     /** Another source, or none: the engine goes and no restart waits. */
+     stop(): void {
+-        this.silence?.stop();
+-        this.silence = null;
+         this.longPause?.stop();
+         this.longPause = null;
+         this.recovery?.dispose();
+@@ -150,34 +134,22 @@ export class HtmlVideoMpegTs {
+                 this.config.emitPlaybackIssue,
+                 engine.mediaInfo
+             );
+-        const failed = (type: string, details: string, info: unknown): void => {
+-            if (!current()) return;
+-            this.silence?.stop();
+-            const failNow = () => fail({ type, details, info });
+-            if (!this.recovery?.handleError(type, details, info, failNow))
+-                failNow();
+-        };
+-        engine.on(mpegts.Events.ERROR, failed);
+-        // The first engine only: the next ones start a channel that played.
+-        if (this.config.isLive())
+-            this.silence ??= new SilentStream(mpegTsReceived(engine), {
+-                paused: () => this.config.video().paused,
+-                another: () => this.config.anotherVersion?.() ?? false,
+-                silent: () => {
+-                    const { type, details, info } = NOTHING_RECEIVED;
+-                    engine.unload();
+-                    failed(type, details, info);
+-                },
+-            });
++        engine.on(
++            mpegts.Events.ERROR,
++            (type: string, details: string, info: unknown): void => {
++                if (!current()) return;
++                const failNow = () => fail({ type, details, info });
++                if (!this.recovery?.handleError(type, details, info, failNow))
++                    failNow();
++            }
++        );
+         engine.on(mpegts.Events.MEDIA_INFO, () => {
+             if (!current()) return;
+             parsed = true;
+-            this.silence?.stop();
+             this.recovery?.markPlaying();
+         });
+         engine.on(mpegts.Events.LOADING_COMPLETE, () => {
+             if (!current()) return;
+-            this.silence?.stop();
+             // Complete: a 2xx read to its end (a refusal is an ERROR).
+             this.endedEmpty = !parsed;
+             if (this.endedEmpty) this.sayIfSilent();
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+index 2e86acfdf..e02a26678 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
+@@ -226,7 +226,6 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+                 ...TEST_CHANNEL,
+                 url: 'https://example.test/live/other.m3u8',
+             });
+-            hlsInstances[2].emit(MockHls.Events.FRAG_BUFFERED);
+             setPaused(video, false);
+             await jest.advanceTimersByTimeAsync(60_000);
+             expect(hls.loadSource).not.toHaveBeenCalled();
+@@ -333,161 +332,6 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
+         });
+     });
+ 
+-    // DEFAUT-CHAINE-MUETTE-SANS-RELEVE (Hugo, 25 Dec 2026): CANAL+ stayed
+-    // black for 71 s, and no other version of it was tried.
+-    describe('a channel that opens and receives nothing', () => {
+-        const silentFor = (details: ErrorDetails) =>
+-            expect.objectContaining({
+-                code: 'network-error',
+-                hls: expect.objectContaining({
+-                    engineDetails: details,
+-                    failure: 'timeout',
+-                }),
+-            });
+-
+-        function opening(another: boolean | null, isLive = true) {
+-            const { fixture, component, issues } = playLive();
+-            const anotherVersion = jest.fn(() => another === true);
+-            fixture.componentRef.setInput('isLive', isLive);
+-            if (another !== null)
+-                fixture.componentRef.setInput('anotherVersion', anotherVersion);
+-            component.playChannel(TEST_CHANNEL);
+-            const video = component.videoPlayer.nativeElement;
+-            const pause = (paused: boolean) =>
+-                Object.defineProperty(video, 'paused', {
+-                    configurable: true,
+-                    get: () => paused,
+-                });
+-            pause(false);
+-            const hls = hlsInstances[1];
+-            const wait = (s: number) => jest.advanceTimersByTime(s * 1_000);
+-            // hls.js, 10 s after it asked: not fatal, it asks again.
+-            const letGo = () =>
+-                hls.emit(MockHls.Events.ERROR, {
+-                    type: ErrorTypes.NETWORK_ERROR,
+-                    details: ErrorDetails.FRAG_LOAD_TIMEOUT,
+-                    fatal: false,
+-                });
+-            return {
+-                component,
+-                issues,
+-                anotherVersion,
+-                pause,
+-                hls,
+-                wait,
+-                letGo,
+-            };
+-        }
+-
+-        it('fails after 12 s when another version may follow, once, and stops asking', () => {
+-            const { issues, anotherVersion, hls, wait } = opening(true);
+-            wait(11);
+-            expect(anotherVersion).not.toHaveBeenCalled();
+-            expect(hls.stopLoad).not.toHaveBeenCalled();
+-            wait(1);
+-            const failure = [silentFor(ErrorDetails.MANIFEST_LOAD_TIMEOUT)];
+-            expect(issues).toEqual(failure);
+-            expect(hls.stopLoad).toHaveBeenCalledTimes(1);
+-            wait(120);
+-            expect(issues).toEqual(failure);
+-            expect(anotherVersion).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it.each([false, null])(
+-            'fails after 25 s when none may (%s), its list read again and again meanwhile',
+-            (another) => {
+-                const { issues, hls, wait, letGo } = opening(another);
+-                hls.emit(MockHls.Events.MANIFEST_PARSED, { levels: [] });
+-                hls.emit(MockHls.Events.LEVEL_UPDATED, { details: {} });
+-                const frag = { stats: { loaded: 0 } };
+-                hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+-                // The tick that sees the list, then 25 of silence.
+-                for (let s = 1; s <= 25; s++) {
+-                    wait(1);
+-                    hls.emit(MockHls.Events.LEVEL_UPDATED, { details: {} });
+-                    if (s % 10 === 0) letGo();
+-                }
+-                expect(issues).toEqual([]);
+-                wait(1);
+-                expect(issues).toEqual([
+-                    silentFor(ErrorDetails.FRAG_LOAD_TIMEOUT),
+-                ]);
+-            }
+-        );
+-
+-        it('waits as long as bytes come, however few; a piece asked again brings none', () => {
+-            const { issues, hls, wait, letGo } = opening(true);
+-            const frag = { stats: { loaded: 0 } };
+-            hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+-            for (let s = 0; s < 60; s += 10) {
+-                frag.stats.loaded += 188;
+-                wait(10);
+-            }
+-            // Another piece, its sound: heard as well.
+-            const sound = { stats: { loaded: 0 } };
+-            hls.emit(MockHls.Events.FRAG_LOADING, { frag: sound });
+-            sound.stats.loaded = 1;
+-            wait(1);
+-            expect(issues).toEqual([]);
+-
+-            // hls.js gives the piece new counters.
+-            wait(10);
+-            letGo();
+-            frag.stats = { loaded: 0 };
+-            hls.emit(MockHls.Events.FRAG_LOADING, { frag });
+-            wait(1);
+-            expect(issues).toEqual([]);
+-            wait(1);
+-            expect(issues).toHaveLength(1);
+-        });
+-
+-        it('leaves refusals to hls.js, a pause to him, a film and a started channel alone', () => {
+-            const refused = opening(true);
+-            for (let s = 0; s < 40; s += 8) {
+-                refused.hls.emit(MockHls.Events.ERROR, {
+-                    type: ErrorTypes.NETWORK_ERROR,
+-                    details: ErrorDetails.FRAG_LOAD_ERROR,
+-                    fatal: false,
+-                    response: { code: 503, text: '' },
+-                });
+-                refused.wait(8);
+-            }
+-            refused.pause(true);
+-            refused.wait(3_600);
+-            refused.pause(false);
+-            refused.wait(11);
+-            refused.hls.emit(MockHls.Events.FRAG_BUFFERED);
+-            refused.wait(3_600);
+-            expect(refused.issues).toEqual([]);
+-            expect(refused.hls.stopLoad).not.toHaveBeenCalled();
+-            // Its pieces are let go of: hours of them would stay in memory.
+-            const { listeners } = refused.hls as unknown as {
+-                listeners: Map<string, Set<unknown>>;
+-            };
+-            expect(listeners.get(MockHls.Events.FRAG_LOADING)?.size).toBe(0);
+-            refused.component.ngOnDestroy();
+-
+-            hlsInstances.length = 0;
+-            const film = opening(true, false);
+-            film.wait(3_600);
+-            expect(film.issues).toEqual([]);
+-        });
+-
+-        it('counts anew for the next channel, and never for the one he left', () => {
+-            const { component, issues, hls, wait } = opening(true);
+-            wait(11);
+-            component.playChannel({
+-                ...TEST_CHANNEL,
+-                url: 'https://example.test/live/other.m3u8',
+-            });
+-            wait(11);
+-            expect(issues).toEqual([]);
+-            wait(1);
+-            expect(issues).toHaveLength(1);
+-            expect(hls.stopLoad).not.toHaveBeenCalled();
+-        });
+-    });
+-
+     it('recovers a fatal decode error mid-stream (capture 3, 23:39)', () => {
+         const { hls, issues } = playLive();
+         hls.emit(MockHls.Events.FRAG_BUFFERED);
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+index 4db8897f9..aab03856c 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+@@ -103,91 +103,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         expect(mpegTsInstances).toHaveLength(1);
+     });
+ 
+-    // DEFAUT-CHAINE-MUETTE-SANS-RELEVE: mpegts.js tells its speed every 600 ms
+-    // and waits for ever, black, on a server that says nothing.
+-    it.each([
+-        [true, 12],
+-        [false, 25],
+-    ])(
+-        'says a channel open and silent (another version: %s) after %s s, and closes it',
+-        (another, seconds) => {
+-            const { fixture, component, issues } = playLive();
+-            fixture.componentRef.setInput('anotherVersion', () => another);
+-            component.playChannel(LIVE_TS);
+-            const video = component.videoPlayer.nativeElement;
+-            const pause = (paused: boolean) =>
+-                Object.defineProperty(video, 'paused', {
+-                    configurable: true,
+-                    get: () => paused,
+-                });
+-            const engine = mpegTsInstances[1];
+-            const wait = (s: number, speed = 0) => {
+-                for (let i = 0; i < s; i++) {
+-                    engine.emit('statistics_info', { speed });
+-                    jest.advanceTimersByTime(1_000);
+-                }
+-            };
+-            // A few bytes, no picture yet; then his pause.
+-            pause(false);
+-            wait(60, 0.2);
+-            pause(true);
+-            wait(60);
+-            pause(false);
+-            wait(seconds - 1);
+-            expect(issues).toEqual([]);
+-            expect(engine.unload).not.toHaveBeenCalled();
+-
+-            wait(1);
+-            expect(engine.unload).toHaveBeenCalledTimes(1);
+-            wait(120);
+-            expect(issues).toEqual([
+-                expect.objectContaining({
+-                    code: 'network-error',
+-                    mpegTs: expect.objectContaining({
+-                        engineDetails: 'ConnectingTimeout',
+-                        failure: 'timeout',
+-                    }),
+-                }),
+-            ]);
+-            expect(mpegTsInstances).toHaveLength(2);
+-        }
+-    );
+-
+-    it('says no silence of a picture that came, a stream that ended or failed, nor a film', () => {
+-        const { fixture, component, issues } = playLive();
+-        fixture.componentRef.setInput('anotherVersion', () => true);
+-        Object.defineProperty(component.videoPlayer.nativeElement, 'paused', {
+-            configurable: true,
+-            get: () => false,
+-        });
+-        const last = () => mpegTsInstances[mpegTsInstances.length - 1];
+-        component.playChannel(LIVE_TS);
+-        last().emit('media_info');
+-        jest.advanceTimersByTime(120_000);
+-        // Called silent, it would open again without a word.
+-        expect(mpegTsInstances).toHaveLength(2);
+-        // Cut after its picture, it starts again: its second engine too.
+-        last().emit('error', 'NetworkError', 'UnrecoverableEarlyEof', cutInfo);
+-        jest.advanceTimersByTime(120_000);
+-        expect(mpegTsInstances).toHaveLength(3);
+-        expect(issues).toEqual([]);
+-
+-        for (const [event, ...args] of [
+-            ['loading_complete'],
+-            ['error', 'NetworkError', 'HttpStatusCodeInvalid', { code: 403 }],
+-        ]) {
+-            component.playChannel(LIVE_TS);
+-            last().emit(event as string, ...args);
+-            jest.advanceTimersByTime(120_000);
+-        }
+-        expect(issues).toHaveLength(2);
+-        fixture.componentRef.setInput('isLive', false);
+-        component.playChannel(LIVE_TS);
+-        jest.advanceTimersByTime(120_000);
+-        expect(issues).toHaveLength(2);
+-        expect(JSON.stringify(issues)).not.toContain('ConnectingTimeout');
+-    });
+-
+     // 3R-DIRECT-REPREND-PLACE-SANS-DEMANDER-F8.
+     it.each([
+         ['cut', ['error', 'NetworkError', 'UnrecoverableEarlyEof', cutInfo]],
+@@ -261,7 +176,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+             setPaused(video, true);
+             mpegTsInstances[1].emit(event, ...args);
+             component.playChannel(LIVE_TS);
+-            mpegTsInstances[2].emit('media_info');
+             setPaused(video, false);
+             await jest.advanceTimersByTimeAsync(60_000);
+             expect(mpegTsInstances).toHaveLength(3);
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
+index 7b86cff2b..b8cf8c3e0 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.spec-fixtures.ts
+@@ -54,7 +54,6 @@ export class MockHls {
+         SUBTITLE_TRACKS_CLEARED: 'subtitleTracksCleared',
+         SUBTITLE_TRACK_SWITCH: 'subtitleTrackSwitch',
+         MANIFEST_LOADING: 'manifestLoading',
+-        FRAG_LOADING: 'hlsFragLoading',
+         FRAG_BUFFERED: 'hlsFragBuffered',
+         FRAG_PARSED: 'hlsFragParsed',
+         FRAG_LOADED: 'hlsFragLoaded',
+@@ -132,14 +131,6 @@ export class MockMpegTsPlayer {
+             this.listeners.set(event, listeners);
+         }
+     );
+-    readonly off = jest.fn(
+-        (event: string, listener: (...args: unknown[]) => void) => {
+-            // As mpegts.js does (`mse-player.ts`).
+-            if (this.destroy.mock.calls.length)
+-                throw new TypeError('off() after destroy()');
+-            this.listeners.get(event)?.delete(listener);
+-        }
+-    );
+     readonly load = jest.fn(() => lifecycle.push('mpegts:load'));
+     readonly pause = jest.fn();
+     readonly unload = jest.fn();
+@@ -175,7 +166,6 @@ jest.unstable_mockModule('mpegts.js', () => ({
+             ERROR: 'error',
+             MEDIA_INFO: 'media_info',
+             LOADING_COMPLETE: 'loading_complete',
+-            STATISTICS_INFO: 'statistics_info',
+         },
+         createPlayer: mpegTsCreatePlayer,
+         isSupported: mpegTsIsSupported,
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+index 82109cbcf..c2e2d9048 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+@@ -120,8 +120,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+     readonly placeAwaited = input(false);
+     /** Asked before a cut stream opens again (`PlaceBeforeRestart`). */
+     readonly askPlace = input<AskPlaceBeforeRestart | null>(null);
+-    /** Another version may follow a channel that sends nothing. */
+-    readonly anotherVersion = input<(() => boolean) | null>(null);
+     readonly showCaptions = input(false);
+     readonly mediaTitle = input<PlayerMediaTitle | null>(null);
+     readonly upNext = input<PlayerUpNextItem | null>(null);
+@@ -180,7 +178,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+         emitPlaybackIssue: (issue) => this.emitPlaybackIssue(issue),
+         onReconnecting: () => this.playbackReconnecting.emit(),
+         askPlace: () => this.askPlace(),
+-        anotherVersion: () => this.anotherVersion()?.() ?? false,
+         paused: () => this.getVideoSession().pausedByHand(),
+         onHeld: () => this.connectionLetGo.emit(),
+         onAnsweredEmpty: () => this.getVideoSession().sayFailure(),
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+index f57f2438d..29509d598 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.spec.ts
+@@ -587,18 +587,14 @@ describe('PlayingStreamsService (compte plein)', () => {
+ 
+     // 3R-WARN-DES-ECHEC: the view tells its failure in the same turn as it
+     // sets it; the page that hears it reads the answer before any effect.
+-    it('gives back the note, which writes a 2xx failure or a wait given up at once — and never a 407', () => {
++    it('gives back the note, which writes a 2xx failure at once — and never a 407', () => {
+         const streams = TestBed.inject(PlayingStreamsService);
+         const url = signal('http://x/live/u/p/2.ts');
+         const diagnostic = signal<PlaybackDiagnostic | null>(null);
+-        let started = false;
+         const note = TestBed.runInInjectionContext(() =>
+-            notePlayingStream(url, diagnostic, () => started)
++            notePlayingStream(url, diagnostic, () => false)
+         );
+-        const failed = (
+-            httpStatus?: number,
+-            extra: Partial<PlaybackDiagnostic> = {}
+-        ) =>
++        const failed = (httpStatus: number) =>
+             diagnostic.set({
+                 code: 'network-error',
+                 source: 'native',
+@@ -606,8 +602,7 @@ describe('PlayingStreamsService (compte plein)', () => {
+                 container: 'ts',
+                 audioCodecs: [],
+                 videoCodecs: [],
+-                ...(httpStatus === undefined ? {} : { httpStatus }),
+-                ...extra,
++                httpStatus,
+             });
+ 
+         failed(407);
+@@ -620,33 +615,6 @@ describe('PlayingStreamsService (compte plein)', () => {
+         expect(streams.answeredWithin(60_000, Date.now())).toEqual([
+             'http://x/live/u/p/2.ts',
+         ]);
+-
+-        // DEFAUT-CHAINE-MUETTE-SANS-RELEVE: a stream that sent nothing until
+-        // its engine gave up — neither an answer nor a refusal.
+-        const late = (engine: 'hls' | 'mpegTs') =>
+-            ({
+-                [engine]: { failure: 'timeout', stage: 'loader' },
+-            }) as unknown as Partial<PlaybackDiagnostic>;
+-        for (const engine of ['hls', 'mpegTs'] as const) {
+-            url.set(`http://x/live/u/p/${engine}`);
+-            failed(undefined, { [engine]: { failure: 'network' } });
+-            note();
+-            expect(streams.silences.at(url())).toBeUndefined();
+-            failed(undefined, late(engine));
+-            note();
+-            expect(streams.silences.at(url())).toBeGreaterThan(0);
+-            expect(streams.answeredAt(url())).toBeUndefined();
+-        }
+-        // Only the last one: it is read as the failure is told.
+-        expect(streams.silences.at('http://x/live/u/p/hls')).toBeUndefined();
+-        // Refused, or cut once its picture came: not silent.
+-        url.set('http://x/live/u/p/9.ts');
+-        failed(407, late('mpegTs'));
+-        note();
+-        started = true;
+-        failed(undefined, late('mpegTs'));
+-        note();
+-        expect(streams.silences.at(url())).toBeUndefined();
+     });
+ });
+ 
+diff --git a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+index 25481be9a..75ff7f574 100644
+--- a/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
++++ b/libs/ui/playback/src/lib/web-player-view/playing-streams.service.ts
+@@ -22,7 +22,6 @@ import {
+ import type { AuroraPlayingFilm } from '@iptvnator/shared/interfaces/aurora-playing-film';
+ import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
+ import { DownloadsJustEndedService } from './downloads-just-ended.service';
+-import { LastSilence } from './last-silence';
+ import { SeenThisEveningService } from './seen-this-evening.service';
+ import { PlaceLosses } from './place-losses';
+ import { refusedAtFirstRequest } from './refused-at-first-request';
+@@ -76,8 +75,6 @@ export class PlayingStreamsService {
+     });
+     /** By address, when a player last failed on it after an answer. */
+     private readonly answers = new Map<string, number>();
+-    /** The last wait a player gave up. */
+-    readonly silences = new LastSilence();
+     /**
+      * The players whose address their server refused ({@link refused}), with
+      * the status it gave — null for none.
+@@ -605,8 +602,7 @@ export class PlayingStreamsService {
+  * Called once in a player view's constructor: notes the stream it reads, and
+  * gives it back when the address changes or the view closes. 3R-C361A-EXE-
+  * SANS-WARN: a failure (`diagnostic`) after its server answered — a 2xx,
+- * closed without a picture, or once `started` — is noted too ({@link PlayingStreamsService.answered}),
+- * and so is a wait given up ({@link PlayingStreamsService.silences}).
++ * closed without a picture, or once `started` — is noted too ({@link PlayingStreamsService.answered}).
+  * Gives back the note, to call right before the failure is told.
+  */
+ export function notePlayingStream(
+@@ -634,7 +630,6 @@ export function notePlayingStream(
+         if (url && answered) streams.answered(url);
+         else if (url && refusedAtFirstRequest(issue, status))
+             streams.refused(url, status);
+-        else if (url) streams.silences.note(url, issue);
+     };
+     effect(() => {
+         if (diagnostic()) untracked(note);
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+index 2783417ca..8701e2f94 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+@@ -23,7 +23,6 @@
+                     [reconnecting]="reconnecting()"
+                     [placeAwaited]="placeAwaited()"
+                     [askPlace]="askEnginePlace"
+-                    [anotherVersion]="anotherVersion()"
+                     [startTime]="effectiveStartTime"
+                     [seriesNavigation]="seriesNavigation()"
+                     [hearTime]="application.hearTime"
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
+index e56f42c77..cbc48a44c 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
+@@ -167,8 +167,6 @@ describe('WebPlayerViewComponent live format integration', () => {
+             liveAutoTsUrl: 'https://example.com/live.ts',
+             headers: { 'User-Agent': 'fixture-agent' },
+         });
+-        const anotherVersion = () => true;
+-        fixture.componentRef.setInput('anotherVersion', anotherVersion);
+         await render();
+         const oldBinding = currentBinding();
+         component.handlePlaybackIssue(
+@@ -183,11 +181,6 @@ describe('WebPlayerViewComponent live format integration', () => {
+             'User-Agent': 'fixture-agent',
+         });
+         expect(component.selectedPlayer()).toBe(VideoPlayer.Html5Player);
+-        // DEFAUT-CHAINE-MUETTE-SANS-RELEVE: its engine asks the host itself.
+-        const { componentInstance: player } = fixture.debugElement.query(
+-            By.directive(StubHtmlVideoPlayerComponent)
+-        ) as { componentInstance: StubHtmlVideoPlayerComponent };
+-        expect(player.anotherVersion()).toBe(anotherVersion);
+         const tsBinding = currentBinding();
+         component.handlePlaybackIssue(networkIssue(), tsBinding);
+         await render();
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+index 9a55126b4..9dc09342d 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+@@ -152,8 +152,6 @@ export class WebPlayerViewComponent implements OnDestroy {
+     readonly accountInUse = input(false);
+     /** C425 B: the host's provider sends nothing for this film or episode. */
+     readonly providerSilent = input(false);
+-    /** Its host has another version of a channel that sends nothing. */
+-    readonly anotherVersion = input<(() => boolean) | null>(null);
+ 
+     readonly hearTime = input<HearPlayerTime | null>(null);
+     readonly alternativeSourceRequested = output<string>();
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
+index e0f906d97..447d34525 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
+@@ -37,8 +37,6 @@ export class StubHtmlVideoPlayerComponent {
+     readonly placeAwaited = input(false);
+     /** 3R-DIRECT-REPREND-PLACE-SANS-DEMANDER-F8: before the engine's tries. */
+     readonly askPlace = input<(() => Promise<unknown>) | null>(null);
+-    /** DEFAUT-CHAINE-MUETTE-SANS-RELEVE: asked of a channel that is silent. */
+-    readonly anotherVersion = input<(() => boolean) | null>(null);
+     /** Handed as a function; `startTime()` is what it answers now. */
+     readonly startsAt = input<() => number>(() => 0, { alias: 'startTime' });
+     readonly startTime = (): number => this.startsAt()();
