@@ -952,9 +952,12 @@ same credential encoding and provider-subpath URL builder as the initial URL;
 no URL string replacement, manifest preflight, stream download, or API probe is
 introduced. Unknown/empty formats and manual HLS/TS have no alternative.
 
-`WebPlayerLiveAutoFormat` may consume that alternative once per mounted logical
-live session, in the same selected web player, after an owned terminal network
-diagnostic with HTTP 4xx/5xx, before the native video element reports `playing`.
+`WebPlayerLiveAutoFormat` may consume that alternative once per TS address in a
+mounted logical live session, in the same selected web player, after an owned
+terminal network diagnostic with HTTP 4xx/5xx, before the native video element
+reports `playing`. Another version of the channel, tried under the same tile,
+has a TS address of its own and gets its own attempt, whether the version before
+it failed or played; no address is tried twice, so versions cannot loop.
 A successful manifest is not playback. HLS key/media/unknown-stage failures,
 DRM payloads, content-info VOD/episodes, and catch-up are excluded. Generic
 network failures, status zero, cancellation, timeouts without an HTTP response,
@@ -970,8 +973,9 @@ the separate portal-API host-connectivity guard. Recovery recommendations still
 require a user action and never auto-switch engines. No settings or playlist
 cache is changed. A TS failure displays normal recovery actions; Retry repeats
 TS without rearming the automatic attempt. Changing the actual logical channel
-or playlist, or mounting a new host, creates a new session; same-session metadata
-or provider-source refresh does not rearm it. Same-channel replay and metadata
+or playlist, or mounting a new host, creates a new session; a same-session
+metadata or provider-source refresh that keeps the TS address does not rearm it.
+Same-channel replay and metadata
 refresh preserve the chosen TS while the candidate URLs, headers and mode stay
 the same; an actual transport/provider change discards that selection. This deliberately avoids a sticky
 playlist preference and reevaluates advertised formats on the next channel.

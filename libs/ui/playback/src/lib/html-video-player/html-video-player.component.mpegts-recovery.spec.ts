@@ -271,8 +271,12 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
             await wait(60);
             state.paused = false;
             await wait(11);
-            // A few bytes are enough to wait again.
+            // A few bytes are enough to wait again, or a picture that moves.
             await wait(1, 0.2);
+            await wait(8);
+            state.readyState = 4;
+            await wait(1);
+            state.readyState = 2;
             await wait(11);
             expect(mpegTsInstances).toHaveLength(2);
             expect(letGo).not.toHaveBeenCalled();
