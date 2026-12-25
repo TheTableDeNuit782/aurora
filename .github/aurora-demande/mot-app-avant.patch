@@ -1,0 +1,100 @@
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
+index b47047a..f85fe89 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
+@@ -28,37 +28,6 @@ export const searchLiveChannels = <T extends LiveChannelSearchText>(
+     term: string
+ ): readonly T[] => liveChannelSearch(channels, term) as readonly T[];
+ 
+-/** A channel's row, and where the provider files it. */
+-interface FiledLiveChannel extends LiveChannelSearchText {
+-    readonly xtream_id: number;
+-    readonly category_id?: string | number | null;
+-}
+-
+-/**
+- * `category`, where a click on `line` goes, unless `word` finds none of the
+- * channel's `rows` there: then one where it does, the line's own first.
+- * `version`, the one chosen by then, shows in `category` wherever it is filed.
+- */
+-export function categoryUnderWord(
+-    word: string,
+-    rows: readonly FiledLiveChannel[],
+-    category: number,
+-    line: FiledLiveChannel,
+-    version: FiledLiveChannel
+-): number {
+-    if (!word.trim()) return category;
+-    const found = searchLiveChannels(rows, word);
+-    const filed = found.map((row) => Number(row.category_id));
+-    if (
+-        filed.length === 0 ||
+-        filed.includes(category) ||
+-        found.some((row) => row.xtream_id === version.xtream_id)
+-    )
+-        return category;
+-    const own = Number(line.category_id);
+-    return filed.includes(own) ? own : filed[0];
+-}
+-
+ /**
+  * Folds a channel list ahead, while the page is idle; handed a `computed`, it
+  * is only worked out then.
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 879fe9b..e17026c 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -1342,9 +1342,8 @@ export class LiveStreamLayoutComponent
+     ): void {
+         const row = choice.row as XtreamLiveChannelItem;
+         // Read before this choice is kept: the line may show another one's.
+-        const category = this.channelNavigation.categoryToOpen(
+-            choice.line as XtreamLiveChannelItem,
+-            row
++        const category = this.channelNavigation.categoryOf(
++            choice.line as XtreamLiveChannelItem
+         );
+         this.channelVersions.choose(row);
+         const playing = this.playingLiveCopy();
+@@ -1967,7 +1966,7 @@ export class LiveStreamLayoutComponent
+      */
+     private selectLiveItemCategory(
+         item: XtreamLiveChannelItem,
+-        categoryId = this.channelNavigation.categoryToOpen(item)
++        categoryId = this.channelNavigation.categoryOf(item)
+     ): void {
+         if (!Number.isFinite(categoryId) || categoryId <= 0) return;
+         const open = this.selectedCategoryId();
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+index bb722e6..99c9867 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+@@ -27,7 +27,6 @@ import {
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+-    categoryUnderWord,
+     prepareLiveChannelSearch,
+     searchLiveChannels,
+ } from './live-channel-search';
+@@ -297,20 +296,6 @@ export class XtreamLiveChannelNavigationService {
+             : Number(this.store.liveLines().homeOf(item).category_id);
+     }
+ 
+-    /**
+-     * The category the list on the left opens for `line` as `version` of it
+-     * starts: `categoryOf`, but under a word typed one where the word still
+-     * finds the channel. « 4k » had found a 4K chosen before, the HD picked
+-     * on that line opened the HD's category, and the list went empty
+-     * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
+-     * shows in its line's category too (`filedIn`).
+-     */
+-    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
+-        const rows = this.store.liveLines().rowsOf(line);
+-        const category = this.categoryOf(line);
+-        return categoryUnderWord(this.query(), rows, category, line, version);
+-    }
+-
+     /**
+      * History handoffs carry an item, not a browsed list or its old filter;
+      * the section titles stay out of their zapping, as out of the list

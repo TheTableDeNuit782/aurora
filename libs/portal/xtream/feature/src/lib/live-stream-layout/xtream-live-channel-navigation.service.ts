@@ -19,6 +19,7 @@ import {
 } from '@iptvnator/portal/shared/util';
 import {
     injectLiveSectionTitlesShown,
+    isLiveSectionTitle,
     liveChannelShownName,
     sameLiveLines,
     sinkStreamingPlatformChannels,
@@ -26,6 +27,7 @@ import {
     XtreamStore,
 } from '@iptvnator/portal/xtream/data-access';
 import {
+    categoryUnderWord,
     prepareLiveChannelSearch,
     searchLiveChannels,
 } from './live-channel-search';
@@ -196,13 +198,34 @@ export class XtreamLiveChannelNavigationService {
                 ])
             )
     );
+    /**
+     * The section title he chose in the list himself, null for a channel: it
+     * keeps its place, so that ⏮ ⏭ go on from it. Apart too: from channel to
+     * channel it stays null, and the queue is not walked again.
+     */
+    private readonly titlePlaying = computed(() => {
+        const active = this.activeItem();
+        const row =
+            active && this.accessibleByCopy().get(channelCopyKey(active));
+        return row && isLiveSectionTitle(row) ? row.xtream_id : null;
+    });
+    /**
+     * What ⏮ ⏭ follow: the list as it was on screen, never a section title,
+     * even when the settings show them — nothing plays there, and a start
+     * that fails leaves the full screen
+     * (DEFAUT-SUIVANTE-TOMBE-SUR-FAUX-TITRE).
+     */
     readonly remoteChannels = computed(() => {
         const available = this.accessibleByCopy();
+        const titlePlaying = this.titlePlaying();
         return this.queue
             .items(this.owner())
             .map((item) => available.get(channelCopyKey(item)))
             .filter(
-                (item): item is XtreamLiveChannelItem => item !== undefined
+                (item): item is XtreamLiveChannelItem =>
+                    item !== undefined &&
+                    (!isLiveSectionTitle(item) ||
+                        item.xtream_id === titlePlaying)
             );
     });
     readonly canReveal = computed(() => {
@@ -272,6 +295,20 @@ export class XtreamLiveChannelNavigationService {
         return own === this.store.selectedCategoryId()
             ? own
             : Number(this.store.liveLines().homeOf(item).category_id);
+    }
+
+    /**
+     * The category the list on the left opens for `line` as `version` of it
+     * starts: `categoryOf`, but under a word typed one where the word still
+     * finds the channel. « 4k » had found a 4K chosen before, the HD picked
+     * on that line opened the HD's category, and the list went empty
+     * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
+     * shows in its line's category too (`filedIn`).
+     */
+    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
+        const rows = this.store.liveLines().rowsOf(line);
+        const category = this.categoryOf(line);
+        return categoryUnderWord(this.query(), rows, category, line, version);
     }
 
     /**

@@ -1,50 +1,184 @@
-diff --git a/apps/electron-backend-e2e/src/electron-test-fixtures.ts b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
-index e0760d900..e4ee4661f 100644
---- a/apps/electron-backend-e2e/src/electron-test-fixtures.ts
-+++ b/apps/electron-backend-e2e/src/electron-test-fixtures.ts
-@@ -1955,16 +1955,6 @@ export async function openSourceEditor(
-                 .map((animation) => animation.finished.catch(() => undefined))
-         );
-     });
--    // It does so on a timer of its own, late on a busy machine: the focus then
--    // left a field between the selection and the Delete key of a `fill('')`,
--    // which emptied nothing (sources.e2e.ts, 25 Dec 2026).
--    await expect
--        .poll(() =>
--            dialog.evaluate((element) =>
--                element.contains(document.activeElement)
--            )
--        )
--        .toBe(true);
-     return dialog;
- }
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
+index b47047af8..f85fe8963 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
+@@ -28,37 +28,6 @@ export const searchLiveChannels = <T extends LiveChannelSearchText>(
+     term: string
+ ): readonly T[] => liveChannelSearch(channels, term) as readonly T[];
  
-diff --git a/apps/electron-backend-e2e/src/sources.e2e.ts b/apps/electron-backend-e2e/src/sources.e2e.ts
-index a3bc51e67..1763c2143 100644
---- a/apps/electron-backend-e2e/src/sources.e2e.ts
-+++ b/apps/electron-backend-e2e/src/sources.e2e.ts
-@@ -105,11 +105,8 @@ test.describe('Electron Sources View', () => {
-             await waitForXtreamCatalog(page);
-             await openSources(page);
-             dialog = await openSourceEditor(page, title);
--            const password = dialog.locator('[formControlName="password"]');
--            await password.fill('');
--            // « Save » is off on an untouched form too: it does not prove this.
--            await expect(password).toHaveValue('');
--            await password.blur();
-+            await dialog.locator('[formControlName="password"]').fill('');
-+            await dialog.locator('[formControlName="password"]').blur();
-             await expect(
-                 dialog.getByRole('button', { name: /HTTPS/i })
-             ).toHaveCount(0);
-@@ -120,7 +117,9 @@ test.describe('Electron Sources View', () => {
-             await expect(dialog.locator('mat-error')).toHaveText(
-                 'Enter a password.'
-             );
--            await password.fill('live-fallback');
-+            await dialog
-+                .locator('[formControlName="password"]')
-+                .fill('live-fallback');
-             // Closing an edit must not persist its changes.
-             await updateSourceDialog(dialog, {
-                 title: 'Discard this edit',
+-/** A channel's row, and where the provider files it. */
+-interface FiledLiveChannel extends LiveChannelSearchText {
+-    readonly xtream_id: number;
+-    readonly category_id?: string | number | null;
+-}
+-
+-/**
+- * `category`, where a click on `line` goes, unless `word` finds none of the
+- * channel's `rows` there: then one where it does, the line's own first.
+- * `version`, the one chosen by then, shows in `category` wherever it is filed.
+- */
+-export function categoryUnderWord(
+-    word: string,
+-    rows: readonly FiledLiveChannel[],
+-    category: number,
+-    line: FiledLiveChannel,
+-    version: FiledLiveChannel
+-): number {
+-    if (!word.trim()) return category;
+-    const found = searchLiveChannels(rows, word);
+-    const filed = found.map((row) => Number(row.category_id));
+-    if (
+-        filed.length === 0 ||
+-        filed.includes(category) ||
+-        found.some((row) => row.xtream_id === version.xtream_id)
+-    )
+-        return category;
+-    const own = Number(line.category_id);
+-    return filed.includes(own) ? own : filed[0];
+-}
+-
+ /**
+  * Folds a channel list ahead, while the page is idle; handed a `computed`, it
+  * is only worked out then.
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 879fe9b2a..e17026c80 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -1342,9 +1342,8 @@ export class LiveStreamLayoutComponent
+     ): void {
+         const row = choice.row as XtreamLiveChannelItem;
+         // Read before this choice is kept: the line may show another one's.
+-        const category = this.channelNavigation.categoryToOpen(
+-            choice.line as XtreamLiveChannelItem,
+-            row
++        const category = this.channelNavigation.categoryOf(
++            choice.line as XtreamLiveChannelItem
+         );
+         this.channelVersions.choose(row);
+         const playing = this.playingLiveCopy();
+@@ -1967,7 +1966,7 @@ export class LiveStreamLayoutComponent
+      */
+     private selectLiveItemCategory(
+         item: XtreamLiveChannelItem,
+-        categoryId = this.channelNavigation.categoryToOpen(item)
++        categoryId = this.channelNavigation.categoryOf(item)
+     ): void {
+         if (!Number.isFinite(categoryId) || categoryId <= 0) return;
+         const open = this.selectedCategoryId();
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
+index fc336e166..fbfce4ac2 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
+@@ -288,7 +288,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+                 oneLine: signal(true),
+                 homeOf: <T>(row: T) =>
+                     ((row as unknown) === hd && kept() ? fhd : row) as T,
+-                rowsOf: <T>() => [fhd, hd, uhd] as unknown as readonly T[],
+             })
+         );
+         const opened = (act: () => void) => {
+@@ -310,21 +309,10 @@ describe('Direct plays the version that plays, for a channel that just failed',
+         xtreamStore.selectedCategoryId.set(2);
+         expect(opened(() => component.onLiveRootItemClick(hd))).toEqual([[2]]);
+         // Another version picked on that tile: still the category of its line.
+-        // DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): under a word
+-        // too, when it finds that version, chosen by then; « uhd » does not
+-        // find the HD, whose tile opens the category of what it found.
+         xtreamStore.selectedCategoryId.set(null);
+-        const word = jest
+-            .spyOn(
+-                component.channelNavigation as unknown as { query(): string },
+-                'query'
+-            )
+-            .mockReturnValue('uhd');
+-        expect(opened(() => component.onLiveRootItemClick(hd))).toEqual([[2]]);
+         expect(
+             opened(() => component.chooseLiveVersion({ line: hd, row: uhd }))
+         ).toEqual([[1]]);
+-        word.mockRestore();
+         expect(component.activePlayback()?.streamUrl).toBe(
+             urlOf(uhd.xtream_id)
+         );
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+index eaf5411c6..897fa7679 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+@@ -318,45 +318,6 @@ describe('XtreamLiveChannelNavigationService', () => {
+         service.capture(fhd);
+         expect(service.remoteChannels()).toEqual([fhd, kids]);
+         localStorage.removeItem('aurora-live-versions');
+-
+-        // DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): from « Tout »,
+-        // the HD picked on the 4K « 4k » found, both filed apart. The 4K was
+-        // the version chosen: its line is at home with the HD.
+-        const [hd, hevc, uhd] = [
+-            ['Sport HD', '10'],
+-            ['Sport 4K HEVC', '30'],
+-            ['Sport 4K', '20'],
+-        ].map(([title, category_id], index) => ({
+-            xtream_id: 40 + index,
+-            category_id,
+-            title,
+-        }));
+-        const own = <T>(rows: readonly unknown[]) => rows as readonly T[];
+-        let chosen = uhd;
+-        liveLines.set(
+-            eachRowItsLine({
+-                oneLine: signal(true),
+-                rowsOf: <T>() => own<T>([hd, hevc, uhd]),
+-                homeOf: <T>(row: T) =>
+-                    ((row as unknown) === chosen ? hd : row) as T,
+-            })
+-        );
+-        selectedCategoryId.set(null);
+-        const opens = (q: string, line = uhd, version = line) => {
+-            query.next(convertToParamMap({ q }));
+-            return service.categoryToOpen(line, version);
+-        };
+-        expect(opens('4k', uhd, hd)).toBe(20);
+-        // Words that find the channel in its line's category too, and none.
+-        expect(opens('sport', uhd, other)).toBe(10);
+-        expect(opens('', uhd, hd)).toBe(10);
+-        // The 4K itself, clicked: it shows there, chosen.
+-        expect(opens('4k')).toBe(10);
+-        // A word typed over another list: nothing to keep.
+-        expect(opens('cinema', uhd, hd)).toBe(10);
+-        // The HD chosen since, back in « Tout », « 4k » still typed.
+-        chosen = hd;
+-        expect(opens('4k', hd)).toBe(30);
+     });
+ 
+     // The lock of the cause (3R-FILTRES-PLI-LENTEUR-F5): the zapping reads
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+index bb722e679..99c9867bd 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
+@@ -27,7 +27,6 @@ import {
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+-    categoryUnderWord,
+     prepareLiveChannelSearch,
+     searchLiveChannels,
+ } from './live-channel-search';
+@@ -297,20 +296,6 @@ export class XtreamLiveChannelNavigationService {
+             : Number(this.store.liveLines().homeOf(item).category_id);
+     }
+ 
+-    /**
+-     * The category the list on the left opens for `line` as `version` of it
+-     * starts: `categoryOf`, but under a word typed one where the word still
+-     * finds the channel. « 4k » had found a 4K chosen before, the HD picked
+-     * on that line opened the HD's category, and the list went empty
+-     * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
+-     * shows in its line's category too (`filedIn`).
+-     */
+-    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
+-        const rows = this.store.liveLines().rowsOf(line);
+-        const category = this.categoryOf(line);
+-        return categoryUnderWord(this.query(), rows, category, line, version);
+-    }
+-
+     /**
+      * History handoffs carry an item, not a browsed list or its old filter;
+      * the section titles stay out of their zapping, as out of the list
