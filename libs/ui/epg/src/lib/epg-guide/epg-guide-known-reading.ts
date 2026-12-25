@@ -1,5 +1,13 @@
 import type { EpgGuideChannel } from './epg-guide-source';
 
+/** THROWAWAY, never on master: the guide as before, to measure against. */
+const f5saut = {
+    avant: false,
+    lectures: 0,
+    neuve: false,
+};
+Object.assign(globalThis, { __f5saut: f5saut });
+
 /** This long without a step, the guide is still again: longer than between two
  * notches of a slow wheel. */
 const STILL_MS = 200;
@@ -41,6 +49,9 @@ export class EpgGuideKnownReading {
         read: (channels: readonly EpgGuideChannel[]) => Promise<void>,
         show: (channels: readonly EpgGuideChannel[]) => void
     ): void {
+        const isNewList = f5saut.neuve;
+        f5saut.neuve = false;
+        if (f5saut.avant && !isNewList) return;
         for (const channel of channels) this.due.set(channel.id, channel);
         this.readDue = () => void this.next(read, show);
         if (!this.isScrolling) this.readDue();
@@ -69,6 +80,7 @@ export class EpgGuideKnownReading {
 
     /** Another list, another day: they are read without waiting for this. */
     reset(): void {
+        f5saut.neuve = true;
         this.due.clear();
         this.current = null;
         this.showHeld = undefined;
@@ -84,6 +96,7 @@ export class EpgGuideKnownReading {
         if (this.current) return;
         const rows = this.take();
         if (!rows.length) return;
+        f5saut.lectures++;
         const reading = (this.current = {});
         const isRead = await read(rows).then(
             () => true,
