@@ -262,6 +262,40 @@ describe('the showcase column, grouped by prefix', () => {
         expect(roomAt('wheel')).toBe('120px');
         list.scrollTop = 100;
         expect(roomAt('wheel')).toBe('');
+        // A window lower than the column's own start: never over its height,
+        // or the room would make the list taller, and itself with it.
+        screen.under = 640;
+        expect(roomAt('pointerenter')).toBe('500px');
+    });
+
+    it("slides the list back to the window's foot once the page has risen, no gap left under its last line", () => {
+        const screen = { under: 300 };
+        const list = laidOut(screen);
+        const slides: ScrollToOptions[] = [];
+        list.scrollTo = ((to: ScrollToOptions) => {
+            slides.push(to);
+        }) as typeof list.scrollTo;
+        const scrollEnds = (box: Element, top = list.scrollTop): string => {
+            list.scrollTop = top;
+            box.dispatchEvent(new Event('scrollend'));
+            return list.style.paddingBottom;
+        };
+
+        // Turned to its end, the page still at its top: nothing to take back.
+        list.dispatchEvent(new Event('pointerenter'));
+        expect(scrollEnds(list, 700)).toBe('300px');
+        // The page rises by 180px, then whole: each time the lines slide down
+        // by as much, and the room they leave goes.
+        screen.under = 120;
+        expect(scrollEnds(document.body)).toBe('300px');
+        expect(scrollEnds(list, 520)).toBe('120px');
+        screen.under = 0;
+        expect(scrollEnds(document.body)).toBe('120px');
+        expect(scrollEnds(list, 400)).toBe('');
+        expect(slides).toEqual([
+            { top: 520, behavior: 'smooth' },
+            { top: 400, behavior: 'smooth' },
+        ]);
     });
 
     it("brings the line the keyboard reaches above the window's foot, and leaves a clicked one where it is", () => {

@@ -15,8 +15,10 @@ import { DestroyRef, NgZone } from '@angular/core';
  *
  * Measured when the mouse comes on the list, at each notch there and when
  * the keyboard reaches a line, never as the page scrolls: the cards' own
- * scroll costs nothing more. Set as the list's own padding, not as a
- * variable, which would restyle each of its lines.
+ * scroll costs nothing more. Once a scroll ends, and only while there is
+ * room: the page has risen, and what it leaves empty under the last line is
+ * taken back, the lines sliding down to the window's foot. Set as the list's
+ * own padding, not as a variable, which would restyle each of its lines.
  */
 export function keepListEndInWindow(options: {
     /** The list, which scrolls. */
@@ -31,24 +33,39 @@ export function keepListEndInWindow(options: {
     const under = (bottom: number): number =>
         Math.max(0, Math.round(bottom - window.innerHeight));
 
+    /** How much of the list is under the window: its whole height at most. */
+    const hidden = (): number =>
+        Math.min(under(list.getBoundingClientRect().bottom), list.clientHeight);
+
+    /** How much of its room the list has scrolled into. */
+    const used = (): number =>
+        list.scrollTop > 0
+            ? Math.ceil(
+                  list.scrollTop +
+                      list.clientHeight -
+                      (list.scrollHeight - room)
+              )
+            : 0;
+
     const measure = (): void => {
         // What the list has scrolled into its room stays, or the browser
         // would bring its lines back down: it goes as the list goes up.
-        const used =
-            list.scrollTop > 0
-                ? Math.ceil(
-                      list.scrollTop +
-                          list.clientHeight -
-                          (list.scrollHeight - room)
-                  )
-                : 0;
-        const next = Math.max(
-            under(list.getBoundingClientRect().bottom),
-            Math.min(room, used)
-        );
+        const next = Math.max(hidden(), Math.min(room, used()));
         if (next === room) return;
+        if (!room) document.addEventListener('scrollend', settle, true);
+        if (!next) document.removeEventListener('scrollend', settle, true);
         room = next;
         list.style.paddingBottom = room ? `${room}px` : '';
+    };
+
+    /** At the end of any scroll; the slide's own then takes the room back. */
+    const settle = (): void => {
+        const empty = used() - hidden();
+        if (empty > 0) {
+            list.scrollTo({ top: list.scrollTop - empty, behavior: 'smooth' });
+        } else {
+            measure();
+        }
     };
 
     const onFocus = (event: FocusEvent): void => {
@@ -57,8 +74,8 @@ export function keepListEndInWindow(options: {
         // between the button's press and its release.
         if (!line.matches(':focus-visible')) return;
         measure();
-        const hidden = under(line.getBoundingClientRect().bottom);
-        if (hidden) list.scrollTop += hidden;
+        const below = under(line.getBoundingClientRect().bottom);
+        if (below) list.scrollTop += below;
     };
 
     const passive = { passive: true } as const;
@@ -71,5 +88,6 @@ export function keepListEndInWindow(options: {
         list.removeEventListener('pointerenter', measure);
         list.removeEventListener('wheel', measure);
         list.removeEventListener('focusin', onFocus);
+        document.removeEventListener('scrollend', settle, true);
     });
 }

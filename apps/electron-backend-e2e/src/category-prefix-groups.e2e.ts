@@ -163,56 +163,68 @@ function groupHead(page: Page, prefix: string): Locator {
 }
 
 /**
- * The page then the column turned with the wheel, up or down to their ends —
- * or the column `alone`; once there: how far the column's last category is
- * under the window, how far the page has risen, and how much further than the
- * column's rise it goes, in px.
+ * The page and the column on screen: whether each is turned to its end (up,
+ * or `down`) and where the mouse turns it; whether the column's categories
+ * all stand in it; how far the column's last category
+ * is under the window, how far the page has risen, and how much further than
+ * the column's rise it goes, in px.
  */
-async function turnPageThenColumn(page: Page, notch: number, alone = false) {
-    const read = () =>
-        page.evaluate(async (down) => {
-            // The column's rise is an animation: a scroll shows in the next frame.
-            await new Promise((shown) =>
-                requestAnimationFrame(() => requestAnimationFrame(shown))
-            );
-            const of = (selector: string) =>
-                document.querySelector<HTMLElement>(selector)!;
-            const grid = of('app-grid-list');
-            const list = of('app-workspace-context-category-view');
-            const range = grid.scrollHeight - grid.clientHeight;
-            const isAtEnd = (box: HTMLElement) =>
-                down
-                    ? box.scrollHeight - box.clientHeight - box.scrollTop <= 1
-                    : box.scrollTop <= 1;
-            const bar = parseFloat(
-                getComputedStyle(grid).getPropertyValue('--workspace-bar-band')
-            );
-            const lead = of('[data-test-id="catalog-showcase-lead"]');
-            const lines = list.querySelectorAll('.category-item');
-            const last = lines[lines.length - 1];
-            return {
-                pageEnded: isAtEnd(grid),
-                columnEnded: isAtEnd(list),
-                risen: grid.scrollTop,
-                under: last.getBoundingClientRect().bottom - innerHeight,
-                spare: Math.round(range - (lead.offsetHeight - bar)),
-                middle: innerHeight / 2,
-                page: innerWidth * 0.75,
-                column: list.getBoundingClientRect().left + 40,
-                foot: innerHeight - 20,
-            };
-        }, notch > 0);
+async function readEnds(page: Page, down: boolean) {
+    return page.evaluate(async (down) => {
+        // The column's rise is an animation: a scroll shows in the next frame.
+        await new Promise((shown) =>
+            requestAnimationFrame(() => requestAnimationFrame(shown))
+        );
+        const of = (selector: string) =>
+            document.querySelector<HTMLElement>(selector)!;
+        const grid = of('app-grid-list');
+        const list = of('app-workspace-context-category-view');
+        const range = grid.scrollHeight - grid.clientHeight;
+        const isAtEnd = (box: HTMLElement) =>
+            down
+                ? box.scrollHeight - box.clientHeight - box.scrollTop <= 1
+                : box.scrollTop <= 1;
+        const bar = parseFloat(
+            getComputedStyle(grid).getPropertyValue('--workspace-bar-band')
+        );
+        const lead = of('[data-test-id="catalog-showcase-lead"]');
+        const lines = list.querySelectorAll('.category-item');
+        const last = lines[lines.length - 1];
+        return {
+            page: {
+                ended: isAtEnd(grid),
+                x: innerWidth * 0.75,
+                y: innerHeight / 2,
+            },
+            column: {
+                ended: isAtEnd(list),
+                x: list.getBoundingClientRect().left + 40,
+                y: innerHeight - 20,
+            },
+            under: last.getBoundingClientRect().bottom - innerHeight,
+            whole: list.scrollHeight <= list.clientHeight,
+            risen: grid.scrollTop,
+            spare: Math.round(range - (lead.offsetHeight - bar)),
+        };
+    }, down);
+}
+
+/** The page then the column, or one of them, turned to their ends. */
+async function turnToEnds(
+    page: Page,
+    notch: number,
+    boxes: readonly ('page' | 'column')[] = ['page', 'column']
+) {
+    const read = () => readEnds(page, notch > 0);
     await expect
         .poll(async () => {
-            const { page: right, middle, column: left, foot } = await read();
-            if (!alone) {
-                await page.mouse.move(right, middle);
+            const at = await read();
+            for (const box of boxes) {
+                await page.mouse.move(at[box].x, at[box].y);
                 await page.mouse.wheel(0, notch);
             }
-            await page.mouse.move(left, foot);
-            await page.mouse.wheel(0, notch);
-            const { pageEnded, columnEnded } = await read();
-            return columnEnded && (alone || pageEnded);
+            const turned = await read();
+            return boxes.every((box) => turned[box].ended);
         })
         .toBe(true);
     return read();
@@ -272,16 +284,25 @@ test.describe("Electron Xtream: the old column's prefix groups", () => {
             // The mouse on the column alone: its last category comes above
             // the window's foot, the showcase still there. The old column
             // stood in its page, which took over the wheel at its end.
-            await turnPageThenColumn(page, -2_000);
-            const alone = await turnPageThenColumn(page, 2_000, true);
+            await turnToEnds(page, -2_000);
+            const alone = await turnToEnds(page, 2_000, ['column']);
             await page.screenshot({
                 path: test.info().outputPath('colonne-molette-seule.png'),
             });
             expect(alone.under).toBeLessThan(1);
             expect(alone.risen).toBe(0);
 
-            // Tab goes to it in sight too.
-            await turnPageThenColumn(page, -2_000);
+            // The page turned then: the column rises, and its lines come back
+            // to the window's foot, no lower; or they all stand there.
+            await turnToEnds(page, 2_000, ['page']);
+            const gap = async () => {
+                const { whole, under } = await readEnds(page, true);
+                return whole ? 0 : Math.abs(under);
+            };
+            await expect.poll(gap).toBeLessThan(1);
+
+            // Tab goes to the last one in sight too.
+            await turnToEnds(page, -2_000);
             await fiction.focus();
             await page.keyboard.press('Shift+Tab');
             await page.keyboard.press('Tab');
@@ -292,8 +313,8 @@ test.describe("Electron Xtream: the old column's prefix groups", () => {
                 );
             await expect.poll(under).toBeLessThan(1);
 
-            await turnPageThenColumn(page, -2_000);
-            const turned = await turnPageThenColumn(page, 2_000);
+            await turnToEnds(page, -2_000);
+            const turned = await turnToEnds(page, 2_000);
             await page.screenshot({
                 path: test.info().outputPath('petite-categorie-en-bas.png'),
             });
