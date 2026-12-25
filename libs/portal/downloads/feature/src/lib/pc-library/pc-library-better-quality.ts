@@ -14,7 +14,9 @@ import {
     isForeignLanguageItem,
     isLabelledHeardFrench,
     normalizeTitleKeys,
+    type PcLibraryFile,
     type PcLibraryVideoSize,
+    releaseTagYear,
     titleQualityTags,
 } from '@iptvnator/shared/interfaces';
 
@@ -41,7 +43,14 @@ export interface PcLibraryWanted {
     readonly lines: number;
     /** What the file itself is named. */
     readonly file: string;
+    /** Of a film Aurora downloaded: the copy it is itself. */
+    readonly copy?: string;
 }
+
+type CopyId = Pick<CatalogTitleMatch, 'playlistId' | 'xtreamId'>;
+
+/** Aurora already downloaded that copy, and its file is still there. */
+export type IsDownloadedCopy = (copy: CopyId) => boolean;
 
 /** A film of his provider with the file's title. */
 export interface PcLibraryCopy {
@@ -80,13 +89,17 @@ type FilmPage = Pick<
     'originalTitle' | 'title' | 'tmdbId' | 'year'
 >;
 
-function fileNameOf({ title, year }: PcLibraryFilm): string {
+type FilmOnDisk = Pick<PcLibraryFilm, 'title' | 'tmdbId' | 'year'> & {
+    readonly file: Pick<PcLibraryFile, 'videoSize'>;
+};
+
+function fileNameOf({ title, year }: FilmOnDisk): string {
     return `${title.toLowerCase()} ${year ?? ''}`;
 }
 
 /** Null: its picture was not read yet, or nothing can be better. */
 export function pcLibraryWanted(
-    film: PcLibraryFilm,
+    film: FilmOnDisk,
     tmdb: FilmPage | null
 ): PcLibraryWanted | null {
     const size = film.file.videoSize;
@@ -104,6 +117,22 @@ export function pcLibraryWanted(
         lines,
         file: fileNameOf(film),
     };
+}
+
+function copyIdOf({ playlistId, xtreamId }: CopyId): string {
+    return `${playlistId}:${xtreamId}`;
+}
+
+/** For a film Aurora downloaded: its account's name says its year. */
+export function downloadedFilmWanted(
+    film: CopyId & { readonly title: string },
+    page: FilmPage,
+    videoSize: PcLibraryVideoSize
+): PcLibraryWanted | null {
+    const { title } = film;
+    const year = releaseTagYear(title) ?? undefined;
+    const wanted = pcLibraryWanted({ file: { videoSize }, title, year }, page);
+    return wanted && { ...wanted, copy: copyIdOf(film) };
 }
 
 /**
@@ -177,9 +206,13 @@ export function pcLibraryCopies(
         const tag = tags.find((name) => name in ANNOUNCED);
         const [announced, quality] = tag ? ANNOUNCED[tag] : [null, null];
         const copy = { announced, match: row, quality, sure };
-        const key = `${row.playlistId}:${row.xtreamId}`;
-        if (!copies.has(key) && isBetter(atBest(copy), wanted.lines)) {
-            copies.set(key, copy);
+        const id = copyIdOf(row);
+        if (
+            id !== wanted.copy &&
+            !copies.has(id) &&
+            isBetter(atBest(copy), wanted.lines)
+        ) {
+            copies.set(id, copy);
         }
     }
     return [...copies.values()].sort(
@@ -201,22 +234,31 @@ function isSameFilm(
 /**
  * The best of them, his provider asked about one after the other until the
  * next could not be better still. What it says of the picture wins over a
- * name: « 4K » is often written on a film that is not.
+ * name: « 4K » is often written on a film that is not. Those he downloaded
+ * come first: only what is better than them is worth a click.
  */
 export async function bestPcLibraryCopy(
     wanted: PcLibraryWanted,
     copies: readonly PcLibraryCopy[],
-    ask: (match: CatalogTitleMatch) => Promise<StatedVodFacts | null>
+    ask: (match: CatalogTitleMatch) => Promise<StatedVodFacts | null>,
+    isDownloaded: IsDownloadedCopy
 ): Promise<PcLibraryBetter | null> {
+    const his = copies.filter(({ match }) => isDownloaded(match));
+    const others = copies.filter((copy) => !his.includes(copy));
     let best: PcLibraryBetter | null = null;
     let lines = wanted.lines;
-    for (const copy of copies.slice(0, ASKED_AT_MOST)) {
-        if (!isBetter(atBest(copy), lines)) break;
+    for (const copy of [...his, ...others].slice(0, ASKED_AT_MOST)) {
+        if (!isBetter(atBest(copy), lines)) continue;
         const facts = await ask(copy.match);
         if (!isSameFilm(wanted, copy, facts)) continue;
         const width = facts?.width ?? 0;
         const height = facts?.height ?? 0;
         const stated = width > 0 && height > 0;
+        if (his.includes(copy)) {
+            const kept = stated ? linesOf(width, height) : atBest(copy);
+            lines = Math.max(lines, kept);
+            continue;
+        }
         const its = stated ? linesOf(width, height) : (copy.announced ?? 0);
         const quality = stated
             ? pcLibraryQuality({ height, width })
@@ -231,16 +273,18 @@ export async function bestPcLibraryCopy(
 /** For a card: what the names alone announce, his provider never asked. */
 export function announcedPcLibraryQuality(
     wanted: PcLibraryWanted,
-    copies: readonly PcLibraryCopy[]
+    copies: readonly PcLibraryCopy[],
+    isDownloaded: IsDownloadedCopy
 ): string | null {
-    let best: PcLibraryCopy | null = null;
-    for (const copy of copies) {
-        if (
-            copy.sure &&
-            isBetter(copy.announced ?? 0, best?.announced ?? wanted.lines)
-        ) {
-            best = copy;
-        }
+    const sure = copies.filter((copy) => copy.sure);
+    const his = sure.filter(({ match }) => isDownloaded(match));
+    let lines = Math.max(wanted.lines, ...his.map(atBest));
+    let quality: string | null = null;
+    for (const copy of sure) {
+        const announced = copy.announced ?? 0;
+        if (his.includes(copy) || !isBetter(announced, lines)) continue;
+        lines = announced;
+        quality = copy.quality;
     }
-    return best?.quality ?? null;
+    return quality;
 }

@@ -1077,6 +1077,12 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                         ...unFichier,
                         id: 'hd',
                         kind: 'film',
+                        // Commencé : son « ⋯ » a une ligne, donc sa place.
+                        place: {
+                            at: 1,
+                            durationSeconds: 6000,
+                            positionSeconds: 1200,
+                        },
                         title: 'Le Phare du bout',
                         videoSize: { height: 536, width: 1280 },
                         year: 2019,
@@ -1092,16 +1098,15 @@ test.describe('@telephone @self-hosted @compte-plein au téléphone, « Compte p
                 await expect(
                     page.locator('[data-testid="pc-library-quality"]')
                 ).toHaveText('720p');
-                // Une seule rangée de ronds, son nom sur une ligne (16 px).
-                const haut = async (nomDuBouton: string) =>
-                    (
-                        await page
-                            .locator(`[data-testid="${nomDuBouton}"]`)
-                            .boundingBox()
-                    )?.y;
-                expect(await haut('pc-library-better')).toBe(
-                    await haut('pc-library-more')
-                );
+                // Une seule rangée : « Vu », « ⋯ », lui, sur une ligne (16 px).
+                const hauts: number[] = [];
+                for (const bouton of ['watched', 'more', 'better']) {
+                    const place = await page
+                        .locator(`[data-testid="pc-library-${bouton}"]`)
+                        .boundingBox();
+                    hauts.push(place?.y ?? NaN);
+                }
+                expect(Math.max(...hauts) - Math.min(...hauts)).toBeLessThan(5);
                 expect(
                     (await mieux.locator('.play-btn__label').boundingBox())
                         ?.height
