@@ -1,184 +1,286 @@
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
-index b47047af8..f85fe8963 100644
+index cb329cc36..b47047af8 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-channel-search.ts
-@@ -28,37 +28,6 @@ export const searchLiveChannels = <T extends LiveChannelSearchText>(
-     term: string
- ): readonly T[] => liveChannelSearch(channels, term) as readonly T[];
+@@ -38,7 +38,6 @@ interface FiledLiveChannel extends LiveChannelSearchText {
+  * `category`, where a click on `line` goes, unless `word` finds none of the
+  * channel's `rows` there: then one where it does, the line's own first.
+  * `version`, the one chosen by then, shows in `category` wherever it is filed.
+- * Null, nowhere to go, when it finds none of them at all.
+  */
+ export function categoryUnderWord(
+     word: string,
+@@ -46,12 +45,12 @@ export function categoryUnderWord(
+     category: number,
+     line: FiledLiveChannel,
+     version: FiledLiveChannel
+-): number | null {
++): number {
+     if (!word.trim()) return category;
+     const found = searchLiveChannels(rows, word);
+-    if (found.length === 0) return null;
+     const filed = found.map((row) => Number(row.category_id));
+     if (
++        filed.length === 0 ||
+         filed.includes(category) ||
+         found.some((row) => row.xtream_id === version.xtream_id)
+     )
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
+index f9ab9b692..3fdf7b8e5 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-auto-open-queue.component.spec.ts
+@@ -182,7 +182,7 @@ describe('Xtream live auto-open playback queue', () => {
+         { category: null, query: '' },
+     ])(
+         'auto-opens with the destination category queue from $category',
+-        async ({ category, query: previousQuery }) => {
++        ({ category, query: previousQuery }) => {
+             selectedCategoryId.set(category);
+             categorySearchTerm.set(previousQuery);
+             query.next(convertToParamMap({ q: previousQuery }));
+@@ -201,34 +201,6 @@ describe('Xtream live auto-open playback queue', () => {
+             ]);
+             component['handleRemoteChannelChange']('down');
+             expect(store.constructStreamUrl).toHaveBeenLastCalledWith(zulu);
+-
+-            // DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): in
+-            // the full screen's list, with its own word, he picks a channel
+-            // the word still typed on the left does not find. The list he
+-            // searched there stays; without a word, the category opens.
+-            const picked = (item: typeof target) => {
+-                store.setSelectedCategory.mockClear();
+-                component.onLiveTileClick(item, [alpha, target, zulu]);
+-                expect(store.constructStreamUrl).toHaveBeenLastCalledWith(item);
+-                return store.setSelectedCategory.mock.calls;
+-            };
+-            const opened = previousQuery ? [] : [[7]];
+-            expect(picked(alpha)).toEqual(opened);
+-            // Nor does a channel handed over, then given up in « Compte
+-            // plein », leave its category to the next click on it.
+-            accountFull.holds.mockReturnValue(false);
+-            accountFull.confirmStart.mockResolvedValue(false);
+-            window.history.replaceState(
+-                { openXtreamLiveItemId: target.xtream_id },
+-                ''
+-            );
+-            events.next(new NavigationEnd(2, '/live', '/live'));
+-            fixture.detectChanges();
+-            await new Promise<void>((resolve) => setTimeout(resolve));
+-            expect(accountFull.confirmStart).toHaveBeenCalledTimes(1);
+-            expect(store.constructStreamUrl).toHaveBeenLastCalledWith(alpha);
+-            accountFull.holds.mockReturnValue(true);
+-            expect(picked(target)).toEqual(opened);
+         }
+     );
  
--/** A channel's row, and where the provider files it. */
--interface FiledLiveChannel extends LiveChannelSearchText {
--    readonly xtream_id: number;
--    readonly category_id?: string | number | null;
--}
--
--/**
-- * `category`, where a click on `line` goes, unless `word` finds none of the
-- * channel's `rows` there: then one where it does, the line's own first.
-- * `version`, the one chosen by then, shows in `category` wherever it is filed.
-- */
--export function categoryUnderWord(
--    word: string,
--    rows: readonly FiledLiveChannel[],
--    category: number,
--    line: FiledLiveChannel,
--    version: FiledLiveChannel
--): number {
--    if (!word.trim()) return category;
--    const found = searchLiveChannels(rows, word);
--    const filed = found.map((row) => Number(row.category_id));
--    if (
--        filed.length === 0 ||
--        filed.includes(category) ||
--        found.some((row) => row.xtream_id === version.xtream_id)
--    )
--        return category;
--    const own = Number(line.category_id);
--    return filed.includes(own) ? own : filed[0];
--}
--
- /**
-  * Folds a channel list ahead, while the page is idle; handed a `computed`, it
-  * is only worked out then.
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-index 879fe9b2a..e17026c80 100644
+index f975f99d1..879fe9b2a 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-@@ -1342,9 +1342,8 @@ export class LiveStreamLayoutComponent
+@@ -175,12 +175,6 @@ const LIVE_VERSION_CHOICES = 6;
+ /** 3R-SONDE-ATTENTE-VISIBLE: no tile starts (one set: set again, no change). */
+ const NO_LIVE_STARTING: ReadonlySet<string> = new Set<string>();
+ 
+-/** See `startAsked`. */
+-interface LiveStartAsked {
+-    readonly category: number | null;
+-    readonly picked: boolean;
+-}
+-
+ @Component({
+     selector: 'app-live-stream-layout',
+     templateUrl: './live-stream-layout.component.html',
+@@ -474,13 +468,11 @@ export class LiveStreamLayoutComponent
+         this.liveRootFavorites,
+         () => this.liveRootItems()
+     );
+-    /**
+-     * What the next `playLive` opens on the left, null to leave that list as
+-     * it is: the category of its line for a version just picked in a menu
+-     * (`picked`), its own for a channel handed over by another screen,
+-     * whatever word is still typed.
+-     */
+-    private startAsked: LiveStartAsked | null = null;
++    /** The version just picked in a menu, and the category of its line. */
++    private versionAsked: {
++        readonly row: XtreamLiveChannelItem;
++        readonly category: number;
++    } | null = null;
+     /** The programme on air under each tile on screen (C88 A). */
+     readonly liveTileEpg = injectLiveTileEpg();
+     /** The tiles, or one row per channel (`direct.md` § 6 point 5). */
+@@ -954,10 +946,6 @@ export class LiveStreamLayoutComponent
+                 return;
+             }
+ 
+-            this.startAsked = {
+-                category: this.channelNavigation.categoryOf(item),
+-                picked: false,
+-            };
+             this.playLive(
+                 item,
+                 undefined,
+@@ -1081,8 +1069,6 @@ export class LiveStreamLayoutComponent
+         onConfirmed?: () => void,
+         keepStarting = false
      ): void {
-         const row = choice.row as XtreamLiveChannelItem;
-         // Read before this choice is kept: the line may show another one's.
--        const category = this.channelNavigation.categoryToOpen(
--            choice.line as XtreamLiveChannelItem,
--            row
-+        const category = this.channelNavigation.categoryOf(
-+            choice.line as XtreamLiveChannelItem
+-        const asked = this.startAsked;
+-        this.startAsked = null;
+         const request = this.tuneRequests.begin();
+         const playlist = this.xtreamStore.currentPlaylist();
+         const account = playlist && { ...playlist, _id: playlist.id };
+@@ -1114,7 +1100,6 @@ export class LiveStreamLayoutComponent
+                         startPlayback,
+                         displayedChannels,
+                         remote,
+-                        asked,
+                         onConfirmed
+                     );
+                     this.slowStart.placeGiven();
+@@ -1147,7 +1132,6 @@ export class LiveStreamLayoutComponent
+             startPlayback,
+             displayedChannels,
+             remote,
+-            asked,
+             onConfirmed
          );
-         this.channelVersions.choose(row);
-         const playing = this.playingLiveCopy();
-@@ -1967,7 +1966,7 @@ export class LiveStreamLayoutComponent
+     }
+@@ -1157,9 +1141,11 @@ export class LiveStreamLayoutComponent
+         startPlayback: boolean,
+         displayedChannels: readonly XtreamLiveChannelItem[] | undefined,
+         remote: boolean,
+-        asked: LiveStartAsked | null,
+         onConfirmed?: () => void
+     ): void {
++        const asked =
++            this.versionAsked?.row === item ? this.versionAsked : null;
++        this.versionAsked = null;
+         const streamUrl = this.guide.isOpen()
+             ? this.xtreamStore.constructStreamUrl(item, (signal) =>
+                   this.readGuideSchedule(item, signal)
+@@ -1179,9 +1165,7 @@ export class LiveStreamLayoutComponent
+         // under its own tile, title and guide — as a twin takes over (idea 3).
+         // Never in place of the version he just picked himself (idea 44).
+         const standIn =
+-            streamUrl && !asked?.picked
+-                ? this.workingLiveVersionOf(item)
+-                : null;
++            streamUrl && !asked ? this.workingLiveVersionOf(item) : null;
+         const playedUrl = standIn
+             ? this.xtreamStore.constructStreamUrl(standIn, undefined, false)
+             : streamUrl;
+@@ -1377,7 +1361,7 @@ export class LiveStreamLayoutComponent
+             this.tuneRequests.invalidate();
+             return;
+         }
+-        this.startAsked = { category, picked: true };
++        this.versionAsked = { row, category };
+         this.playLive(row, true, queue ?? listed?.(), !!queue);
+     }
+ 
+@@ -1979,15 +1963,13 @@ export class LiveStreamLayoutComponent
+     /**
+      * `categoryId`: its line's, for a version just picked, often filed
+      * elsewhere (idea 44); clicked again since, it opens the same one. An
+-     * open category that shows this very row keeps the screen. Null: the list
+-     * searched, where this channel is not, stays.
++     * open category that shows this very row keeps the screen.
       */
      private selectLiveItemCategory(
          item: XtreamLiveChannelItem,
--        categoryId = this.channelNavigation.categoryToOpen(item)
-+        categoryId = this.channelNavigation.categoryOf(item)
+         categoryId = this.channelNavigation.categoryToOpen(item)
      ): void {
-         if (!Number.isFinite(categoryId) || categoryId <= 0) return;
+-        if (!categoryId || !Number.isFinite(categoryId) || categoryId < 0)
+-            return;
++        if (!Number.isFinite(categoryId) || categoryId <= 0) return;
          const open = this.selectedCategoryId();
+         const shown: readonly unknown[] =
+             open && Number(open) !== categoryId
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-index fc336e166..fbfce4ac2 100644
+index 51d008e09..fc336e166 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.live-versions.spec.ts
-@@ -288,7 +288,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
-                 oneLine: signal(true),
-                 homeOf: <T>(row: T) =>
-                     ((row as unknown) === hd && kept() ? fhd : row) as T,
--                rowsOf: <T>() => [fhd, hd, uhd] as unknown as readonly T[],
-             })
+@@ -176,18 +176,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
          );
-         const opened = (act: () => void) => {
-@@ -310,21 +309,10 @@ describe('Direct plays the version that plays, for a channel that just failed',
-         xtreamStore.selectedCategoryId.set(2);
-         expect(opened(() => component.onLiveRootItemClick(hd))).toEqual([[2]]);
-         // Another version picked on that tile: still the category of its line.
--        // DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): under a word
--        // too, when it finds that version, chosen by then; « uhd » does not
--        // find the HD, whose tile opens the category of what it found.
-         xtreamStore.selectedCategoryId.set(null);
+         expect(component['activeGuideItem']()).toBe(belgian);
+         expect(bar(fixture)).toEqual([]);
+-
+-        // Handed over by another screen, the Accueil say: that version too.
+-        window.history.replaceState(
+-            { openXtreamLiveItemId: belgian.xtream_id },
+-            ''
+-        );
+-        const handed = open([belgian, france2, france2Hd]).component;
+-        window.history.replaceState({}, '');
+-        expect(handed['activeGuideItem']()).toBe(belgian);
+-        expect(handed.activePlayback()?.streamUrl).toBe(
+-            urlOf(france2Hd.xtream_id)
+-        );
+     });
+ 
+     // Idea 44: « FHD ▾ » on the channel's line and « Version » in the player.
+@@ -502,20 +490,8 @@ describe('Direct plays the version that plays, for a channel that just failed',
+         const choices = fixture.debugElement.queryAll(
+             By.css('[data-test-id="live-version-choice"]')
+         );
+-        // DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): « fhd »,
+-        // still typed, found the channel that failed, not Belgium’s: its
+-        // category would empty the list he searched, which stays.
 -        const word = jest
 -            .spyOn(
 -                component.channelNavigation as unknown as { query(): string },
 -                'query'
 -            )
--            .mockReturnValue('uhd');
--        expect(opened(() => component.onLiveRootItemClick(hd))).toEqual([[2]]);
-         expect(
-             opened(() => component.chooseLiveVersion({ line: hd, row: uhd }))
-         ).toEqual([[1]]);
+-            .mockReturnValue('fhd');
+-        xtreamStore.setSelectedCategory.mockClear();
+         choices[1].nativeElement.click();
+         fixture.detectChanges();
+-        expect(xtreamStore.setSelectedCategory).not.toHaveBeenCalled();
 -        word.mockRestore();
-         expect(component.activePlayback()?.streamUrl).toBe(
-             urlOf(uhd.xtream_id)
-         );
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-index eaf5411c6..897fa7679 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
-@@ -318,45 +318,6 @@ describe('XtreamLiveChannelNavigationService', () => {
-         service.capture(fhd);
-         expect(service.remoteChannels()).toEqual([fhd, kids]);
-         localStorage.removeItem('aurora-live-versions');
--
--        // DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE (25 Dec 2026): from « Tout »,
--        // the HD picked on the 4K « 4k » found, both filed apart. The 4K was
--        // the version chosen: its line is at home with the HD.
--        const [hd, hevc, uhd] = [
--            ['Sport HD', '10'],
--            ['Sport 4K HEVC', '30'],
--            ['Sport 4K', '20'],
--        ].map(([title, category_id], index) => ({
--            xtream_id: 40 + index,
--            category_id,
--            title,
--        }));
--        const own = <T>(rows: readonly unknown[]) => rows as readonly T[];
--        let chosen = uhd;
--        liveLines.set(
--            eachRowItsLine({
--                oneLine: signal(true),
--                rowsOf: <T>() => own<T>([hd, hevc, uhd]),
--                homeOf: <T>(row: T) =>
--                    ((row as unknown) === chosen ? hd : row) as T,
--            })
--        );
--        selectedCategoryId.set(null);
--        const opens = (q: string, line = uhd, version = line) => {
--            query.next(convertToParamMap({ q }));
--            return service.categoryToOpen(line, version);
--        };
--        expect(opens('4k', uhd, hd)).toBe(20);
--        // Words that find the channel in its line's category too, and none.
--        expect(opens('sport', uhd, other)).toBe(10);
--        expect(opens('', uhd, hd)).toBe(10);
--        // The 4K itself, clicked: it shows there, chosen.
--        expect(opens('4k')).toBe(10);
--        // A word typed over another list: nothing to keep.
--        expect(opens('cinema', uhd, hd)).toBe(10);
--        // The HD chosen since, back in « Tout », « 4k » still typed.
--        chosen = hd;
--        expect(opens('4k', hd)).toBe(30);
+ 
+         // Another country is another channel, maybe: it plays as itself.
+         expect(component['activeGuideItem']()).toBe(belgian);
+@@ -530,8 +506,6 @@ describe('Direct plays the version that plays, for a channel that just failed',
+         expect(zapped()).toEqual([belgian, france2Hd, tf1]);
+         component.playLiveVersion(france2Hd);
+         expect(zapped()).toEqual([belgian, france2Hd, tf1]);
+-        // No word typed: its category opens, as before.
+-        expect(xtreamStore.setSelectedCategory.mock.calls).toEqual([[1]]);
      });
  
-     // The lock of the cause (3R-FILTRES-PLI-LENTEUR-F5): the zapping reads
+     it('shows the bar once the channel has failed', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+index 3920e0115..eaf5411c6 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.spec.ts
+@@ -352,10 +352,8 @@ describe('XtreamLiveChannelNavigationService', () => {
+         expect(opens('', uhd, hd)).toBe(10);
+         // The 4K itself, clicked: it shows there, chosen.
+         expect(opens('4k')).toBe(10);
+-        // It finds none of the channel's versions, picked in the bar or in
+-        // the full screen's list: the list he searched stays
+-        // (DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE).
+-        expect(opens('cinema', uhd, hd)).toBeNull();
++        // A word typed over another list: nothing to keep.
++        expect(opens('cinema', uhd, hd)).toBe(10);
+         // The HD chosen since, back in « Tout », « 4k » still typed.
+         chosen = hd;
+         expect(opens('4k', hd)).toBe(30);
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-index bb722e679..99c9867bd 100644
+index f89b7afd8..bb722e679 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
 +++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-navigation.service.ts
-@@ -27,7 +27,6 @@ import {
-     XtreamStore,
- } from '@iptvnator/portal/xtream/data-access';
- import {
--    categoryUnderWord,
-     prepareLiveChannelSearch,
-     searchLiveChannels,
- } from './live-channel-search';
-@@ -297,20 +296,6 @@ export class XtreamLiveChannelNavigationService {
-             : Number(this.store.liveLines().homeOf(item).category_id);
-     }
- 
--    /**
--     * The category the list on the left opens for `line` as `version` of it
--     * starts: `categoryOf`, but under a word typed one where the word still
--     * finds the channel. « 4k » had found a 4K chosen before, the HD picked
--     * on that line opened the HD's category, and the list went empty
--     * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
--     * shows in its line's category too (`filedIn`).
--     */
--    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
--        const rows = this.store.liveLines().rowsOf(line);
--        const category = this.categoryOf(line);
--        return categoryUnderWord(this.query(), rows, category, line, version);
--    }
--
-     /**
-      * History handoffs carry an item, not a browsed list or its old filter;
-      * the section titles stay out of their zapping, as out of the list
+@@ -303,11 +303,9 @@ export class XtreamLiveChannelNavigationService {
+      * finds the channel. « 4k » had found a 4K chosen before, the HD picked
+      * on that line opened the HD's category, and the list went empty
+      * (DEFAUT-VERSION-SOUS-UN-MOT-LISTE-VIDE, 25 Dec 2026). The version chosen
+-     * shows in its line's category too (`filedIn`). Null when the word finds
+-     * the channel nowhere: the list he searched stays
+-     * (DEFAUT-BARRE-VERSION-SOUS-UN-MOT-LISTE-VIDE).
++     * shows in its line's category too (`filedIn`).
+      */
+-    categoryToOpen(line: XtreamLiveChannelItem, version = line): number | null {
++    categoryToOpen(line: XtreamLiveChannelItem, version = line): number {
+         const rows = this.store.liveLines().rowsOf(line);
+         const category = this.categoryOf(line);
+         return categoryUnderWord(this.query(), rows, category, line, version);
