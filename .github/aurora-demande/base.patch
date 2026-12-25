@@ -1,0 +1,182 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts b/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
+index d66dd0a9e..08b811051 100644
+--- a/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
+@@ -206,160 +206,6 @@ async function resumeBlackHarbor(page: Page): Promise<void> {
+     await startAndConfirmPlayback(page, () => primary.click(), 1);
+ }
+ 
+-/** THROWAWAY (window 8, 26 Dec 2026): what the sheet goes through once the player is left. */
+-const enregistrer = (page: Page) =>
+-    page.evaluate(() => {
+-        const depart = performance.now();
+-        const journal: string[] = [];
+-        Object.assign(globalThis, { __f8journal: journal });
+-        const nom = (n: EventTarget | null) =>
+-            n instanceof Element
+-                ? `${n.tagName}.${String(n.className).slice(0, 60)}`
+-                : 'autre';
+-        const note = (quoi: string) => {
+-            if (journal.length < 90)
+-                journal.push(
+-                    `${(performance.now() - depart).toFixed(0)} ${quoi}`
+-                );
+-        };
+-        const animer = Element.prototype.animate;
+-        Element.prototype.animate = function (this: Element, images, options) {
+-            note(`animate ${nom(this)} ${JSON.stringify(images)}`);
+-            return animer.call(this, images, options);
+-        };
+-        const fiche = document.querySelector('.shell__hero');
+-        if (!fiche) throw new Error('pas de fiche');
+-        for (const type of [
+-            'transitionrun',
+-            'transitionend',
+-            'transitioncancel',
+-            'animationstart',
+-            'animationend',
+-        ])
+-            fiche.addEventListener(
+-                type,
+-                (e) =>
+-                    note(
+-                        `${type} ${nom(e.target)} ${e instanceof TransitionEvent ? e.propertyName : ''}`
+-                    ),
+-                true
+-            );
+-        // No style is read here: reading one could cure what is looked for.
+-        new MutationObserver((vues) => {
+-            for (const vue of vues)
+-                note(
+-                    vue.type === 'attributes'
+-                        ? `classe ${nom(vue.target)}, avant : ${vue.oldValue}`
+-                        : `enfants ${nom(vue.target)} +${vue.addedNodes.length} -${vue.removedNodes.length}`
+-                );
+-        }).observe(fiche, {
+-            attributeFilter: ['class', 'style', 'hidden', 'inert'],
+-            attributeOldValue: true,
+-            childList: true,
+-            subtree: true,
+-        });
+-    });
+-
+-const chaine = (page: Page) =>
+-    page.evaluate(() => {
+-        const { __f8journal: journal } = globalThis as unknown as {
+-            __f8journal: string[];
+-        };
+-        const bouton = document.querySelector<HTMLElement>(
+-            '[data-testid="vod-primary-action"]'
+-        );
+-        const rangee = bouton?.closest<HTMLElement>('.action-buttons');
+-        const details = bouton?.closest<HTMLElement>('.details');
+-        const fiche = bouton?.closest<HTMLElement>('.shell__hero');
+-        if (!bouton || !rangee || !details || !fiche)
+-            return ['un morceau de la fiche manque', ...journal];
+-        const dit = (n: Element) => {
+-            const { display, opacity, pointerEvents, visibility } =
+-                getComputedStyle(n);
+-            const bouge = n
+-                .getAnimations()
+-                .map((a) => `${a.id || a.constructor.name} ${a.playState}`);
+-            return `${n.tagName}.${String(n.className).slice(0, 50)} : ${visibility}, ${display}, ${opacity}, ${pointerEvents} ${bouge.join()}`;
+-        };
+-        const lignes = ['DU BOUTON À LA FICHE'];
+-        for (let n: Element | null = bouton; n; n = n.parentElement) {
+-            lignes.push(dit(n));
+-            if (n === fiche) break;
+-        }
+-        lignes.push('SES VOISINS', ...Array.from(details.children).map(dit));
+-        lignes.push('CE QUI LE GUÉRIT');
+-        const soins: [string, () => void][] = [
+-            ['relu', () => undefined],
+-            [
+-                'le bouton retouché',
+-                () => bouton.style.setProperty('outline', '1px solid red'),
+-            ],
+-            [
+-                'la rangée retouchée',
+-                () => rangee.style.setProperty('outline', '1px solid red'),
+-            ],
+-            [
+-                'les détails retouchés',
+-                () => details.style.setProperty('outline', '1px solid red'),
+-            ],
+-            [
+-                'la fiche dite visible',
+-                () => fiche.style.setProperty('visibility', 'visible'),
+-            ],
+-            [
+-                'la rangée ôtée',
+-                () => {
+-                    rangee.style.setProperty('display', 'none');
+-                    void rangee.offsetHeight;
+-                    rangee.style.removeProperty('display');
+-                },
+-            ],
+-        ];
+-        for (const [quoi, soin] of soins) {
+-            soin();
+-            lignes.push(
+-                `${quoi} : le bouton ${getComputedStyle(bouton).visibility}, la rangée ${getComputedStyle(rangee).visibility}`
+-            );
+-        }
+-        return [...lignes, 'DEPUIS ÉCHAP', ...journal];
+-    });
+-
+-/** « Continue » pressed on its sheet, the player left just before. */
+-async function resumeAfterEscape(page: Page): Promise<void> {
+-    const primary = page.locator('[data-testid="vod-primary-action"]');
+-    await expect(primary).toContainText('Continue', { timeout: 20_000 });
+-    // The shape the verdict keeps whole (aurora-voie-courte.mjs, direMessage).
+-    const direTout = async (quoi: string) =>
+-        [
+-            `RELEVÉ ${quoi}`,
+-            '- Expected  - 1',
+-            '+ Received  + 1',
+-            ...(await chaine(page)),
+-        ].join('\n');
+-    await startAndConfirmPlayback(
+-        page,
+-        async () => {
+-            try {
+-                await primary.click({ timeout: 6_000, trial: true });
+-            } catch (erreur) {
+-                await page.screenshot({
+-                    path: test.info().outputPath('releve.png'),
+-                });
+-                throw new Error(await direTout('CACHÉ'), { cause: erreur });
+-            }
+-            // The first turn says what a good one looks like.
+-            if (test.info().repeatEachIndex === 0) {
+-                await page.screenshot({
+-                    path: test.info().outputPath('releve.png'),
+-                });
+-                throw new Error(await direTout('VISIBLE, le témoin'));
+-            }
+-            await primary.click();
+-        },
+-        1
+-    );
+-}
+-
+ test.describe('Aurora: a film its server serves without Range', () => {
+     let film: Buffer;
+ 
+@@ -448,7 +294,6 @@ test.describe('Aurora: a film its server serves without Range', () => {
+             ).toBeGreaterThanOrEqual(before);
+ 
+             // Watched from its start, not from 1:00: the 1:00 stays saved.
+-            await enregistrer(page);
+             await page.keyboard.press('Escape');
+             await expect(page.locator('app-web-player-view')).toHaveCount(0, {
+                 timeout: 20_000,
+@@ -461,7 +306,7 @@ test.describe('Aurora: a film its server serves without Range', () => {
+ 
+             // The same film, from a server that serves it in pieces.
+             url = pieces.url;
+-            await resumeAfterEscape(page);
++            await resumeBlackHarbor(page);
+             expect(await currentTime(page)).toBeGreaterThanOrEqual(
+                 RESUME_SECONDS
+             );
