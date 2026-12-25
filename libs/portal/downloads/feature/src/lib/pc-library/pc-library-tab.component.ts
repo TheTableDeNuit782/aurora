@@ -25,7 +25,6 @@ import {
     pcLibraryTmdbTitle,
     withPcLibraryPoster,
 } from '@iptvnator/services/pc-library';
-import { SimilarRailComponent } from '@iptvnator/ui/components';
 import { TranslatePipe } from '@ngx-translate/core';
 import { fromEvent, startWith } from 'rxjs';
 import { foldForSearch } from '../library/download-library-layout';
@@ -34,9 +33,8 @@ import {
     type LibraryRescanState,
 } from '../library/library-rescan';
 import { pcLibraryCard } from './pc-library-cards';
-import { injectPcLibrarySagaRows } from './pc-library-saga-rows';
 
-type PcLibraryKind = 'films' | 'sagas' | 'series';
+type PcLibraryKind = 'films' | 'series';
 
 /** What the tab was left on. */
 interface PcLibraryLeftOn {
@@ -59,7 +57,6 @@ const sameJson = (a: unknown, b: unknown): boolean =>
         GridListComponent,
         MatIconModule,
         MatTooltipModule,
-        SimilarRailComponent,
         TranslatePipe,
     ],
     templateUrl: './pc-library-tab.component.html',
@@ -104,32 +101,25 @@ export class PcLibraryTabComponent {
         { equal: sameJson }
     );
     private readonly titles = computed(() => pcLibraryTitles(this.files()));
-    private readonly isNamed = computed(() => {
-        const wanted = foldForSearch(this.query());
-        return (name: string) =>
-            !wanted || foldForSearch(name).includes(wanted);
-    });
     private readonly matching = computed(() => {
-        const isNamed = this.isNamed();
+        const wanted = foldForSearch(this.query());
         const named = <T extends PcLibraryTitle>(titles: readonly T[]) =>
-            titles.filter(({ title }) => isNamed(title));
+            wanted
+                ? titles.filter(({ title }) =>
+                      foldForSearch(title).includes(wanted)
+                  )
+                : titles;
         const { films, series } = this.titles();
         return { films: named(films), series: named(series) };
     });
 
-    protected readonly sagas = injectPcLibrarySagaRows(
-        () => this.titles().films
-    );
-    private readonly hasSagas = computed(
-        () => this.sagas.isAvailable() && this.titles().films.length > 0
-    );
-
     /** Films first; the series when the disk has nothing else. */
     protected readonly kind = computed<PcLibraryKind>(() => {
         const { films, series } = this.titles();
-        const chosen = this.chosenKind();
-        if (chosen && (chosen !== 'sagas' || this.hasSagas())) return chosen;
-        return films.length === 0 && series.length > 0 ? 'series' : 'films';
+        return (
+            this.chosenKind() ??
+            (films.length === 0 && series.length > 0 ? 'series' : 'films')
+        );
     });
     protected readonly pills = computed(() => [
         {
@@ -137,27 +127,14 @@ export class PcLibraryTabComponent {
             kind: 'films' as const,
             labelKey: 'DOWNLOADS.LIBRARY.KIND.MOVIES',
         },
-        // Without a number: counting them asks TMDB for every film.
-        ...(this.hasSagas()
-            ? [
-                  {
-                      count: null,
-                      kind: 'sagas' as const,
-                      labelKey: 'DOWNLOADS.PC_FILES.SAGAS',
-                  },
-              ]
-            : []),
         {
             count: this.matching().series.length,
             kind: 'series' as const,
             labelKey: 'DOWNLOADS.LIBRARY.KIND.SERIES',
         },
     ]);
-    protected readonly cards = computed<GridListItem[]>(() => {
-        const kind = this.kind();
-        const titles: readonly PcLibraryTitle[] =
-            kind === 'sagas' ? [] : this.matching()[kind];
-        return titles.map((title) => {
+    protected readonly cards = computed<GridListItem[]>(() =>
+        this.matching()[this.kind()].map((title) => {
             const { posterUrl, year } = title;
             const asked = pcLibraryTmdbTitle(title);
             // Both read when the card is drawn: a disk of a thousand films
@@ -168,19 +145,8 @@ export class PcLibraryTabComponent {
                 ),
                 () => posterUrl ?? this.tmdb.poster(asked)
             );
-        });
-    });
-    /** By the saga's name, or by one of its films'. */
-    protected readonly sagaRows = computed(() => {
-        const isNamed = this.isNamed();
-        return this.sagas
-            .all()
-            .rows.filter(
-                ({ items, name }) =>
-                    isNamed(name ?? '') ||
-                    items.some(({ title }) => isNamed(title))
-            );
-    });
+        })
+    );
     protected readonly total = computed(() => {
         const files = this.files();
         const bytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
@@ -192,7 +158,6 @@ export class PcLibraryTabComponent {
         const contents = this.library.contents();
         if (!contents) return this.failed() ? 'failed' : 'loading';
         if (this.files().length > 0) {
-            if (this.kind() === 'sagas') return this.sagasState();
             return this.cards().length > 0 ? null : 'no-match';
         }
         // The folders stay on the PC: its phone is told none.
@@ -202,19 +167,6 @@ export class PcLibraryTabComponent {
         return contents.folders.every(({ missing }) => missing)
             ? 'missing'
             : 'nothing';
-    });
-
-    /** Said beside the filter, where it moves nothing. */
-    protected readonly statusKey = computed(() => {
-        const contents = this.library.contents();
-        if (this.failed() && contents) return 'DOWNLOADS.PC_FILES.FAILED';
-        if (this.adding() && contents?.reading) {
-            return 'DOWNLOADS.PC_FILES.READING';
-        }
-        if (this.rescanState() === 'done') return 'DOWNLOADS.LIBRARY.RESCANNED';
-        return this.state() === 'sagas' && this.sagas.all().sorting
-            ? 'DOWNLOADS.PC_FILES.SAGAS_SORTING'
-            : null;
     });
 
     constructor() {
@@ -263,12 +215,6 @@ export class PcLibraryTabComponent {
             ['/workspace', 'downloads', 'files', String(id)],
             { state: { returnUrl: this.router.url } }
         );
-    }
-
-    private sagasState() {
-        if (this.sagaRows().length > 0) return 'sagas';
-        if (this.sagas.all().sorting) return 'sagas-sorting';
-        return this.query().trim() ? 'no-match' : 'no-saga';
     }
 
     private async load(): Promise<void> {

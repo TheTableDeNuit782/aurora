@@ -51,7 +51,6 @@ import {
 } from '../offline-detail/download-offline-detail.presentation';
 import { playOfflineOnArrival } from '../offline-detail/download-offline-playback.service';
 import { PcLibraryPlaybackService } from './pc-library-playback.service';
-import { PcLibrarySagaRowComponent } from './pc-library-saga-row.component';
 import {
     pcLibraryEpisodeRow,
     type PcLibraryEpisodeRow,
@@ -81,7 +80,6 @@ const TMDB_AWAITED_MS = 4000;
         MatIconModule,
         MatMenuModule,
         MetaChipComponent,
-        PcLibrarySagaRowComponent,
         PortalDetailShellComponent,
         PortalInlinePlayerComponent,
         SeasonTabsComponent,

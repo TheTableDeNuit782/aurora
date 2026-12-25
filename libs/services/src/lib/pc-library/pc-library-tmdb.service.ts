@@ -5,9 +5,7 @@ import {
     signal,
     type Signal,
 } from '@angular/core';
-import type { TmdbCollection, TmdbCollectionRef } from '@iptvnator/shared/tmdb';
 import { TmdbCacheService } from '../tmdb/tmdb-cache.service';
-import { TmdbCollectionService } from '../tmdb/tmdb-collection.service';
 import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
 import { PcLibraryFilmByLength } from './pc-library-film-by-length';
 import { pcLibraryTitleForms } from './pc-library-title-forms';
@@ -19,10 +17,7 @@ import {
     pcLibraryTmdbPage,
     type PcLibraryTmdbTitle,
 } from './pc-library-tmdb-page';
-import {
-    PcLibraryTmdbQueue,
-    type PcLibraryTmdbReader,
-} from './pc-library-tmdb-queue';
+import { PcLibraryTmdbQueue } from './pc-library-tmdb-queue';
 
 /**
  * A title without an answer is asked again after this. TMDB's « not found »
@@ -45,8 +40,8 @@ interface Kept<T> {
  * title TMDB cannot tell from another has none: no picture is better than
  * another film's.
  *
- * Read while drawn, its readings ask behind, a few at a time and only for
- * what is still drawn ({@link PcLibraryTmdbQueue}), and their reader
+ * Read while drawn, `poster` and `detail` ask behind, a few at a time and
+ * only for what is still drawn ({@link PcLibraryTmdbQueue}), and their reader
  * follows the answer. TMDB off, or no internet: `null`, the page is the same.
  * Pages are kept in the database by `TmdbEnrichmentService`, 30 days.
  */
@@ -55,13 +50,11 @@ export class PcLibraryTmdbService {
     private readonly tmdb = inject(TmdbEnrichmentService);
     private readonly cache = inject(TmdbCacheService);
     private readonly byLength = inject(PcLibraryFilmByLength);
-    private readonly collections = inject(TmdbCollectionService);
     private readonly queue = new PcLibraryTmdbQueue();
     /** One more at each answer: what is drawn is read again. */
     private readonly answers = signal(0);
     private readonly pages = new Map<string, Kept<PcLibraryTmdbPage>>();
     private readonly seasons = new Map<string, Kept<PcLibraryTmdbEpisodes>>();
-    private readonly sagas = new Map<string, Kept<TmdbCollection>>();
     /** A sheet's last reading, the same object while nothing new came. */
     private readonly sheets = new WeakMap<
         PcLibraryTmdbPage,
@@ -78,38 +71,12 @@ export class PcLibraryTmdbService {
 
     /** For a card: read it when the card is drawn (`withPcLibraryPoster`). */
     poster(title: PcLibraryTmdbTitle): string | null {
-        return this.page(title, 'card')?.shown.posterUrl ?? null;
-    }
-
-    /** TMDB is on: a title may have a page. */
-    isEnabled(): boolean {
-        return this.tmdb.isEnabled();
-    }
-
-    /**
-     * A film's page: its number, and its saga when it is of one. « Sagas »
-     * reads every film of the disk, behind the cards and the sheets.
-     */
-    film(title: PcLibraryTmdbTitle): PcLibraryTmdbPage | null {
-        return this.page(title, 'saga');
-    }
-
-    /**
-     * A saga whole, its films in the order they came out; `undefined` until
-     * TMDB answers, `null` when it cannot.
-     */
-    saga(ref: TmdbCollectionRef): TmdbCollection | null | undefined {
-        const what = ['saga', ref.id];
-        const known = this.read(this.sagas, what, 'saga', () =>
-            this.collections.getCollection(ref)
-        );
-        if (known || !this.isEnabled()) return known;
-        return this.sagas.has(this.idOf(what)) ? null : undefined;
+        return this.page(title, false)?.shown.posterUrl ?? null;
     }
 
     /** For a card too: the file's own year while TMDB says none. */
     year(title: PcLibraryTmdbTitle): number | undefined {
-        return this.page(title, 'card')?.shown.year ?? title.year;
+        return this.page(title, false)?.shown.year ?? title.year;
     }
 
     /**
@@ -130,7 +97,7 @@ export class PcLibraryTmdbService {
     /** For a sheet: the title's page, then its episodes, season by season. */
     detail(title: PcLibraryTmdbTitle): Signal<PcLibraryTmdb | null> {
         return computed(() => {
-            const page = this.page(title, 'sheet');
+            const page = this.page(title, true);
             if (!page || title.kind === 'film') return page?.shown ?? null;
             const seasons = (title.seasons ?? page.seasons).map((season) =>
                 this.episodes(page.tmdbId, season)
@@ -154,9 +121,9 @@ export class PcLibraryTmdbService {
 
     private page(
         title: PcLibraryTmdbTitle,
-        reader: PcLibraryTmdbReader
+        urgent: boolean
     ): PcLibraryTmdbPage | null {
-        const named = this.named(title, reader);
+        const named = this.named(title, urgent);
         const measured = measuredOf(title);
         const { durationSeconds, title: name, year } = title;
         if (
@@ -167,7 +134,7 @@ export class PcLibraryTmdbService {
         ) {
             return named;
         }
-        return this.read(this.pages, measured, reader, async () => {
+        return this.read(this.pages, measured, urgent, async () => {
             const details = await this.byLength.find({
                 durationSeconds,
                 title: name,
@@ -179,10 +146,10 @@ export class PcLibraryTmdbService {
 
     private named(
         title: PcLibraryTmdbTitle,
-        reader: PcLibraryTmdbReader
+        urgent: boolean
     ): PcLibraryTmdbPage | null {
         const { kind, title: name, year, tmdbId } = title;
-        return this.read(this.pages, pageOf(title), reader, async () => {
+        return this.read(this.pages, pageOf(title), urgent, async () => {
             const ask = (query: Omit<PcLibraryTmdbTitle, 'key' | 'kind'>) =>
                 kind === 'film'
                     ? this.tmdb.enrichMovie(query)
@@ -200,8 +167,7 @@ export class PcLibraryTmdbService {
         tmdbId: number,
         season: number
     ): PcLibraryTmdbEpisodes | null {
-        const what = [tmdbId, season];
-        return this.read(this.seasons, what, 'sheet', async () => {
+        return this.read(this.seasons, [tmdbId, season], true, async () => {
             const details = await this.tmdb.getSeason(tmdbId, season);
             return details && pcLibraryTmdbEpisodes(season, details);
         });
@@ -217,7 +183,7 @@ export class PcLibraryTmdbService {
     private read<T>(
         kept: Map<string, Kept<T>>,
         what: readonly unknown[],
-        reader: PcLibraryTmdbReader,
+        urgent: boolean,
         ask: () => Promise<T | null>
     ): T | null {
         this.answers();
@@ -226,7 +192,7 @@ export class PcLibraryTmdbService {
         const known = kept.get(id);
         if (known?.value) return known.value;
         if (!known || Date.now() - known.at >= MISS_KEPT_MS) {
-            this.queue.want(id, reader, async () => {
+            this.queue.want(id, urgent, async () => {
                 const value = await ask().catch(() => null);
                 kept.set(id, { value, at: Date.now() });
                 this.tell();
@@ -252,7 +218,6 @@ export class PcLibraryTmdbService {
         };
         forget(this.pages);
         forget(this.seasons);
-        forget(this.sagas);
         this.tell();
     }
 }
