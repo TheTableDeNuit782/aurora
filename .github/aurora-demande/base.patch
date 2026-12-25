@@ -1,188 +1,115 @@
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-index c4f9c6f5..d72026de 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.spec.ts
-@@ -182,24 +182,14 @@ describe('the lists read ahead of a first visit', () => {
-         await begin('a:movie', async () => rows);
-         expect(ready).toHaveBeenCalledTimes(1);
-         expect(ready.mock.calls[0][0]).toBe(rows);
--
--        // 5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1: every page opened asks again;
--        // the same rows, still true, had all their names read again.
--        await begin('a:movie', async () => ['never read']);
--        expect(ready).toHaveBeenCalledTimes(1);
--        revision = 8;
--        const changed = ['new film'];
--        await begin('a:movie', async () => changed);
--        expect(ready).toHaveBeenCalledTimes(2);
--        expect(ready.mock.calls[1][0]).toBe(changed);
--        expect(await ahead.take('a:movie')).toBe(changed);
-+        expect(await ahead.take('a:movie')).toBe(rows);
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.html b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.html
+index d0294dbd..908a810a 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.html
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.html
+@@ -34,11 +34,13 @@
+                 "
+                 [attr.inert]="!showcase() && isContextPanelInert() ? '' : null"
+                 appResizable
+-                [minWidth]="showcase() ? catalogColumn.min : 240"
+-                [maxWidth]="oldColumnWidth() ? catalogColumn.max : 560"
+-                [defaultWidth]="oldColumnWidth() ? catalogColumn.width : 300"
++                [minWidth]="showcase() ? 180 : 240"
++                [maxWidth]="oldColumnWidth() ? 640 : 560"
++                [defaultWidth]="oldColumnWidth() ? 260 : 300"
+                 [storageKey]="
+-                    oldColumnWidth() ? catalogColumn.key : 'sidebar-width'
++                    oldColumnWidth()
++                        ? 'catalog-categories-width'
++                        : 'sidebar-width'
+                 "
+                 [resetOnDoubleClick]="true"
+                 [handleTitle]="'WORKSPACE.CATEGORIES_RESIZE_HINT' | translate"
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
+index e44e8a59..6761b289 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
+@@ -28,7 +28,6 @@ import {
+     WorkspaceShellContextPanel,
+ } from '@iptvnator/workspace/shell/util';
+ import { WorkspaceContextPanelComponent } from '../../../workspace-context-panel/workspace-context-panel.component';
+-import { CATALOG_COLUMN } from './catalog-column';
+ import { drawerLayoutFollowedLate } from './drawer-layout';
  
-         await begin('b:movie', async () => {
-             throw new Error('the database is busy');
-         });
-         revision = null;
--        await begin('c:movie', async () => ['half a catalog']);
--        expect(ready).toHaveBeenCalledTimes(2);
-+        await begin('c:movie', async () => rows);
-+        expect(ready).toHaveBeenCalledTimes(1);
-     });
+ const LIVE_SECTIONS: ReadonlySet<PortalRailSection> = new Set(['live', 'itv']);
+@@ -93,7 +92,6 @@ export class WorkspaceShellContextSidebarComponent {
+      * its own so the shared one of the other columns does not move.
+      */
+     readonly showcase = input(false);
+-    protected readonly catalogColumn = CATALOG_COLUMN;
  
-     it('leaves a failed read to the usual one', async () => {
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-index f15a4698..fae6b56e 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/catalog-read-ahead.ts
-@@ -26,8 +26,6 @@ export class CatalogReadAhead {
-     private readonly lists = new Map<string, ListAhead>();
-     /** The store holds these until it leaves their account: no more reads. */
-     private readonly taken = new Set<string>();
--    /** Already handed to their `ready`: every page opened asks again. */
--    private readonly handedOver = new WeakSet<readonly unknown[]>();
-     /** The revision answered as the pointer reached a tab. */
-     private asked: { readonly at: number; readonly revision: number } | null =
-         null;
-@@ -53,7 +51,7 @@ export class CatalogReadAhead {
-             this.lists.set(key, { revision, rows });
-             // Its taker sees a failure; one never taken is never unhandled.
-             before = rows
--                .then((read) => read && this.handOver(read, ready))
-+                .then((read) => read && ready?.(read))
-                 .catch(() => undefined);
-         }
-         await before;
-@@ -108,16 +106,6 @@ export class CatalogReadAhead {
-         }
-     }
- 
--    /** Once: the same rows, still true, have their work done. */
--    private handOver(
--        rows: readonly unknown[],
--        ready: ListToRead['ready']
--    ): void {
--        if (!ready || this.handedOver.has(rows)) return;
--        ready(rows);
--        this.handedOver.add(rows);
--    }
--
-     private askedAtTheTab(): number | null {
-         if (!this.asked || Date.now() - this.asked.at > ASKED_MS) return null;
-         return (this.trusted = this.asked.revision);
-diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
-index 60ca5e05..eed91071 100644
---- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
-@@ -5,7 +5,6 @@ import {
-     hiddenTitleKeysOf,
-     XtreamHiddenTitlesService,
- } from '@iptvnator/portal/xtream/data-access';
--import { DatabaseService } from '@iptvnator/services';
- import type { PortalAddedItem } from '@iptvnator/shared/interfaces';
- import { PicturesKept } from '@iptvnator/ui/components';
- import { DashboardDataService } from '@iptvnator/workspace/dashboard/data-access';
-@@ -38,7 +37,6 @@ const LOOKED_AT = 12;
-  */
- @Injectable({ providedIn: 'root' })
- export class CatalogHeroAhead {
--    private readonly db = inject(DatabaseService);
-     private readonly data = inject(DashboardDataService);
-     private readonly kept = inject(CatalogHeroKept);
-     private readonly tmdb = inject(DashboardHeroTmdbService);
-@@ -47,8 +45,6 @@ export class CatalogHeroAhead {
-     private readonly pictures = inject(PicturesKept);
-     private readonly screenPixels = inject(DASHBOARD_HERO_SCREEN_PIXELS);
-     private readonly document = inject(DOCUMENT);
--    /** The database's revision each page's titles were read on. */
--    private readonly readOn = new Map<string, number>();
- 
-     /** One title after the other, for as long as the page is at rest. */
-     async prepare(
-@@ -56,7 +52,12 @@ export class CatalogHeroAhead {
-         contentType: 'vod' | 'series',
-         resting: () => boolean
-     ): Promise<void> {
--        const items = await this.newest(playlistId, contentType);
-+        const { keep } = this.kept.open(`${playlistId}::${contentType}`);
-+        const items = await this.data.getGlobalRecentlyAddedItems(
-+            contentType,
-+            CATALOG_HERO_READ
-+        );
-+        keep(items);
-         const hidden = hiddenTitleKeysOf(this.hiddenTitles.titles())[
-             contentType
-         ];
-@@ -85,31 +86,6 @@ export class CatalogHeroAhead {
-         }
-     }
- 
--    /**
--     * Its newest titles, read again only once the database changed: they are
--     * asked for after every page opened (5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1).
--     * The revision is asked before the read: a change during it reads again.
--     */
--    private async newest(
--        playlistId: string,
--        contentType: 'vod' | 'series'
--    ): Promise<readonly PortalAddedItem[]> {
--        const page = `${playlistId}::${contentType}`;
--        const { last, keep } = this.kept.open(page);
--        const revision = await this.db.getCatalogRevision().catch(() => null);
--        if (last && revision !== null && this.readOn.get(page) === revision) {
--            return last;
--        }
--        const titles = await this.data.getGlobalRecentlyAddedItems(
--            contentType,
--            CATALOG_HERO_READ
+     readonly isLiveCategoryRoute = computed(() => {
+         const section = this.section();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
+index c571d86a..61f8adff 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
+@@ -927,10 +927,6 @@ describe('WorkspaceShellComponent', () => {
+         const lead = (element: HTMLElement): string =>
+             element.style.getPropertyValue('--catalog-lead-height');
+         const layout = TestBed.inject(CatalogShowcaseLayoutService);
+-        // Never resized: the pages' own fallback, there before any page.
+-        expect(shell().style.getPropertyValue('--catalog-column-width')).toBe(
+-            '260px'
 -        );
--        keep(titles);
--        if (revision === null) this.readOn.delete(page);
--        else this.readOn.set(page, revision);
--        return titles;
--    }
--
-     /** The one the showcase shows, in its order (`artworkFor`). */
-     private wideImage(
-         item: Pick<PortalAddedItem, 'backdrop_url'>,
-diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
-index 84bec901..73db25d6 100644
---- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
-@@ -708,11 +708,6 @@ describe('CatalogHeroSources', () => {
  
-         it('opens its first visit on its titles, their five wide images loaded', async () => {
-             const hero = ahead();
--            let revision: number | null = 7;
--            jest.spyOn(
--                TestBed.inject(DatabaseService),
--                'getCatalogRevision'
--            ).mockImplementation(async () => revision);
-             TestBed.inject(XtreamHiddenTitlesService).hide('vod', 'Film 1');
-             // No wide image: its place goes to the next, as on the page.
-             extras.mockResolvedValueOnce(null);
-@@ -724,25 +719,6 @@ describe('CatalogHeroSources', () => {
-             expect(five.every((url) => kept.of('vod').has(url))).toBe(true);
-             expect(kept.of('series').size).toBe(0);
+         layout.active.set(true);
+         facade.showContextPanel.set(true);
+@@ -979,7 +975,6 @@ describe('WorkspaceShellComponent', () => {
+                 measures.clear();
+             }
+         } as unknown as typeof ResizeObserver;
+-        localStorage.setItem('catalog-categories-width', '900');
+         try {
+             const facade = new MockWorkspaceShellFacade();
+             const fixture = await renderShell(facade);
+@@ -993,11 +988,6 @@ describe('WorkspaceShellComponent', () => {
+                     .style.getPropertyValue('--catalog-column-width');
+             Object.defineProperty(column, 'offsetWidth', { value: 312 });
  
--            // 5-AVANCE-REFAITE-A-CHAQUE-PAGE-F1: every page opened prepares
--            // it again; the database is read again only once it changed, or
--            // while nobody can tell (null).
--            const reads = async (now: number | null) => {
--                revision = now;
--                read.mockClear();
--                await hero.prepare('p1', 'vod', () => true);
--                return read.mock.calls.length;
--            };
--            expect(await reads(7)).toBe(0);
--            expect(await reads(8)).toBe(1);
--            expect(await reads(8)).toBe(0);
--            expect(await reads(null)).toBe(1);
--            expect(await reads(null)).toBe(1);
--            expect(await reads(8)).toBe(1);
--            // A category hidden since: what was kept is not to be shown.
--            TestBed.inject(DatabaseService).visibilityWrites += 1;
--            expect(await reads(8)).toBe(1);
+-            // The kept width, within the column's limits, before any page:
+-            // its first measure restyled the whole app for the same value
+-            // (5-CATALOGUE-1ER-CLIC-APP-RESTYLEE-F7).
+-            expect(width()).toBe('640px');
 -
-             // The click: the database has not answered yet.
-             read.mockReturnValue(new Promise(() => undefined));
-             const page = openAgain();
+             layout.active.set(true);
+             fixture.detectChanges();
+             measures.get(column)?.();
+@@ -1018,7 +1008,6 @@ describe('WorkspaceShellComponent', () => {
+             fixture.detectChanges();
+             expect(width()).toBe('');
+         } finally {
+-            localStorage.removeItem('catalog-categories-width');
+             networkOnline.set(true);
+             globalThis.ResizeObserver = original;
+         }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+index 4969b2d5..b29d6c63 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+@@ -26,7 +26,6 @@ import {
+     PlaylistDropOverlayComponent,
+     PlaylistDropZoneDirective,
+ } from '../playlist-drop-overlay';
+-import { keptCatalogColumnWidth } from './components/workspace-shell-context-sidebar/catalog-column';
+ import { WorkspaceShellContextSidebarComponent } from './components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component';
+ import { WorkspaceShellHeaderComponent } from './components/workspace-shell-header/workspace-shell-header.component';
+ import { WorkspaceShellImportOverlayComponent } from './components/workspace-shell-import-overlay/workspace-shell-import-overlay.component';
+@@ -176,15 +175,8 @@ export class WorkspaceShellComponent {
+     readonly catalogLeadHeight = computed(
+         () => `${this.catalogLayout.leadHeight()}px`
+     );
+-    /**
+-     * The column's width, which the page's header and cards keep clear. The
+-     * kept one from the start: the first catalogue page's measure then finds
+-     * nothing to change. Written there, it restyled the whole app at that
+-     * page's first picture, or just after it (566 elements, 25 Dec 2026).
+-     */
+-    readonly catalogColumnWidth = signal<string | null>(
+-        `${keptCatalogColumnWidth()}px`
+-    );
++    /** The column's width, which the page's header and cards keep clear. */
++    readonly catalogColumnWidth = signal<string | null>(null);
+     private readonly sheetLayout = inject(SheetUnderBarService);
+     /**
+      * C263 a (Hugo, 1 Dec 2026 at 03:31, the band around « Retour »): a
