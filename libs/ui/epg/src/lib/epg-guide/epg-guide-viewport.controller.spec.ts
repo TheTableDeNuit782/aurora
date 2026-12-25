@@ -61,6 +61,8 @@ interface Harness {
     destroy: () => void;
     destroyRef: DestroyRef;
     ensureLoaded: jest.Mock;
+    moved: jest.Mock;
+    placed: jest.Mock;
     setScrollLeft: jest.Mock;
     setLaneWidth: jest.Mock;
     drawNearRows: jest.Mock;
@@ -110,6 +112,11 @@ function harness(rowCount = 100): Harness {
         checkViewportSize,
     } as unknown as CdkVirtualScrollViewport;
     const ensureLoaded = jest.fn();
+    const moved = jest.fn(({ clientHeight, scrollTop }) => [
+        scrollTop,
+        clientHeight,
+    ]);
+    const placed = jest.fn(({ scrollTop }) => scrollTop);
     const setScrollLeft = jest.fn();
     const setLaneWidth = jest.fn();
     const drawNearRows = jest.fn();
@@ -125,7 +132,7 @@ function harness(rowCount = 100): Harness {
         activeRow: () => 40,
         arrivalRow: () => -1,
         openingLeftPx: () => null,
-        ensureLoaded,
+        programs: { ensureLoaded, knownReading: { moved, placed } },
         setScrollLeft,
         setLaneWidth,
         drawNearRows,
@@ -141,6 +148,8 @@ function harness(rowCount = 100): Harness {
         destroy: () => destroyHandlers.forEach((handler) => handler()),
         destroyRef,
         ensureLoaded,
+        moved,
+        placed,
         setScrollLeft,
         setLaneWidth,
         drawNearRows,
@@ -382,9 +391,13 @@ describe('EpgGuideViewportController', () => {
         test.controller.watch(test.viewport, test.destroyRef);
 
         test.element.scrollLeft = 640;
+        test.element.scrollTop = 120;
         test.scrolled$.next(new Event('scroll'));
 
         expect(test.setScrollLeft).toHaveBeenCalledWith(640, true);
+        // 5-GUIDE-DEFILE-LIGNES-DU-PC-ATTENDENT-F5: what this PC has of its
+        // rows is read at once after a jump, once it is still for the wheel.
+        expect(test.moved).toHaveReturnedWith([120, 400]);
     });
 
     // 5-GUIDE-MOLETTE-PAS-MESUREE-F4: said to slide, the lane leaves the words
@@ -528,6 +541,9 @@ describe('EpgGuideViewportController', () => {
         // Its event says nothing of the lane, still at midnight.
         test.scrolled$.next(new Event('scroll'));
         expect(test.setScrollLeft.mock.calls).toEqual([[left]]);
+        // 5-GUIDE-DEFILE-LIGNES-DU-PC-ATTENDENT-F5: put there by the guide,
+        // the first notch of the wheel is a step from there, no jump.
+        expect(test.placed).toHaveReturnedWith(37 * 60);
 
         // The CDK reports an empty range before it has measured itself.
         test.renderedRange$.next({ start: 0, end: 0 });
@@ -715,6 +731,7 @@ describe('EpgGuideViewportController after a scope switch', () => {
         // Drawn there at once, and only what is on screen (400px).
         expect(test.spacer.style.height).toBe('6000px');
         expect(test.element.scrollTop).toBe(2220);
+        expect(test.placed).toHaveReturnedWith(2220);
         expect(test.setRenderedRange.mock.calls).toEqual([
             [{ start: 37, end: 44 }],
         ]);
