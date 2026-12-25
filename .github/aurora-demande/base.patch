@@ -1,1095 +1,198 @@
-diff --git a/apps/electron-backend/src/app/api/main.preload.spec.ts b/apps/electron-backend/src/app/api/main.preload.spec.ts
-index f18d36fda..52a3c36bc 100644
---- a/apps/electron-backend/src/app/api/main.preload.spec.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.spec.ts
-@@ -490,7 +490,7 @@ describe('main preload DB IPC contract', () => {
-         await expect(second).resolves.toBe(true);
-     });
- 
--    it('asks the room on the disk of the download folder (idea 132), and the size of a film’s picture', async () => {
-+    it('asks the room on the disk of the download folder (idea 132)', async () => {
-         const space = { freeBytes: 5, ready: [7] };
-         mockIpcRenderer.invoke.mockResolvedValueOnce(space);
- 
-@@ -500,16 +500,6 @@ describe('main preload DB IPC contract', () => {
-         expect(mockIpcRenderer.invoke).toHaveBeenLastCalledWith(
-             'DOWNLOADS_DISK_SPACE'
-         );
--
--        const size = { height: 800, width: 1920 };
--        mockIpcRenderer.invoke.mockResolvedValueOnce(size);
--        await expect(
--            getExposedApi().downloadsVideoSize?.('C:\\Films\\Dune.mkv')
--        ).resolves.toBe(size);
--        expect(mockIpcRenderer.invoke).toHaveBeenLastCalledWith(
--            'DOWNLOADS_VIDEO_SIZE',
--            'C:\\Films\\Dune.mkv'
--        );
-     });
- 
-     it('asks Windows for a folder, a stop or the lost file, and hears the copy until told not to (idea 145)', async () => {
-diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
-index 77fc9f41a..d352d6af1 100644
---- a/apps/electron-backend/src/app/api/main.preload.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.ts
-@@ -1343,8 +1343,6 @@ const electronApi: ElectronBridgeApi = {
-         ipcRenderer.invoke('DOWNLOADS_PLAY_FILE', filePath),
-     downloadsOpenFileHere: (filePath: string) =>
-         ipcRenderer.invoke('DOWNLOADS_OPEN_FILE_HERE', filePath),
--    downloadsVideoSize: (filePath: string) =>
--        ipcRenderer.invoke('DOWNLOADS_VIDEO_SIZE', filePath),
-     downloadsClearCompleted: (playlistId?: string) =>
-         ipcRenderer.invoke('DOWNLOADS_CLEAR_COMPLETED', playlistId),
-     onDownloadsUpdate: (callback: () => void) => {
-diff --git a/apps/electron-backend/src/app/events/database/download-media-file.ts b/apps/electron-backend/src/app/events/database/download-media-file.ts
-index f982827be..d29a0700b 100644
---- a/apps/electron-backend/src/app/events/database/download-media-file.ts
-+++ b/apps/electron-backend/src/app/events/database/download-media-file.ts
-@@ -47,11 +47,6 @@ export function isDownloadMediaFile(filePath: string): boolean {
-     );
+diff --git a/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts b/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
+index 74bd98bfc..08b811051 100644
+--- a/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-player-no-range.e2e.ts
+@@ -9,7 +9,6 @@ import {
+     addXtreamPortal,
+     closeElectronApp,
+     expect,
+-    type LaunchedElectronApp,
+     launchElectronApp,
+     resetMockServers,
+     test,
+@@ -200,165 +199,11 @@ async function openBlackHarbor(
+     return playlistId;
  }
  
--/** A list of addresses: to read it is to read the stream it names. */
--export function isDownloadStreamList(filePath: string): boolean {
--    return /\.(?:m3u8?|mpd)$/i.test(filePath);
+-/** THROWAWAY (window 8, 26 Dec 2026): what the page does while a click waits. */
+-interface Regard {
+-    readonly depart: number;
+-    readonly images: number[];
+-    readonly tours: number[];
+-    readonly places: string[];
+-    readonly longues: string[];
 -}
 -
- export function assertDownloadMediaFile(filePath: string): void {
-     if (!isDownloadMediaFile(filePath)) {
-         throw new Error('Unsupported download media type');
-diff --git a/apps/electron-backend/src/app/events/database/downloads-actions.spec.ts b/apps/electron-backend/src/app/events/database/downloads-actions.spec.ts
-index 0913054ef..0e483f174 100644
---- a/apps/electron-backend/src/app/events/database/downloads-actions.spec.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads-actions.spec.ts
-@@ -6,7 +6,6 @@ import {
-     getHandler,
-     MANAGED_PATH_STATE,
-     mockBroadcastDownloadUpdate,
--    mockInspectDetails,
-     mockLstat,
-     mockLstatSync,
-     mockManagedPath,
-@@ -306,44 +305,6 @@ describe('downloads events: pause, resume, and reveal', () => {
-         expect(mockOpenPath).not.toHaveBeenCalled();
-     });
- 
--    it('reads the size of a film’s picture in its file, and in nothing else (Hugo, 25 Dec 2026 at 20:04)', async () => {
--        const read = (filePath: string) =>
--            getHandler('DOWNLOADS_VIDEO_SIZE')(null, filePath);
--        const videoSize = { height: 304, width: 720 };
--        mockManagedPath(MANAGED_PATH_STATE.MANAGED);
--        mockLstat.mockReturnValue({
--            isFile: () => true,
--            isSymbolicLink: () => false,
--        });
--        mockInspectDetails.mockResolvedValueOnce({ videoSize });
--        // Even one the app does not play: an old format is worth a better copy.
--        await expect(read('/downloads/old.avi')).resolves.toEqual(videoSize);
--        expect(mockInspectDetails.mock.calls).toEqual([
--            [{ url: '/downloads/old.avi' }],
--        ]);
--
--        await expect(read('/downloads/sound.mka.mkv')).resolves.toBeNull();
--        mockInspectDetails.mockRejectedValueOnce(new Error('unreadable'));
--        await expect(read('/downloads/cut.mkv')).resolves.toBeNull();
--
--        // To read a list is to read the stream it names, on his account.
--        mockInspectDetails.mockClear();
--        for (const name of ['a.m3u8', 'a.M3U', 'a.mpd', 'a.mkv.exe']) {
--            await expect(read(`/downloads/${name}`)).resolves.toBeNull();
--        }
--        mockLstat.mockImplementation(() => {
--            throw Object.assign(new Error('missing'), { code: 'ENOENT' });
--        });
--        await expect(read('/downloads/gone.mkv')).resolves.toBeNull();
--        mockLstat.mockReturnValue({
--            isFile: () => true,
--            isSymbolicLink: () => false,
--        });
--        mockManagedPath(MANAGED_PATH_STATE.UNMANAGED);
--        await expect(read('/elsewhere/his.mkv')).resolves.toBeNull();
--        expect(mockInspectDetails).not.toHaveBeenCalled();
--    });
--
-     describe('a film still downloading, in the app’s own player (idea 131)', () => {
-         interface Task {
-             cancelRequested?: boolean;
-diff --git a/apps/electron-backend/src/app/events/database/downloads.events.ts b/apps/electron-backend/src/app/events/database/downloads.events.ts
-index 63603a613..957fc98a3 100644
---- a/apps/electron-backend/src/app/events/database/downloads.events.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads.events.ts
-@@ -1,5 +1,4 @@
- import { localFilms } from '../../services/local-film/local-film.server';
--import { audioRelay } from '../audio-relay.events';
- import { comingFilmOf } from './download-coming';
- import { nativeStrings } from '../../services/native-strings';
- import {
-@@ -26,10 +25,7 @@ import {
- } from './download-file-availability';
- import { updateDownloadMetadataRequest } from './download-metadata-update';
- import { withKeptArtwork } from './download-kept-artwork';
--import {
--    isDownloadMediaFile,
--    isDownloadStreamList,
--} from './download-media-file';
-+import { isDownloadMediaFile } from './download-media-file';
- import {
-     resumeDownloadRequest,
-     retryDownloadRequest,
-@@ -374,18 +370,6 @@ ipcMain.handle('DOWNLOADS_PLAY_FILE', async (_event, filePath: string) => {
-         : { error, success: false };
- });
- 
--// « Sur le disque »: the size of its picture, read in the file itself — what its
--// quality is told from, as for « Mes fichiers ». Null: it could not be read.
--ipcMain.handle('DOWNLOADS_VIDEO_SIZE', async (_event, filePath: string) => {
--    if ((await playRefusal(filePath)) || isDownloadStreamList(filePath)) {
--        return null;
--    }
--    return audioRelay.inspectDetails({ url: filePath }).then(
--        ({ videoSize }) => videoSize ?? null,
--        () => null
--    );
--});
--
- ipcMain.handle('DOWNLOADS_CLEAR_COMPLETED', (_event, playlistId?: string) =>
-     clearCompletedDownloadsRequest(playlistId)
- );
-diff --git a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
-index 00d6abf02..6c360dd89 100644
---- a/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
-+++ b/apps/electron-backend/src/app/events/database/downloads.test-helpers.ts
-@@ -38,8 +38,6 @@ export const mockRemoveLeftPartials = jest.fn();
- export const mockResumeDownloadsCutByRestart = jest.fn();
- export const mockForgetStartupResume = jest.fn();
- export const mockIsOnline = jest.fn();
--/** The sound relay's ffmpeg, which reads a film's picture too. */
--export const mockInspectDetails = jest.fn();
- let downloadsFilePathColumn: unknown;
- 
- export const MANAGED_PATH_STATE = {
-@@ -96,7 +94,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
-     mockResumeDownloadsCutByRestart.mockReset().mockResolvedValue([]);
-     mockForgetStartupResume.mockReset();
-     mockIsOnline.mockReset().mockReturnValue(true);
--    mockInspectDetails.mockReset().mockResolvedValue({});
- 
-     jest.doMock('node:fs', () => ({
-         ...jest.requireActual<typeof import('node:fs')>('node:fs'),
-@@ -140,9 +137,6 @@ export async function setupDownloadsEventsHarness(): Promise<void> {
-     jest.doMock('../../database/connection', () => ({
-         getDatabase: mockGetDatabase,
-     }));
--    jest.doMock('../audio-relay.events', () => ({
--        audioRelay: { inspectDetails: mockInspectDetails },
--    }));
-     jest.doMock('../../services/moved-pictures', () => ({
-         pictureAddress: (url: string) => url,
-     }));
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-index 662c6806c..83c1ef094 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
-@@ -22,11 +22,6 @@
-                         | translate: { size }
-                 }}</app-meta-chip>
-             }
--            @if (filmQuality.quality(); as quality) {
--                <app-meta-chip data-test-id="offline-quality">{{
--                    quality
--                }}</app-meta-chip>
--            }
-             @if (heading().language; as language) {
-                 <app-meta-chip
-                     variant="language"
-@@ -145,12 +140,6 @@
-                         )
-                     "
-                 />
--                <!-- Last: it comes later, and moves no button. -->
--                <app-pc-library-better-button
--                    [film]="offlineDetail.item.id"
--                    [quality]="filmQuality.quality()"
--                    [wanted]="filmQuality.wanted()"
--                />
-             }
-         </ng-template>
- 
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-index 0332cc3ae..1a251d765 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.spec.ts
-@@ -28,7 +28,6 @@ import {
-     OFFLINE_PLAYER_STUB,
-     registerOfflinePlaybackCases,
- } from '../testing/offline-playback.cases';
--import * as offlineQuality from '../testing/offline-quality.cases';
- import { DownloadOfflineDetailComponent } from './download-offline-detail.component';
- import { DownloadOfflineFileCoordinatorService } from './download-offline-file-coordinator.service';
- import { DownloadOfflineMetadataResolutionService } from './download-offline-metadata-resolution.service';
-@@ -57,7 +56,6 @@ const TRANSLATIONS = {
-             NOT_FOUND_BODY: 'This download is no longer in the manager.',
-             BACK: 'Back to Downloads',
-         },
--        PC_FILE_SHEET: { BETTER_ANNOUNCED: 'Listed in {{quality}}' },
-         FILE_ACTION_ERROR: 'The file action could not be completed.',
-         FILE_NOT_FOUND: 'This downloaded file is no longer available on disk.',
-         RETRY: 'Retry',
-@@ -233,7 +231,6 @@ describe('DownloadOfflineDetailComponent', () => {
-                     provide: SettingsStore,
-                     useValue: { language: signal('en') },
-                 },
--                ...offlineQuality.OFFLINE_QUALITY_PROVIDERS,
-                 {
-                     provide: Store,
-                     useValue: {
-@@ -305,18 +302,15 @@ describe('DownloadOfflineDetailComponent', () => {
-         return element as HTMLButtonElement;
-     }
- 
--    const state = () => ({
-+    registerOfflinePlaybackCases(() => ({
-         actions,
-         button,
-         downloads,
-         fixture,
--        metadata,
-         navigation,
-         render,
-         router,
--    });
--    registerOfflinePlaybackCases(state);
--    offlineQuality.registerOfflineQualityCases(state);
-+    }));
- 
-     it('loads downloads on entry and renders the focused loading state', async () => {
-         downloads.hasLoadedDownloads.set(false);
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-index 84fee5b99..68ac99578 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-@@ -41,7 +41,6 @@ import { PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
- import type { DownloadFileActionType } from '../download-actions';
- import { DownloadLibraryNavigationService } from '../download-library-navigation.service';
- import { DownloadManagerActionsService } from '../download-manager-actions.service';
--import { PcLibraryBetterButtonComponent } from '../pc-library/pc-library-better-button.component';
- import {
-     buildDownloadOfflineDetail,
-     type DownloadOfflineEpisode,
-@@ -76,7 +75,6 @@ import { DownloadOfflineProviderCoordinatorService } from './download-offline-pr
- import { createDownloadOfflineRouteContext } from './download-offline-route-context';
- import { DownloadOfflineSeasonSelectionService } from './download-offline-season-selection.service';
- import { injectOfflineHeading } from './offline-heading';
--import { injectOfflineQuality } from './offline-quality';
- 
- @Component({
-     selector: 'app-download-offline-detail',
-@@ -91,7 +89,6 @@ import { injectOfflineQuality } from './offline-quality';
-         MatIconModule,
-         MatMenuModule,
-         MatTooltipModule,
--        PcLibraryBetterButtonComponent,
-         PortalDetailShellComponent,
-         PortalInlinePlayerComponent,
-         SheetPrefetchDirective,
-@@ -175,14 +172,13 @@ export class DownloadOfflineDetailComponent {
-             .downloads()
-             .find(({ id }) => id === this.downloadId())
-     );
--    /** What its account and TMDB say of it, once both have answered. */
--    private readonly resolvedMetadata = computed(() => {
--        const { key, snapshot } = this.metadataResolution.resolution();
--        return key === this.metadataResolutionKey() ? snapshot : undefined;
--    });
-     readonly metadata = computed(() => {
-         const detail = this.detail();
--        return detail && (this.resolvedMetadata() ?? detail.snapshot);
-+        if (!detail) return undefined;
-+        const resolved = this.metadataResolution.resolution();
-+        return resolved.key === this.metadataResolutionKey()
-+            ? (resolved.snapshot ?? detail.snapshot)
-+            : detail.snapshot;
-     });
-     /** The title and its language, written as on the title's own sheet. */
-     readonly heading = injectOfflineHeading(
-@@ -270,10 +266,6 @@ export class DownloadOfflineDetailComponent {
-         );
-     });
-     readonly count = computed(() => offlineEpisodeCount(this.selectedSeason()));
--    readonly filmQuality = injectOfflineQuality(
--        this.detail,
--        this.resolvedMetadata
--    );
-     readonly movieFileSize = computed(() => {
-         const detail = this.detail();
-         return detail?.kind === 'movie'
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
-index 1ad71e4b1..84f676526 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
-@@ -7,7 +7,6 @@ import {
- import {
-     CatalogTitleMatchService,
-     contentLanguageRevision,
--    DownloadsService,
- } from '@iptvnator/services';
- import {
-     PcLibraryService,
-@@ -18,11 +17,9 @@ import {
- import {
-     announcedPcLibraryQuality,
-     bestPcLibraryCopy,
--    type IsDownloadedCopy,
-     type PcLibraryBetter,
-     pcLibraryCopies,
-     type PcLibraryCopy,
--    pcLibraryFilmName,
-     pcLibraryKeptLines,
-     pcLibraryWanted,
-     type PcLibraryWanted,
-@@ -37,18 +34,11 @@ const TOGETHER_MS = 50;
- /** Three titles each at most, under `TITLE_MATCH_TITLE_LIMIT` (200). */
- const FILMS_PER_SEARCH = 60;
- 
--interface Answer {
--    readonly better: PcLibraryBetter | null;
--    /** What was compared, and those of them he had downloaded then. */
--    readonly copies: readonly PcLibraryCopy[];
--    readonly downloaded: ReadonlySet<PcLibraryCopy>;
--}
--
- interface Offer {
-     readonly at: number;
--    readonly asked: Promise<Answer>;
-+    readonly answer: Promise<PcLibraryBetter | null>;
-     /** Undefined while on its way. */
--    answer?: Answer;
-+    better?: PcLibraryBetter | null;
- }
- 
- /**
-@@ -57,28 +47,18 @@ interface Offer {
-  * meilleure qualité dans l'app »). The file's own picture is read on the
-  * disk; his provider is asked for the film whose sheet is open, never for a
-  * grid. Nothing is downloaded: the sheet only offers. A film he hid by hand,
-- * or keeps in 4K in another file, is not proposed; nor is a copy Aurora has
-- * already downloaded. The same for a film Aurora downloaded (« Sur le
-- * disque »), on its own sheet.
-+ * or keeps in 4K in another file, is not proposed.
-  */
- @Injectable({ providedIn: 'root' })
- export class PcLibraryBetterQualityService {
-     private readonly catalog = inject(CatalogTitleMatchService);
-     private readonly accounts = inject(VodSourceResolverService);
--    private readonly downloads = inject(DownloadsService);
-     private readonly library = inject(PcLibraryService);
-     private readonly tmdb = inject(PcLibraryTmdbService);
-     private readonly isHidden = injectPcLibraryHiddenFilms();
--    /** Named once: TMDB answers film after film, and `kept` starts again. */
--    private readonly films = computed(() => {
--        const files = this.library.contents()?.files ?? [];
--        return new Map(
--            pcLibraryTitles(files).films.map((film) => [
--                film,
--                pcLibraryFilmName(film),
--            ])
--        );
--    });
-+    private readonly films = computed(
-+        () => pcLibraryTitles(this.library.contents()?.files ?? []).films
-+    );
-     /** Only what TMDB already told: none is asked for it. */
-     private readonly kept = computed(() =>
-         pcLibraryKeptLines(this.films(), (film) =>
-@@ -93,8 +73,6 @@ export class PcLibraryBetterQualityService {
-     >();
-     private readonly offers = new Map<string, Offer>();
-     private readonly searched = new Map<string, PcLibraryWanted>();
--    private readonly isDownloaded: IsDownloadedCopy = (copy) =>
--        this.downloads.isDownloaded(copy.xtreamId, copy.playlistId, 'vod');
- 
-     /**
-      * A card's mark, « 4K », or null: read it when the card is drawn, it asks
-@@ -107,51 +85,27 @@ export class PcLibraryBetterQualityService {
-         if (!wanted) return null;
-         this.answers();
-         const id = idOf(wanted);
--        const answer = this.offers.get(id)?.answer;
--        if (answer && this.holds(answer)) return answer.better?.quality ?? null;
-+        const better = this.offers.get(id)?.better;
-+        if (better !== undefined) return better?.quality ?? null;
-         const found = this.found.get(id);
-         if (!found || Date.now() - found.at >= KEPT_MS) this.search(id, wanted);
--        return (
--            (found &&
--                announcedPcLibraryQuality(
--                    wanted,
--                    found.copies,
--                    this.isDownloaded
--                )) ??
--            null
--        );
-+        return found ? announcedPcLibraryQuality(wanted, found.copies) : null;
-     }
- 
-     /** For a film's sheet: the copy to offer, or null. */
--    async offer(file: PcLibraryWanted): Promise<PcLibraryBetter | null> {
--        // From « Sur le disque », « Mes fichiers » may not have been read yet.
--        if (!untracked(this.library.contents)) await this.library.load();
-+    offer(file: PcLibraryWanted): Promise<PcLibraryBetter | null> {
-         const wanted = untracked(() => this.lookedFor(file));
--        if (!wanted) return null;
-+        if (!wanted) return Promise.resolve(null);
-         const id = untracked(() => idOf(wanted));
--        let offer = this.offers.get(id);
--        if (!offer || !untracked(() => this.stands(offer as Offer))) {
--            const asked = this.ask(wanted);
--            const fresh: Offer = { asked, at: Date.now() };
--            offer = fresh;
--            this.offers.set(id, fresh);
--            void asked.then((answer) => {
--                fresh.answer = answer;
--                this.answers.update((count) => count + 1);
--            });
--        }
--        return (await offer.asked).better;
--    }
--
--    private stands({ answer, at }: Offer): boolean {
--        return Date.now() - at < KEPT_MS && (!answer || this.holds(answer));
--    }
--
--    /** One of its copies downloaded since, or deleted: it is asked again. */
--    private holds({ copies, downloaded }: Answer): boolean {
--        return copies.every(
--            (copy) => this.isDownloaded(copy.match) === downloaded.has(copy)
--        );
-+        const kept = this.offers.get(id);
-+        if (kept && Date.now() - kept.at < KEPT_MS) return kept.answer;
-+        const offer: Offer = { answer: this.ask(wanted), at: Date.now() };
-+        this.offers.set(id, offer);
-+        void offer.answer.then((better) => {
-+            offer.better = better;
-+            this.answers.update((count) => count + 1);
-+        });
-+        return offer.answer;
-     }
- 
-     private lookedFor(file: PcLibraryWanted | null): PcLibraryWanted | null {
-@@ -162,20 +116,16 @@ export class PcLibraryBetterQualityService {
-             : pcLibraryWantedAbove(file, this.kept());
-     }
- 
--    private async ask(wanted: PcLibraryWanted): Promise<Answer> {
-+    private async ask(
-+        wanted: PcLibraryWanted
-+    ): Promise<PcLibraryBetter | null> {
-         const matches = await this.catalog.matchTitles([...wanted.titles]);
--        const copies = pcLibraryCopies(wanted, matches);
--        const downloaded = new Set(
--            copies.filter(({ match }) => this.isDownloaded(match))
--        );
--        const better = await bestPcLibraryCopy(
-+        return bestPcLibraryCopy(
-             wanted,
--            copies,
-+            pcLibraryCopies(wanted, matches),
-             ({ playlistId, xtreamId }) =>
--                this.accounts.stated({ contentId: xtreamId, playlistId }),
--            this.isDownloaded
-+                this.accounts.stated({ contentId: xtreamId, playlistId })
-         );
--        return { better, copies, downloaded };
-     }
- 
-     private search(id: string, wanted: PcLibraryWanted): void {
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
-index 7ca248292..6c6ba2f34 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
-@@ -9,7 +9,6 @@ import { XtreamHiddenTitlesService } from '@iptvnator/portal/xtream/data-access'
- import {
-     announceContentLanguageChange,
-     CatalogTitleMatchService,
--    DownloadsService,
- } from '@iptvnator/services';
- import {
-     PcLibraryService,
-@@ -21,11 +20,7 @@ import type {
-     CatalogTitleMatch,
-     PcLibraryFile,
- } from '@iptvnator/shared/interfaces';
--import {
--    downloadedFilmWanted,
--    pcLibraryQuality,
--    pcLibraryWanted,
--} from './pc-library-better-quality';
-+import { pcLibraryQuality, pcLibraryWanted } from './pc-library-better-quality';
- import { PcLibraryBetterQualityService } from './pc-library-better-quality.service';
- 
- const NAME = 'Dune : Première partie';
-@@ -86,11 +81,6 @@ describe('PcLibraryBetterQualityService', () => {
-     const stated = jest.fn();
-     /** The other files of his disk, and what TMDB told of each. */
-     const disk = signal<readonly PcLibraryFile[]>([]);
--    /** « Mes fichiers » was read once; `load` reads it. */
--    const read = signal(true);
--    const load = jest.fn(async () => read.set(true));
--    /** The copies Aurora downloaded, by number. */
--    const downloaded = signal<readonly number[]>([]);
-     let pages: Record<string, PcLibraryTmdb>;
-     let service: PcLibraryBetterQualityService;
- 
-@@ -100,9 +90,6 @@ describe('PcLibraryBetterQualityService', () => {
-         catalog = [];
-         says = {};
-         disk.set([]);
--        read.set(true);
--        load.mockClear();
--        downloaded.set([]);
-         pages = {};
-         matchTitles
-             .mockReset()
-@@ -124,17 +111,7 @@ describe('PcLibraryBetterQualityService', () => {
-                 { provide: VodSourceResolverService, useValue: { stated } },
-                 {
-                     provide: PcLibraryService,
--                    useValue: {
--                        contents: () => (read() ? { files: disk() } : null),
--                        load,
--                    },
--                },
--                {
--                    provide: DownloadsService,
--                    useValue: {
--                        isDownloaded: (id: number, account: string) =>
--                            account === 'his' && downloaded().includes(id),
--                    },
-+                    useValue: { contents: () => ({ files: disk() }) },
-                 },
-                 {
-                     provide: PcLibraryTmdbService,
-@@ -183,8 +160,9 @@ describe('PcLibraryBetterQualityService', () => {
- 
-     it('looks for nothing above a 4K file, nor above one whose picture was not read', () => {
-         expect(pcLibraryWanted(film([3840, 1600]), TMDB)).toBeNull();
--        const file = { ...film().file, videoSize: undefined };
--        expect(pcLibraryWanted({ ...film(), file }, TMDB)).toBeNull();
-+        const unread = film();
-+        const { videoSize: _unread, ...file } = unread.file;
-+        expect(pcLibraryWanted({ ...unread, file }, TMDB)).toBeNull();
-     });
- 
-     it('looks above his best file of a film he keeps twice, told by its number, else by its name', async () => {
-@@ -218,99 +196,6 @@ describe('PcLibraryBetterQualityService', () => {
-         expect(await offered()).toBe('2 1080p');
-     });
- 
--    it('proposes only what is better than the copies Aurora downloaded, as soon as one comes or goes', async () => {
--        const film2021 = `FR - ${NAME} (2021)`;
--        catalog = [
--            copy(1, film2021),
--            copy(2, film2021, 'VOD - FRENCH 4K'),
--            copy(3, `${film2021} FHD`),
--        ];
--        says = { 1: size(FULL_HD), 3: size(FULL_HD) };
--        const answers = async () => {
--            const its = await offered();
--            return [its, service.badge(film(), TMDB)];
+-const regarder = (page: Page) =>
+-    page.evaluate(() => {
+-        const regard = {
+-            depart: performance.now(),
+-            images: [] as number[],
+-            tours: [] as number[],
+-            places: [] as string[],
+-            longues: [] as string[],
 -        };
--        expect(await answers()).toEqual(['2 4K ?', '4K']);
--        // The best one is on his disk: nothing is left to propose.
--        downloaded.set([2]);
--        expect(await answers()).toEqual([null, null]);
--        // Deleted, and the 1080p one downloaded: the 4K is better still.
--        downloaded.set([3]);
--        expect(await answers()).toEqual(['2 4K ?', '4K']);
--        // Not in 4K after all: no better than the one he has.
--        says = { ...says, 2: size([1920, 1080]) };
--        announceContentLanguageChange();
--        expect(await answers()).toEqual([null, null]);
--        downloaded.set([]);
--        expect(await answers()).toEqual(['2 1080p', '1080p']);
--    });
--
--    it('marks no card once Aurora downloaded its best copy, its sheet never opened', async () => {
--        catalog = [
--            copy(1, `FR - ${NAME} (2021) HD`),
--            copy(2, `FR - ${NAME} (2021)`, 'VOD - FRENCH 4K'),
--        ];
--        service.badge(film(), TMDB);
--        await jest.advanceTimersByTimeAsync(50);
--        expect(service.badge(film(), TMDB)).toBe('4K');
--        downloaded.set([2]);
--        expect(service.badge(film(), TMDB)).toBeNull();
--        // Its « HD » one is no better than what a name may hide.
--        downloaded.set([1]);
--        expect(service.badge(film(), TMDB)).toBe('4K');
--    });
--
--    it('looks for a film Aurora downloaded as for his own files, never the copy it is', async () => {
--        const film2021 = `FR - ${NAME} (2021)`;
--        catalog = [
--            copy(1, film2021, 'VOD - FRENCH 4K'),
--            copy(2, `${film2021} FHD`),
--        ];
--        says = { 2: size(FULL_HD) };
--        downloaded.set([1]);
--        // Its page says no year: its account's name does.
--        const its = downloadedFilmWanted(
--            { playlistId: 'his', title: film2021, xtreamId: 1 },
--            { ...TMDB, year: undefined },
--            { height: 576, width: 720 }
--        );
--        if (!its) throw new Error('nothing is looked for');
--        expect(its).toMatchObject({
--            lines: 576,
--            titles: [NAME, 'Dune'],
--            tmdbId: 438631,
--            year: 2021,
--        });
--        const offer = async () =>
--            (await service.offer(its))?.match.xtreamId ?? null;
--
--        const keptIn4K = (
--            title: string,
--            year: number,
--            page?: PcLibraryTmdb
--        ) => {
--            pages = page ? { [title]: page } : {};
--            disk.set([{ ...film([3840, 1600], title).file, year }]);
+-        Object.assign(globalThis, { __f8regard: regard });
+-        const image = (t: number) => {
+-            regard.images.push(t);
+-            const { x, y, width } =
+-                document
+-                    .querySelector('[data-testid="vod-primary-action"]')
+-                    ?.getBoundingClientRect() ?? new DOMRect();
+-            const place = `${x.toFixed(1)},${y.toFixed(1)},${width.toFixed(1)}`;
+-            if (regard.places.at(-1) !== place) regard.places.push(place);
+-            requestAnimationFrame(image);
 -        };
--        // In « Mes fichiers », that he has not opened yet: TMDB has not named
--        // that file, whose year may be one apart.
--        keptIn4K('Dune', 2020);
--        read.set(false);
--        expect(await offer()).toBeNull();
--        expect(load).toHaveBeenCalledTimes(1);
--        // Named since: its number tells, whatever its name.
--        keptIn4K('Dune.p1', 2019, TMDB);
--        expect(await offer()).toBeNull();
--        // Another film of that name: announced in 4K, the copy he has is that
--        // very file, in 576p.
--        keptIn4K('Dune', 1984);
--        expect(await offer()).toBe(2);
--        keptIn4K('Dune', 2021, { title: 'Dune', tmdbId: 841 });
--        expect(await offer()).toBe(2);
--        expect(asked()).toEqual([2]);
--        expect(load).toHaveBeenCalledTimes(1);
+-        requestAnimationFrame(image);
+-        setInterval(() => regard.tours.push(performance.now()), 50);
+-        new PerformanceObserver((vues) => {
+-            for (const { duration, startTime } of vues.getEntries())
+-                regard.longues.push(
+-                    `${duration.toFixed(0)} à ${(startTime - regard.depart).toFixed(0)}`
+-                );
+-        }).observe({ entryTypes: ['longtask'] });
 -    });
 -
-     it('believes his provider over a name, and stops asking once nothing can be better', async () => {
-         catalog = [
-             copy(1, `FR - ${NAME} (2021)`),
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
-index d8135966c..6f4b76529 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
-@@ -14,9 +14,7 @@ import {
-     isForeignLanguageItem,
-     isLabelledHeardFrench,
-     normalizeTitleKeys,
--    type PcLibraryFile,
-     type PcLibraryVideoSize,
--    releaseTagYear,
-     titleQualityTags,
- } from '@iptvnator/shared/interfaces';
- 
-@@ -38,22 +36,13 @@ const ANNOUNCED: Readonly<Record<string, readonly [number, string]>> = {
- /** A file whose better copy is looked for: the film it is, what it shows. */
- export interface PcLibraryWanted {
-     readonly titles: readonly string[];
--    /** The same, normalized. */
--    readonly names: readonly string[];
-     readonly year: number | null;
-     readonly tmdbId: number | null;
-     readonly lines: number;
-     /** What the file itself is named. */
-     readonly file: string;
--    /** Of a film Aurora downloaded: the copy it is itself. */
--    readonly copy?: string;
- }
- 
--type CopyId = Pick<CatalogTitleMatch, 'playlistId' | 'xtreamId'>;
+-const ouRien = <T>(promesse: Promise<T>, quoi: string) =>
+-    Promise.race([
+-        promesse.catch((erreur: unknown) => `${quoi} : ${String(erreur)}`),
+-        new Promise<string>((ok) =>
+-            setTimeout(() => ok(`${quoi} : aucune réponse en 5 s`), 5_000)
+-        ),
+-    ]);
 -
--/** Aurora already downloaded that copy, and its file is still there. */
--export type IsDownloadedCopy = (copy: CopyId) => boolean;
--
- /** A film of his provider with the file's title. */
- export interface PcLibraryCopy {
-     readonly match: CatalogTitleMatch;
-@@ -91,22 +80,13 @@ type FilmPage = Pick<
-     'originalTitle' | 'title' | 'tmdbId' | 'year'
- >;
- 
--type FilmOnDisk = Pick<PcLibraryFilm, 'title' | 'tmdbId' | 'year'> & {
--    readonly file: Pick<PcLibraryFile, 'videoSize'>;
--};
--
--/** « dune 2021 »: what tells a film while its TMDB number is not known. */
--export function pcLibraryFilmName({
--    title,
--    year,
--}: Pick<PcLibraryFilm, 'title' | 'year'>): string {
--    const name = normalizeTitleKeys(title).exact || title.toLowerCase();
--    return `${name} ${year ?? ''}`;
-+function fileNameOf({ title, year }: PcLibraryFilm): string {
-+    return `${title.toLowerCase()} ${year ?? ''}`;
- }
- 
- /** Null: its picture was not read yet, or nothing can be better. */
- export function pcLibraryWanted(
--    film: FilmOnDisk,
-+    film: PcLibraryFilm,
-     tmdb: FilmPage | null
- ): PcLibraryWanted | null {
-     const size = film.file.videoSize;
-@@ -118,71 +98,42 @@ export function pcLibraryWanted(
-         if (title && key && !titles.has(key)) titles.set(key, title);
-     }
-     return {
--        names: [...titles.keys()],
-         titles: [...titles.values()],
-         year: tmdb?.year ?? film.year ?? null,
-         tmdbId: tmdb?.tmdbId ?? film.tmdbId ?? null,
-         lines,
--        file: pcLibraryFilmName(film),
-+        file: fileNameOf(film),
-     };
- }
- 
--function copyIdOf({ playlistId, xtreamId }: CopyId): string {
--    return `${playlistId}:${xtreamId}`;
+-async function dire({ electronApp, mainWindow }: LaunchedElectronApp) {
+-    const page = await ouRien(
+-        mainWindow.evaluate(() => {
+-            const { __f8regard: r } = globalThis as unknown as {
+-                __f8regard: Regard;
+-            };
+-            const fin = performance.now();
+-            const trous = (l: number[]) =>
+-                [r.depart, ...l, fin]
+-                    .slice(1)
+-                    .map((t, n) => [
+-                        t - [r.depart, ...l][n],
+-                        [r.depart, ...l][n],
+-                    ])
+-                    .sort((a, b) => b[0] - a[0])
+-                    .slice(0, 4)
+-                    .map(
+-                        ([ms, a]) =>
+-                            `${ms.toFixed(0)} ms à ${(a - r.depart).toFixed(0)}`
+-                    );
+-            return {
+-                duree: fin - r.depart,
+-                images: r.images.length,
+-                'images, plus longs trous': trous(r.images),
+-                tours: r.tours.length,
+-                'fil, plus longs trous': trous(r.tours),
+-                longues: r.longues.slice(-12),
+-                places: [r.places.length, ...r.places.slice(-8)],
+-                bouge: document
+-                    .getAnimations()
+-                    .map((a) => {
+-                        const { effect } = a;
+-                        const cible =
+-                            effect instanceof KeyframeEffect
+-                                ? `${effect.target?.tagName}.${effect.target?.className} ${effect.pseudoElement ?? ''}`
+-                                : '';
+-                        return `${a.constructor.name} ${a.playState} ${String(a.currentTime)} ${cible}`;
+-                    })
+-                    .slice(0, 15),
+-                etat: [
+-                    document.visibilityState,
+-                    document.hasFocus(),
+-                    document.fullscreenElement?.tagName ?? 'pas en plein écran',
+-                    innerWidth,
+-                    innerHeight,
+-                ],
+-                videos: [...document.querySelectorAll('video')].map(
+-                    (v) =>
+-                        `${v.paused} ${v.readyState} ${v.currentTime.toFixed(1)}`
+-                ),
+-            };
+-        }),
+-        'la page'
+-    );
+-    const programme = await ouRien(
+-        electronApp.evaluate(({ app, BrowserWindow }) => ({
+-            fenetres: BrowserWindow.getAllWindows().map((w) => ({
+-                bornes: w.getBounds(),
+-                devant: w.isFocused(),
+-                plein: w.isFullScreen(),
+-                reduite: w.isMinimized(),
+-                visible: w.isVisible(),
+-            })),
+-            processeur: app
+-                .getAppMetrics()
+-                .map(
+-                    ({ cpu, name, type }) =>
+-                        `${name ?? type} ${cpu.percentCPUUsage.toFixed(0)} %`
+-                ),
+-        })),
+-        'le programme'
+-    );
+-    return JSON.stringify({ page, programme }, null, 1);
 -}
 -
--/** For a film Aurora downloaded: its account's name says its year. */
--export function downloadedFilmWanted(
--    film: CopyId & { readonly title: string },
--    page: FilmPage,
--    videoSize: PcLibraryVideoSize
--): PcLibraryWanted | null {
--    const { title } = film;
--    const year = releaseTagYear(title) ?? undefined;
--    const wanted = pcLibraryWanted({ file: { videoSize }, title, year }, page);
--    return wanted && { ...wanted, copy: copyIdOf(film) };
--}
--
- /**
-- * The best picture he keeps of each film: by its TMDB number, else by its name
-- * (`pcLibraryFilmName`), as two films may have one name.
-+ * The best picture he keeps of each film: by its TMDB number, else by the name
-+ * of its file, as two films may have one name.
-  */
- export function pcLibraryKeptLines(
--    films: ReadonlyMap<PcLibraryFilm, string>,
-+    films: readonly PcLibraryFilm[],
-     pageOf: (film: PcLibraryFilm) => FilmPage | null
- ): ReadonlyMap<number | string, number> {
-     const kept = new Map<number | string, number>();
--    for (const [film, name] of films) {
-+    for (const film of films) {
-         const size = film.file.videoSize;
-         if (!size) continue;
--        const key = pageOf(film)?.tmdbId ?? film.tmdbId ?? name;
-+        const key = pageOf(film)?.tmdbId ?? film.tmdbId ?? fileNameOf(film);
-         const lines = linesOf(size.width, size.height);
-         kept.set(key, Math.max(lines, kept.get(key) ?? 0));
-     }
-     return kept;
- }
- 
--/**
-- * A film kept twice is looked for above his best file of it. TMDB names his
-- * files once « Mes fichiers » is drawn: until then the other one is told by
-- * its name and its year, one apart at most (`titleYearsCompatible`).
-- */
-+/** A film kept twice is looked for above his best file of it. */
- export function pcLibraryWantedAbove(
-     wanted: PcLibraryWanted,
-     kept: ReadonlyMap<number | string, number>
- ): PcLibraryWanted | null {
--    const { file, names, tmdbId, year } = wanted;
--    const keys: (number | string)[] = [file, tmdbId ?? file];
--    if (year !== null) {
--        for (const name of names) {
--            for (const near of [year - 1, year, year + 1]) {
--                keys.push(`${name} ${near}`);
+ /** « Continue » pressed on its sheet. */
+-async function resumeBlackHarbor(
+-    app: LaunchedElectronApp,
+-    lequel: string
+-): Promise<void> {
+-    const page = app.mainWindow;
++async function resumeBlackHarbor(page: Page): Promise<void> {
+     const primary = page.locator('[data-testid="vod-primary-action"]');
+     await expect(primary).toContainText('Continue', { timeout: 20_000 });
+-    await startAndConfirmPlayback(
+-        page,
+-        async () => {
+-            await regarder(page);
+-            await app.electronApp.evaluate(({ app: programme }) =>
+-                programme.getAppMetrics()
+-            );
+-            const debut = Date.now();
+-            const lent = setTimeout(
+-                () =>
+-                    void dire(app).then((dit) =>
+-                        console.log(`RELEVÉ ${lequel}, à 8 s : ${dit}`)
+-                    ),
+-                8_000
+-            );
+-            try {
+-                await primary.click();
+-                console.log(`RELEVÉ ${lequel} : ${Date.now() - debut} ms`);
+-            } catch (erreur) {
+-                throw new Error(
+-                    `RELEVÉ ${lequel}, le clic tombe : ${await dire(app)}\n${String(erreur)}`,
+-                    { cause: erreur }
+-                );
+-            } finally {
+-                clearTimeout(lent);
 -            }
--        }
--    }
-     const lines = Math.max(
-         wanted.lines,
--        ...keys.map((key) => kept.get(key) ?? 0)
-+        kept.get(wanted.file) ?? 0,
-+        kept.get(wanted.tmdbId ?? wanted.file) ?? 0
-     );
-     return lines >= ULTRA_HD_LINES ? null : { ...wanted, lines };
- }
-@@ -226,13 +177,9 @@ export function pcLibraryCopies(
-         const tag = tags.find((name) => name in ANNOUNCED);
-         const [announced, quality] = tag ? ANNOUNCED[tag] : [null, null];
-         const copy = { announced, match: row, quality, sure };
--        const id = copyIdOf(row);
--        if (
--            id !== wanted.copy &&
--            !copies.has(id) &&
--            isBetter(atBest(copy), wanted.lines)
--        ) {
--            copies.set(id, copy);
-+        const key = `${row.playlistId}:${row.xtreamId}`;
-+        if (!copies.has(key) && isBetter(atBest(copy), wanted.lines)) {
-+            copies.set(key, copy);
-         }
-     }
-     return [...copies.values()].sort(
-@@ -254,31 +201,22 @@ function isSameFilm(
- /**
-  * The best of them, his provider asked about one after the other until the
-  * next could not be better still. What it says of the picture wins over a
-- * name: « 4K » is often written on a film that is not. Those he downloaded
-- * come first: only what is better than them is worth a click.
-+ * name: « 4K » is often written on a film that is not.
-  */
- export async function bestPcLibraryCopy(
-     wanted: PcLibraryWanted,
-     copies: readonly PcLibraryCopy[],
--    ask: (match: CatalogTitleMatch) => Promise<StatedVodFacts | null>,
--    isDownloaded: IsDownloadedCopy
-+    ask: (match: CatalogTitleMatch) => Promise<StatedVodFacts | null>
- ): Promise<PcLibraryBetter | null> {
--    const his = copies.filter(({ match }) => isDownloaded(match));
--    const others = copies.filter((copy) => !his.includes(copy));
-     let best: PcLibraryBetter | null = null;
-     let lines = wanted.lines;
--    for (const copy of [...his, ...others].slice(0, ASKED_AT_MOST)) {
--        if (!isBetter(atBest(copy), lines)) continue;
-+    for (const copy of copies.slice(0, ASKED_AT_MOST)) {
-+        if (!isBetter(atBest(copy), lines)) break;
-         const facts = await ask(copy.match);
-         if (!isSameFilm(wanted, copy, facts)) continue;
-         const width = facts?.width ?? 0;
-         const height = facts?.height ?? 0;
-         const stated = width > 0 && height > 0;
--        if (his.includes(copy)) {
--            const kept = stated ? linesOf(width, height) : atBest(copy);
--            lines = Math.max(lines, kept);
--            continue;
--        }
-         const its = stated ? linesOf(width, height) : (copy.announced ?? 0);
-         const quality = stated
-             ? pcLibraryQuality({ height, width })
-@@ -293,18 +231,16 @@ export async function bestPcLibraryCopy(
- /** For a card: what the names alone announce, his provider never asked. */
- export function announcedPcLibraryQuality(
-     wanted: PcLibraryWanted,
--    copies: readonly PcLibraryCopy[],
--    isDownloaded: IsDownloadedCopy
-+    copies: readonly PcLibraryCopy[]
- ): string | null {
--    const sure = copies.filter((copy) => copy.sure);
--    const his = sure.filter(({ match }) => isDownloaded(match));
--    let lines = Math.max(wanted.lines, ...his.map(atBest));
--    let quality: string | null = null;
--    for (const copy of sure) {
--        const announced = copy.announced ?? 0;
--        if (his.includes(copy) || !isBetter(announced, lines)) continue;
--        lines = announced;
--        quality = copy.quality;
-+    let best: PcLibraryCopy | null = null;
-+    for (const copy of copies) {
-+        if (
-+            copy.sure &&
-+            isBetter(copy.announced ?? 0, best?.announced ?? wanted.lines)
-+        ) {
-+            best = copy;
-+        }
-     }
--    return quality;
-+    return best?.quality ?? null;
- }
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-index befd08a5c..f93265339 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-@@ -110,11 +110,25 @@
-                     (selected)="run($event, file)"
-                 />
-                 <!-- Last: it comes later, and moves no button. -->
--                <app-pc-library-better-button
--                    [film]="shown.key"
--                    [quality]="quality()"
--                    [wanted]="wanted()"
--                />
-+                @if (better(); as found) {
-+                    <app-detail-action-button
-+                        class="pc-library-sheet__better"
-+                        variant="secondary"
-+                        icon="auto_awesome"
-+                        testId="pc-library-better"
-+                        [label]="
-+                            (found.stated
-+                                ? 'DOWNLOADS.PC_FILE_SHEET.BETTER_STATED'
-+                                : 'DOWNLOADS.PC_FILE_SHEET.BETTER_ANNOUNCED'
-+                            ) | translate: { quality: found.quality }
-+                        "
-+                        [tooltip]="
-+                            'DOWNLOADS.PC_FILE_SHEET.BETTER_HINT'
-+                                | translate: { file: quality() }
-+                        "
-+                        (pressed)="openBetter(found)"
-+                    />
-+                }
-             }
-         </ng-template>
- 
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.scss b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.scss
-index 72f6fc296..3c24bfddb 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.scss
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.scss
-@@ -40,6 +40,12 @@
-     }
+-        },
+-        1
+-    );
++    await startAndConfirmPlayback(page, () => primary.click(), 1);
  }
  
-+// On the phone, four rounds to a row, each its name under it: this name is
-+// long, and the row has two places left after « Vu » and « ⋯ ».
-+.pc-library-sheet__better {
-+    grid-column: span 2;
-+}
-+
- // On the phone, a file only Windows reads: its row starts nothing.
- .pc-library-sheet__episode--unread,
- .pc-library-sheet__episode--unread .offline-detail__episode-title {
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-index 56a735b7e..a85923afd 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-@@ -20,7 +20,10 @@ import {
-     pcLibraryTitles,
-     pcLibraryUpNext,
- } from '@iptvnator/portal/shared/util';
--import { injectByteSizeText } from '@iptvnator/services';
-+import {
-+    CrossPortalSimilarService,
-+    injectByteSizeText,
-+} from '@iptvnator/services';
- import {
-     PcLibraryService,
-     PcLibraryTmdbService,
-@@ -50,8 +53,12 @@ import {
-     offlineRatingLabel,
- } from '../offline-detail/download-offline-detail.presentation';
- import { playOfflineOnArrival } from '../offline-detail/download-offline-playback.service';
--import { PcLibraryBetterButtonComponent } from './pc-library-better-button.component';
--import { pcLibraryQuality, pcLibraryWanted } from './pc-library-better-quality';
-+import {
-+    type PcLibraryBetter,
-+    pcLibraryQuality,
-+    pcLibraryWanted,
-+} from './pc-library-better-quality';
-+import { PcLibraryBetterQualityService } from './pc-library-better-quality.service';
- import { PcLibraryPlaybackService } from './pc-library-playback.service';
- import { PcLibrarySagaRowComponent } from './pc-library-saga-row.component';
- import {
-@@ -83,7 +90,6 @@ const TMDB_AWAITED_MS = 4000;
-         MatIconModule,
-         MatMenuModule,
-         MetaChipComponent,
--        PcLibraryBetterButtonComponent,
-         PcLibrarySagaRowComponent,
-         PortalDetailShellComponent,
-         PortalInlinePlayerComponent,
-@@ -103,6 +109,8 @@ const TMDB_AWAITED_MS = 4000;
- export class PcLibrarySheetComponent {
-     private readonly library = inject(PcLibraryService);
-     private readonly tmdbTitles = inject(PcLibraryTmdbService);
-+    private readonly betterQuality = inject(PcLibraryBetterQualityService);
-+    private readonly accounts = inject(CrossPortalSimilarService);
-     private readonly location = inject(Location);
-     private readonly router = inject(Router);
-     private readonly snackBar = inject(MatSnackBar);
-@@ -192,19 +200,21 @@ export class PcLibrarySheetComponent {
-         const size = this.film()?.videoSize;
-         return size ? pcLibraryQuality(size) : null;
-     });
--    /**
--     * The same while he watches, and his place moves. TMDB's title and year
--     * first: the file's name is often wrong.
--     */
--    readonly wanted = computed(
-+    /** The same while he watches, and his place moves. */
-+    private readonly wanted = computed(
-         () => {
-             const title = this.title();
--            return title?.kind === 'film' && !this.awaited()
-+            return title?.kind === 'film'
-                 ? pcLibraryWanted(title, this.tmdb())
-                 : null;
-         },
-         { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) }
-     );
-+    /** His provider's copy, once it is found: another film starts anew. */
-+    readonly better = linkedSignal<string | null, PcLibraryBetter | null>({
-+        source: this.key,
-+        computation: () => null,
-+    });
-     /** TMDB's, else the file's own. */
-     readonly durationLabel = computed(() => {
-         const film = this.film();
-@@ -281,6 +291,16 @@ export class PcLibrarySheetComponent {
+ test.describe('Aurora: a film its server serves without Range', () => {
+@@ -381,7 +226,7 @@ test.describe('Aurora: a film its server serves without Range', () => {
+         const page = app.mainWindow;
+         try {
+             const playlistId = await openBlackHarbor(page, () => url);
+-            await resumeBlackHarbor(app, 'le 1er clic');
++            await resumeBlackHarbor(page);
+             // Chromium cannot reach 1:00: the film starts at its beginning.
+             expect(await currentTime(page)).toBeLessThan(RESUME_SECONDS - 5);
+             await expect
+@@ -461,7 +306,7 @@ test.describe('Aurora: a film its server serves without Range', () => {
+ 
+             // The same film, from a server that serves it in pieces.
+             url = pieces.url;
+-            await resumeBlackHarbor(app, 'le 2e clic');
++            await resumeBlackHarbor(page);
+             expect(await currentTime(page)).toBeGreaterThanOrEqual(
+                 RESUME_SECONDS
              );
-             onCleanup(() => clearTimeout(timer));
-         });
-+        effect((onCleanup) => {
-+            const wanted = this.wanted();
-+            // TMDB's title and year first: the file's name is often wrong.
-+            if (!wanted || this.awaited()) return;
-+            let left = false;
-+            onCleanup(() => (left = true));
-+            void this.betterQuality.offer(wanted).then((better) => {
-+                if (!left) this.better.set(better);
-+            });
-+        });
-         playOfflineOnArrival(this.primary, ({ file }) => void this.play(file));
-     }
- 
-@@ -322,6 +342,13 @@ export class PcLibrarySheetComponent {
-         });
-     }
- 
-+    /** Its sheet plays it, downloads it, and lists the other copies. */
-+    openBetter(better: PcLibraryBetter): void {
-+        void this.router.navigate(this.accounts.buildLink(better), {
-+            state: { returnUrl: this.router.url },
-+        });
-+    }
-+
-     menuOf(file: PcLibraryFile) {
-         return pcLibraryFileMenu(file, (what) => this.library.can(what));
-     }
-diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-index 790ca5355..39686f79e 100644
---- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
-+++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
-@@ -14,7 +14,7 @@ import type {
- } from './xtream-content-selection';
- import type { FirebaseBackupPasswordBridge } from './firebase-backup-password.interface';
- import type { FirebaseBackupFileBridge } from './firebase-backup-file.interface';
--import type { PcLibraryBridge, PcLibraryVideoSize } from './pc-library';
-+import type { PcLibraryBridge } from './pc-library';
- import type {
-     KeptXtreamDetailAnswer,
-     XtreamDetailAnswerWrite,
-@@ -1918,13 +1918,6 @@ export interface ElectronBridgeApi
-     downloadsOpenFileHere?: (
-         filePath: string
-     ) => Promise<ElectronBridgeErrorResult & { url?: string }>;
--    /**
--     * The size of a downloaded film's picture, read in its file; `null` when
--     * it could not be. Older preloads lack it.
--     */
--    downloadsVideoSize?: (
--        filePath: string
--    ) => Promise<PcLibraryVideoSize | null>;
-     downloadsClearCompleted: (
-         playlistId?: string
-     ) => Promise<DownloadRecoveryResult>;

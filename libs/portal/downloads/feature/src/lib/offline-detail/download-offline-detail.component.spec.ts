@@ -25,8 +25,9 @@ import {
     download as finishedDownload,
 } from '../testing/download-item.fixture';
 import {
-    OFFLINE_PLAYER_STUB,
+    OFFLINE_STUBS,
     registerOfflinePlaybackCases,
+    sagaOf,
 } from '../testing/offline-playback.cases';
 import * as offlineQuality from '../testing/offline-quality.cases';
 import { DownloadOfflineDetailComponent } from './download-offline-detail.component';
@@ -266,10 +267,7 @@ describe('DownloadOfflineDetailComponent', () => {
                     ],
                 },
             })
-            .overrideComponent(
-                DownloadOfflineDetailComponent,
-                OFFLINE_PLAYER_STUB
-            )
+            .overrideComponent(DownloadOfflineDetailComponent, OFFLINE_STUBS)
             .compileComponents();
 
         const translate = TestBed.inject(TranslateService);
@@ -383,6 +381,7 @@ describe('DownloadOfflineDetailComponent', () => {
         ).toBe(false);
         expect(button('movie-overflow')).toBeTruthy();
         expect(text()).not.toContain('Play from source');
+        expect(sagaOf(fixture)).toEqual(['aurora-17']);
     });
 
     // 3R-FICHE-TELECHARGEE-TITRE-ET-ETAT-BRUTS-F4 and -TAILLE-FLOTTE-F4 (20 Dec
@@ -411,6 +410,8 @@ describe('DownloadOfflineDetailComponent', () => {
         expect(said('[data-test-id="detail-language"]')).toBe('FR');
         expect(text()).toContain('Over');
         expect(text()).not.toContain('ended');
+        // TMDB gives a saga to films alone.
+        expect(sagaOf(fixture)).toEqual([]);
     });
 
     it("names a film's size, among its other facts", async () => {
