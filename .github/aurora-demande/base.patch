@@ -1,228 +1,93 @@
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-index b05661fc..554e7d49 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-held-rows.ts
-@@ -1,5 +1,9 @@
--import { gridItemKey, NearRows, readGridRows } from './grid-near-rows';
--import { gridCards } from './grid-window';
-+import {
-+    gridCards,
-+    gridItemKey,
-+    NearRows,
-+    readGridRows,
-+} from './grid-near-rows';
- 
- /**
-  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3, on the PC: the near rows alone
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-index 26f44e38..d2bdaf20 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
-@@ -298,17 +298,7 @@ describe('GridListComponent, the rows near the screen', () => {
- 
-     it('keeps the cards still there as the rows change', async () => {
-         await open(movies(300, 11_000));
--        const asked = jest.spyOn(Element.prototype, 'querySelectorAll');
-         await scrollTo(OFFSET + 3000);
--        // The page asks for it each time the wheel stops.
--        expect(fixture.componentInstance.topTitle.anchor()).not.toBeNull();
--        // Read by the grid's own children: a selector walks through every
--        // card, inside too, at each step of the wheel.
--        const bySelector = asked.mock.calls.filter(([what]) =>
--            what.includes('mat-card')
--        );
--        asked.mockRestore();
--        expect(bySelector).toEqual([]);
-         const before = cards();
-         const [last] = before.slice(-1);
-         const place = places().at(-1);
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-index 2294341f..3ffa0d30 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
-@@ -14,6 +14,7 @@ import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
- import {
-     canKeepNearRows,
-     drawnGridRows,
-+    gridCards,
-     gridItemKey,
-     gridOffsetIn,
-     gridRowAt,
-@@ -28,7 +29,6 @@ import {
-     sameGridRows,
-     sameGridRowsLayout,
- } from './grid-near-rows';
--import { gridCards } from './grid-window';
- import { createGridWindow, GridWindowView } from './grid-window.controller';
- 
- /**
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-index 8598755f..92324efc 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.ts
-@@ -1,9 +1,5 @@
- import { gridTopLine } from './grid-top-title';
--import {
--    countColumns,
--    GRID_WINDOW_KILL_SWITCH_KEY,
--    gridCards,
--} from './grid-window';
-+import { countColumns, GRID_WINDOW_KILL_SWITCH_KEY } from './grid-window';
- 
- /**
-  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3 (Hugo, 22 Dec 2026: every answer of the
-@@ -270,6 +266,11 @@ export function sameGridRows(a: GridRowsWindow, b: GridRowsWindow): boolean {
-     );
- }
- 
-+export function gridCards(grid: HTMLElement | null): HTMLElement[] {
-+    const cards = grid?.querySelectorAll<HTMLElement>(':scope > mat-card');
-+    return Array.from(cards ?? []);
-+}
-+
- /** Top of the grid's first row within the scroll content. */
- export function gridOffsetIn(host: HTMLElement, grid: HTMLElement): number {
-     const hostTop = host.getBoundingClientRect().top + host.clientTop;
-@@ -286,7 +287,7 @@ export function readGridRows(
-     grid: HTMLElement
- ): { layout: GridRowsLayout; tracks: readonly number[] } | null {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const cards = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-     if (!view || !(cards[0]?.offsetHeight > 0)) return null;
-     const style = view.getComputedStyle(grid);
-     const rows = style.gridTemplateRows?.trim().split(/\s+/) ?? [];
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-index 5ae7cf81..c62fd6a8 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-above.ts
-@@ -1,4 +1,4 @@
--import { countColumns, gridCards } from './grid-window';
-+import { countColumns } from './grid-window';
- 
- /**
-  * How far past the scroller's edges Chromium gives a `content-visibility:
-@@ -32,12 +32,13 @@ export function layOutRowsAbove(
-     card: HTMLElement
- ): void {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const list = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+    const cards = Array.from(list);
-     const index = cards.indexOf(card);
-     if (!view || index < 0) return;
-     const columns = countColumns(
-         view.getComputedStyle(grid).gridTemplateColumns,
--        cards
-+        list
-     );
-     const rowStart = index - (index % columns);
-     const laidOut: HTMLElement[] = [];
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-index e57b9734..89efc586 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title-anchor.ts
-@@ -4,7 +4,7 @@ import {
-     gridTopTitleCard,
-     scrollGridCardToLine,
- } from './grid-top-title';
--import { countColumns, gridCards } from './grid-window';
-+import { countColumns } from './grid-window';
- 
- /**
-  * C123 2, its rest (4-12-RETOUR-REGLAGES-F4): the cover size changed in
-@@ -29,9 +29,13 @@ export interface GridTopTitleAnchor {
-     readonly fromLine: number;
- }
- 
-+function cardsOf(grid: HTMLElement): NodeListOf<HTMLElement> {
-+    return grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+}
-+
- /** The grid's layout — its columns and its cards' width — or null without cards. */
- export function gridLayoutOf(grid: HTMLElement): string | null {
--    const cards = gridCards(grid);
-+    const cards = cardsOf(grid);
-     if (cards.length === 0) return null;
-     const view = grid.ownerDocument.defaultView;
-     const columns = countColumns(
-@@ -76,7 +80,7 @@ export function restoreGridTopTitle(
-     const layout = gridLayoutOf(grid);
-     if (!layout) return null;
-     // No `CSS.escape` selector: a key is any provider id; one pass, no layout.
--    const card = gridCards(grid).find(
-+    const card = Array.from(cardsOf(grid)).find(
-         (candidate) => candidate.dataset['catalogFocusKey'] === anchor.key
-     );
-     if (!card) return null;
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-index ac8f70b3..5868491f 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-top-title.ts
-@@ -13,11 +13,13 @@
-  * nothing is kept. Films and Series scroll theirs, on a phone too.
-  */
- 
--import { gridCards } from './grid-window';
--
- /** Cards of one row share their top; a hovered card is lifted by 3px. */
- const SAME_ROW_PX = 8;
- 
-+function cardsOf(grid: HTMLElement): NodeListOf<HTMLElement> {
-+    return grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-+}
-+
- /** The line the cards scroll under, in viewport px; null if the host does not scroll. */
- export function gridTopLine(host: HTMLElement): number | null {
-     const view = host.ownerDocument.defaultView;
-@@ -47,7 +49,7 @@ export function gridTopTitleCard(
- ): HTMLElement | null {
-     const line = gridTopLine(host);
-     if (line === null) return null;
--    const cards = gridCards(grid);
-+    const cards = cardsOf(grid);
-     if (cards.length === 0) return null;
-     const top = (index: number) => cards[index].getBoundingClientRect().top;
-     if (top(0) >= line) return null;
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-index 0d0ab7f3..1b115195 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-window.ts
-@@ -128,7 +128,7 @@ export function measureGridGeometry(
-     grid: HTMLElement
- ): GridGeometry | null {
-     const view = host.ownerDocument.defaultView;
--    const cards = gridCards(grid);
-+    const cards = grid.querySelectorAll<HTMLElement>(':scope > mat-card');
-     if (!view || cards.length === 0) {
-         return null;
+diff --git a/tools/aurora-speed/pass.sh b/tools/aurora-speed/pass.sh
+index 3a0bd274..e780d867 100644
+--- a/tools/aurora-speed/pass.sh
++++ b/tools/aurora-speed/pass.sh
+@@ -162,14 +162,8 @@ if [ "${SPEED_INTRO:-0}" != 1 ]; then
+     esac
+ fi
+ EW=$(cygpath -w "$E")
+-# The exe at the priority of Hugo's own (window 1, 25 Dec 2026, 5-MESURES-APP-EN-PRIORITE-BASSE-F1): every command of a window goes below normal
+-# (priorite-basse.sh) and its children inherit it, the exe's main process with them — the base, the answers to the page —, on a par with the small
+-# commands of eight windows; Chromium raises only the page and the GPU. Double-clicked, his is at normal. PASS_BASSE=1: the old way, to compare.
+-CLASSE=()
+-BASSE=$(nice 2>/dev/null)
+-if [ "${PASS_BASSE:-0}" != 1 ] && [[ $BASSE =~ ^[1-9][0-9]*$ ]]; then CLASSE=(nice -n "-$BASSE"); fi
+ (
+-    "${CLASSE[@]}" powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
++    powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
+         -File "$MAIN/notes/mesures-hooks/bureau-cache.ps1" \
+         -Bureau aurora-mesure-speed-$WIN -Dossier "$(dirname "$EW")" \
+         -Ligne "${LOCAL}set IPTVNATOR_E2E_DATA_DIR=$PW&& \"$EW\" --remote-debugging-port=$PORT --mute-audio$INTRO"
+diff --git a/tools/aurora-speed/pass.test.cjs b/tools/aurora-speed/pass.test.cjs
+index e1402182..8f0307a2 100644
+--- a/tools/aurora-speed/pass.test.cjs
++++ b/tools/aurora-speed/pass.test.cjs
+@@ -50,9 +50,9 @@ const TASKLIST = `#!/usr/bin/env bash
+ [ -n "\${STANDIN_AURORA:-}" ] && echo "Aurora.exe  4242 Console  1  100 K"
+ exit 0
+ `;
+-// BUREAU_TRACE: where the stand-in writes the folder, the line it was given (the relative exe dir, below) and its own priority.
++// BUREAU_TRACE: where the stand-in writes the folder and the line it was given (the relative exe dir, below).
+ const BUREAU = `param($Bureau, $Dossier, $Ligne)
+-if ($env:BUREAU_TRACE) { [IO.File]::WriteAllText($env:BUREAU_TRACE, "$Dossier\`n$Ligne\`n" + (Get-Process -Id $PID).PriorityClass) }
++if ($env:BUREAU_TRACE) { [IO.File]::WriteAllText($env:BUREAU_TRACE, "$Dossier\`n$Ligne") }
+ Start-Sleep -Milliseconds 200
+ exit 0
+ `;
+@@ -234,8 +234,6 @@ test(
+     { skip },
+     () => {
+         const s = setup();
+-        const avant = os.getPriority();
+-        os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+         try {
+             const trace = path.join(s.t, 'bureau-trace.txt');
+             const p = s.pass(
+@@ -244,11 +242,9 @@ test(
+                 { exe: 'exe', cwd: s.t }
+             );
+             assert.equal(p.code, 0, p.out);
+-            const [dossier, ligne, priorite] = fs
++            const [dossier, ligne] = fs
+                 .readFileSync(trace, 'utf8')
+                 .split(/\r?\n/);
+-            // the exe at the priority of Hugo's own, from a window's command below normal (window 1, 25 Dec 2026)
+-            assert.equal(priorite, 'Normal');
+             const exe = path.join(s.t, 'exe');
+             assert.ok(path.isAbsolute(dossier), `-Dossier ${dossier}`);
+             assert.equal(
+@@ -264,13 +260,8 @@ test(
+             // SPEED_PROVIDER_PORT: the exe may reach this PC, once the copy is plugged on it; not plugged, nothing opens (4)
+             assert.doesNotMatch(ligne, /PRIVATE_NETWORK/);
+             const local = { BUREAU_TRACE: trace, SPEED_PROVIDER_PORT: '3968' };
+-            const branche = s.pass(3, {
+-                ...local,
+-                STANDIN_PORT: '3968',
+-                PASS_BASSE: '1',
+-            });
++            const branche = s.pass(3, { ...local, STANDIN_PORT: '3968' });
+             assert.equal(branche.code, 0, branche.out);
+-            assert.match(fs.readFileSync(trace, 'utf8'), /\nBelowNormal$/);
+             assert.match(
+                 fs.readFileSync(trace, 'utf8'),
+                 /\nset IPTVNATOR_ALLOW_PRIVATE_NETWORK_URLS=1&& set IPTVNATOR_E2E_DATA_DIR=/
+@@ -300,10 +291,7 @@ test(
+             const skipsIntro = (n, env) => {
+                 const r = s.pass(n, { BUREAU_TRACE: trace, ...env });
+                 assert.equal(r.code, 0, r.out);
+-                const line = fs
+-                    .readFileSync(trace, 'utf8')
+-                    .split(/\r?\n/)[1]
+-                    .trim();
++                const line = fs.readFileSync(trace, 'utf8').trim();
+                 const skips = line.endsWith(
+                     ' --mute-audio --enable-automation'
+                 );
+@@ -323,7 +311,6 @@ test(
+             assert.equal(q.code, 2, q.out);
+             assert.match(q.out, /aucun dossier nulle-part/);
+         } finally {
+-            os.setPriority(avant);
+             s.done();
+         }
      }
-@@ -162,27 +162,13 @@ export function measureGridGeometry(
-     };
- }
- 
--/**
-- * The cards of a grid, by its own children: a selector would also walk
-- * through everything inside each card, at each stop of the wheel (4.9 ms of
-- * every 1 000 px of Films, 25 Dec 2026).
-- */
--export function gridCards(grid: HTMLElement | null): HTMLElement[] {
--    const cards: HTMLElement[] = [];
--    let node = grid?.firstElementChild;
--    for (; node; node = node.nextElementSibling) {
--        if (node.localName === 'mat-card') cards.push(node as HTMLElement);
--    }
--    return cards;
--}
--
- /**
-  * The resolved `grid-template-columns` of a laid-out grid lists one length
-  * per track; otherwise count the cards sharing the first card's row.
-  */
- export function countColumns(
-     templateColumns: string,
--    cards: readonly HTMLElement[]
-+    cards: NodeListOf<HTMLElement>
- ): number {
-     const tracks = templateColumns.trim().split(/\s+/);
-     if (
