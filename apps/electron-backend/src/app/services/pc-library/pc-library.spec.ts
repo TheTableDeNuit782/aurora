@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { hostedPcLibrary } from './hosted-pc-library';
 import { KeptJson } from './kept-json';
 import { PcLibrary } from './pc-library';
 import { keptPcLibrary } from './pc-library-kept';
@@ -73,7 +74,13 @@ describe('« Mes fichiers », on this PC', () => {
 
     afterEach(() => {
         jest.restoreAllMocks();
-        return rm(folder, { force: true, recursive: true });
+        // A reading of the disk may still be writing in it (ENOTEMPTY).
+        return rm(folder, {
+            force: true,
+            maxRetries: 5,
+            recursive: true,
+            retryDelay: 20,
+        });
     });
 
     it('shows nothing before he chooses a folder, then what it holds, without its path', async () => {
@@ -301,5 +308,71 @@ describe('« Mes fichiers », on this PC', () => {
             (value) => (value as string[]) ?? []
         );
         expect(await cut.update((value) => [...value, 'b'])).toEqual(['b']);
+    });
+
+    it('gives its phone the films our player reads, without their place on the disk (Hugo, 25 Dec 2026 at 16:49)', async () => {
+        const at = (name: string) => join(FILMS, name);
+        disk = {
+            files: [
+                { ...film('Dune'), posterPath: at('Dune.jpg') },
+                { ...film('Vieux'), path: at('Vieux.avi') },
+            ],
+            missingRoots: [],
+        };
+        const library = start();
+        await library.addFolder(FILMS);
+        const open = jest.fn(
+            async () => 'http://127.0.0.1:1/film/key/film.mkv'
+        );
+        const phone = hostedPcLibrary(library, { open });
+        const place = { durationSeconds: 100, positionSeconds: 42 };
+        await phone.savePlace('dune', place);
+
+        const told = await phone.contents();
+        expect(told.folders).toEqual([]);
+        expect(told.files).toEqual([
+            expect.objectContaining({
+                id: 'dune',
+                place: expect.objectContaining(place),
+                posterUrl: expect.stringMatching(/^http:\/\/127\.0\.0\.1:1\//),
+            }),
+        ]);
+        expect(JSON.stringify(told)).not.toContain('disque');
+
+        expect(await phone.open('dune')).toBe(
+            'http://127.0.0.1:1/film/key/film.mkv'
+        );
+        // Not in its list, whatever it asks for.
+        expect(await phone.open('vieux')).toBeNull();
+        expect(await phone.open('C:/Windows/notepad.exe')).toBeNull();
+        gone = [at('Dune.mkv')];
+        expect(await phone.open('dune')).toBeNull();
+        expect(open.mock.calls).toEqual([[at('Dune.mkv')]]);
+    });
+
+    it('has the disk read for a phone that comes, not at each question of one that stays', async () => {
+        const library = start();
+        await library.addFolder(FILMS);
+        const phone = hostedPcLibrary(library, { open: jest.fn() });
+        let clock = Date.now();
+        jest.spyOn(Date, 'now').mockImplementation(() => clock);
+        const asks = async (times: number, everySeconds: number) => {
+            for (let time = 0; time < times; time += 1) {
+                clock += everySeconds * 1_000;
+                await phone.contents();
+                // Asked so, it reads nothing: it says when the disk is read.
+                while ((await library.contents(Infinity)).reading)
+                    await wait(1);
+            }
+            return scan.mock.calls.length;
+        };
+        scan.mockClear();
+
+        expect(await asks(1, 100)).toBe(1);
+        // On its Home for seven minutes, then for eleven.
+        expect(await asks(28, 15)).toBe(1);
+        expect(await asks(16, 15)).toBe(2);
+        // Two minutes in his pocket.
+        expect(await asks(1, 120)).toBe(3);
     });
 });

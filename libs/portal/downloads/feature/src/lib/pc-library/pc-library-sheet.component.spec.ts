@@ -262,10 +262,22 @@ describe('PcLibrarySheetComponent', () => {
         );
         // The file's, never its address: the sound he chose is kept under it.
         expect(player()?.playbackSessionKey()).toContain('dune');
+        // The head folds away: the player has its place.
+        const watching = () => page().querySelector('.shell-host--watch');
+        expect(watching()).not.toBeNull();
         player()?.hearTime()?.({ currentTime: 20, duration: 30 });
-        player()?.closed.emit();
+        // Escape, as « Back »: the player closes, the sheet stays.
+        document.body.dispatchEvent(
+            new KeyboardEvent('keydown', {
+                bubbles: true,
+                cancelable: true,
+                key: 'Escape',
+            })
+        );
         await settle();
         expect(player()).toBeUndefined();
+        expect(watching()).toBeNull();
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
         expect(library.savePlace).toHaveBeenLastCalledWith('dune', {
             durationSeconds: 30,
             positionSeconds: 20,

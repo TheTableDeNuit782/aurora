@@ -1,108 +1,107 @@
 diff --git a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-index 8334de1dc..3cda613d9 100644
+index b6c9138bd..8334de1dc 100644
 --- a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
 +++ b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-@@ -1,5 +1,4 @@
- import {
--    copyFileSync,
-     existsSync,
-     mkdirSync,
-     truncateSync,
-@@ -18,7 +17,6 @@ import {
-     resetMockServers,
-     test,
-     waitForXtreamWorkspaceReady,
--    workspaceRoot,
- } from './electron-test-fixtures';
- import { startDownload } from './downloads.e2e-support';
- import { openDownloads } from './workspace-bar.helpers';
-@@ -37,9 +35,7 @@ import { openTitleFurtherDown, placeOnceBack } from './list-place.helpers';
-  * « Lire »); « Effacer les échoués » never takes a file on the disk.
-  *
-  * « Mes fichiers » (Hugo, 25 Dec 2026 at 16:08) is the third: the films and
-- * series that were on his disks before Aurora, in the folders he chooses. An
-- * episode there is read for real, by the app's own player, and its sheet goes
-- * on where it was left.
-+ * series that were on his disks before Aurora, in the folders he chooses.
-  */
- 
- async function getPlaylistId(page: Page, title: string): Promise<string> {
-@@ -239,14 +235,6 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
-             writeFileSync(video, '');
-             truncateSync(video, 11 * 1024 * 1024);
-         }
--        // Sixty seconds that really play.
--        copyFileSync(
--            join(
--                workspaceRoot,
--                'apps/xtream-mock-server/src/fixtures/episode.mkv'
--            ),
--            videos[2]
--        );
-         // Any picture does for the poster beside a film.
+@@ -310,29 +310,11 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
+         await expect(cards).toHaveText([/Le Bureau/]);
+         await cards.first().click();
+         await expect(play).toContainText('S01E01');
+-        const head = await play.boundingBox();
+         await play.click();
+-        const player = page.locator('app-portal-inline-player');
+-        const video = player.locator('video').first();
++        const video = page.locator('app-portal-inline-player video').first();
+         const at = () =>
+             video.evaluate((element: HTMLVideoElement) => element.currentTime);
+         await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(0);
+-        // In the place of the head, folded away, on the episodes' column.
+-        await expect
+-            .poll(async () => {
+-                const drawn = await player.boundingBox();
+-                const episodes = await page
+-                    .locator('.offline-detail__episodes')
+-                    .boundingBox();
+-                return {
+-                    aligned:
+-                        !!drawn &&
+-                        !!episodes &&
+-                        Math.abs(drawn.x - episodes.x) < 2,
+-                    onTop: !!drawn && !!head && drawn.y < head.y,
+-                };
+-            })
+-            .toEqual({ aligned: true, onTop: true });
+         // From the disk, through the PC's own server.
+         expect(
+             await video.evaluate(
+@@ -343,25 +325,15 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
+             element.currentTime = 30;
+         });
+         await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(31);
+-        await page.screenshot({
+-            path: test.info().outputPath('mes-fichiers-lecture.png'),
+-            animations: 'disabled',
+-        });
+-        // « Back » closes the player and keeps the sheet, which goes on from
+-        // there: from its start, the episode would not be that far in time.
+-        const back = page.getByTestId('workspace-header-back');
+-        await back.click();
+-        await expect(player).toHaveCount(0);
++        await page.goBack();
++        await expect(cards).toHaveText([/Le Bureau/]);
++        await cards.first().click();
+         await expect(play).toContainText('Resume S01E01');
          await page.screenshot({
-             path: join(own, 'Dune (2021)', 'poster.png'),
-@@ -291,50 +279,8 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
-             path: test.info().outputPath('mes-fichiers.png'),
+             path: test.info().outputPath('mes-fichiers-serie.png'),
              animations: 'disabled',
          });
--
--        // The sheet of a film, marked watched; the PC keeps it.
--        const play = page.locator('[data-testid="pc-library-play"]');
--        const watched = page.locator('[data-testid="pc-library-watched"]');
--        await cards.nth(1).click();
--        await page.waitForURL(/\/downloads\/files\/[^/?]+$/);
--        await expect(play).toBeVisible();
--        await watched.click();
--        await expect(watched).toHaveAttribute('aria-pressed', 'true');
--        await page.screenshot({
--            path: test.info().outputPath('mes-fichiers-film.png'),
--            animations: 'disabled',
--        });
--        await page.goBack();
--
-         await page.getByTestId('downloads-files-kind-series').click();
-         await expect(cards).toHaveText([/Le Bureau/]);
--        await cards.first().click();
--        await expect(play).toContainText('S01E01');
 -        await play.click();
--        const video = page.locator('app-portal-inline-player video').first();
--        const at = () =>
--            video.evaluate((element: HTMLVideoElement) => element.currentTime);
--        await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(0);
--        // From the disk, through the PC's own server.
--        expect(
--            await video.evaluate(
--                (element: HTMLVideoElement) => element.currentSrc
--            )
--        ).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
--        await video.evaluate((element: HTMLVideoElement) => {
--            element.currentTime = 30;
--        });
--        await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(31);
--        await page.goBack();
--        await expect(cards).toHaveText([/Le Bureau/]);
--        await cards.first().click();
--        await expect(play).toContainText('Resume S01E01');
--        await page.screenshot({
--            path: test.info().outputPath('mes-fichiers-serie.png'),
--            animations: 'disabled',
--        });
--        await page.goBack();
--        await expect(cards).toHaveText([/Le Bureau/]);
+-        await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(29);
+-        await back.click();
+-        await expect(player).toHaveCount(0);
+-        await back.click();
++        await page.goBack();
+         await expect(cards).toHaveText([/Le Bureau/]);
  
          // Off the list, and still on the disk.
-         await page
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-index ea7b5e520..85b094a4c 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-@@ -118,7 +118,7 @@ export class PcLibrarySheetComponent {
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+index 28b7959fa..868f509c2 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+@@ -9,9 +9,7 @@
+         [backdropUrl]="tmdb()?.backdropUrl"
+         [progress]="filmProgress()?.percent || null"
+         [backLabel]="'DOWNLOADS.PC_FILE_SHEET.BACK' | translate"
+-        [playbackActive]="!!player.playback()"
+         (backClicked)="goBack()"
+-        (closePlayerRequested)="player.close()"
+     >
+         <ng-template appDetailTags>
+             <app-meta-chip class="offline-detail__available">
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
+index 851d897f5..bae26b0b0 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
+@@ -262,22 +262,10 @@ describe('PcLibrarySheetComponent', () => {
          );
-         return [...films, ...series].find((title) => title.key === key) ?? null;
-     });
--    /** A page nobody tells that the reading ended does not wait for it. */
-+    /** A phone is never told that the reading ended: it does not wait for it. */
-     readonly loading = computed(
-         () =>
-             !this.title() &&
+         // The file's, never its address: the sound he chose is kept under it.
+         expect(player()?.playbackSessionKey()).toContain('dune');
+-        // The head folds away: the player has its place.
+-        const watching = () => page().querySelector('.shell-host--watch');
+-        expect(watching()).not.toBeNull();
+         player()?.hearTime()?.({ currentTime: 20, duration: 30 });
+-        // Escape, as « Back »: the player closes, the sheet stays.
+-        document.body.dispatchEvent(
+-            new KeyboardEvent('keydown', {
+-                bubbles: true,
+-                cancelable: true,
+-                key: 'Escape',
+-            })
+-        );
++        player()?.closed.emit();
+         await settle();
+         expect(player()).toBeUndefined();
+-        expect(watching()).toBeNull();
+-        expect(router.navigateByUrl).not.toHaveBeenCalled();
+         expect(library.savePlace).toHaveBeenLastCalledWith('dune', {
+             durationSeconds: 30,
+             positionSeconds: 20,

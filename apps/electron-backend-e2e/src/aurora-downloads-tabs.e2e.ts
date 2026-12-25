@@ -310,11 +310,29 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
         await expect(cards).toHaveText([/Le Bureau/]);
         await cards.first().click();
         await expect(play).toContainText('S01E01');
+        const head = await play.boundingBox();
         await play.click();
-        const video = page.locator('app-portal-inline-player video').first();
+        const player = page.locator('app-portal-inline-player');
+        const video = player.locator('video').first();
         const at = () =>
             video.evaluate((element: HTMLVideoElement) => element.currentTime);
         await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(0);
+        // In the place of the head, folded away, on the episodes' column.
+        await expect
+            .poll(async () => {
+                const drawn = await player.boundingBox();
+                const episodes = await page
+                    .locator('.offline-detail__episodes')
+                    .boundingBox();
+                return {
+                    aligned:
+                        !!drawn &&
+                        !!episodes &&
+                        Math.abs(drawn.x - episodes.x) < 2,
+                    onTop: !!drawn && !!head && drawn.y < head.y,
+                };
+            })
+            .toEqual({ aligned: true, onTop: true });
         // From the disk, through the PC's own server.
         expect(
             await video.evaluate(
@@ -325,15 +343,25 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
             element.currentTime = 30;
         });
         await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(31);
-        await page.goBack();
-        await expect(cards).toHaveText([/Le Bureau/]);
-        await cards.first().click();
+        await page.screenshot({
+            path: test.info().outputPath('mes-fichiers-lecture.png'),
+            animations: 'disabled',
+        });
+        // « Back » closes the player and keeps the sheet, which goes on from
+        // there: from its start, the episode would not be that far in time.
+        const back = page.getByTestId('workspace-header-back');
+        await back.click();
+        await expect(player).toHaveCount(0);
         await expect(play).toContainText('Resume S01E01');
         await page.screenshot({
             path: test.info().outputPath('mes-fichiers-serie.png'),
             animations: 'disabled',
         });
-        await page.goBack();
+        await play.click();
+        await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(29);
+        await back.click();
+        await expect(player).toHaveCount(0);
+        await back.click();
         await expect(cards).toHaveText([/Le Bureau/]);
 
         // Off the list, and still on the disk.
