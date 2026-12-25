@@ -39,16 +39,17 @@ const DEPART = 'app-search-before-typing .rang';
 const VITRINE = T('dashboard-hero-title-link');
 const MASQUES = T('catalog-hidden-titles');
 const FICHE = 'app-content-hero .details__title';
-// Le grand fond de la vitrine (jamais sa 2e image, dans son cadre à elle), puis ses vignettes
+// Le grand fond de la vitrine, chargé ou gardé de la dernière visite, son dessin dans son cadre (jamais sa 2e image : son cadre à elle n'a pas de
+// canvas), puis ses vignettes
 const IMAGES_VITRINE = [
-    '.hero__backdrop--active img.hero__backdrop-image',
+    '.hero__backdrop--active .hero__backdrop-image:is(img, :has(canvas))',
     '.hero__vignette img',
 ];
 // « Non vus » vraiment choisi : sans lui, ces gestes mesureraient la liste entière
 const FILTRE_ALLUME = `body:has(${T('catalog-watch-select')}.is-on)`;
 const MENU_VU = T('catalog-card-watched');
 
-// { va, jusqua } : y aller, pas mesuré ({ mot } : l'écrire dans le champ, puis Entrée ; haut : remonter la page, jusqu'à voir cet élément ; masquer : masquer la 1re carte, jusqu'à voir cet élément ;
+// { va, jusqua } : y aller, pas mesuré ({ semer } : la liste du jour de Nouveautés semée, puis cette adresse ; { mot } : l'écrire dans le champ, puis Entrée ; haut : remonter la page, jusqu'à voir cet élément ; masquer : masquer la 1re carte, jusqu'à voir cet élément ;
 //   regler : choisir ce filtre, puis descendre ; marquer : sans aller nulle part, le menu d'une carte, sa clé retenue). Sinon un geste :
 //   sur ; par : rien (un clic), 'Escape', 'Enter' (dans le champ, sans rien taper), 'choisir' (la valeur d'un select), 'ecrire' (la valeur d'un champ), 'defiler' (tout en bas) ;
 //   l'effet : change (le texte de ces éléments), vu, parti, bascule (un attribut de l'élément touché), compte (un nombre qui monte ou descend),
@@ -226,7 +227,8 @@ const FILMS_SEULS = [
         sur: T('catalog-list-search'),
         par: 'ecrire',
         valeur: '',
-        vu: CARTE,
+        // Des cartes de nouveau là, vues ou non : la page revient en haut, et la grille y commence sous le bord d'une petite fenêtre
+        compte: CARTE,
     },
     {
         nom: 'vue-en-liste',
@@ -264,6 +266,21 @@ const FILMS_SEULS = [
 const dans = (ecran, gestes) =>
     gestes.map(({ nom, ...g }) => ({ ...g, geste: `${ecran}-${nom}` }));
 const FILTRE = `${RESULTATS.split(' ')[0]} .type-filters mat-checkbox input`;
+const LIGNE_CATEGORIE = '.category-management .category-item';
+/** La molette ailleurs que dans une grille d'affiches : une distance, sans compter de cartes. */
+const roue = (ecran, ligne, sur, glisse) =>
+    dans(
+        ecran,
+        [1, -1].map((sens) => ({
+            nom: sens > 0 ? 'molette-descente' : 'molette-remontee',
+            ligne,
+            sur,
+            par: 'molette',
+            sens,
+            px: 5000,
+            glisse,
+        }))
+    );
 const TOUT = [
     { va: onglet('movies'), jusqua: CARTE },
     ...dans('films', [
@@ -273,6 +290,31 @@ const TOUT = [
     ]),
     { va: onglet('series'), jusqua: CARTE },
     ...dans('series', DES_DEUX),
+    // Nouveautés, ses deux grilles dans une seule page qui défile, jusqu'à sa fin (5-MOLETTE-NOUVEAUTES-GRILLE-ENTIERE-F3). « glisse » dès l'aller :
+    // sans molette demandée, on n'y va pas
+    {
+        semer: 'workspace/new-titles',
+        jusqua: `${T('new-titles-page')} mat-card`,
+        glisse: CARTE,
+    },
+    ...dans(
+        'nouveautes',
+        DES_DEUX.filter(({ nom }) =>
+            /^molette-(descente|remontee)$/.test(nom)
+        ).map((e) => ({ ...e, suit: false }))
+    ),
+    // L'Accueil, les tuiles du Direct et sa fenêtre des catégories (5-MOLETTE-ACCUEIL-F3, 5-MOLETTE-TUILES-DU-DIRECT-F3, 5-MOLETTE-CATEGORIES-F8) : 5 000 px,
+    // ou jusqu'à la fin. Aucune chaîne touchée. La fenêtre en dernier : elle reste ouverte
+    { va: T('bar-brand'), jusqua: '.rails-page img', glisse: 'mat-card' },
+    ...roue('accueil', 22, '.rails-page', 'mat-card'),
+    { va: onglet('live'), jusqua: '.channel-tile-name', glisse: 'mat-card' },
+    ...roue('direct-tuiles', 74, GRILLE, 'mat-card'),
+    {
+        va: `${T('live-manage-categories')}:not([disabled])`,
+        jusqua: LIGNE_CATEGORIE,
+        glisse: LIGNE_CATEGORIE,
+    },
+    ...roue('direct-categories', 76, LIGNE_CATEGORIE, LIGNE_CATEGORIE),
     // La Recherche sans rien taper (« Avant même de taper ») : à froid, puis une 2e fois, son code déjà chargé
     { va: onglet('movies'), jusqua: CARTE },
     ...dans('recherche', [
@@ -509,9 +551,18 @@ function gesteDansLaListe({
         if (element.value === valeur)
             return Promise.resolve({ ecran: geste, pareil: true });
     }
+    // La vitrine est dans la grille et tourne toute seule : son texte n'est pas la liste (« Tout », 3 212 ms le 25 déc. : son tour, rien d'autre)
+    const vitrine = (e) =>
+        e.querySelector('[data-test-id="catalog-showcase-lead"]')
+            ?.textContent ?? '';
     const texte = (sel) =>
         tous(sel)
-            .map((e) => e.textContent.replace(/\s+/g, ' ').trim())
+            .map((e) =>
+                e.textContent
+                    .replace(vitrine(e), '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+            )
             .join('|');
     const avantTexte = change && texte(change);
     const avantAttribut = bascule && element.getAttribute(bascule);
@@ -528,10 +579,24 @@ function gesteDansLaListe({
     if (grandit && !boite) return rate('rien ne défile autour de la grille');
     const avantHauteur = boite?.scrollHeight;
     // L'écran quitté a la même vitrine, encore là à la 1re image, et elle tourne : une image ne compte que si elle n'était pas dans la page avant le geste
+    // Un dessin gardé compte par son cadre, neuf à chaque visite (le canvas, lui, passe d'une page à l'autre)
     const avantImages =
-        images && new Map([...document.images].map((i) => [i, i.src]));
+        images &&
+        new Map(
+            [
+                ...document.images,
+                ...tous('canvas').map((c) => c.parentElement),
+            ].map((i) => [i, i.src])
+        );
     const neuves = (sel) =>
-        tous(sel).filter((i) => avantImages.get(i) !== i.src && vis(i));
+        tous(sel).filter(
+            (i) =>
+                !(avantImages.has(i) && avantImages.get(i) === i.src) && vis(i)
+        );
+    const arrivee = (i) =>
+        i.tagName === 'IMG'
+            ? i.complete && i.naturalWidth > 0
+            : i.querySelector('canvas').width > 0;
     const carte = (nom, cle) =>
         tous(`[${nom}]`).find((e) => e.getAttribute(nom) === cle);
     const retenue = window.__quittee;
@@ -548,10 +613,7 @@ function gesteDansLaListe({
         if (images)
             return images.every((sel) => {
                 const n = neuves(sel);
-                return (
-                    n.length > 0 &&
-                    n.every((i) => i.complete && i.naturalWidth > 0)
-                );
+                return n.length > 0 && n.every(arrivee);
             });
         if (partie) return !vis(carte(partie, retenue.cle));
         return tous(compte).length !== avantNombre;
@@ -725,7 +787,7 @@ function gesteDansLaListe({
  * Avant de défiler : le guet des images part, et 30 images au repos disent le rythme normal. Rend où poser la souris, et de combien aller.
  * Dans la page, comme le geste au-dessus.
  */
-function suivreImages({ geste, sur, glisse, sens, cartes, par, suit }) {
+function suivreImages({ geste, sur, glisse, sens, cartes, px, par, suit }) {
     const element = [...document.querySelectorAll(sur)].find(
         (e) => e.getBoundingClientRect().height > 0
     );
@@ -749,7 +811,7 @@ function suivreImages({ geste, sur, glisse, sens, cartes, par, suit }) {
     );
     const colonnes = hauts.filter((h) => Math.abs(h - hauts[0]) < 8).length;
     const rangee = hauts[colonnes] - hauts[0];
-    if (!(rangee > 0))
+    if (!px && !(rangee > 0))
         return Promise.resolve({
             ecran: geste,
             erreur: 'moins de deux rangées de cartes',
@@ -822,7 +884,7 @@ function suivreImages({ geste, sur, glisse, sens, cartes, par, suit }) {
                     par === 'barre'
                         ? y / 2
                         : Math.min(
-                              (cartes / colonnes) * rangee,
+                              px ?? (cartes / colonnes) * rangee,
                               // « suit » : la liste s'allonge en route, sa fin d'à présent ne borne rien
                               sens < 0 ? y : suit ? Infinity : reste - y
                           );
@@ -973,6 +1035,42 @@ function descendre([sur, px]) {
             return void (e.scrollTop += px);
 }
 
+/**
+ * Ce qu'un geste va toucher, sous le bord de la fenêtre (la vitrine en prend les deux tiers) : la page descend jusqu'à lui. Rend si elle l'a fait. Dans la page.
+ * La colonne des catégories n'est pas dans la boîte qui défile, elle la suit par une animation (workspace-shell.component.scss) : scrollIntoView
+ * n'y déplaçait rien (25 déc. 2026, 08:17). Sa propre boîte défile d'abord (une longue colonne), puis celle de la grille, du strict nécessaire :
+ * passé l'en-tête, l'app remettrait la liste neuve en place dans le temps mesuré (catalog-new-list-scroll.ts).
+ */
+async function amener([sur, grille]) {
+    const la = (e) => e.getBoundingClientRect();
+    const posees = [...document.querySelectorAll(sur)].filter(
+        (e) => la(e).width > 0 && la(e).height > 0
+    );
+    if (!posees.length || posees.some((e) => la(e).top < innerHeight))
+        return false;
+    let boite = document.querySelector(grille);
+    while (
+        boite &&
+        !(
+            boite.scrollHeight > boite.clientHeight + 4 &&
+            /auto|scroll/.test(getComputedStyle(boite).overflowY)
+        )
+    )
+        boite = boite.parentElement;
+    if (!boite) return false;
+    const [vise] = posees;
+    const avant = boite.scrollTop;
+    vise.scrollIntoView({ block: 'nearest' });
+    boite.scrollTop += Math.max(0, la(vise).bottom - innerHeight);
+    // La colonne suit la page à l'image d'après
+    await new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r))
+    );
+    if (la(vise).bottom <= innerHeight + 1) return true;
+    boite.scrollTop = avant;
+    return false;
+}
+
 /** Le menu d'une carte qu'on voit, au clic droit, et sa clé retenue pour le geste d'après. Dans la page. */
 function ouvrirMenu([sur, cle]) {
     for (const c of document.querySelectorAll(sur)) {
@@ -1003,9 +1101,27 @@ function ouvrirMenu([sur, cle]) {
 /** Y aller, hors du temps mesuré ; un onglet passé sous « ⋯ » : l'ouvrir d'abord. */
 async function aller(
     page,
-    { va, mot, jusqua, haut, masquer, regler, marquer }
+    { va, mot, jusqua, haut, masquer, regler, marquer, semer },
+    profil
 ) {
-    if (mot !== undefined) {
+    if (semer) {
+        await page.evaluate(
+            ([liste, adresse]) => {
+                localStorage.setItem(
+                    'xtream-new-titles-list',
+                    JSON.stringify(liste)
+                );
+                dispatchEvent(new Event('xtream-new-titles-list'));
+                history.pushState(
+                    null,
+                    '',
+                    location.href.replace(/workspace\/.*$/, adresse)
+                );
+                dispatchEvent(new PopStateEvent('popstate', { state: null }));
+            },
+            [require('./measure-gestes.cjs').listeNouveautes(profil), semer]
+        );
+    } else if (mot !== undefined) {
         const champ = page.locator(CHAMP);
         await champ.focus();
         await champ.fill(mot);
@@ -1081,7 +1197,7 @@ async function aller(
     }
 }
 
-async function mesurer(port, sortie, sansAnimations) {
+async function mesurer(port, sortie, sansAnimations, profil) {
     const { chromium } = require('@playwright/test');
     let nav = null;
     for (let i = 0; i < 240 && !nav; i++)
@@ -1150,12 +1266,12 @@ async function mesurer(port, sortie, sansAnimations) {
     for (const tour of [1])
         for (const e of SUITE) {
             if (!e.geste) {
-                const rate = await aller(page, e).then(
+                const rate = await aller(page, e, profil).then(
                     () => null,
                     (x) => String(x.message).split('\n')[0].slice(0, 200)
                 );
                 if (rate) {
-                    const ou = `aller ${(e.va ?? (e.mot === undefined ? 'au menu d’une carte' : `« ${e.mot} »`)).slice(0, 50)}`;
+                    const ou = `aller ${(e.va ?? e.semer ?? (e.mot === undefined ? 'au menu d’une carte' : `« ${e.mot} »`)).slice(0, 50)}`;
                     console.log(`tour ${tour}, ${ou} : ${rate}`);
                     resultat.etapes.push(
                         e.facultatif
@@ -1181,19 +1297,13 @@ async function mesurer(port, sortie, sansAnimations) {
                     .catch(() => undefined);
                 await pause(500);
             }
-            // Sous le bord de la fenêtre (la vitrine en prend les deux tiers) : la 1re catégorie vient au milieu, hors du temps mesuré
-            if (e.deplie) {
-                await page
-                    .locator(e.sur)
-                    .first()
-                    .evaluate(
-                        (b) => b.scrollIntoView({ block: 'center' }),
-                        null,
-                        { timeout: 5000 }
-                    )
-                    .catch(() => undefined);
-                await pause(500);
-            }
+            // Sous le bord de la fenêtre : la page descend jusqu'à ce que le geste touche, hors du temps mesuré
+            const amene =
+                !e.glisse &&
+                (await page
+                    .evaluate(amener, [e.sur, GRILLE])
+                    .catch(() => false));
+            if (amene) await pause(700);
             const r = await (
                 e.glisse ? glisser(page, e) : page.evaluate(gesteDansLaListe, e)
             ).catch((x) => ({
@@ -1205,6 +1315,7 @@ async function mesurer(port, sortie, sansAnimations) {
                 r.passe = 'absent de ce compte ou à cette taille de fenêtre';
             }
             Object.assign(r, { tour, ligne: e.ligne });
+            if (amene) r.amene = true;
             resultat.etapes.push(r);
             console.log(JSON.stringify(r));
             if (tour === 1)
@@ -1240,9 +1351,11 @@ module.exports = {
     remonter,
     choisir,
     descendre,
+    amener,
     ouvrirMenu,
     suivreImages,
     direImages,
+    glisser,
 };
 
 if (require.main === module) {
@@ -1273,7 +1386,7 @@ if (require.main === module) {
             );
             process.exit(4);
         }
-        mesurer(port, sortie, option === '--sans-animations').catch(
+        mesurer(port, sortie, option === '--sans-animations', profil).catch(
             async (e) => {
                 console.error('ERREUR', e.message);
                 process.exitCode = 1;

@@ -26,6 +26,7 @@ import {
     PlaylistDropOverlayComponent,
     PlaylistDropZoneDirective,
 } from '../playlist-drop-overlay';
+import { keptCatalogColumnWidth } from './components/workspace-shell-context-sidebar/catalog-column';
 import { WorkspaceShellContextSidebarComponent } from './components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component';
 import { WorkspaceShellHeaderComponent } from './components/workspace-shell-header/workspace-shell-header.component';
 import { WorkspaceShellImportOverlayComponent } from './components/workspace-shell-import-overlay/workspace-shell-import-overlay.component';
@@ -37,6 +38,7 @@ import { LayoutSlideDirective } from './layout-slide.directive';
 import { WorkspaceBarService } from './services/workspace-bar.service';
 import { touchPhone } from './services/helpers/touch-phone';
 import { watchPhonePageScroll } from './services/helpers/phone-page-scroll';
+import { markScrollingBoxes } from './services/helpers/scrolling-boxes';
 import { WorkspaceShellFacade } from './services/workspace-shell.facade';
 import { WorkspaceShellXtreamImportService } from './services/workspace-shell-xtream-import.service';
 import { WorkspaceShellHeaderService } from './services/workspace-shell-header.service';
@@ -174,8 +176,15 @@ export class WorkspaceShellComponent {
     readonly catalogLeadHeight = computed(
         () => `${this.catalogLayout.leadHeight()}px`
     );
-    /** The column's width, which the page's header and cards keep clear. */
-    readonly catalogColumnWidth = signal<string | null>(null);
+    /**
+     * The column's width, which the page's header and cards keep clear. The
+     * kept one from the start: the first catalogue page's measure then finds
+     * nothing to change. Written there, it restyled the whole app at that
+     * page's first picture, or just after it (566 elements, 25 Dec 2026).
+     */
+    readonly catalogColumnWidth = signal<string | null>(
+        `${keptCatalogColumnWidth()}px`
+    );
     private readonly sheetLayout = inject(SheetUnderBarService);
     /**
      * C263 a (Hugo, 1 Dec 2026 at 03:31, the band around « Retour »): a
@@ -277,14 +286,18 @@ export class WorkspaceShellComponent {
             () => this.workspaceContent()?.nativeElement ?? null,
             inject(DestroyRef)
         );
-        watchPhonePageScroll({
+        const scrolls = {
             host: inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
+            zone: inject(NgZone),
+            destroyRef: inject(DestroyRef),
+        };
+        watchPhonePageScroll({
+            ...scrolls,
             page: () => this.workspaceContent()?.nativeElement,
             phone: this.phone,
             scrolled: this.phoneScrolled,
-            zone: inject(NgZone),
-            destroyRef: inject(DestroyRef),
         });
+        markScrollingBoxes(scrolls);
 
         // Films' and Direct's measure of what runs above the column lands on
         // the column in the frame it is taken (`measureLead`): it no longer
