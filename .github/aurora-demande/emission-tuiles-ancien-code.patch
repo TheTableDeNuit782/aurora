@@ -1,0 +1,398 @@
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
+index 33a6f6c350..ee15b189d9 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
+@@ -1,7 +1,6 @@
+ import {
+     type EpgItem,
+     hasEpgItemOnAirAtProviderClock,
+-    windowEpgItemsAtProviderClock,
+ } from '@iptvnator/shared/interfaces';
+ 
+ /** Past this many answers, those too old to be one go, the oldest first. */
+@@ -18,17 +17,6 @@ function isOld({ heardAt }: KeptAnswer): boolean {
+     return Date.now() - heardAt > GOOD_FOR_MS;
+ }
+ 
+-/**
+- * Nothing in it is on or to come: a guide that has stopped says no more than
+- * an empty one (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
+- */
+-export function hasRunOut(
+-    items: readonly EpgItem[],
+-    offsetMinutes: number
+-): boolean {
+-    return !windowEpgItemsAtProviderClock(items, offsetMinutes, 1).length;
+-}
+-
+ /**
+  * What the guide of each channel said last, for `EpgQueueService`. A too old
+  * answer is one no more, and stays for what it has on air
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+index 36fa6d99a4..7fee6ac43d 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+@@ -9,7 +9,7 @@ import {
+     EpgSourceSettingsService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import { hasRunOut, KeptEpgAnswers } from './epg-kept-answers';
++import { KeptEpgAnswers } from './epg-kept-answers';
+ import {
+     askedFirst,
+     type EpgQueueEntry,
+@@ -69,18 +69,15 @@ export class EpgQueueService implements OnDestroy {
+     );
+     /**
+      * A source's programmes are in: « nothing on this channel », answered or
+-     * on its way, may be wrong now, and so may a guide that has stopped. The
+-     * programmes on or to come stay.
++     * on its way, may be wrong now. The programmes known stay.
+      */
+     private readonly importSubscription = this.sources.imported$.subscribe(
+         () => {
+-            const offsetMinutes = this.epgOffsetMinutes();
+             for (const id of new Set([
+                 ...this.answers.streamIds(),
+                 ...this.inFlight,
+             ])) {
+-                const items = this.answers.last(id) ?? [];
+-                if (hasRunOut(items, offsetMinutes)) this.invalidate(id);
++                if (!this.answers.last(id)?.length) this.invalidate(id);
+             }
+         }
+     );
+@@ -503,13 +500,13 @@ export class EpgQueueService implements OnDestroy {
+                 return;
+             }
+ 
+-            // Run out, this PC's guide stands in, as in Favorites.
+-            const { items } = outcome;
++            if (outcome.items.length > 0) {
++                this.recordSuccess(streamId, outcome.items);
++                return;
++            }
++
+             const xmltv = this.xmltvPreviewByStreamId.get(streamId);
+-            this.recordSuccess(
+-                streamId,
+-                xmltv && hasRunOut(items, offsetMinutes) ? [xmltv] : items
+-            );
++            this.recordSuccess(streamId, xmltv ? [xmltv] : []);
+         } finally {
+             // Only release the in-flight marker if this request still owns it.
+             // When invalidate() cleared it mid-flight, a later re-enqueue may
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+index b6de2cb800..049e703986 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+@@ -31,8 +31,8 @@ import {
+ import {
+     epgProgramProgressPercent,
+     hasEpgProgramEnded,
+-    isEpgProgramLongOver,
+     pickAiringOrUpcomingEpgItem,
++    pickEpgPreviewItem,
+     toSharedEpgProgram,
+ } from '../portal-channels-list/epg-preview-program';
+ import { EpgRefillLimiter } from '../portal-channels-list/epg-refill-limiter.service';
+@@ -156,19 +156,23 @@ export function injectLiveTileEpg(): LiveTileEpg {
+     };
+     const apply = (streamId: number, item: EpgItem): void =>
+         set(new Map([[String(streamId), entryOf(streamId, item)]]));
++    const has = (streamId: number) => untracked(shown).has(String(streamId));
+     /** Nothing on its tile yet, or a programme that is over. */
+     const lacks = (streamId: number): boolean => {
+         const held = untracked(shown).get(String(streamId));
+         return !held || hasEpgProgramEnded(held.program, clockMs());
+     };
+-    // The list's `pickProgram`: never a programme that is over (#767).
+-    const pick = (items: EpgItem[]): EpgItem | null =>
+-        pickAiringOrUpcomingEpgItem(items, clockMs());
++    // The earliest-item fallback only for a tile that shows nothing yet (the
++    // list's `pickProgramFor`, #767).
++    const pickFor = (streamId: number, items: EpgItem[]): EpgItem | null =>
++        has(streamId)
++            ? pickAiringOrUpcomingEpgItem(items, clockMs())
++            : pickEpgPreviewItem(items, clockMs());
+     /** All of them in one render, and none over a programme still on. */
+     const show = (programs: ReadonlyMap<number, EpgItem[]>): boolean => {
+         const changes = new Map<string, GridTileProgram>();
+         for (const [streamId, items] of programs) {
+-            const item = lacks(streamId) ? pick(items) : null;
++            const item = lacks(streamId) ? pickFor(streamId, items) : null;
+             if (item) changes.set(String(streamId), entryOf(streamId, item));
+         }
+         set(changes);
+@@ -239,30 +243,20 @@ export function injectLiveTileEpg(): LiveTileEpg {
+         items: EpgItem[];
+     }): void => {
+         if (!isOn()) return;
+-        const program = pick(items);
++        const program = pickFor(streamId, items);
+         if (program) apply(streamId, program);
+     };
+ 
+-    /** On screen or not (the list's method of the same name). */
+-    const dropProgramsLongOver = (now: number): void => {
+-        const over = new Map<string, null>();
+-        for (const [key, { program }] of untracked(shown)) {
+-            if (isEpgProgramLongOver(program, now)) over.set(key, null);
+-        }
+-        set(over);
+-    };
+-
+     // The minute tick (#767): an airing programme only moves its bar; a
+     // finished one is replaced from what was heard last, however old, and
+-    // refetched once. When nothing has come after it, its tile is emptied.
++    // refetched once.
+     const collect = (): EpgRefreshContribution | null => {
+-        const now = clockMs();
+-        dropProgramsLongOver(now);
+         const account = playlist();
+         if (!isOn() || !account || visible.length === 0) return null;
++        const now = clockMs();
+         const wallClockNow = Date.now();
+         const stale: TileChannel[] = [];
+-        const changes = new Map<string, GridTileProgram>();
++        const changes = new Map<string, GridTileProgram | null>();
+         const current = untracked(shown);
+         for (const channel of visible) {
+             const key = String(channel.xtream_id);
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
+index 41f4f83515..e5f6167c18 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
+@@ -1,5 +1,4 @@
+ import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
+-import { EPG_REFILL_MIN_INTERVAL_MS } from './epg-refill-limiter.service';
+ 
+ /**
+  * Selection rules for the "current program" line under a channel row, kept
+@@ -51,24 +50,12 @@ function epgItemEndMs(item: EpgItem): number {
+ }
+ 
+ /**
+- * The programme to show for a row or a tile: the one on air at `nowMs`, else
+- * the next one to start.
++ * The programme on air at `nowMs`, else the next one to start.
+  *
+  * `null` when every item has already ended: a finished programme must never
+  * be presented as the current one, which is the whole point of the periodic
+  * refresh. Returning the newest ended item instead would be just as wrong —
+  * the row would still name a programme that is over.
+- *
+- * True of a row that shows nothing yet, too. It used to take the earliest
+- * known item rather than stay blank: a channel whose guide had stopped then
+- * named a programme six days old as if it were on
+- * (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR). Blank, it says it has no
+- * programme, and is asked for again no more often: an ended programme and
+- * none at all are the same to the refresh.
+- *
+- * The last programme begun whose end does not parse is not known to be over:
+- * it shows, as `hasEpgProgramEnded` keeps it, rather than have its row asked
+- * for again at every refill. Another one begun since proves it over.
+  */
+ export function pickAiringOrUpcomingEpgItem(
+     items: readonly EpgItem[],
+@@ -86,16 +73,34 @@ export function pickAiringOrUpcomingEpgItem(
+         (item) => nowMs >= epgItemStartMs(item) && nowMs < epgItemEndMs(item)
+     );
+ 
+-    const known =
+-        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs);
+-    if (known) return known;
++    return (
++        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs) ?? null
++    );
++}
++
++/**
++ * The programme to show for a row that has none yet. Falls back to the
++ * earliest known item so a first paint shows what the guide holds rather
++ * than an empty line; the refresh path deliberately does NOT use this
++ * fallback, because re-applying it to a row that already advanced could
++ * move it backwards to an older programme.
++ */
++export function pickEpgPreviewItem(
++    items: readonly EpgItem[],
++    nowMs: number
++): EpgItem | null {
++    if (items.length === 0) {
++        return null;
++    }
++
++    const airingOrUpcoming = pickAiringOrUpcomingEpgItem(items, nowMs);
++    if (airingOrUpcoming) {
++        return airingOrUpcoming;
++    }
+ 
+-    const lastBegun = byStart
+-        .filter((item) => epgItemStartMs(item) <= nowMs)
+-        .pop();
+-    return lastBegun && !Number.isFinite(epgItemEndMs(lastBegun))
+-        ? lastBegun
+-        : null;
++    return [...items].sort(
++        (left, right) => epgItemStartMs(left) - epgItemStartMs(right)
++    )[0];
+ }
+ 
+ function epgProgramStartMs(program: EpgProgram): number {
+@@ -124,21 +129,6 @@ export function hasEpgProgramEnded(
+     return Number.isFinite(endMs) ? endMs <= nowMs : false;
+ }
+ 
+-/**
+- * Whether the programme on screen ended so long ago that nothing is coming
+- * after it. For one refill interval it stays, its successor being asked for:
+- * a refreshing row never blanks out. Past it, the guide has stopped, and the
+- * row says so rather than name a programme that is over.
+- *
+- * An unreadable end time answers `false`, as above.
+- */
+-export function isEpgProgramLongOver(
+-    program: EpgProgram,
+-    nowMs: number
+-): boolean {
+-    return nowMs - epgProgramEndMs(program) > EPG_REFILL_MIN_INTERVAL_MS;
+-}
+-
+ /** Elapsed percentage, or `null` while `nowMs` sits outside the programme. */
+ export function epgProgramProgressPercent(
+     program: EpgProgram,
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+index 1c95d8ce03..ec9cbfcf03 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
+@@ -75,8 +75,8 @@ import {
+ import {
+     epgProgramProgressPercent,
+     hasEpgProgramEnded,
+-    isEpgProgramLongOver,
+     pickAiringOrUpcomingEpgItem,
++    pickEpgPreviewItem,
+     toSharedEpgProgram,
+ } from './epg-preview-program';
+ import { EpgRefillLimiter } from './epg-refill-limiter.service';
+@@ -371,7 +371,10 @@ export class PortalChannelsListComponent implements OnDestroy {
+ 
+             // Same rule as a queue result: selecting a row must not walk it
+             // back when the provider's guide holds only finished programmes.
+-            const program = this.pickProgram(epgItems);
++            const program = this.pickProgramFor(
++                selectedItem.xtream_id,
++                epgItems
++            );
+             if (!program) return;
+ 
+             this.applyProgram(selectedItem.xtream_id, program);
+@@ -463,11 +466,13 @@ export class PortalChannelsListComponent implements OnDestroy {
+                 this.epgQueueService.epgResult$.subscribe(
+                     ({ streamId, items }) => {
+                         if (!this.supportsProviderEpg) return;
+-                        // Only a programme on air or upcoming: a refill
++                        // The earliest-item fallback belongs to a row that has
++                        // nothing to show yet. Once a row holds a programme,
++                        // only one on air or upcoming may replace it: a refill
+                         // answered with the same finished window would
+                         // otherwise walk the row back to an older programme,
+                         // the very thing the refresh exists to prevent (#767).
+-                        const program = this.pickProgram(items);
++                        const program = this.pickProgramFor(streamId, items);
+                         if (program) this.applyProgram(streamId, program);
+                     }
+                 )
+@@ -528,7 +533,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+         let changed = false;
+         for (const [streamId, items] of programs) {
+             if (!this.lacksProgram(streamId)) continue;
+-            const program = this.pickProgram(items);
++            const program = this.pickProgramFor(streamId, items);
+             if (!program) continue;
+             this.setProgram(streamId, program);
+             changed = true;
+@@ -564,9 +569,17 @@ export class PortalChannelsListComponent implements OnDestroy {
+         return visible.length ? visible : this.filteredChannels().slice(0, 50);
+     }
+ 
+-    /** The programme on air or the next; never one that is over (#767). */
+-    private pickProgram(items: EpgItem[]): EpgItem | null {
+-        return pickAiringOrUpcomingEpgItem(items, this.epgClockMs());
++    /**
++     * The programme to show for `streamId`. A row with nothing yet may take
++     * the earliest known item so it is not blank; a row that already holds one
++     * accepts only an airing or upcoming programme, or a guide that has run
++     * out would walk it backwards (#767).
++     */
++    private pickProgramFor(streamId: number, items: EpgItem[]): EpgItem | null {
++        const now = this.epgClockMs();
++        return this.epgPrograms.has(streamId)
++            ? pickAiringOrUpcomingEpgItem(items, now)
++            : pickEpgPreviewItem(items, now);
+     }
+ 
+     /** Wall-clock now in the provider's EPG clock (`epg-display-offset.util.ts`). */
+@@ -597,7 +610,10 @@ export class PortalChannelsListComponent implements OnDestroy {
+         for (const channel of channels) {
+             const cached = this.epgQueueService.getCached(channel.xtream_id);
+             if (cached !== null) {
+-                const previewProgram = this.pickProgram(cached);
++                const previewProgram = pickEpgPreviewItem(
++                    cached,
++                    this.epgClockMs()
++                );
+                 if (
+                     previewProgram &&
+                     !this.epgPrograms.has(channel.xtream_id)
+@@ -627,24 +643,22 @@ export class PortalChannelsListComponent implements OnDestroy {
+      * the queue heard last, however old, and a cache holding nothing on air
+      * or upcoming is dropped so the next fetch can refill it. A finished
+      * programme is never re-applied — it would keep presenting itself as
+-     * current. What is on screen stays there until a replacement arrives, so
+-     * a refreshing row never blanks out; when none has come after a refill
+-     * interval, the guide has stopped and the row is emptied.
++     * current, and the earliest-item fallback used for a first paint could
++     * even move the row backwards. What is on screen stays there until a
++     * replacement arrives, so a refreshing row never blanks out.
+      *
+      * Deciding all this costs nothing but local state, so every mounted list
+      * does it for itself; what it cannot do alone is ASK, which is why the
+      * rows to fetch are handed back to the coordinator to merge.
+      */
+     private collectEpgRefresh(): EpgRefreshContribution | null {
+-        const now = this.epgClockMs();
+-        if (this.dropProgramsLongOver(now)) this.cdr.markForCheck();
+-
+         const channels = this.visibleChannelsNow();
+         if (!this.supportsProviderEpg || channels.length === 0) return null;
+ 
+         const playlist = this.xtreamStore.currentPlaylist();
+         if (!playlist) return null;
+ 
++        const now = this.epgClockMs();
+         const wallClockNow = Date.now();
+         const staleChannels: XtreamChannelListItem[] = [];
+         let movedProgress = false;
+@@ -710,21 +724,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+         };
+     }
+ 
+-    /**
+-     * Of the rows off the screen too, even with none on it (a search that
+-     * finds nothing): they come back with what they hold.
+-     */
+-    private dropProgramsLongOver(now: number): boolean {
+-        let dropped = false;
+-        for (const [streamId, shown] of this.epgPrograms) {
+-            if (!isEpgProgramLongOver(shown, now)) continue;
+-            this.epgPrograms.delete(streamId);
+-            this.currentProgramsProgress.delete(streamId);
+-            dropped = true;
+-        }
+-        return dropped;
+-    }
+-
+     /**
+      * Queues EPG for `channels`. `visibleChannels` is the full viewport slice:
+      * the queue drops anything outside the visible set it was last handed, so

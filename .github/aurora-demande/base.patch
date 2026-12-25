@@ -1,177 +1,1083 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
-index 2d5c56ec7..146f9ea12 100644
---- a/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-live-back.e2e.ts
-@@ -109,9 +109,6 @@ async function expectDirectGrid(page: Page): Promise<void> {
-  * DEFAUT-LISTE-AUTRE-CATEGORIE-AU-MILIEU (24 Dec 2026): then the other
-  * category, chosen while that channel plays, opened at its end. It opens at
-  * its top; the channel's own, beside the channel.
-- *
-- * DEFAUT-RECHERCHE-CHAINES-AU-MILIEU (25 Dec 2026): a search over that list
-- * opened where the list stood, its first channels hidden above.
-  */
- async function listKeptThroughDetours(page: Page): Promise<void> {
-     await addXtreamPortal(page, {
-@@ -181,22 +178,10 @@ async function listKeptThroughDetours(page: Page): Promise<void> {
-     await settle(page);
-     await expect(last.locator('.channel-name')).toHaveText(channel);
-     await expect(last).toBeInViewport();
+diff --git a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
+index 99a61994c..de95e6390 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-tile-epg.e2e.ts
+@@ -106,11 +106,6 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
+             );
+             await expect.poll(barWidth).toBeGreaterThan(0);
+             await field.clear();
+-            // The tiles are asked for one after the other: this one told, two
+-            // turns later at least, « Archive Cinema » has its answer too.
+-            await expect(
+-                tileOf('Overflow Live 2').locator('.channel-tile-now-title')
+-            ).toHaveText(/\S/, { timeout: 20_000 });
+ 
+             // A category: its tiles, each with what the guide has for it.
+             await clickCategoryByNameExact(page, fixture.categoryName);
+@@ -144,15 +139,6 @@ test.describe("Aurora: the programme on air under Direct's tiles", () => {
+             await page.screenshot({
+                 path: test.info().outputPath('direct-tuiles-emission.png'),
+             });
+-            // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR (25 Dec 2026): a guide
+-            // that stopped days ago has nothing for its channel either — its
+-            // last programme stayed there, days after its end.
+-            const stopped = tileOf('Archive Cinema');
+-            await expect(stopped).toBeVisible();
+-            await expect(
+-                stopped.locator('.channel-tile-now-title')
+-            ).toHaveCount(0);
+-            await expect(stopped.locator('.channel-tile-bar')).toHaveCount(0);
+ 
+             // The Favourites, opened twice: the second time, the tile
+             // says it from its first picture. It came empty, then filled.
+diff --git a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
+index 7a64b8570..9216bbe78 100644
+--- a/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
++++ b/apps/electron-backend-e2e/src/xtream-epg.e2e.ts
+@@ -535,22 +535,6 @@ for (const timeZone of ['UTC', 'Europe/Berlin'] as const) {
+             await expect(channelRow).toBeVisible({ timeout: 20000 });
+             await expect(noProgramRow).toBeVisible({ timeout: 20000 });
+ 
+-            // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR (25 Dec 2026): a guide
+-            // that stopped days ago has nothing for its row either — its last
+-            // programme stayed there, days after its end.
+-            const stoppedRow = channelItemByTitle(
+-                app.mainWindow,
+-                'Archive Cinema'
+-            ).first();
+-            await expect(stoppedRow).toBeVisible();
+-            await app.mainWindow
+-                .locator('app-live-stream-layout .sidebar')
+-                .screenshot({
+-                    path: test.info().outputPath('direct-lignes-emission.png'),
+-                });
+-            await expect(stoppedRow.locator('.epg-placeholder')).toBeVisible();
+-            await expect(stoppedRow.locator('.epg-title')).toHaveCount(0);
 -
--    // Every channel's name ends in « TV »: the one that plays stays the last.
--    const search = page.locator('.sidebar').getByTestId('catalog-list-search');
--    await search.fill('tv');
--    await settle(page);
--    await page.screenshot({
--        path: test.info().outputPath('liste-chaines-recherche.png'),
--    });
--    expect(await top(), 'a search').toBe(0);
--    await search.fill('');
--    await settle(page);
--    await expect(last, 'the word gone').toBeInViewport();
+             const currentTitle = channelRow.locator('.epg-title');
+             const progressTrack = channelRow.locator('.epg-progress-track');
+             const favoriteAction = channelRow.locator('.favorite-button');
+diff --git a/apps/xtream-mock-server/src/app/data-store.ts b/apps/xtream-mock-server/src/app/data-store.ts
+index 65c20cd18..80c3e8f6b 100644
+--- a/apps/xtream-mock-server/src/app/data-store.ts
++++ b/apps/xtream-mock-server/src/app/data-store.ts
+@@ -16,7 +16,6 @@ import {
+     buildEpgListing,
+     buildLiveStream,
+     generateLiveStreams,
+-    generateStoppedEpgListings,
+     RawEpgListing,
+     RawLiveStream,
+ } from './generators/live.generator.js';
+@@ -310,7 +309,7 @@ function buildTimezoneFixture(
+     const epgListingsByStreamId = new Map<number, RawEpgListing[]>();
+     epgListingsByStreamId.set(10_000, buildTimezoneNewsEpg(10_000, pastTitle));
+     epgListingsByStreamId.set(10_001, []);
+-    epgListingsByStreamId.set(10_002, generateStoppedEpgListings(10_002));
++    epgListingsByStreamId.set(10_002, []);
+ 
+     return {
+         liveCategories,
+diff --git a/apps/xtream-mock-server/src/app/generators/live.generator.ts b/apps/xtream-mock-server/src/app/generators/live.generator.ts
+index 914994221..40ff6f9ce 100644
+--- a/apps/xtream-mock-server/src/app/generators/live.generator.ts
++++ b/apps/xtream-mock-server/src/app/generators/live.generator.ts
+@@ -110,26 +110,6 @@ export function generateEpgListings(streamId: number): RawEpgListing[] {
+     return listings;
  }
  
- test.describe('Aurora: « précédent » takes one step at a time (S2-3a)', () => {
--    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid; a long list of channels left and opened again: where it was left, another category and a search at their top", async ({
-+    test("a channel playing in Direct: the first « précédent » gives the grid back, the next one goes to Séries; Accueil → Comptes, then « précédent »: Accueil again; a channel that will not load: « précédent » leaves the player's error for the grid; a long list of channels left and opened again: where it was left, another category at its top", async ({
-         dataDir,
-         request,
-     }) => {
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-index 953f1236b..5eed0ee39 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-gestures.spec.ts
-@@ -199,7 +199,7 @@ describe('PortalChannelsListComponent — its gestures', () => {
-     // down the list, the page goes aside beside the mini, alive but out of the
-     // document, then comes back. Its rows were still drawn far down, the list
-     // at its top: empty by Home, back at its first channels by Films.
--    it('comes back from Home and from Films on the rows it was left at, and beside the next channel asked of the mini; another category opens at its top, or beside the channel that plays, and a search at its top', async () => {
-+    it('comes back from Home and from Films on the rows it was left at, and beside the next channel asked of the mini; another category opens at its top, or beside the channel that plays', async () => {
-         let report: (() => void)[] = [];
-         Reflect.set(
-             globalThis,
-@@ -359,33 +359,6 @@ describe('PortalChannelsListComponent — its gestures', () => {
-             await choose(1, [...versions]);
-             expect(pane.scrollTop).toBe(20 * 68);
- 
--            // DEFAUT-RECHERCHE-CHAINES-AU-MILIEU (25 Dec 2026): « france »
--            // over the picture opened on « Chante France », FRANCE 2 to 5
--            // hidden above. Each letter finds its first channels on screen,
--            // even with the channel that plays among them, further down.
--            const type = async (term: string) => {
--                fixture.componentRef.setInput('searchTermInput', term);
--                await render();
--            };
--            drawn.length = 0;
--            await type('version 1');
--            expect(pane.scrollTop).toBe(0);
--            expect(drawn).toEqual([0]);
--            pane.scrollTop = 5 * 68;
--            pane.dispatchEvent(new Event('scroll'));
--            await type('version');
--            expect(pane.scrollTop).toBe(0);
--            // A space more finds the same: he stays where he scrolled.
--            pane.scrollTop = 20 * 68;
--            pane.dispatchEvent(new Event('scroll'));
--            await type('version ');
--            expect(pane.scrollTop).toBe(20 * 68);
--            // The word gone, beside the channel that plays, as it opens.
--            await type('');
--            expect(pane.scrollTop).toBe(7 * 68);
--            expect(drawnAround(11)).toBe(true);
--            await type('version');
+-/**
+- * A guide its provider stopped filling six days ago: `get_short_epg` and
+- * `get_simple_data_table` both still answer with its last programme, long
+- * over.
+- */
+-export function generateStoppedEpgListings(streamId: number): RawEpgListing[] {
+-    const startTimestamp = Math.floor(Date.now() / 1000) - 6 * 24 * 60 * 60;
+-    return [
+-        buildEpgListing({
+-            id: `${streamId}-stopped`,
+-            epgId: `channel-${streamId}.mock`,
+-            title: 'Last Week Premiere',
+-            description: 'Last programme of a guide that has stopped.',
+-            startTimestamp,
+-            stopTimestamp: startTimestamp + 2 * 60 * 60,
+-            channelId: `channel-${streamId}.mock`,
+-        }),
+-    ];
+-}
 -
-             // Another one while the page is aside: beside the channel there.
-             await leave();
-             await choose(3, [...versions].reverse());
-@@ -466,11 +439,11 @@ describe('PortalChannelsListComponent — its gestures', () => {
-             fixture.detectChanges();
-             const viewport = component().viewport();
-             if (viewport) {
--                // jsdom has no Element.scrollTo, which a search calls.
--                Object.defineProperties(viewport.elementRef.nativeElement, {
--                    clientHeight: { configurable: true, value: 520 },
--                    scrollTo: { configurable: true, value: jest.fn() },
--                });
-+                Object.defineProperty(
-+                    viewport.elementRef.nativeElement,
-+                    'clientHeight',
-+                    { configurable: true, value: 520 }
-+                );
-             }
-             await settle();
-             // The CDK places its rows once more on its first frame. It is 16
-diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
-index c55945253..43dc31807 100644
---- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
-+++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list-place.ts
-@@ -46,7 +46,7 @@ export function injectListedChannels(
+ /** The programme on air in {@link generateClockAlignedEpgListings}, from its even hour, before the margins. */
+ const CLOCK_ALIGNED_ON_AIR_MINUTES = 210;
+ /** How far that programme starts before its even hour and runs past its length. */
+diff --git a/apps/xtream-mock-server/src/app/server.spec.ts b/apps/xtream-mock-server/src/app/server.spec.ts
+index 1f1e2e7d7..813b1b2af 100644
+--- a/apps/xtream-mock-server/src/app/server.spec.ts
++++ b/apps/xtream-mock-server/src/app/server.spec.ts
+@@ -876,7 +876,7 @@ describe('Xtream mock server factory', () => {
+         }
+     });
+ 
+-    it('keeps a non-EPG timezone stream empty across repeated short-EPG requests, and answers a stopped guide with its last programme', async () => {
++    it('keeps a non-EPG timezone stream empty across repeated short-EPG requests', async () => {
+         const running = await startLoopbackServer(
+             createXtreamMockApp({ host: '127.0.0.1', port: 0 })
+         );
+@@ -891,14 +891,6 @@ describe('Xtream mock server factory', () => {
+ 
+             expect(firstResponse.epg_listings).toHaveLength(0);
+             expect(secondResponse.epg_listings).toHaveLength(0);
+-
+-            const stopped = await fetch(
+-                requestUrl.replace('stream_id=10001', 'stream_id=10002')
+-            ).then((response) => response.json());
+-            expect(stopped.epg_listings).toHaveLength(1);
+-            expect(
+-                Number(stopped.epg_listings[0].stop_timestamp) * 1000
+-            ).toBeLessThan(Date.now() - 5 * 24 * 60 * 60 * 1000);
+         } finally {
+             await running.close();
+         }
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
+index 33a6f6c35..ee15b189d 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-kept-answers.ts
+@@ -1,7 +1,6 @@
+ import {
+     type EpgItem,
+     hasEpgItemOnAirAtProviderClock,
+-    windowEpgItemsAtProviderClock,
+ } from '@iptvnator/shared/interfaces';
+ 
+ /** Past this many answers, those too old to be one go, the oldest first. */
+@@ -18,17 +17,6 @@ function isOld({ heardAt }: KeptAnswer): boolean {
+     return Date.now() - heardAt > GOOD_FOR_MS;
+ }
+ 
+-/**
+- * Nothing in it is on or to come: a guide that has stopped says no more than
+- * an empty one (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
+- */
+-export function hasRunOut(
+-    items: readonly EpgItem[],
+-    offsetMinutes: number
+-): boolean {
+-    return !windowEpgItemsAtProviderClock(items, offsetMinutes, 1).length;
+-}
+-
  /**
-  * Keeps the list by the channel that plays: asked to show it, chosen
-  * elsewhere, or changed from the mini while the page is aside. Another
-- * category opens at its top, or beside that channel; a search, at its top.
-+ * category opens at its top, or beside that channel.
+  * What the guide of each channel said last, for `EpgQueueService`. A too old
+  * answer is one no more, and stays for what it has on air
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
+index 352949f7d..7ba6d32d1 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
+@@ -121,17 +121,11 @@ describe('EpgQueueService', () => {
+     });
+ 
+     // 3R-GUIDE-SOURCE-AJOUTEE-CHAINE-QUI-JOUE-F4: the empty answer held a
+-    // channel without its programme for five minutes after the import; a guide
+-    // that has stopped does the same (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
++    // channel without its programme for five minutes after the import.
+     it('forgets its empty answers when a source’s programmes are in, and keeps the others', async () => {
+         await priv().fetchEpg(credentials, 42);
+         xtreamApi.getShortEpg.mockResolvedValue([listing('On air', -15, 30)]);
+         await priv().fetchEpg(credentials, 43);
+-        xtreamApi.getShortEpg.mockResolvedValue([
+-            listing('Six days ago', -8640, 35),
+-        ]);
+-        await priv().fetchEpg(credentials, 45);
+-        expect(service.getCached(45)).toHaveLength(1);
+         let answer!: (items: EpgItem[]) => void;
+         xtreamApi.getShortEpg.mockReturnValueOnce(
+             new Promise<EpgItem[]>((resolve) => (answer = resolve))
+@@ -149,7 +143,6 @@ describe('EpgQueueService', () => {
+         expect(service.getCached(42)).toBeNull();
+         expect(service.getCached(43)).toHaveLength(1);
+         expect(service.getCached(44)).toBeNull();
+-        expect(service.getCached(45)).toBeNull();
+     });
+ 
+     it('keeps using the cheap short EPG without an offset and drops the cache when the offset changes', async () => {
+@@ -293,16 +286,8 @@ describe('EpgQueueService', () => {
+         expect(priv().shouldFetch(202)).toBe(true);
+     });
+ 
+-    // DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR: a guide that has stopped says no
+-    // more than an empty one.
+-    it.each([
+-        ['nothing', (): EpgItem[] => []],
+-        [
+-            'a guide that has stopped',
+-            (): EpgItem[] => [listing('Six days ago', -8640, 35)],
+-        ],
+-    ])('falls back to fetched XMLTV when Xtream says %s', async (_, said) => {
+-        xtreamApi.getShortEpg.mockResolvedValue(said());
++    it('falls back to pre-fetched XMLTV when Xtream returns empty', async () => {
++        xtreamApi.getShortEpg.mockResolvedValue([]);
+         const xmltvItem = seedXmltvPreview(303, 'rtl.de');
+ 
+         await priv().fetchEpg(credentials, 303);
+@@ -971,18 +956,15 @@ describe('EpgQueueService', () => {
+     });
+ });
+ 
+-/** An hour, half of it gone. */
+ function makeEpgItem(channelId: string, title: string): EpgItem {
+-    const start = new Date(Date.now() - 30 * 60_000).toISOString();
+-    const stop = new Date(Date.now() + 30 * 60_000).toISOString();
+     return {
+         id: `${channelId}|x`,
+         epg_id: '',
+         title,
+         lang: '',
+-        start,
+-        end: stop,
+-        stop,
++        start: '2026-05-07T08:00:00Z',
++        end: '2026-05-07T09:00:00Z',
++        stop: '2026-05-07T09:00:00Z',
+         description: '',
+         channel_id: channelId,
+         start_timestamp: '0',
+diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+index 36fa6d99a..7fee6ac43 100644
+--- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
++++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
+@@ -9,7 +9,7 @@ import {
+     EpgSourceSettingsService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import { hasRunOut, KeptEpgAnswers } from './epg-kept-answers';
++import { KeptEpgAnswers } from './epg-kept-answers';
+ import {
+     askedFirst,
+     type EpgQueueEntry,
+@@ -69,18 +69,15 @@ export class EpgQueueService implements OnDestroy {
+     );
+     /**
+      * A source's programmes are in: « nothing on this channel », answered or
+-     * on its way, may be wrong now, and so may a guide that has stopped. The
+-     * programmes on or to come stay.
++     * on its way, may be wrong now. The programmes known stay.
+      */
+     private readonly importSubscription = this.sources.imported$.subscribe(
+         () => {
+-            const offsetMinutes = this.epgOffsetMinutes();
+             for (const id of new Set([
+                 ...this.answers.streamIds(),
+                 ...this.inFlight,
+             ])) {
+-                const items = this.answers.last(id) ?? [];
+-                if (hasRunOut(items, offsetMinutes)) this.invalidate(id);
++                if (!this.answers.last(id)?.length) this.invalidate(id);
+             }
+         }
+     );
+@@ -503,13 +500,13 @@ export class EpgQueueService implements OnDestroy {
+                 return;
+             }
+ 
+-            // Run out, this PC's guide stands in, as in Favorites.
+-            const { items } = outcome;
++            if (outcome.items.length > 0) {
++                this.recordSuccess(streamId, outcome.items);
++                return;
++            }
++
+             const xmltv = this.xmltvPreviewByStreamId.get(streamId);
+-            this.recordSuccess(
+-                streamId,
+-                xmltv && hasRunOut(items, offsetMinutes) ? [xmltv] : items
+-            );
++            this.recordSuccess(streamId, xmltv ? [xmltv] : []);
+         } finally {
+             // Only release the in-flight marker if this request still owns it.
+             // When invalidate() cleared it mid-flight, a later re-enqueue may
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
+index 11ee6abf5..6fe4d4873 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.spec.ts
+@@ -166,17 +166,8 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+ 
+     it('shows a cached tile at once and asks the queue for the others, with the tiles on screen', () => {
+         cache.set(101, [JOURNAL, FILM]);
+-        // Its guide stopped six days ago: the tile names nothing
+-        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
+-        cache.set(103, [item('Il y a six jours', -8640, -8605)]);
+         const { epg } = create();
+-        epg.onVisible([
+-            tile(101),
+-            tile(102),
+-            tile(103),
+-            tile('pas-un-id'),
+-            tile(0),
+-        ]);
++        epg.onVisible([tile(101), tile(102), tile('pas-un-id'), tile(0)]);
+ 
+         expect(titles(epg)).toEqual({ '101': 'Le Journal' });
+         expect(epg.programs()?.get('101')?.progress).toBeCloseTo(25);
+@@ -185,7 +176,7 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         expect(
+             entries.map((entry: { streamId: number }) => entry.streamId)
+         ).toEqual([102]);
+-        expect([...onScreen]).toEqual([101, 102, 103]);
++        expect([...onScreen]).toEqual([101, 102]);
+     });
+ 
+     // The lock of the cause (5-DIRECT-REVENU-EMISSIONS-DES-LA-1RE-IMAGE-F4):
+@@ -257,20 +248,16 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         results.next({ streamId: 102, items: [FILM] });
+         expect(titles(epg)).toEqual({ '102': 'Le Film' });
+ 
+-        // Only finished programmes in a later answer: the tile keeps its own,
+-        // and one that shows nothing stays so.
++        // Only finished programmes in a later answer: the tile keeps its own.
+         results.next({ streamId: 102, items: [item('Avant', -60, -30)] });
+-        results.next({ streamId: 103, items: [item('Avant', -60, -30)] });
+         expect(titles(epg)).toEqual({ '102': 'Le Film' });
+     });
+ 
+-    it('moves the bar every minute, swaps a finished programme from the cache, asks again once, and names it no more after five minutes', () => {
++    it('moves the bar every minute, swaps a finished programme from the cache, and asks again once', () => {
+         cache.set(101, [JOURNAL]);
+         cache.set(102, [JOURNAL]);
+         const { epg } = create();
+         epg.onVisible([tile(101), tile(102)]);
+-        // A tile off the screen.
+-        results.next({ streamId: 109, items: [JOURNAL] });
+         expect(epg.programs()?.get('101')?.progress).toBeCloseTo(25);
+ 
+         now = BASE + 30 * 60_000; // 20:30
+@@ -293,23 +280,6 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
+         queue.invalidate.mockClear();
+         expect(collect?.()).toBeNull();
+         expect(queue.invalidate).not.toHaveBeenCalled();
+-        expect(titles(epg)).toEqual({
+-            '101': 'Le Film',
+-            '102': 'Le Journal',
+-            '109': 'Le Journal',
+-        });
+-
+-        // 20:46: nothing came after it.
+-        now = BASE + 46 * 60_000;
+-        expect(collect?.()).toBeNull();
+-        expect(titles(epg)).toEqual({ '101': 'Le Film' });
+-
+-        // 21:36, the film over too, with no tile on screen (a search that
+-        // finds nothing).
+-        epg.onVisible([]);
+-        now = BASE + 96 * 60_000;
+-        expect(collect?.()).toBeNull();
+-        expect(titles(epg)).toEqual({});
+     });
+ 
+     it('picks the tiles again in the new clock when the display offset moves', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+index b6de2cb80..049e70398 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-tile-epg.ts
+@@ -31,8 +31,8 @@ import {
+ import {
+     epgProgramProgressPercent,
+     hasEpgProgramEnded,
+-    isEpgProgramLongOver,
+     pickAiringOrUpcomingEpgItem,
++    pickEpgPreviewItem,
+     toSharedEpgProgram,
+ } from '../portal-channels-list/epg-preview-program';
+ import { EpgRefillLimiter } from '../portal-channels-list/epg-refill-limiter.service';
+@@ -156,19 +156,23 @@ export function injectLiveTileEpg(): LiveTileEpg {
+     };
+     const apply = (streamId: number, item: EpgItem): void =>
+         set(new Map([[String(streamId), entryOf(streamId, item)]]));
++    const has = (streamId: number) => untracked(shown).has(String(streamId));
+     /** Nothing on its tile yet, or a programme that is over. */
+     const lacks = (streamId: number): boolean => {
+         const held = untracked(shown).get(String(streamId));
+         return !held || hasEpgProgramEnded(held.program, clockMs());
+     };
+-    // The list's `pickProgram`: never a programme that is over (#767).
+-    const pick = (items: EpgItem[]): EpgItem | null =>
+-        pickAiringOrUpcomingEpgItem(items, clockMs());
++    // The earliest-item fallback only for a tile that shows nothing yet (the
++    // list's `pickProgramFor`, #767).
++    const pickFor = (streamId: number, items: EpgItem[]): EpgItem | null =>
++        has(streamId)
++            ? pickAiringOrUpcomingEpgItem(items, clockMs())
++            : pickEpgPreviewItem(items, clockMs());
+     /** All of them in one render, and none over a programme still on. */
+     const show = (programs: ReadonlyMap<number, EpgItem[]>): boolean => {
+         const changes = new Map<string, GridTileProgram>();
+         for (const [streamId, items] of programs) {
+-            const item = lacks(streamId) ? pick(items) : null;
++            const item = lacks(streamId) ? pickFor(streamId, items) : null;
+             if (item) changes.set(String(streamId), entryOf(streamId, item));
+         }
+         set(changes);
+@@ -239,30 +243,20 @@ export function injectLiveTileEpg(): LiveTileEpg {
+         items: EpgItem[];
+     }): void => {
+         if (!isOn()) return;
+-        const program = pick(items);
++        const program = pickFor(streamId, items);
+         if (program) apply(streamId, program);
+     };
+ 
+-    /** On screen or not (the list's method of the same name). */
+-    const dropProgramsLongOver = (now: number): void => {
+-        const over = new Map<string, null>();
+-        for (const [key, { program }] of untracked(shown)) {
+-            if (isEpgProgramLongOver(program, now)) over.set(key, null);
+-        }
+-        set(over);
+-    };
+-
+     // The minute tick (#767): an airing programme only moves its bar; a
+     // finished one is replaced from what was heard last, however old, and
+-    // refetched once. When nothing has come after it, its tile is emptied.
++    // refetched once.
+     const collect = (): EpgRefreshContribution | null => {
+-        const now = clockMs();
+-        dropProgramsLongOver(now);
+         const account = playlist();
+         if (!isOn() || !account || visible.length === 0) return null;
++        const now = clockMs();
+         const wallClockNow = Date.now();
+         const stale: TileChannel[] = [];
+-        const changes = new Map<string, GridTileProgram>();
++        const changes = new Map<string, GridTileProgram | null>();
+         const current = untracked(shown);
+         for (const channel of visible) {
+             const key = String(channel.xtream_id);
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
+index 9dac7fb89..38fc72d3b 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.spec.ts
+@@ -2,8 +2,8 @@ import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
+ import {
+     epgProgramProgressPercent,
+     hasEpgProgramEnded,
+-    isEpgProgramLongOver,
+     pickAiringOrUpcomingEpgItem,
++    pickEpgPreviewItem,
+     toSharedEpgProgram,
+ } from './epg-preview-program';
+ 
+@@ -55,26 +55,6 @@ describe('pickAiringOrUpcomingEpgItem', () => {
+         ).toBeNull();
+     });
+ 
+-    it('keeps the last program begun when its end does not parse, unless another has begun since', () => {
+-        // Not known to be over: without it the row stays empty and is asked
+-        // for again at every refill, for nothing.
+-        const endless = (program: EpgItem): EpgItem => ({
+-            ...program,
+-            end: 'not-a-date',
+-            stop: 'not-a-date',
+-            stop_timestamp: '',
+-        });
+-        const now = at('2026-04-05T07:00:00Z');
+-        const lateEndless = endless(late);
+-
+-        expect(pickAiringOrUpcomingEpgItem([lateEndless, early], now)).toBe(
+-            lateEndless
+-        );
+-        expect(
+-            pickAiringOrUpcomingEpgItem([endless(early), late], now)
+-        ).toBeNull();
+-    });
+-
+     it('returns null for an empty guide', () => {
+         expect(
+             pickAiringOrUpcomingEpgItem([], at('2026-04-05T07:00:00Z'))
+@@ -94,6 +74,25 @@ describe('pickAiringOrUpcomingEpgItem', () => {
+     });
+ });
+ 
++describe('pickEpgPreviewItem', () => {
++    it('falls back to the earliest item so a first paint is never blank', () => {
++        const early = item(
++            'Early',
++            '2026-04-05T05:00:00Z',
++            '2026-04-05T05:30:00Z'
++        );
++        const late = item(
++            'Late',
++            '2026-04-05T05:30:00Z',
++            '2026-04-05T06:00:00Z'
++        );
++
++        expect(
++            pickEpgPreviewItem([late, early], at('2026-04-05T07:00:00Z'))
++        ).toBe(early);
++    });
++});
++
+ describe('hasEpgProgramEnded', () => {
+     let shown: ReturnType<typeof toSharedEpgProgram>;
+     beforeEach(() => {
+@@ -111,15 +110,6 @@ describe('hasEpgProgramEnded', () => {
+         );
+     });
+ 
+-    it('is long over only once a refill has had the time to bring the next one', () => {
+-        expect(isEpgProgramLongOver(shown, at('2026-04-05T06:05:00Z'))).toBe(
+-            false
+-        );
+-        expect(isEpgProgramLongOver(shown, at('2026-04-05T06:05:01Z'))).toBe(
+-            true
+-        );
+-    });
+-
+     it('keeps a program with an unreadable end time on screen', () => {
+         // Answering "ended" would re-request this row once a minute forever.
+         const broken: EpgProgram = {
+@@ -131,9 +121,6 @@ describe('hasEpgProgramEnded', () => {
+         expect(hasEpgProgramEnded(broken, at('2026-04-05T09:00:00Z'))).toBe(
+             false
+         );
+-        expect(isEpgProgramLongOver(broken, at('2026-04-05T09:00:00Z'))).toBe(
+-            false
+-        );
+     });
+ });
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
+index 41f4f8351..e5f6167c1 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/epg-preview-program.ts
+@@ -1,5 +1,4 @@
+ import { EpgItem, EpgProgram } from '@iptvnator/shared/interfaces';
+-import { EPG_REFILL_MIN_INTERVAL_MS } from './epg-refill-limiter.service';
+ 
+ /**
+  * Selection rules for the "current program" line under a channel row, kept
+@@ -51,24 +50,12 @@ function epgItemEndMs(item: EpgItem): number {
+ }
+ 
+ /**
+- * The programme to show for a row or a tile: the one on air at `nowMs`, else
+- * the next one to start.
++ * The programme on air at `nowMs`, else the next one to start.
   *
-  * Must run in an injection context.
+  * `null` when every item has already ended: a finished programme must never
+  * be presented as the current one, which is the whole point of the periodic
+  * refresh. Returning the newest ended item instead would be just as wrong —
+  * the row would still name a programme that is over.
+- *
+- * True of a row that shows nothing yet, too. It used to take the earliest
+- * known item rather than stay blank: a channel whose guide had stopped then
+- * named a programme six days old as if it were on
+- * (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR). Blank, it says it has no
+- * programme, and is asked for again no more often: an ended programme and
+- * none at all are the same to the refresh.
+- *
+- * The last programme begun whose end does not parse is not known to be over:
+- * it shows, as `hasEpgProgramEnded` keeps it, rather than have its row asked
+- * for again at every refill. Another one begun since proves it over.
   */
-@@ -55,7 +55,6 @@ export function placeListByChannel(list: {
-     readonly pane: Signal<ChannelScrollFocusDirective | undefined>;
-     readonly channels: Signal<readonly XtreamChannelListItem[]>;
-     readonly category: Signal<unknown>;
--    readonly term: Signal<string>;
-     readonly revealRequest: Signal<{
-         readonly channelId: number;
-         readonly sequence: number;
-@@ -175,35 +174,26 @@ export function placeListByChannel(list: {
-     // (DEFAUT-LISTE-AUTRE-CATEGORIE-AU-MILIEU, 24 Dec 2026). They open as a
-     // list just born does. At the top first, before they are drawn: the rows
-     // of the middle never are, nor their programmes asked for.
--    // What a search finds came the same way, its first channels hidden above
--    // (DEFAUT-RECHERCHE-CHAINES-AU-MILIEU, 25 Dec 2026): it opens at its top,
--    // at each letter; the word gone, beside the channel that plays.
-     let listedIn: {
-         category: unknown;
--        term: string;
-         viewport: CdkVirtualScrollViewport;
-     } | null = null;
-     effect(() => {
-         const category = list.category();
--        const term = list.term().trim();
-         const viewport = list.viewport();
-         if (!viewport) return;
-         const before = listedIn;
--        listedIn = { category, term, viewport };
-+        listedIn = { category, viewport };
-         // Just born, it opens beside the channel above.
--        if (before?.viewport !== viewport) return;
--        const searched = before.term !== term;
--        if (before.category === category && !searched) return;
-+        if (before?.viewport !== viewport || before.category === category)
-+            return;
-         untracked(() => {
-             const channels = list.channels();
-             const rowHeight = list.rowHeight();
-             const playing = selectedChannelId();
--            const index =
--                searched && term
--                    ? 0
--                    : channels.findIndex(
--                          (item) => Number(item.xtream_id) === playing
--                      );
-+            const index = channels.findIndex(
-+                (item) => Number(item.xtream_id) === playing
-+            );
-             const first = Math.max(0, index - ROWS_ABOVE_PLAYING);
-             const detour = list.pane()?.detour;
-             if (detour && detour.asideTop() !== null) {
+ export function pickAiringOrUpcomingEpgItem(
+     items: readonly EpgItem[],
+@@ -86,16 +73,34 @@ export function pickAiringOrUpcomingEpgItem(
+         (item) => nowMs >= epgItemStartMs(item) && nowMs < epgItemEndMs(item)
+     );
+ 
+-    const known =
+-        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs);
+-    if (known) return known;
++    return (
++        airing ?? byStart.find((item) => epgItemStartMs(item) > nowMs) ?? null
++    );
++}
++
++/**
++ * The programme to show for a row that has none yet. Falls back to the
++ * earliest known item so a first paint shows what the guide holds rather
++ * than an empty line; the refresh path deliberately does NOT use this
++ * fallback, because re-applying it to a row that already advanced could
++ * move it backwards to an older programme.
++ */
++export function pickEpgPreviewItem(
++    items: readonly EpgItem[],
++    nowMs: number
++): EpgItem | null {
++    if (items.length === 0) {
++        return null;
++    }
++
++    const airingOrUpcoming = pickAiringOrUpcomingEpgItem(items, nowMs);
++    if (airingOrUpcoming) {
++        return airingOrUpcoming;
++    }
+ 
+-    const lastBegun = byStart
+-        .filter((item) => epgItemStartMs(item) <= nowMs)
+-        .pop();
+-    return lastBegun && !Number.isFinite(epgItemEndMs(lastBegun))
+-        ? lastBegun
+-        : null;
++    return [...items].sort(
++        (left, right) => epgItemStartMs(left) - epgItemStartMs(right)
++    )[0];
+ }
+ 
+ function epgProgramStartMs(program: EpgProgram): number {
+@@ -124,21 +129,6 @@ export function hasEpgProgramEnded(
+     return Number.isFinite(endMs) ? endMs <= nowMs : false;
+ }
+ 
+-/**
+- * Whether the programme on screen ended so long ago that nothing is coming
+- * after it. For one refill interval it stays, its successor being asked for:
+- * a refreshing row never blanks out. Past it, the guide has stopped, and the
+- * row says so rather than name a programme that is over.
+- *
+- * An unreadable end time answers `false`, as above.
+- */
+-export function isEpgProgramLongOver(
+-    program: EpgProgram,
+-    nowMs: number
+-): boolean {
+-    return nowMs - epgProgramEndMs(program) > EPG_REFILL_MIN_INTERVAL_MS;
+-}
+-
+ /** Elapsed percentage, or `null` while `nowMs` sits outside the programme. */
+ export function epgProgramProgressPercent(
+     program: EpgProgram,
+diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+index f3a14e248..47b9022f1 100644
+--- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.spec.ts
+@@ -452,22 +452,10 @@ describe('PortalChannelsListComponent', () => {
+         selectedChannels.set([
+             { title: 'Cartoon Network', xtream_id: 50 },
+             { title: 'Boomerang', xtream_id: 51 },
+-            { title: 'M6', xtream_id: 52 },
+         ]);
+         currentPlaylist.set(demoPlaylist);
+-        // The guide of the third stopped six days ago
+-        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
+-        const stopped = buildProgram(
+-            'Six Days Old',
+-            '2026-03-30T12:15:00.000Z',
+-            '2026-03-30T12:50:00.000Z'
+-        );
+-        const cached = new Map([
+-            [50, [current]],
+-            [52, [stopped]],
+-        ]);
+-        epgQueueService.getCached.mockImplementation(
+-            (streamId: number) => cached.get(streamId) ?? null
++        epgQueueService.getCached.mockImplementation((streamId: number) =>
++            streamId === 50 ? [current] : null
+         );
+ 
+         fixture.detectChanges();
+@@ -482,9 +470,9 @@ describe('PortalChannelsListComponent', () => {
+         const rows = fixture.debugElement
+             .queryAll(By.directive(ChannelListItemComponent))
+             .map((row) => row.injector.get(ChannelListItemComponent));
+-        expect(rows).toHaveLength(3);
++        expect(rows).toHaveLength(2);
+         const titles = rows.map((row) => row.epgProgram()?.title ?? null);
+-        expect(titles).toEqual(['Current Show', null, null]);
++        expect(titles).toEqual(['Current Show', null]);
+         // …read from the cache only: nothing was asked of the provider, and
+         // the row nobody knows is not given anything.
+         expect(epgQueueService.enqueue).not.toHaveBeenCalled();
+@@ -500,23 +488,52 @@ describe('PortalChannelsListComponent', () => {
+             expect.objectContaining({ serverUrl: 'http://demo.example' })
+         );
+         expect(component.epgPrograms.get(50)?.title).toBe('Current Show');
+-        expect(component.epgPrograms.has(52)).toBe(false);
+     });
+ 
+     it('re-picks a channel current program once its end time passes, without a scroll or re-entry (#767)', async () => {
+-        await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
+-
+-        const firstProgram = buildProgram(
+-            'Current Show',
+-            '2026-04-05T05:30:00.000Z',
+-            '2026-04-05T06:00:00.000Z'
++        jest.useFakeTimers();
++        const firstStartTimestamp = Math.floor(
++            Date.parse('2026-04-05T05:30:00.000Z') / 1000
+         );
+-        const secondProgram = buildProgram(
+-            'Next Show',
+-            '2026-04-05T06:00:00.000Z',
+-            '2026-04-05T06:30:00.000Z'
++        const firstStopTimestamp = Math.floor(
++            Date.parse('2026-04-05T06:00:00.000Z') / 1000
++        );
++        const secondStartTimestamp = firstStopTimestamp;
++        const secondStopTimestamp = Math.floor(
++            Date.parse('2026-04-05T06:30:00.000Z') / 1000
+         );
+ 
++        jest.setSystemTime(new Date('2026-04-05T05:45:00.000Z'));
++
++        selectedTypeContentLoading.set(false);
++        selectedChannels.set([
++            {
++                title: 'Cartoon Network',
++                xtream_id: 50,
++            },
++        ]);
++        currentPlaylist.set(demoPlaylist);
++
++        fixture.detectChanges();
++        await renderViewport(fixture);
++
++        const firstProgram = buildEpgItem({
++            id: 'first',
++            title: 'Current Show',
++            start: '2026-04-05T05:30:00.000Z',
++            stop: '2026-04-05T06:00:00.000Z',
++            startTimestamp: firstStartTimestamp,
++            stopTimestamp: firstStopTimestamp,
++        });
++        const secondProgram = buildEpgItem({
++            id: 'second',
++            title: 'Next Show',
++            start: '2026-04-05T06:00:00.000Z',
++            stop: '2026-04-05T06:30:00.000Z',
++            startTimestamp: secondStartTimestamp,
++            stopTimestamp: secondStopTimestamp,
++        });
++
+         epgResults$.next({
+             streamId: 50,
+             items: [firstProgram, secondProgram],
+@@ -551,16 +568,36 @@ describe('PortalChannelsListComponent', () => {
+         // The queue's own cache is short-lived (a 5 minute TTL); a channel
+         // left on screen without a scroll event needs the periodic refresh
+         // to re-fetch it, not just re-pick from a cache entry that is gone.
+-        await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
++        jest.useFakeTimers();
++        jest.setSystemTime(new Date('2026-04-05T05:45:00.000Z'));
++
++        selectedTypeContentLoading.set(false);
++        selectedChannels.set([
++            {
++                title: 'Cartoon Network',
++                xtream_id: 50,
++            },
++        ]);
++        currentPlaylist.set(demoPlaylist);
++
++        fixture.detectChanges();
++        await renderViewport(fixture);
+ 
+         epgResults$.next({
+             streamId: 50,
+             items: [
+-                buildProgram(
+-                    'Current Show',
+-                    '2026-04-05T05:30:00.000Z',
+-                    '2026-04-05T06:00:00.000Z'
+-                ),
++                buildEpgItem({
++                    id: 'first',
++                    title: 'Current Show',
++                    start: '2026-04-05T05:30:00.000Z',
++                    stop: '2026-04-05T06:00:00.000Z',
++                    startTimestamp: Math.floor(
++                        Date.parse('2026-04-05T05:30:00.000Z') / 1000
++                    ),
++                    stopTimestamp: Math.floor(
++                        Date.parse('2026-04-05T06:00:00.000Z') / 1000
++                    ),
++                }),
+             ],
+         });
+         fixture.detectChanges();
+@@ -571,8 +608,7 @@ describe('PortalChannelsListComponent', () => {
+         epgQueueService.getCached.mockReturnValue(null);
+         epgQueueService.enqueue.mockClear();
+ 
+-        // 06:03: over for less than the five minutes a refill is given.
+-        jest.advanceTimersByTime(18 * 60 * 1000);
++        jest.advanceTimersByTime(20 * 60 * 1000);
+ 
+         expect(epgQueueService.enqueue).toHaveBeenCalledWith(
+             expect.arrayContaining([expect.objectContaining({ streamId: 50 })]),
+@@ -587,11 +623,18 @@ describe('PortalChannelsListComponent', () => {
+         epgResults$.next({
+             streamId: 50,
+             items: [
+-                buildProgram(
+-                    'Next Show',
+-                    '2026-04-05T06:00:00.000Z',
+-                    '2026-04-05T06:30:00.000Z'
+-                ),
++                buildEpgItem({
++                    id: 'second',
++                    title: 'Next Show',
++                    start: '2026-04-05T06:00:00.000Z',
++                    stop: '2026-04-05T06:30:00.000Z',
++                    startTimestamp: Math.floor(
++                        Date.parse('2026-04-05T06:00:00.000Z') / 1000
++                    ),
++                    stopTimestamp: Math.floor(
++                        Date.parse('2026-04-05T06:30:00.000Z') / 1000
++                    ),
++                }),
+             ],
+         });
+         fixture.detectChanges();
+@@ -683,7 +726,8 @@ describe('PortalChannelsListComponent', () => {
+         expect(component.epgPrograms.get(50)?.title).toBe('Early Show');
+ 
+         // 05:45 -> 06:03: both cached programs are now over. The row must not
+-        // rewind to the oldest one.
++        // rewind to the oldest one, which is what the preview pick returns
++        // when nothing is on air.
+         jest.advanceTimersByTime(18 * 60 * 1000);
+ 
+         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
+@@ -710,11 +754,10 @@ describe('PortalChannelsListComponent', () => {
+         expect(component.epgPrograms.get(50)?.title).toBe('Live Show');
+     });
+ 
+-    it('keeps the last program when a refill answers with the same stale guide, then empties the row', async () => {
++    it('keeps the last program when a refill answers with the same stale guide', async () => {
+         // The provider has simply stopped publishing for this channel, so the
+-        // refill returns the window that is already over: it must not walk the
+-        // row back to the oldest entry, nor leave the last one there for days
+-        // (DEFAUT-LIGNE-EMISSION-D-UN-AUTRE-JOUR).
++        // refill returns the window that is already over. Feeding that through
++        // the first-paint fallback would walk the row back to the oldest entry.
+         await renderSingleChannel(fixture, '2026-04-05T05:45:00.000Z');
+ 
+         const early = buildProgram(
+@@ -731,8 +774,6 @@ describe('PortalChannelsListComponent', () => {
+             streamId === 50 ? [early, short] : null
+         );
+         epgResults$.next({ streamId: 50, items: [early, short] });
+-        // A row off the screen.
+-        epgResults$.next({ streamId: 51, items: [early] });
+         fixture.detectChanges();
+ 
+         jest.advanceTimersByTime(18 * 60 * 1000);
+@@ -743,34 +784,6 @@ describe('PortalChannelsListComponent', () => {
+         fixture.detectChanges();
+ 
+         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
+-        expect(component.epgPrograms.has(51)).toBe(true);
+-
+-        // 06:08: over for more than five minutes, and nothing came after it.
+-        jest.advanceTimersByTime(5 * 60 * 1000);
+-        expect(component.epgPrograms.size).toBe(0);
+-        expect(component.currentProgramsProgress.size).toBe(0);
+-        fixture.detectChanges();
+-        const row = fixture.debugElement.query(
+-            By.directive(ChannelListItemComponent)
+-        ).componentInstance as ChannelListItemComponent;
+-        expect(row.epgProgram()).toBeNull();
+-
+-        // The same with no row on screen: a search that finds nothing.
+-        epgResults$.next({
+-            streamId: 50,
+-            items: [
+-                buildProgram(
+-                    'Late Show',
+-                    '2026-04-05T06:05:00.000Z',
+-                    '2026-04-05T06:10:00.000Z'
+-                ),
+-            ],
+-        });
+-        selectedChannels.set([]);
+-        fixture.detectChanges();
+-        expect(component.epgPrograms.get(50)?.title).toBe('Late Show');
+-        jest.advanceTimersByTime(8 * 60 * 1000);
+-        expect(component.epgPrograms.size).toBe(0);
+     });
+ 
+     it('refills an exhausted guide at most once per cache lifetime', async () => {
+@@ -789,18 +802,12 @@ describe('PortalChannelsListComponent', () => {
+         );
+         epgResults$.next({ streamId: 50, items: [finished] });
+         fixture.detectChanges();
+-        // The row says it has no programme, and asks no more often for that.
+-        const { epgPrograms } = fixture.componentInstance;
+-        expect(epgPrograms.has(50)).toBe(false);
+ 
+         jest.advanceTimersByTime(4 * 60 * 1000);
+         expect(epgQueueService.invalidate).toHaveBeenCalledTimes(1);
+-        expect(epgQueueService.enqueue).toHaveBeenCalledTimes(1);
+ 
+         jest.advanceTimersByTime(2 * 60 * 1000);
+         expect(epgQueueService.invalidate).toHaveBeenCalledTimes(2);
+-        expect(epgQueueService.enqueue).toHaveBeenCalledTimes(2);
+-        expect(epgPrograms.has(50)).toBe(false);
+     });
+ 
+     it('shares the refill floor between the sidebar list and its fullscreen copy', async () => {
+@@ -873,9 +880,9 @@ describe('PortalChannelsListComponent', () => {
+ 
+     it('does not walk a row back when the selected channel guide has run out', async () => {
+         // Selecting a row loads the provider's full guide. When that guide
+-        // holds only finished programmes, none of them may undo what the
+-        // refresh advanced to, nor fill the row once it is emptied.
+-        await renderSingleChannel(fixture, '2026-04-05T06:01:00.000Z');
++        // holds only finished programmes, the first-paint fallback would pick
++        // the earliest of them and undo what the refresh advanced to.
++        await renderSingleChannel(fixture, '2026-04-05T06:03:00.000Z');
+ 
+         const early = buildProgram(
+             'Early Show',
+@@ -892,18 +899,11 @@ describe('PortalChannelsListComponent', () => {
+         const component = fixture.componentInstance;
+         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
+ 
+-        jest.advanceTimersByTime(2 * 60 * 1000); // 06:03
+         selectedItem.set({ xtream_id: 50 });
+         epgItems.set([early, short]);
+         fixture.detectChanges();
+ 
+         expect(component.epgPrograms.get(50)?.title).toBe('Short Show');
+-
+-        jest.advanceTimersByTime(5 * 60 * 1000); // 06:08
+-        epgItems.set([early, short]);
+-        fixture.detectChanges();
+-
+-        expect(component.epgPrograms.has(50)).toBe(false);
+     });
+ 
+     it('leaves a channel the provider has no EPG for alone', async () => {
 diff --git a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-index ec9cbfcf0..1f046b8d5 100644
+index 1c95d8ce0..ec9cbfcf0 100644
 --- a/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
 +++ b/libs/portal/xtream/feature/src/lib/portal-channels-list/portal-channels-list.component.ts
-@@ -349,7 +349,6 @@ export class PortalChannelsListComponent implements OnDestroy {
-             pane: this.pane,
-             channels: this.filteredChannels,
-             category: computed(() => this.listed().category),
--            term: this.term,
-             revealRequest: this.revealRequest,
-             rowHeight: () => this.channelItemSize,
-         });
+@@ -75,8 +75,8 @@ import {
+ import {
+     epgProgramProgressPercent,
+     hasEpgProgramEnded,
+-    isEpgProgramLongOver,
+     pickAiringOrUpcomingEpgItem,
++    pickEpgPreviewItem,
+     toSharedEpgProgram,
+ } from './epg-preview-program';
+ import { EpgRefillLimiter } from './epg-refill-limiter.service';
+@@ -371,7 +371,10 @@ export class PortalChannelsListComponent implements OnDestroy {
+ 
+             // Same rule as a queue result: selecting a row must not walk it
+             // back when the provider's guide holds only finished programmes.
+-            const program = this.pickProgram(epgItems);
++            const program = this.pickProgramFor(
++                selectedItem.xtream_id,
++                epgItems
++            );
+             if (!program) return;
+ 
+             this.applyProgram(selectedItem.xtream_id, program);
+@@ -463,11 +466,13 @@ export class PortalChannelsListComponent implements OnDestroy {
+                 this.epgQueueService.epgResult$.subscribe(
+                     ({ streamId, items }) => {
+                         if (!this.supportsProviderEpg) return;
+-                        // Only a programme on air or upcoming: a refill
++                        // The earliest-item fallback belongs to a row that has
++                        // nothing to show yet. Once a row holds a programme,
++                        // only one on air or upcoming may replace it: a refill
+                         // answered with the same finished window would
+                         // otherwise walk the row back to an older programme,
+                         // the very thing the refresh exists to prevent (#767).
+-                        const program = this.pickProgram(items);
++                        const program = this.pickProgramFor(streamId, items);
+                         if (program) this.applyProgram(streamId, program);
+                     }
+                 )
+@@ -528,7 +533,7 @@ export class PortalChannelsListComponent implements OnDestroy {
+         let changed = false;
+         for (const [streamId, items] of programs) {
+             if (!this.lacksProgram(streamId)) continue;
+-            const program = this.pickProgram(items);
++            const program = this.pickProgramFor(streamId, items);
+             if (!program) continue;
+             this.setProgram(streamId, program);
+             changed = true;
+@@ -564,9 +569,17 @@ export class PortalChannelsListComponent implements OnDestroy {
+         return visible.length ? visible : this.filteredChannels().slice(0, 50);
+     }
+ 
+-    /** The programme on air or the next; never one that is over (#767). */
+-    private pickProgram(items: EpgItem[]): EpgItem | null {
+-        return pickAiringOrUpcomingEpgItem(items, this.epgClockMs());
++    /**
++     * The programme to show for `streamId`. A row with nothing yet may take
++     * the earliest known item so it is not blank; a row that already holds one
++     * accepts only an airing or upcoming programme, or a guide that has run
++     * out would walk it backwards (#767).
++     */
++    private pickProgramFor(streamId: number, items: EpgItem[]): EpgItem | null {
++        const now = this.epgClockMs();
++        return this.epgPrograms.has(streamId)
++            ? pickAiringOrUpcomingEpgItem(items, now)
++            : pickEpgPreviewItem(items, now);
+     }
+ 
+     /** Wall-clock now in the provider's EPG clock (`epg-display-offset.util.ts`). */
+@@ -597,7 +610,10 @@ export class PortalChannelsListComponent implements OnDestroy {
+         for (const channel of channels) {
+             const cached = this.epgQueueService.getCached(channel.xtream_id);
+             if (cached !== null) {
+-                const previewProgram = this.pickProgram(cached);
++                const previewProgram = pickEpgPreviewItem(
++                    cached,
++                    this.epgClockMs()
++                );
+                 if (
+                     previewProgram &&
+                     !this.epgPrograms.has(channel.xtream_id)
+@@ -627,24 +643,22 @@ export class PortalChannelsListComponent implements OnDestroy {
+      * the queue heard last, however old, and a cache holding nothing on air
+      * or upcoming is dropped so the next fetch can refill it. A finished
+      * programme is never re-applied — it would keep presenting itself as
+-     * current. What is on screen stays there until a replacement arrives, so
+-     * a refreshing row never blanks out; when none has come after a refill
+-     * interval, the guide has stopped and the row is emptied.
++     * current, and the earliest-item fallback used for a first paint could
++     * even move the row backwards. What is on screen stays there until a
++     * replacement arrives, so a refreshing row never blanks out.
+      *
+      * Deciding all this costs nothing but local state, so every mounted list
+      * does it for itself; what it cannot do alone is ASK, which is why the
+      * rows to fetch are handed back to the coordinator to merge.
+      */
+     private collectEpgRefresh(): EpgRefreshContribution | null {
+-        const now = this.epgClockMs();
+-        if (this.dropProgramsLongOver(now)) this.cdr.markForCheck();
+-
+         const channels = this.visibleChannelsNow();
+         if (!this.supportsProviderEpg || channels.length === 0) return null;
+ 
+         const playlist = this.xtreamStore.currentPlaylist();
+         if (!playlist) return null;
+ 
++        const now = this.epgClockMs();
+         const wallClockNow = Date.now();
+         const staleChannels: XtreamChannelListItem[] = [];
+         let movedProgress = false;
+@@ -710,21 +724,6 @@ export class PortalChannelsListComponent implements OnDestroy {
+         };
+     }
+ 
+-    /**
+-     * Of the rows off the screen too, even with none on it (a search that
+-     * finds nothing): they come back with what they hold.
+-     */
+-    private dropProgramsLongOver(now: number): boolean {
+-        let dropped = false;
+-        for (const [streamId, shown] of this.epgPrograms) {
+-            if (!isEpgProgramLongOver(shown, now)) continue;
+-            this.epgPrograms.delete(streamId);
+-            this.currentProgramsProgress.delete(streamId);
+-            dropped = true;
+-        }
+-        return dropped;
+-    }
+-
+     /**
+      * Queues EPG for `channels`. `visibleChannels` is the full viewport slice:
+      * the queue drops anything outside the visible set it was last handed, so
