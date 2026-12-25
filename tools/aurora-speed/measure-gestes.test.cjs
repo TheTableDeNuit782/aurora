@@ -9,7 +9,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
 const { gesteDansLaPage, jouer } = require('./measure-gestes.cjs');
-const { TOUT, gesteDansLaListe } = require('./measure-listes.cjs');
+const { TOUT, amener, gesteDansLaListe } = require('./measure-listes.cjs');
 const { lire } = require('./measure-vitrine.cjs');
 const { missingSteps } = require('./missing-steps.cjs');
 
@@ -258,6 +258,76 @@ test("a sheet's probe rests on the similar series before the creator's is opened
         survolees: step.survole,
     });
     assert.ok(step.survole >= 3 && !done.join().includes('click'));
+});
+
+test('a category under the window: the page scrolls just enough and the column follows; one in the window moves nothing', async () => {
+    // How far the column rises before it stops under the bar.
+    const LIFT = 386;
+    const bring = async (at, { target = '.category-item', held } = {}) => {
+        const { window } = new JSDOM(
+            '<nav><i class="category-item"></i></nav><app-grid-list style="overflow-y: auto"></app-grid-list>',
+            { runScripts: 'outside-only', pretendToBeVisual: true }
+        );
+        window.innerHeight = 681;
+        const grid = window.document.querySelector('app-grid-list');
+        const column = window.document.querySelector('nav');
+        Object.defineProperties(grid, {
+            clientHeight: { value: 681 },
+            scrollHeight: { value: 9000 },
+        });
+        // It follows the page a frame later, then only its own box scrolls.
+        let risen = 0;
+        const rise = () => {
+            risen = held ? 0 : Math.min(grid.scrollTop, LIFT);
+            window.requestAnimationFrame(rise);
+        };
+        rise();
+        window.Element.prototype.getBoundingClientRect = () => {
+            const top = at - risen - column.scrollTop;
+            return { width: 234, height: 32, top, bottom: top + 32 };
+        };
+        window.Element.prototype.scrollIntoView = () => {
+            column.scrollTop = Math.max(0, at + 32 - (681 + LIFT));
+        };
+        const asked = JSON.stringify([target, 'app-grid-list']);
+        const brought = await window.eval(`(${amener})(${asked})`);
+        const moved = [brought, grid.scrollTop, column.scrollTop];
+        window.close();
+        return moved;
+    };
+    // Its foot comes to the window's: further down, the app itself would put
+    // the new list under its header, in the measured time.
+    assert.deepEqual(await bring(735), [true, 86, 0]);
+    // Far down a long column: its own box first, then all of the rise.
+    assert.deepEqual(await bring(2000), [true, LIFT, 965]);
+    assert.deepEqual(await bring(680), [false, 0, 0]);
+    // Nothing brings it: the page goes back where it was.
+    assert.deepEqual(await bring(735, { held: true }), [false, 0, 0]);
+    const absent = { target: '.category-group__head' };
+    assert.deepEqual(await bring(735, absent), [false, 0, 0]);
+});
+
+test('a list changes by its own words, never by the showcase turning above it; its cards come back seen or not', async () => {
+    const already =
+        '<app-grid-list><div data-test-id="catalog-showcase-lead"><p class="turns">Allen</p></div>' +
+        '<p class="goes">Hope</p><p>Dune</p></app-grid-list>';
+    const list = { probe: gesteDansLaListe, vu: undefined };
+    const changed = { ...list, already, change: 'app-grid-list', egal: true };
+    const { compte, vu } = TOUT.find((e) => e.geste === 'films-liste-effacer');
+    const [showcase, card, cleared] = await Promise.all([
+        play(10, { ...changed, gone: '.turns' }),
+        play(10, { ...changed, gone: '.goes' }),
+        play(900, {
+            ...list,
+            compte,
+            vu,
+            comes: '<app-grid-list><mat-card class="card"></mat-card></app-grid-list>',
+        }),
+    ]);
+    assert.deepEqual([showcase.pareil, showcase.contenu], [true, null]);
+    assert.ok(card.contenu >= 390, `${card.contenu} ms`);
+    assert.equal(cleared.erreur, undefined);
+    assert.ok(cleared.contenu >= 40, `${cleared.contenu} ms`);
 });
 
 test('the grid giving a spacer back for rows off the screen changes nothing to see', async () => {
