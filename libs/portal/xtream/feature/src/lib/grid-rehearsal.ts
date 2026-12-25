@@ -219,6 +219,14 @@ export async function rehearseGrid(
             step();
             app.tick();
         }
+        // ESSAI : la boite reste jusqu'au premier clic.
+        if (!clicked && !realPage()) {
+            await new Promise<void>((leave) => {
+                injector.get(Router).events.subscribe((event) => {
+                    if (event instanceof NavigationStart) leave();
+                });
+            });
+        }
     } catch {
         // Nobody waits for it.
     }
