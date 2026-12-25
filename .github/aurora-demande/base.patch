@@ -1,107 +1,937 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-index b6c9138bd..8334de1dc 100644
---- a/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-downloads-tabs.e2e.ts
-@@ -310,29 +310,11 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
-         await expect(cards).toHaveText([/Le Bureau/]);
-         await cards.first().click();
-         await expect(play).toContainText('S01E01');
--        const head = await play.boundingBox();
-         await play.click();
--        const player = page.locator('app-portal-inline-player');
--        const video = player.locator('video').first();
-+        const video = page.locator('app-portal-inline-player video').first();
-         const at = () =>
-             video.evaluate((element: HTMLVideoElement) => element.currentTime);
-         await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(0);
--        // In the place of the head, folded away, on the episodes' column.
--        await expect
--            .poll(async () => {
--                const drawn = await player.boundingBox();
--                const episodes = await page
--                    .locator('.offline-detail__episodes')
--                    .boundingBox();
--                return {
--                    aligned:
--                        !!drawn &&
--                        !!episodes &&
--                        Math.abs(drawn.x - episodes.x) < 2,
--                    onTop: !!drawn && !!head && drawn.y < head.y,
--                };
--            })
--            .toEqual({ aligned: true, onTop: true });
-         // From the disk, through the PC's own server.
-         expect(
-             await video.evaluate(
-@@ -343,25 +325,15 @@ test('@downloads @electron the two tabs: where the files are, read again, and «
-             element.currentTime = 30;
-         });
-         await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(31);
--        await page.screenshot({
--            path: test.info().outputPath('mes-fichiers-lecture.png'),
--            animations: 'disabled',
--        });
--        // « Back » closes the player and keeps the sheet, which goes on from
--        // there: from its start, the episode would not be that far in time.
--        const back = page.getByTestId('workspace-header-back');
--        await back.click();
--        await expect(player).toHaveCount(0);
-+        await page.goBack();
-+        await expect(cards).toHaveText([/Le Bureau/]);
-+        await cards.first().click();
-         await expect(play).toContainText('Resume S01E01');
-         await page.screenshot({
-             path: test.info().outputPath('mes-fichiers-serie.png'),
-             animations: 'disabled',
-         });
--        await play.click();
--        await expect.poll(at, { timeout: 15_000 }).toBeGreaterThan(29);
--        await back.click();
--        await expect(player).toHaveCount(0);
--        await back.click();
-+        await page.goBack();
-         await expect(cards).toHaveText([/Le Bureau/]);
+diff --git a/apps/electron-backend/src/app/services/pc-library/pc-library-kept.ts b/apps/electron-backend/src/app/services/pc-library/pc-library-kept.ts
+index 7c102fb73..9a6f3c586 100644
+--- a/apps/electron-backend/src/app/services/pc-library/pc-library-kept.ts
++++ b/apps/electron-backend/src/app/services/pc-library/pc-library-kept.ts
+@@ -2,7 +2,6 @@ import { join } from 'node:path';
+ import type { PcLibraryPlace } from '@iptvnator/shared/interfaces';
+ import { KeptJson } from './kept-json';
+ import type { KeptPlaces } from './pc-library';
+-import type { KeptLengths } from './pc-library-lengths';
+ import type { DiskReading, FileOnDisk } from './pc-library-scan';
  
-         // Off the list, and still on the disk.
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-index 28b7959fa..868f509c2 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
-@@ -9,9 +9,7 @@
-         [backdropUrl]="tmdb()?.backdropUrl"
-         [progress]="filmProgress()?.percent || null"
-         [backLabel]="'DOWNLOADS.PC_FILE_SHEET.BACK' | translate"
--        [playbackActive]="!!player.playback()"
-         (backClicked)="goBack()"
--        (closePlayerRequested)="player.close()"
-     >
-         <ng-template appDetailTags>
-             <app-meta-chip class="offline-detail__available">
+ type Fields = Readonly<Record<string, unknown>>;
+@@ -36,7 +35,6 @@ const isFile = (value: unknown): value is FileOnDisk => {
+ export function keptPcLibrary(folder: () => string): {
+     readonly folders: KeptJson<readonly string[]>;
+     readonly lastReading: KeptJson<DiskReading>;
+-    readonly lengths: KeptJson<KeptLengths>;
+     readonly places: KeptJson<KeptPlaces>;
+ } {
+     const file = (name: string) => () => join(folder(), name);
+@@ -51,15 +49,6 @@ export function keptPcLibrary(folder: () => string): {
+                 missingRoots: listOf(missingRoots).filter(isText),
+             };
+         }),
+-        lengths: new KeptJson(file('pc-library-lengths.json'), (value) => {
+-            const lengths: Record<string, number> = {};
+-            for (const [id, seconds] of Object.entries(fieldsOf(value))) {
+-                if (typeof seconds === 'number' && seconds > 0) {
+-                    lengths[id] = seconds;
+-                }
+-            }
+-            return lengths;
+-        }),
+         places: new KeptJson(file('pc-library-places.json'), (value) => {
+             const places: Record<string, PcLibraryPlace> = {};
+             for (const [id, place] of Object.entries(fieldsOf(value))) {
+diff --git a/apps/electron-backend/src/app/services/pc-library/pc-library.instance.ts b/apps/electron-backend/src/app/services/pc-library/pc-library.instance.ts
+index 0c6c8b73b..3b9768f41 100644
+--- a/apps/electron-backend/src/app/services/pc-library/pc-library.instance.ts
++++ b/apps/electron-backend/src/app/services/pc-library/pc-library.instance.ts
+@@ -4,10 +4,8 @@ import { stat } from 'node:fs/promises';
+ import { resolve } from 'node:path';
+ import { getDatabase } from '../../database/connection';
+ import * as schema from '../../database/schema';
+-import { audioRelay } from '../../events/audio-relay.events';
+ import { tellPcLibraryChanged } from '../../events/pc-library.events';
+ import { localFilms } from '../local-film/local-film.server';
+-import { isPlaybackKeptAwake } from '../playback-keep-awake.service';
+ import { PcLibrary } from './pc-library';
+ import { keptPcLibrary } from './pc-library-kept';
+ import { scanPcLibrary, type DiskReading } from './pc-library-scan';
+@@ -37,9 +35,6 @@ export const pcLibrary = new PcLibrary({
+     ...keptPcLibrary(() => app.getPath('userData')),
+     address: (path) => localFilms.open(path),
+     changed: tellPcLibraryChanged,
+-    lengthOf: async (path) =>
+-        (await audioRelay.inspectDetails({ url: path })).durationSeconds,
+-    playing: isPlaybackKeptAwake,
+     scan,
+     there: (path) =>
+         stat(path).then(
+diff --git a/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts b/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
+index 9e2716966..075e83a28 100644
+--- a/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
++++ b/apps/electron-backend/src/app/services/pc-library/pc-library.spec.ts
+@@ -1,13 +1,6 @@
+-import {
+-    mkdir,
+-    mkdtemp,
+-    readFile,
+-    rm,
+-    truncate,
+-    writeFile,
+-} from 'node:fs/promises';
++import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+-import { basename, join, resolve } from 'node:path';
++import { join, resolve } from 'node:path';
+ import { hostedPcLibrary } from './hosted-pc-library';
+ import { KeptJson } from './kept-json';
+ import { PcLibrary } from './pc-library';
+@@ -17,13 +10,6 @@ import type { DiskReading, FileOnDisk } from './pc-library-scan';
+ let mockData = '';
+ let mockDownloads: string[] = [];
+ jest.mock('electron', () => ({ app: { getPath: () => mockData } }));
+-jest.mock('../../events/audio-relay.events', () => ({
+-    audioRelay: {
+-        inspectDetails: async ({ url }: { url: string }) => ({
+-            durationSeconds: url.endsWith('Dune (2021).mkv') ? 9_312.4 : null,
+-        }),
+-    },
+-}));
+ jest.mock('../../events/pc-library.events', () => ({
+     tellPcLibraryChanged: jest.fn(),
+ }));
+@@ -59,8 +45,6 @@ describe('« Mes fichiers », on this PC', () => {
+     let folder: string;
+     let disk: DiskReading;
+     let gone: string[];
+-    let lengthOf: jest.Mock;
+-    let playing: boolean;
+     let changed: jest.Mock;
+     let scan: jest.Mock;
+ 
+@@ -69,8 +53,6 @@ describe('« Mes fichiers », on this PC', () => {
+             ...keptPcLibrary(() => folder),
+             address: async (path) => `http://127.0.0.1:1/film/${path.length}`,
+             changed,
+-            lengthOf,
+-            playing: () => playing,
+             scan,
+             there: async (path) => !gone.includes(path),
+         });
+@@ -86,8 +68,6 @@ describe('« Mes fichiers », on this PC', () => {
+         folder = await mkdtemp(join(tmpdir(), 'pc-library-'));
+         disk = { files: [film('Dune'), film('Alien')], missingRoots: [] };
+         gone = [];
+-        playing = false;
+-        lengthOf = jest.fn(async () => null);
+         changed = jest.fn();
+         scan = jest.fn(async () => disk);
+     });
+@@ -210,91 +190,6 @@ describe('« Mes fichiers », on this PC', () => {
+         ).toEqual(['dune', 'alien']);
+     });
+ 
+-    it('reads how long a film lasts behind the list, once for good, and nothing while something plays', async () => {
+-        disk = {
+-            files: [
+-                film('Dune'),
+-                { ...film('Alien'), tmdbId: 348 },
+-                { ...film('Dark S01E01'), kind: 'episode' },
+-                film('Muet'),
+-                film('Coupé'),
+-            ],
+-            missingRoots: [],
+-        };
+-        let say: (seconds: number) => void = () => undefined;
+-        lengthOf.mockImplementation((path: string) => {
+-            if (path.endsWith('Coupé.mkv')) return Promise.reject(new Error());
+-            return path.endsWith('Dune.mkv')
+-                ? new Promise((done) => (say = done))
+-                : Promise.resolve(null);
+-        });
+-        const read = () =>
+-            lengthOf.mock.calls.map(([path]) => basename(path, '.mkv'));
+-        const lengths = async (of: Pick<PcLibrary, 'contents'>) =>
+-            (await of.contents()).files.map((file) => file.durationSeconds);
+-
+-        const library = start();
+-        playing = true;
+-        await library.addFolder(FILMS);
+-        await wait(20);
+-        expect(read()).toEqual([]);
+-
+-        playing = false;
+-        // The list does not wait for them.
+-        expect((await library.rescan()).files[0].durationSeconds).toBe(
+-            undefined
+-        );
+-        await wait(20);
+-        expect(read()).toEqual(['Dune']);
+-        changed.mockClear();
+-        say(9_312.4);
+-        await wait(20);
+-        // A film whose number is known needs none, nor does an episode.
+-        expect(read()).toEqual(['Dune', 'Muet', 'Coupé']);
+-        expect(changed).toHaveBeenCalledTimes(1);
+-        const known = [9_312, undefined, undefined, undefined, undefined];
+-        expect(await lengths(library)).toEqual(known);
+-        // Its phone finds the same posters.
+-        const phone = hostedPcLibrary(library, { open: jest.fn() });
+-        expect((await phone.contents()).files[0].durationSeconds).toBe(9_312);
+-
+-        await library.rescan();
+-        await wait(20);
+-        expect(read()).toHaveLength(3);
+-        // Those that said nothing are asked again at the next start.
+-        const later = start();
+-        expect(await lengths(later)).toEqual(known);
+-        await later.rescan();
+-        await wait(20);
+-        expect(read().slice(3)).toEqual(['Muet', 'Coupé']);
+-
+-        // The list is worth more than they are: they cannot be read.
+-        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+-        await rm(fileOf('lengths'));
+-        await mkdir(fileOf('lengths'));
+-        expect(await lengths(start())).toEqual(known.map(() => undefined));
+-        await wait(20);
+-    });
+-
+-    it('leaves the disk to a film that starts, and tells the lengths it has', async () => {
+-        disk = {
+-            files: ['A', 'B', 'C'].map((name) => film(name)),
+-            missingRoots: [],
+-        };
+-        lengthOf.mockImplementation(async () => {
+-            playing = lengthOf.mock.calls.length === 2;
+-            return 60;
+-        });
+-        const library = start();
+-        await library.addFolder(FILMS);
+-        await wait(20);
+-
+-        expect(lengthOf).toHaveBeenCalledTimes(2);
+-        expect(
+-            (await library.contents()).files.map((file) => file.durationSeconds)
+-        ).toEqual([60, 60, undefined]);
+-    });
+-
+     it('opens only a file of its list, while the disk has it', async () => {
+         const library = start();
+         await library.addFolder(FILMS);
+@@ -343,7 +238,6 @@ describe('« Mes fichiers », on this PC', () => {
+         const place = { at: 6, durationSeconds: 7200, positionSeconds: 60 };
+         const kept = {
+             folders: [3, FILMS],
+-            lengths: { alien: 7_020, dune: 'longue' },
+             places: { alien: place, dune: { at: 'hier' } },
+             reading: {
+                 files: [null, { id: 'nu' }, film('Dune'), film('Alien')],
+@@ -356,15 +250,9 @@ describe('« Mes fichiers », on this PC', () => {
+ 
+         const { files, folders } = await start().contents();
+         expect(folders).toEqual([{ missing: false, path: FILMS }]);
+-        expect(
+-            files.map(({ durationSeconds, id, place }) => [
+-                id,
+-                place,
+-                durationSeconds,
+-            ])
+-        ).toEqual([
+-            ['dune', undefined, undefined],
+-            ['alien', place, 7_020],
++        expect(files.map(({ id, place }) => [id, place])).toEqual([
++            ['dune', undefined],
++            ['alien', place],
+         ]);
+     });
+ 
+@@ -374,10 +262,6 @@ describe('« Mes fichiers », on this PC', () => {
+         for (const name of ['Dark.S01E01.mkv', 'Dark.S01E02.mkv']) {
+             await writeFile(join(series, name), 'film');
+         }
+-        const dune = join(series, 'Dune (2021).mkv');
+-        await writeFile(dune, '');
+-        // Any smaller, a video that says no episode is not a film.
+-        await truncate(dune, 11 * 1024 * 1024);
+         mockData = folder;
+         // Windows gives one name in any case.
+         mockDownloads = [join(series, 'dark.s01e02.MKV')];
+@@ -385,27 +269,12 @@ describe('« Mes fichiers », on this PC', () => {
+ 
+         const { files, folders } = await pcLibrary.addFolder(series);
+         expect(folders).toEqual([{ missing: false, path: series }]);
+-        const [dark, ...others] = files.filter(({ kind }) => kind !== 'film');
+-        expect(dark.episode).toBe(1);
+-        expect(others).toEqual([]);
+-        // Its length, by the app's own ffmpeg.
+-        const film = async () =>
+-            (await pcLibrary.contents()).files.find(
+-                ({ kind }) => kind === 'film'
+-            );
+-        for (let turn = 0; turn < 100; turn += 1) {
+-            if ((await film())?.durationSeconds) break;
+-            await wait(10);
+-        }
+-        expect(await film()).toMatchObject({
+-            durationSeconds: 9_312,
+-            title: 'Dune',
+-        });
++        expect(files.map(({ episode }) => episode)).toEqual([1]);
+ 
+         const file = join(series, 'Dark.S01E01.mkv');
+-        expect(await pcLibrary.pathOf(dark.id)).toBe(file);
++        expect(await pcLibrary.pathOf(files[0].id)).toBe(file);
+         await rm(file);
+-        expect(await pcLibrary.pathOf(dark.id)).toBeNull();
++        expect(await pcLibrary.pathOf(files[0].id)).toBeNull();
+     });
+ 
+     it('asks a disk that refuses, or is slow, once: the page asks again at its end', async () => {
+diff --git a/apps/electron-backend/src/app/services/pc-library/pc-library.ts b/apps/electron-backend/src/app/services/pc-library/pc-library.ts
+index 4c48154d3..c6c6b6c01 100644
+--- a/apps/electron-backend/src/app/services/pc-library/pc-library.ts
++++ b/apps/electron-backend/src/app/services/pc-library/pc-library.ts
+@@ -6,16 +6,11 @@ import {
+     type PcLibraryPlace,
+ } from '@iptvnator/shared/interfaces';
+ import type { KeptJson } from './kept-json';
+-import {
+-    type KeptLengths,
+-    PcLibraryLengths,
+-    type PcLibraryLengthsDeps,
+-} from './pc-library-lengths';
+ import type { DiskReading, FileOnDisk } from './pc-library-scan';
+ 
+ export type KeptPlaces = Readonly<Record<string, PcLibraryPlace>>;
+ 
+-export interface PcLibraryDeps extends PcLibraryLengthsDeps {
++export interface PcLibraryDeps {
+     readonly scan: (folders: readonly string[]) => Promise<DiskReading>;
+     /** Whether the disk still has this file. */
+     readonly there: (path: string) => Promise<boolean>;
+@@ -25,6 +20,8 @@ export interface PcLibraryDeps extends PcLibraryLengthsDeps {
+     readonly places: KeptJson<KeptPlaces>;
+     /** The last reading: what is shown while a sleeping disk wakes up. */
+     readonly lastReading: KeptJson<DiskReading>;
++    /** The page reads the list again. */
++    readonly changed: () => void;
+ }
+ 
+ /** Two spellings of one folder: Windows knows no case. */
+@@ -49,11 +46,8 @@ export class PcLibrary {
+      * again at its end, and would start another without end.
+      */
+     private readAt = -Infinity;
+-    private readonly lengths: PcLibraryLengths;
+ 
+-    constructor(private readonly deps: PcLibraryDeps) {
+-        this.lengths = new PcLibraryLengths(deps);
+-    }
++    constructor(private readonly deps: PcLibraryDeps) {}
+ 
+     /** What is known at once; read again behind it when it is older. */
+     async contents(maxAgeMs = 5_000): Promise<PcLibraryContents> {
+@@ -137,26 +131,14 @@ export class PcLibrary {
+         await this.deps.lastReading.update((before) =>
+             withUnplugged(found, before)
+         );
+-        // Behind the list, which does not wait for them.
+-        void this.lengths
+-            .readNew(found.files)
+-            .catch((error: unknown) =>
+-                console.error(
+-                    '[Mes fichiers] The lengths were not read:',
+-                    error
+-                )
+-            );
+     }
+ 
+     private async known(): Promise<PcLibraryContents> {
+-        const [folders, places, { files, missingRoots }, lengths] =
+-            await Promise.all([
+-                this.deps.folders.read(),
+-                this.deps.places.read(),
+-                this.deps.lastReading.read(),
+-                // The list is worth more than they are.
+-                this.lengths.kept().catch((): KeptLengths => ({})),
+-            ]);
++        const [folders, places, { files, missingRoots }] = await Promise.all([
++            this.deps.folders.read(),
++            this.deps.places.read(),
++            this.deps.lastReading.read(),
++        ]);
+         const missing = new Set(missingRoots.map(folderKey));
+         const away = folders.filter((folder) => missing.has(folderKey(folder)));
+         // A film of an unplugged disk cannot be played: its folder says why.
+@@ -167,9 +149,7 @@ export class PcLibrary {
+         );
+         return {
+             files: await Promise.all(
+-                there.map((file) =>
+-                    this.shown(file, places[file.id], lengths[file.id])
+-                )
++                there.map((file) => this.shown(file, places[file.id]))
+             ),
+             folders: folders.map((path) => ({
+                 missing: missing.has(folderKey(path)),
+@@ -181,8 +161,7 @@ export class PcLibrary {
+ 
+     private async shown(
+         file: FileOnDisk,
+-        place: PcLibraryPlace | undefined,
+-        durationSeconds: number | undefined
++        place: PcLibraryPlace | undefined
+     ): Promise<PcLibraryFile> {
+         const { path, posterPath } = file;
+         // Field by field: whatever else the reading knows stays on this PC.
+@@ -198,7 +177,6 @@ export class PcLibrary {
+             title: file.title,
+             tmdbId: file.tmdbId,
+             year: file.year,
+-            ...(durationSeconds ? { durationSeconds } : {}),
+             ...(posterPath
+                 ? { posterUrl: await this.deps.address(posterPath) }
+                 : {}),
+diff --git a/apps/electron-backend/src/app/services/playback-keep-awake.service.spec.ts b/apps/electron-backend/src/app/services/playback-keep-awake.service.spec.ts
+index f0aad5814..97877bae7 100644
+--- a/apps/electron-backend/src/app/services/playback-keep-awake.service.spec.ts
++++ b/apps/electron-backend/src/app/services/playback-keep-awake.service.spec.ts
+@@ -8,7 +8,6 @@ jest.mock('electron', () => ({
+ 
+ import { powerSaveBlocker, WebContents } from 'electron';
+ import {
+-    isPlaybackKeptAwake,
+     resetPlaybackKeepAwakeForTesting,
+     setPlaybackKeepAwake,
+ } from './playback-keep-awake.service';
+@@ -68,11 +67,9 @@ describe('playback keep-awake service', () => {
+         expect(mockedBlocker.start).toHaveBeenCalledWith(
+             'prevent-display-sleep'
+         );
+-        expect(isPlaybackKeptAwake()).toBe(true);
+ 
+         setPlaybackKeepAwake(sender, false);
+         expect(mockedBlocker.stop).toHaveBeenCalledWith(7);
+-        expect(isPlaybackKeptAwake()).toBe(false);
+     });
+ 
+     it('does not stop a blocker that was never started', () => {
+diff --git a/apps/electron-backend/src/app/services/playback-keep-awake.service.ts b/apps/electron-backend/src/app/services/playback-keep-awake.service.ts
+index 7706e1f0e..0f62d1332 100644
+--- a/apps/electron-backend/src/app/services/playback-keep-awake.service.ts
++++ b/apps/electron-backend/src/app/services/playback-keep-awake.service.ts
+@@ -38,11 +38,6 @@ export function setPlaybackKeepAwake(
+     syncBlocker();
+ }
+ 
+-/** Something plays in the app: a film or a channel. */
+-export function isPlaybackKeptAwake(): boolean {
+-    return activeSenders.size > 0;
+-}
+-
+ /** Test-only: drop all votes and release the blocker. */
+ export function resetPlaybackKeepAwakeForTesting(): void {
+     for (const cleanup of senderCleanups.values()) {
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
-index 851d897f5..bae26b0b0 100644
+index a904caf9d..851d897f5 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.spec.ts
-@@ -262,22 +262,10 @@ describe('PcLibrarySheetComponent', () => {
-         );
-         // The file's, never its address: the sound he chose is kept under it.
-         expect(player()?.playbackSessionKey()).toContain('dune');
--        // The head folds away: the player has its place.
--        const watching = () => page().querySelector('.shell-host--watch');
--        expect(watching()).not.toBeNull();
-         player()?.hearTime()?.({ currentTime: 20, duration: 30 });
--        // Escape, as « Back »: the player closes, the sheet stays.
--        document.body.dispatchEvent(
--            new KeyboardEvent('keydown', {
--                bubbles: true,
--                cancelable: true,
--                key: 'Escape',
--            })
+@@ -417,20 +417,6 @@ describe('PcLibrarySheetComponent', () => {
+             durationSeconds: 9_300,
+             positionSeconds: 9_300,
+         });
+-
+-        // The file's own length, rather than the 1 s of a place without one.
+-        tmdb.set(null);
+-        show([file('dune', { durationSeconds: 7_000, place: place(0, 1) })]);
+-        await settle();
+-        expect(text()).toContain('1 h 57');
+-        expect(detail).toHaveBeenLastCalledWith(
+-            expect.objectContaining({ durationSeconds: 7_000, title: 'Dune' })
 -        );
-+        player()?.closed.emit();
-         await settle();
-         expect(player()).toBeUndefined();
--        expect(watching()).toBeNull();
--        expect(router.navigateByUrl).not.toHaveBeenCalled();
-         expect(library.savePlace).toHaveBeenLastCalledWith('dune', {
-             durationSeconds: 30,
-             positionSeconds: 20,
+-        await press('pc-library-watched');
+-        expect(library.savePlace).toHaveBeenLastCalledWith('dune', {
+-            durationSeconds: 7_000,
+-            positionSeconds: 7_000,
+-        });
+     });
+ 
+     it('opens in Windows what our player does not read, and on a phone says it', async () => {
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+index 57cdce3e3..ea7b5e520 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+@@ -24,7 +24,6 @@ import { injectByteSizeText } from '@iptvnator/services';
+ import {
+     PcLibraryService,
+     PcLibraryTmdbService,
+-    pcLibraryTmdbTitle,
+     type PcLibraryTmdbTitle,
+ } from '@iptvnator/services/pc-library';
+ import type { PcLibraryFile } from '@iptvnator/shared/interfaces';
+@@ -55,7 +54,6 @@ import {
+     pcLibraryEpisodeRow,
+     type PcLibraryEpisodeRow,
+     pcLibraryFileMenu,
+-    pcLibraryLength,
+     pcLibraryPrimaryAction,
+     pcLibraryProgress,
+ } from './pc-library-sheet.presentation';
+@@ -135,11 +133,15 @@ export class PcLibrarySheetComponent {
+             const title = this.title();
+             return (
+                 title && {
+-                    ...pcLibraryTmdbTitle(title),
++                    key: title.key,
++                    kind: title.kind,
+                     seasons:
+                         title.kind === 'series'
+                             ? title.seasons.map(({ number }) => number)
+                             : undefined,
++                    title: title.title,
++                    tmdbId: title.tmdbId,
++                    year: title.year,
+                 }
+             );
+         },
+@@ -182,10 +184,9 @@ export class PcLibrarySheetComponent {
+         const film = this.film();
+         return film ? [{ items: this.menuOf(film) }] : [];
+     });
+-    /** TMDB's, else the file's own. */
++    /** TMDB's, else the file's own, known once it has been opened. */
+     readonly durationLabel = computed(() => {
+-        const film = this.film();
+-        const seconds = film ? pcLibraryLength(film) : 0;
++        const seconds = this.film()?.place?.durationSeconds ?? 0;
+         return offlineDurationLabel(
+             this.tmdb()?.durationMinutes ??
+                 (seconds >= 60 ? seconds / 60 : undefined)
+@@ -287,10 +288,10 @@ export class PcLibrarySheetComponent {
+      * nothing. A length nobody knows is 1 s, so that its place is whole.
+      */
+     async toggleWatched(file: PcLibraryFile): Promise<void> {
++        const known = file.place?.durationSeconds ?? 0;
+         const minutes =
+             file.kind === 'film' ? this.tmdb()?.durationMinutes : undefined;
+-        const durationSeconds =
+-            pcLibraryLength(file) || (minutes ?? 0) * 60 || 1;
++        const durationSeconds = known > 1 ? known : (minutes ?? 0) * 60 || 1;
+         await this.library.savePlace(file.id, {
+             durationSeconds,
+             positionSeconds: pcLibraryProgress(file).watched
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.presentation.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.presentation.ts
+index 54b4fc626..e38991342 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.presentation.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.presentation.ts
+@@ -58,18 +58,6 @@ export interface PcLibraryPrimaryAction {
+ /** What a row of « ⋯ » does with its file. */
+ export type PcLibraryFileAction = 'outside' | 'restart' | 'reveal' | 'watched';
+ 
+-/**
+- * Its length in seconds, met while it played or read from the file; 0: not
+- * known. A place of 1 s is that of a file marked as watched without one.
+- */
+-export function pcLibraryLength({
+-    durationSeconds,
+-    place,
+-}: PcLibraryFile): number {
+-    const met = place?.durationSeconds ?? 0;
+-    return met > 1 ? met : (durationSeconds ?? 0);
+-}
+-
+ export function pcLibraryProgress({ place }: PcLibraryFile): PcLibraryProgress {
+     const position = pcLibraryPosition(place);
+     const started = isPortalPlaybackInProgress(position);
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
+index 2efc595e9..186119ae8 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.spec.ts
+@@ -67,11 +67,7 @@ const place = (positionSeconds: number, at: number) => ({
+     positionSeconds,
+ });
+ 
+-const DUNE = film('f-dune', 'Dune', {
+-    durationSeconds: 9_312,
+-    place: place(3000, 50),
+-    year: 2021,
+-});
++const DUNE = film('f-dune', 'Dune', { place: place(3000, 50), year: 2021 });
+ const AMELIE = film('f-amelie', 'Amélie', { place: place(6000, 60) });
+ const ELEPHANT = film('f-elephant', 'Éléphant blanc', {
+     posterUrl: 'http://127.0.0.1:1/elephant.jpg',
+@@ -219,7 +215,7 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+         expect(titles()).toEqual(['Le Bureau | À SUIVRE', 'Atypique | Vu']);
+     });
+ 
+-    it('asks TMDB for the drawn films without a picture of their own, by title, year and length', async () => {
++    it('asks TMDB for the drawn films without a picture of their own, by title and year', async () => {
+         poster.mockImplementation(({ key }: { key: string }) =>
+             key === 'f-dune' ? 'https://image.test/dune.jpg' : null
+         );
+@@ -239,7 +235,6 @@ describe('PcLibraryTabComponent, « Mes fichiers »', () => {
+             'http://127.0.0.1:1/elephant.jpg',
+         ]);
+         expect(poster).toHaveBeenCalledWith({
+-            durationSeconds: 9_312,
+             key: 'f-dune',
+             kind: 'film',
+             title: 'Dune',
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
+index 5e7241b73..ece3af682 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
+@@ -22,7 +22,6 @@ import { injectByteSizeText } from '@iptvnator/services';
+ import {
+     PcLibraryService,
+     PcLibraryTmdbService,
+-    pcLibraryTmdbTitle,
+     withPcLibraryPoster,
+ } from '@iptvnator/services/pc-library';
+ import { TranslatePipe } from '@ngx-translate/core';
+@@ -139,9 +138,7 @@ export class PcLibraryTabComponent {
+                 pcLibraryCard(title),
+                 // Read when the card is drawn: a disk of a thousand films
+                 // asks for those on the screen.
+-                () =>
+-                    title.posterUrl ??
+-                    this.tmdb.poster(pcLibraryTmdbTitle(title))
++                () => title.posterUrl ?? this.tmdb.poster(tmdbTitle(title))
+             )
+         )
+     );
+@@ -219,3 +216,12 @@ export class PcLibraryTabComponent {
+         this.failed.set(!(await this.library.load()));
+     }
+ }
++
++/** What TMDB is asked by: nothing of the files but their title. */
++const tmdbTitle = ({ key, kind, title, tmdbId, year }: PcLibraryTitle) => ({
++    key,
++    kind,
++    title,
++    ...(tmdbId ? { tmdbId } : {}),
++    ...(year ? { year } : {}),
++});
+diff --git a/libs/services/src/lib/pc-films.service.spec.ts b/libs/services/src/lib/pc-films.service.spec.ts
+index 70935009f..efc4e1649 100644
+--- a/libs/services/src/lib/pc-films.service.spec.ts
++++ b/libs/services/src/lib/pc-films.service.spec.ts
+@@ -178,18 +178,11 @@ describe('« Mes fichiers » of the PC, on its phone', () => {
+                 files: [
+                     {
+                         ...DUNE,
+-                        durationSeconds: 9300,
+                         path: 'D:/Films/Dune.mkv',
+                         posterUrl: '/v1/aurora/pc-library/picture/key/dune',
+                     },
+                     // An episode its file names by its number alone.
+-                    {
+-                        ...DUNE,
+-                        id: 'e 2',
+-                        durationSeconds: '1 h',
+-                        kind: 'episode',
+-                        title: '',
+-                    },
++                    { ...DUNE, id: 'e 2', kind: 'episode', title: '' },
+                     { ...DUNE, id: 'old', playsHere: false },
+                     { ...DUNE, kind: 'song' },
+                     null,
+@@ -205,11 +198,7 @@ describe('« Mes fichiers » of the PC, on its phone', () => {
+         const { files, folders } = library.contents()!;
+         expect(folders).toEqual([]);
+         expect(files).toEqual([
+-            {
+-                ...DUNE,
+-                durationSeconds: 9300,
+-                posterUrl: `${LIBRARY}/picture/key/dune`,
+-            },
++            { ...DUNE, posterUrl: `${LIBRARY}/picture/key/dune` },
+             { ...DUNE, id: 'e 2', kind: 'episode', title: '' },
+         ]);
+ 
+diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts b/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
+index 211a2058f..1de263456 100644
+--- a/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
++++ b/libs/services/src/lib/pc-library/pc-library-tmdb-page.ts
+@@ -1,7 +1,4 @@
+-import type {
+-    DownloadMetadataPerson,
+-    PcLibraryFile,
+-} from '@iptvnator/shared/interfaces';
++import type { DownloadMetadataPerson } from '@iptvnator/shared/interfaces';
+ import { isGenericEpisodeTitle } from '@iptvnator/shared/tmdb';
+ import {
+     enrichedCast,
+@@ -29,23 +26,6 @@ export interface PcLibraryTmdbTitle {
+     readonly tmdbId?: number;
+     /** The seasons on the disk, alone asked. Absent: all those TMDB lists. */
+     readonly seasons?: readonly number[];
+-    /** The film's own length: it tells it from those named almost alike. */
+-    readonly durationSeconds?: number;
+-}
+-
+-/** What TMDB is asked of a title of the list. */
+-export function pcLibraryTmdbTitle({
+-    file,
+-    key,
+-    kind,
+-    title,
+-    tmdbId,
+-    year,
+-}: Omit<PcLibraryTmdbTitle, 'durationSeconds' | 'seasons'> & {
+-    readonly file?: PcLibraryFile;
+-}): PcLibraryTmdbTitle {
+-    const durationSeconds = file?.durationSeconds;
+-    return { durationSeconds, key, kind, title, tmdbId, year };
+ }
+ 
+ export interface PcLibraryTmdbEpisode {
+diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts b/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
+index d52017691..4ad532057 100644
+--- a/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
++++ b/libs/services/src/lib/pc-library/pc-library-tmdb.service.spec.ts
+@@ -2,7 +2,6 @@ import { signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { TmdbCacheService } from '../tmdb/tmdb-cache.service';
+ import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
+-import { PcLibraryFilmByLength } from './pc-library-film-by-length';
+ import { pcLibraryTitleForms } from './pc-library-title-forms';
+ import type { PcLibraryTmdbTitle } from './pc-library-tmdb-page';
+ import {
+@@ -38,7 +37,6 @@ describe('PcLibraryTmdbService', () => {
+     const enrichMovie = jest.fn();
+     const enrichTv = jest.fn();
+     const getSeason = jest.fn();
+-    const findByLength = jest.fn();
+     let service: PcLibraryTmdbService;
+ 
+     /** Everything asked is answered, told and drawn. */
+@@ -53,7 +51,6 @@ describe('PcLibraryTmdbService', () => {
+         enrichMovie.mockReset().mockResolvedValue(null);
+         enrichTv.mockReset().mockResolvedValue(null);
+         getSeason.mockReset().mockResolvedValue(null);
+-        findByLength.mockReset().mockResolvedValue(null);
+         TestBed.configureTestingModule({
+             providers: [
+                 {
+@@ -67,10 +64,6 @@ describe('PcLibraryTmdbService', () => {
+                     },
+                 },
+                 { provide: TmdbCacheService, useValue: { clears } },
+-                {
+-                    provide: PcLibraryFilmByLength,
+-                    useValue: { find: findByLength },
+-                },
+             ],
+         });
+         service = TestBed.inject(PcLibraryTmdbService);
+@@ -126,38 +119,6 @@ describe('PcLibraryTmdbService', () => {
+         ]);
+     });
+ 
+-    it('tells a film its name did not by its length, and takes no poster away when the length comes later', async () => {
+-        const five = film('Transformers 5');
+-        const measured = { ...five, durationSeconds: 8_940 };
+-        service.poster(five);
+-        await settle();
+-        expect(service.waiting(five)).toBe(false);
+-        expect(findByLength).not.toHaveBeenCalled();
+-
+-        findByLength.mockResolvedValue(DUNE_PAGE);
+-        // Its sheet keeps the place of what may still come.
+-        expect(service.waiting(measured)).toBe(true);
+-        expect(service.poster(measured)).toBeNull();
+-        await settle();
+-        expect(findByLength.mock.calls).toEqual([
+-            [{ durationSeconds: 8_940, title: 'Transformers 5' }],
+-        ]);
+-        expect(service.waiting(measured)).toBe(false);
+-        expect(service.poster(measured)).toBe(`${IMAGES}/w500/dune.jpg`);
+-
+-        enrichMovie.mockReset().mockResolvedValue(DUNE_PAGE);
+-        service.poster(DUNE);
+-        // Known by its name: its length is never asked.
+-        service.poster(film('Brazil', { durationSeconds: 8_580 }));
+-        await settle();
+-        const longer = { ...DUNE, durationSeconds: 9_300 };
+-        expect(service.poster(longer)).toBe(`${IMAGES}/w500/dune.jpg`);
+-        expect(service.waiting(longer)).toBe(false);
+-        await settle();
+-        expect(enrichMovie).toHaveBeenCalledTimes(2);
+-        expect(findByLength).toHaveBeenCalledTimes(1);
+-    });
+-
+     it.each<[string, number | undefined, string[]]>([
+         [
+             'Fast and Furious 5',
+diff --git a/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts b/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
+index 8e2edfd35..28674ae52 100644
+--- a/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
++++ b/libs/services/src/lib/pc-library/pc-library-tmdb.service.ts
+@@ -7,7 +7,6 @@ import {
+ } from '@angular/core';
+ import { TmdbCacheService } from '../tmdb/tmdb-cache.service';
+ import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
+-import { PcLibraryFilmByLength } from './pc-library-film-by-length';
+ import { pcLibraryTitleForms } from './pc-library-title-forms';
+ import {
+     type PcLibraryTmdb,
+@@ -36,9 +35,8 @@ interface Kept<T> {
+ /**
+  * The posters and the summaries of « Mes fichiers » (Hugo, 25 Dec 2026 at
+  * 16:08), from TMDB: by the number of the `.nfo`, else by the title and the
+- * year, else, for a film, by its length ({@link PcLibraryFilmByLength}). A
+- * title TMDB cannot tell from another has none: no picture is better than
+- * another film's.
++ * year. A title TMDB cannot tell from another has none: no picture is better
++ * than another film's.
+  *
+  * Read while drawn, `poster` and `detail` ask behind, a few at a time and
+  * only for what is still drawn ({@link PcLibraryTmdbQueue}), and their reader
+@@ -49,7 +47,6 @@ interface Kept<T> {
+ export class PcLibraryTmdbService {
+     private readonly tmdb = inject(TmdbEnrichmentService);
+     private readonly cache = inject(TmdbCacheService);
+-    private readonly byLength = inject(PcLibraryFilmByLength);
+     private readonly queue = new PcLibraryTmdbQueue();
+     /** One more at each answer: what is drawn is read again. */
+     private readonly answers = signal(0);
+@@ -80,12 +77,8 @@ export class PcLibraryTmdbService {
+      */
+     waiting(title: PcLibraryTmdbTitle): boolean {
+         this.answers();
+-        if (!this.tmdb.isEnabled()) return false;
+-        const named = this.pages.get(this.idOf(pageOf(title)));
+-        const measured = measuredOf(title);
+         return (
+-            !named ||
+-            (!named.value && !!measured && !this.pages.has(this.idOf(measured)))
++            this.tmdb.isEnabled() && !this.pages.has(this.idOf(pageOf(title)))
+         );
+     }
+ 
+@@ -117,31 +110,6 @@ export class PcLibraryTmdbService {
+     private page(
+         title: PcLibraryTmdbTitle,
+         urgent: boolean
+-    ): PcLibraryTmdbPage | null {
+-        const named = this.named(title, urgent);
+-        const measured = measuredOf(title);
+-        const { durationSeconds, title: name, year } = title;
+-        if (
+-            named ||
+-            !measured ||
+-            !durationSeconds ||
+-            !this.pages.has(this.idOf(pageOf(title)))
+-        ) {
+-            return named;
+-        }
+-        return this.read(this.pages, measured, urgent, async () => {
+-            const details = await this.byLength.find({
+-                durationSeconds,
+-                title: name,
+-                year,
+-            });
+-            return details && pcLibraryTmdbPage('film', details);
+-        });
+-    }
+-
+-    private named(
+-        title: PcLibraryTmdbTitle,
+-        urgent: boolean
+     ): PcLibraryTmdbPage | null {
+         const { kind, title: name, year, tmdbId } = title;
+         return this.read(this.pages, pageOf(title), urgent, async () => {
+@@ -227,16 +195,6 @@ function pageOf({
+     return [kind, title, year, tmdbId];
+ }
+ 
+-/**
+- * Another question, asked once the name has found nothing: a length that
+- * comes later takes no poster away.
+- */
+-function measuredOf(title: PcLibraryTmdbTitle): readonly unknown[] | null {
+-    return title.kind === 'film' && title.durationSeconds
+-        ? [...pageOf(title), title.durationSeconds]
+-        : null;
+-}
+-
+ /**
+  * A grid's card whose poster is read when the grid draws it, never when the
+  * list is made: a thousand cards are made, some forty are drawn. `poster`
+diff --git a/libs/shared/interfaces/src/lib/aurora-pc-library.ts b/libs/shared/interfaces/src/lib/aurora-pc-library.ts
+index ff4de94f5..d3432d375 100644
+--- a/libs/shared/interfaces/src/lib/aurora-pc-library.ts
++++ b/libs/shared/interfaces/src/lib/aurora-pc-library.ts
+@@ -70,7 +70,6 @@ function fileOf(value: unknown): PcLibraryFile | null {
+         tmdbId: numberOf(said.tmdbId),
+         sizeBytes: numberOf(said.sizeBytes) ?? 0,
+         modifiedAt: numberOf(said.modifiedAt) ?? 0,
+-        durationSeconds: numberOf(said.durationSeconds),
+         posterUrl: textOf(said.posterUrl),
+         playsHere: true,
+         place: placeOf(said.place),
+diff --git a/libs/shared/interfaces/src/lib/pc-library.ts b/libs/shared/interfaces/src/lib/pc-library.ts
+index 1707f5787..c6d2c0e52 100644
+--- a/libs/shared/interfaces/src/lib/pc-library.ts
++++ b/libs/shared/interfaces/src/lib/pc-library.ts
+@@ -26,8 +26,6 @@ export interface PcLibraryFile {
+     readonly tmdbId?: number;
+     readonly sizeBytes: number;
+     readonly modifiedAt: number;
+-    /** A film's, read from the file behind the list: absent until then. */
+-    readonly durationSeconds?: number;
+     /** The picture beside it on the disk, at an address of this PC. */
+     readonly posterUrl?: string;
+     /** `false`: a format only the system's player reads. */
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
+index 9af65cd46..f12697ce5 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-film-cards.spec.ts
+@@ -245,12 +245,7 @@ describe('« Mes fichiers » on the phone (Hugo, 25 Dec 2026)', () => {
+             },
+             // Watched to its end: it does not come back to the front.
+             file('Brazil', 5, left(90, 99)),
+-            file('Dune', 1, {
+-                ...left(40, 50),
+-                durationSeconds: 9300,
+-                tmdbId: 438631,
+-                year: 2021,
+-            }),
++            file('Dune', 1, { ...left(40, 50), year: 2021, tmdbId: 438631 }),
+             file('e1', 20, {
+                 kind: 'episode',
+                 seriesTitle: 'Dark',
+@@ -309,8 +304,6 @@ describe('« Mes fichiers » on the phone (Hugo, 25 Dec 2026)', () => {
+             title: 'Dune',
+             year: 2021,
+             tmdbId: 438631,
+-            // The film's own, not the one of the place he left it at.
+-            durationSeconds: 9300,
+         });
+         sorted.mockClear();
+         found.set('https://image.tmdb.org/t/p/w500/dune.jpg');
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
+index 3ae8d1dac..189366f7b 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-pc-library-cards.ts
+@@ -10,7 +10,6 @@ import {
+     PcLibraryPhone,
+     PcLibraryService,
+     PcLibraryTmdbService,
+-    pcLibraryTmdbTitle,
+     type PcLibraryTmdbTitle,
+ } from '@iptvnator/services/pc-library';
+ import type { PcLibraryFile } from '@iptvnator/shared/interfaces';
+@@ -55,12 +54,14 @@ function pcLibraryCard(
+     title: PcLibraryTitle,
+     poster: (title: PcLibraryTmdbTitle) => string | null
+ ): DashboardRailCard {
+-    const { key, kind } = title;
++    const { key, kind, tmdbId, year } = title;
+     return {
+         id: `pc-library:${key}`,
+         title: title.title,
+         imageUrl:
+-            title.posterUrl ?? poster(pcLibraryTmdbTitle(title)) ?? undefined,
++            title.posterUrl ??
++            poster({ kind, key, title: title.title, year, tmdbId }) ??
++            undefined,
+         icon: kind === 'film' ? 'movie' : 'tv',
+         contentType: kind === 'film' ? 'movie' : 'series',
+         link: [...PC_LIBRARY_LINK, key],
