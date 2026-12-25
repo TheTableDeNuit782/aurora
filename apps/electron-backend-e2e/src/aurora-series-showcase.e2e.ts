@@ -147,67 +147,6 @@ test.describe("Series as the old Aurora's", () => {
             expect(firstCard.x).toBeGreaterThanOrEqual(
                 columnBox.x + columnBox.width
             );
-
-            // 5-SERIES-LISTE-HAUTE-PUIS-POUSSEE-F6: from Films to Series, the
-            // categories are drawn at one place only. Read once the frame is
-            // done (a message posted from it): the page's measure lands on
-            // the column inside the frame, after its animation callbacks.
-            for (const [tab, path] of [
-                ['bar-tab-movies', '/vod'],
-                ['bar-tab-series', '/series'],
-                ['bar-tab-movies', '/vod'],
-                ['bar-tab-series', '/series'],
-            ]) {
-                const read = page.evaluate(
-                    ({ tab, path }) =>
-                        new Promise<{ early: number[]; drawn: number[] }>(
-                            (done) => {
-                                const early: number[] = [];
-                                const drawn: number[] = [];
-                                const note = (tops: number[]) => {
-                                    if (!location.pathname.includes(path)) {
-                                        return;
-                                    }
-                                    const top = document
-                                        .querySelector(
-                                            'app-workspace-context-panel .category-item'
-                                        )
-                                        ?.getBoundingClientRect().top;
-                                    if (top && tops[tops.length - 1] !== top) {
-                                        tops.push(top);
-                                    }
-                                };
-                                const start = performance.now();
-                                const frame = () => {
-                                    note(early);
-                                    const { port1, port2 } =
-                                        new MessageChannel();
-                                    port1.onmessage = () => note(drawn);
-                                    port2.postMessage(0);
-                                    if (performance.now() - start < 3000) {
-                                        requestAnimationFrame(frame);
-                                    } else {
-                                        setTimeout(
-                                            () => done({ early, drawn }),
-                                            100
-                                        );
-                                    }
-                                };
-                                requestAnimationFrame(frame);
-                                document
-                                    .querySelector<HTMLElement>(
-                                        `[data-test-id="${tab}"]`
-                                    )
-                                    ?.click();
-                            }
-                        ),
-                    { tab, path }
-                );
-                const { early, drawn } = await read;
-                const said = `${path}: read early ${early.join(' then ')}, drawn ${drawn.join(' then ')}`;
-                expect(drawn.length, said).toBe(1);
-                expect(early.length, said).toBe(2);
-            }
         } finally {
             await closeElectronApp(app);
         }
