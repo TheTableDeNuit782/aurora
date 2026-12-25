@@ -162,8 +162,14 @@ if [ "${SPEED_INTRO:-0}" != 1 ]; then
     esac
 fi
 EW=$(cygpath -w "$E")
+# The exe at the priority of Hugo's own (window 1, 25 Dec 2026, 5-MESURES-APP-EN-PRIORITE-BASSE-F1): every command of a window goes below normal
+# (priorite-basse.sh) and its children inherit it, the exe's main process with them — the base, the answers to the page —, on a par with the small
+# commands of eight windows; Chromium raises only the page and the GPU. Double-clicked, his is at normal. PASS_BASSE=1: the old way, to compare.
+CLASSE=()
+BASSE=$(nice 2>/dev/null)
+if [ "${PASS_BASSE:-0}" != 1 ] && [[ $BASSE =~ ^[1-9][0-9]*$ ]]; then CLASSE=(nice -n "-$BASSE"); fi
 (
-    powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
+    "${CLASSE[@]}" powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass \
         -File "$MAIN/notes/mesures-hooks/bureau-cache.ps1" \
         -Bureau aurora-mesure-speed-$WIN -Dossier "$(dirname "$EW")" \
         -Ligne "${LOCAL}set IPTVNATOR_E2E_DATA_DIR=$PW&& \"$EW\" --remote-debugging-port=$PORT --mute-audio$INTRO"
