@@ -324,7 +324,7 @@ index 84fee5b99..68ac99578 100644
          const detail = this.detail();
          return detail?.kind === 'movie'
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
-index 15d38476c..84f676526 100644
+index 1ad71e4b1..84f676526 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.service.ts
 @@ -7,7 +7,6 @@ import {
@@ -335,7 +335,7 @@ index 15d38476c..84f676526 100644
  } from '@iptvnator/services';
  import {
      PcLibraryService,
-@@ -18,7 +17,6 @@ import {
+@@ -18,11 +17,9 @@ import {
  import {
      announcedPcLibraryQuality,
      bestPcLibraryCopy,
@@ -343,7 +343,11 @@ index 15d38476c..84f676526 100644
      type PcLibraryBetter,
      pcLibraryCopies,
      type PcLibraryCopy,
-@@ -36,18 +34,11 @@ const TOGETHER_MS = 50;
+-    pcLibraryFilmName,
+     pcLibraryKeptLines,
+     pcLibraryWanted,
+     type PcLibraryWanted,
+@@ -37,18 +34,11 @@ const TOGETHER_MS = 50;
  /** Three titles each at most, under `TITLE_MATCH_TITLE_LIMIT` (200). */
  const FILMS_PER_SEARCH = 60;
  
@@ -364,7 +368,7 @@ index 15d38476c..84f676526 100644
  }
  
  /**
-@@ -56,15 +47,12 @@ interface Offer {
+@@ -57,28 +47,18 @@ interface Offer {
   * meilleure qualité dans l'app »). The file's own picture is read on the
   * disk; his provider is asked for the film whose sheet is open, never for a
   * grid. Nothing is downloaded: the sheet only offers. A film he hid by hand,
@@ -381,7 +385,23 @@ index 15d38476c..84f676526 100644
      private readonly library = inject(PcLibraryService);
      private readonly tmdb = inject(PcLibraryTmdbService);
      private readonly isHidden = injectPcLibraryHiddenFilms();
-@@ -85,8 +73,6 @@ export class PcLibraryBetterQualityService {
+-    /** Named once: TMDB answers film after film, and `kept` starts again. */
+-    private readonly films = computed(() => {
+-        const files = this.library.contents()?.files ?? [];
+-        return new Map(
+-            pcLibraryTitles(files).films.map((film) => [
+-                film,
+-                pcLibraryFilmName(film),
+-            ])
+-        );
+-    });
++    private readonly films = computed(
++        () => pcLibraryTitles(this.library.contents()?.files ?? []).films
++    );
+     /** Only what TMDB already told: none is asked for it. */
+     private readonly kept = computed(() =>
+         pcLibraryKeptLines(this.films(), (film) =>
+@@ -93,8 +73,6 @@ export class PcLibraryBetterQualityService {
      >();
      private readonly offers = new Map<string, Offer>();
      private readonly searched = new Map<string, PcLibraryWanted>();
@@ -390,7 +410,7 @@ index 15d38476c..84f676526 100644
  
      /**
       * A card's mark, « 4K », or null: read it when the card is drawn, it asks
-@@ -99,51 +85,27 @@ export class PcLibraryBetterQualityService {
+@@ -107,51 +85,27 @@ export class PcLibraryBetterQualityService {
          if (!wanted) return null;
          this.answers();
          const id = idOf(wanted);
@@ -456,7 +476,7 @@ index 15d38476c..84f676526 100644
      }
  
      private lookedFor(file: PcLibraryWanted | null): PcLibraryWanted | null {
-@@ -154,20 +116,16 @@ export class PcLibraryBetterQualityService {
+@@ -162,20 +116,16 @@ export class PcLibraryBetterQualityService {
              : pcLibraryWantedAbove(file, this.kept());
      }
  
@@ -484,7 +504,7 @@ index 15d38476c..84f676526 100644
  
      private search(id: string, wanted: PcLibraryWanted): void {
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
-index 13007daf4..6c6ba2f34 100644
+index 7ca248292..6c6ba2f34 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.spec.ts
 @@ -9,7 +9,6 @@ import { XtreamHiddenTitlesService } from '@iptvnator/portal/xtream/data-access'
@@ -561,7 +581,7 @@ index 13007daf4..6c6ba2f34 100644
      });
  
      it('looks above his best file of a film he keeps twice, told by its number, else by its name', async () => {
-@@ -218,85 +196,6 @@ describe('PcLibraryBetterQualityService', () => {
+@@ -218,99 +196,6 @@ describe('PcLibraryBetterQualityService', () => {
          expect(await offered()).toBe('2 1080p');
      });
  
@@ -631,14 +651,28 @@ index 13007daf4..6c6ba2f34 100644
 -        const offer = async () =>
 -            (await service.offer(its))?.match.xtreamId ?? null;
 -
--        // Kept in 4K in « Mes fichiers », that he has not opened yet.
--        disk.set([film([3840, 1600], 'Dune 2021').file]);
--        pages = { 'Dune 2021': TMDB };
+-        const keptIn4K = (
+-            title: string,
+-            year: number,
+-            page?: PcLibraryTmdb
+-        ) => {
+-            pages = page ? { [title]: page } : {};
+-            disk.set([{ ...film([3840, 1600], title).file, year }]);
+-        };
+-        // In « Mes fichiers », that he has not opened yet: TMDB has not named
+-        // that file, whose year may be one apart.
+-        keptIn4K('Dune', 2020);
 -        read.set(false);
 -        expect(await offer()).toBeNull();
 -        expect(load).toHaveBeenCalledTimes(1);
--        disk.set([]);
--        // Announced in 4K, and what he has is that very file, in 576p.
+-        // Named since: its number tells, whatever its name.
+-        keptIn4K('Dune.p1', 2019, TMDB);
+-        expect(await offer()).toBeNull();
+-        // Another film of that name: announced in 4K, the copy he has is that
+-        // very file, in 576p.
+-        keptIn4K('Dune', 1984);
+-        expect(await offer()).toBe(2);
+-        keptIn4K('Dune', 2021, { title: 'Dune', tmdbId: 841 });
 -        expect(await offer()).toBe(2);
 -        expect(asked()).toEqual([2]);
 -        expect(load).toHaveBeenCalledTimes(1);
@@ -648,7 +682,7 @@ index 13007daf4..6c6ba2f34 100644
          catalog = [
              copy(1, `FR - ${NAME} (2021)`),
 diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
-index 4a280180d..6f4b76529 100644
+index d8135966c..6f4b76529 100644
 --- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
 +++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-better-quality.ts
 @@ -14,9 +14,7 @@ import {
@@ -661,7 +695,14 @@ index 4a280180d..6f4b76529 100644
      titleQualityTags,
  } from '@iptvnator/shared/interfaces';
  
-@@ -43,15 +41,8 @@ export interface PcLibraryWanted {
+@@ -38,22 +36,13 @@ const ANNOUNCED: Readonly<Record<string, readonly [number, string]>> = {
+ /** A file whose better copy is looked for: the film it is, what it shows. */
+ export interface PcLibraryWanted {
+     readonly titles: readonly string[];
+-    /** The same, normalized. */
+-    readonly names: readonly string[];
+     readonly year: number | null;
+     readonly tmdbId: number | null;
      readonly lines: number;
      /** What the file itself is named. */
      readonly file: string;
@@ -677,7 +718,7 @@ index 4a280180d..6f4b76529 100644
  /** A film of his provider with the file's title. */
  export interface PcLibraryCopy {
      readonly match: CatalogTitleMatch;
-@@ -89,17 +80,13 @@ type FilmPage = Pick<
+@@ -91,22 +80,13 @@ type FilmPage = Pick<
      'originalTitle' | 'title' | 'tmdbId' | 'year'
  >;
  
@@ -685,9 +726,15 @@ index 4a280180d..6f4b76529 100644
 -    readonly file: Pick<PcLibraryFile, 'videoSize'>;
 -};
 -
--function fileNameOf({ title, year }: FilmOnDisk): string {
+-/** « dune 2021 »: what tells a film while its TMDB number is not known. */
+-export function pcLibraryFilmName({
+-    title,
+-    year,
+-}: Pick<PcLibraryFilm, 'title' | 'year'>): string {
+-    const name = normalizeTitleKeys(title).exact || title.toLowerCase();
+-    return `${name} ${year ?? ''}`;
 +function fileNameOf({ title, year }: PcLibraryFilm): string {
-     return `${title.toLowerCase()} ${year ?? ''}`;
++    return `${title.toLowerCase()} ${year ?? ''}`;
  }
  
  /** Null: its picture was not read yet, or nothing can be better. */
@@ -697,7 +744,17 @@ index 4a280180d..6f4b76529 100644
      tmdb: FilmPage | null
  ): PcLibraryWanted | null {
      const size = film.file.videoSize;
-@@ -119,22 +106,6 @@ export function pcLibraryWanted(
+@@ -118,71 +98,42 @@ export function pcLibraryWanted(
+         if (title && key && !titles.has(key)) titles.set(key, title);
+     }
+     return {
+-        names: [...titles.keys()],
+         titles: [...titles.values()],
+         year: tmdb?.year ?? film.year ?? null,
+         tmdbId: tmdb?.tmdbId ?? film.tmdbId ?? null,
+         lines,
+-        file: pcLibraryFilmName(film),
++        file: fileNameOf(film),
      };
  }
  
@@ -718,9 +775,57 @@ index 4a280180d..6f4b76529 100644
 -}
 -
  /**
-  * The best picture he keeps of each film: by its TMDB number, else by the name
-  * of its file, as two films may have one name.
-@@ -206,13 +177,9 @@ export function pcLibraryCopies(
+- * The best picture he keeps of each film: by its TMDB number, else by its name
+- * (`pcLibraryFilmName`), as two films may have one name.
++ * The best picture he keeps of each film: by its TMDB number, else by the name
++ * of its file, as two films may have one name.
+  */
+ export function pcLibraryKeptLines(
+-    films: ReadonlyMap<PcLibraryFilm, string>,
++    films: readonly PcLibraryFilm[],
+     pageOf: (film: PcLibraryFilm) => FilmPage | null
+ ): ReadonlyMap<number | string, number> {
+     const kept = new Map<number | string, number>();
+-    for (const [film, name] of films) {
++    for (const film of films) {
+         const size = film.file.videoSize;
+         if (!size) continue;
+-        const key = pageOf(film)?.tmdbId ?? film.tmdbId ?? name;
++        const key = pageOf(film)?.tmdbId ?? film.tmdbId ?? fileNameOf(film);
+         const lines = linesOf(size.width, size.height);
+         kept.set(key, Math.max(lines, kept.get(key) ?? 0));
+     }
+     return kept;
+ }
+ 
+-/**
+- * A film kept twice is looked for above his best file of it. TMDB names his
+- * files once « Mes fichiers » is drawn: until then the other one is told by
+- * its name and its year, one apart at most (`titleYearsCompatible`).
+- */
++/** A film kept twice is looked for above his best file of it. */
+ export function pcLibraryWantedAbove(
+     wanted: PcLibraryWanted,
+     kept: ReadonlyMap<number | string, number>
+ ): PcLibraryWanted | null {
+-    const { file, names, tmdbId, year } = wanted;
+-    const keys: (number | string)[] = [file, tmdbId ?? file];
+-    if (year !== null) {
+-        for (const name of names) {
+-            for (const near of [year - 1, year, year + 1]) {
+-                keys.push(`${name} ${near}`);
+-            }
+-        }
+-    }
+     const lines = Math.max(
+         wanted.lines,
+-        ...keys.map((key) => kept.get(key) ?? 0)
++        kept.get(wanted.file) ?? 0,
++        kept.get(wanted.tmdbId ?? wanted.file) ?? 0
+     );
+     return lines >= ULTRA_HD_LINES ? null : { ...wanted, lines };
+ }
+@@ -226,13 +177,9 @@ export function pcLibraryCopies(
          const tag = tags.find((name) => name in ANNOUNCED);
          const [announced, quality] = tag ? ANNOUNCED[tag] : [null, null];
          const copy = { announced, match: row, quality, sure };
@@ -737,7 +842,7 @@ index 4a280180d..6f4b76529 100644
          }
      }
      return [...copies.values()].sort(
-@@ -234,31 +201,22 @@ function isSameFilm(
+@@ -254,31 +201,22 @@ function isSameFilm(
  /**
   * The best of them, his provider asked about one after the other until the
   * next could not be better still. What it says of the picture wins over a
@@ -773,7 +878,7 @@ index 4a280180d..6f4b76529 100644
          const its = stated ? linesOf(width, height) : (copy.announced ?? 0);
          const quality = stated
              ? pcLibraryQuality({ height, width })
-@@ -273,18 +231,16 @@ export async function bestPcLibraryCopy(
+@@ -293,18 +231,16 @@ export async function bestPcLibraryCopy(
  /** For a card: what the names alone announce, his provider never asked. */
  export function announcedPcLibraryQuality(
      wanted: PcLibraryWanted,
