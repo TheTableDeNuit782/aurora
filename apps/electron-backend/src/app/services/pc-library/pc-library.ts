@@ -6,16 +6,11 @@ import {
     type PcLibraryPlace,
 } from '@iptvnator/shared/interfaces';
 import type { KeptJson } from './kept-json';
-import {
-    type KeptLengths,
-    PcLibraryLengths,
-    type PcLibraryLengthsDeps,
-} from './pc-library-lengths';
 import type { DiskReading, FileOnDisk } from './pc-library-scan';
 
 export type KeptPlaces = Readonly<Record<string, PcLibraryPlace>>;
 
-export interface PcLibraryDeps extends PcLibraryLengthsDeps {
+export interface PcLibraryDeps {
     readonly scan: (folders: readonly string[]) => Promise<DiskReading>;
     /** Whether the disk still has this file. */
     readonly there: (path: string) => Promise<boolean>;
@@ -25,6 +20,8 @@ export interface PcLibraryDeps extends PcLibraryLengthsDeps {
     readonly places: KeptJson<KeptPlaces>;
     /** The last reading: what is shown while a sleeping disk wakes up. */
     readonly lastReading: KeptJson<DiskReading>;
+    /** The page reads the list again. */
+    readonly changed: () => void;
 }
 
 /** Two spellings of one folder: Windows knows no case. */
@@ -49,11 +46,8 @@ export class PcLibrary {
      * again at its end, and would start another without end.
      */
     private readAt = -Infinity;
-    private readonly lengths: PcLibraryLengths;
 
-    constructor(private readonly deps: PcLibraryDeps) {
-        this.lengths = new PcLibraryLengths(deps);
-    }
+    constructor(private readonly deps: PcLibraryDeps) {}
 
     /** What is known at once; read again behind it when it is older. */
     async contents(maxAgeMs = 5_000): Promise<PcLibraryContents> {
@@ -137,26 +131,14 @@ export class PcLibrary {
         await this.deps.lastReading.update((before) =>
             withUnplugged(found, before)
         );
-        // Behind the list, which does not wait for them.
-        void this.lengths
-            .readNew(found.files)
-            .catch((error: unknown) =>
-                console.error(
-                    '[Mes fichiers] The lengths were not read:',
-                    error
-                )
-            );
     }
 
     private async known(): Promise<PcLibraryContents> {
-        const [folders, places, { files, missingRoots }, lengths] =
-            await Promise.all([
-                this.deps.folders.read(),
-                this.deps.places.read(),
-                this.deps.lastReading.read(),
-                // The list is worth more than they are.
-                this.lengths.kept().catch((): KeptLengths => ({})),
-            ]);
+        const [folders, places, { files, missingRoots }] = await Promise.all([
+            this.deps.folders.read(),
+            this.deps.places.read(),
+            this.deps.lastReading.read(),
+        ]);
         const missing = new Set(missingRoots.map(folderKey));
         const away = folders.filter((folder) => missing.has(folderKey(folder)));
         // A film of an unplugged disk cannot be played: its folder says why.
@@ -167,9 +149,7 @@ export class PcLibrary {
         );
         return {
             files: await Promise.all(
-                there.map((file) =>
-                    this.shown(file, places[file.id], lengths[file.id])
-                )
+                there.map((file) => this.shown(file, places[file.id]))
             ),
             folders: folders.map((path) => ({
                 missing: missing.has(folderKey(path)),
@@ -181,8 +161,7 @@ export class PcLibrary {
 
     private async shown(
         file: FileOnDisk,
-        place: PcLibraryPlace | undefined,
-        durationSeconds: number | undefined
+        place: PcLibraryPlace | undefined
     ): Promise<PcLibraryFile> {
         const { path, posterPath } = file;
         // Field by field: whatever else the reading knows stays on this PC.
@@ -198,7 +177,6 @@ export class PcLibrary {
             title: file.title,
             tmdbId: file.tmdbId,
             year: file.year,
-            ...(durationSeconds ? { durationSeconds } : {}),
             ...(posterPath
                 ? { posterUrl: await this.deps.address(posterPath) }
                 : {}),

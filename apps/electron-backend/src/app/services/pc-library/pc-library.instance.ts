@@ -4,10 +4,8 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { getDatabase } from '../../database/connection';
 import * as schema from '../../database/schema';
-import { audioRelay } from '../../events/audio-relay.events';
 import { tellPcLibraryChanged } from '../../events/pc-library.events';
 import { localFilms } from '../local-film/local-film.server';
-import { isPlaybackKeptAwake } from '../playback-keep-awake.service';
 import { PcLibrary } from './pc-library';
 import { keptPcLibrary } from './pc-library-kept';
 import { scanPcLibrary, type DiskReading } from './pc-library-scan';
@@ -37,9 +35,6 @@ export const pcLibrary = new PcLibrary({
     ...keptPcLibrary(() => app.getPath('userData')),
     address: (path) => localFilms.open(path),
     changed: tellPcLibraryChanged,
-    lengthOf: async (path) =>
-        (await audioRelay.inspectDetails({ url: path })).durationSeconds,
-    playing: isPlaybackKeptAwake,
     scan,
     there: (path) =>
         stat(path).then(

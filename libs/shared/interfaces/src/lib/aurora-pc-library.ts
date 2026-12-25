@@ -70,7 +70,6 @@ function fileOf(value: unknown): PcLibraryFile | null {
         tmdbId: numberOf(said.tmdbId),
         sizeBytes: numberOf(said.sizeBytes) ?? 0,
         modifiedAt: numberOf(said.modifiedAt) ?? 0,
-        durationSeconds: numberOf(said.durationSeconds),
         posterUrl: textOf(said.posterUrl),
         playsHere: true,
         place: placeOf(said.place),

@@ -22,7 +22,6 @@ import { injectByteSizeText } from '@iptvnator/services';
 import {
     PcLibraryService,
     PcLibraryTmdbService,
-    pcLibraryTmdbTitle,
     withPcLibraryPoster,
 } from '@iptvnator/services/pc-library';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -139,9 +138,7 @@ export class PcLibraryTabComponent {
                 pcLibraryCard(title),
                 // Read when the card is drawn: a disk of a thousand films
                 // asks for those on the screen.
-                () =>
-                    title.posterUrl ??
-                    this.tmdb.poster(pcLibraryTmdbTitle(title))
+                () => title.posterUrl ?? this.tmdb.poster(tmdbTitle(title))
             )
         )
     );
@@ -219,3 +216,12 @@ export class PcLibraryTabComponent {
         this.failed.set(!(await this.library.load()));
     }
 }
+
+/** What TMDB is asked by: nothing of the files but their title. */
+const tmdbTitle = ({ key, kind, title, tmdbId, year }: PcLibraryTitle) => ({
+    key,
+    kind,
+    title,
+    ...(tmdbId ? { tmdbId } : {}),
+    ...(year ? { year } : {}),
+});
