@@ -190,6 +190,13 @@ test.describe("Films' showcase download round", () => {
             ];
             await expect.poll(() => portal.mediaRanges).toEqual(asked);
 
+            await page.mouse.move(800, 450);
+            await expect(
+                page.getByTestId('player-controls-arrived')
+            ).toBeVisible();
+            await page.screenshot({
+                path: test.info().outputPath('partie-arrivee.png'),
+            });
             // Past what is there, it waits and says what it waits for.
             await video.evaluate((el: HTMLVideoElement) => {
                 el.currentTime = 25;
@@ -208,6 +215,11 @@ test.describe("Films' showcase download round", () => {
             await expect(keep).toBeVisible();
             await page.screenshot({
                 path: test.info().outputPath('film-en-cours.png'),
+            });
+            await expect(coming).toHaveCSS('opacity', '1', { timeout: 5_000 });
+            await page.mouse.move(810, 455);
+            await page.screenshot({
+                path: test.info().outputPath('suite-arrive.png'),
             });
             await expect
                 .poll(() => vodDownloads(page))

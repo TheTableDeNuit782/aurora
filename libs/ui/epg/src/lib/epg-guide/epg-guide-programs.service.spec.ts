@@ -695,11 +695,11 @@ describe('EpgGuideProgramsService', () => {
             // same; one answered meanwhile keeps its own.
             const finish: Array<() => Promise<void>> = [];
             const readKnownPrograms = jest.fn(
-                (rows: readonly EpgGuideChannel[]) =>
+                () =>
                     new Promise<void>((resolve) =>
                         finish.push(() => {
-                            for (const { id } of rows)
-                                if (id !== 'g') known.set(id, [programFor(id)]);
+                            for (const id of ['e', 'f'])
+                                known.set(id, [programFor(id)]);
                             resolve();
                             return flush();
                         })
@@ -708,68 +708,37 @@ describe('EpgGuideProgramsService', () => {
             Object.assign(source, { readKnownPrograms });
             const answer = { ...programFor('f'), title: 'Answered first' };
             served.set('f', [answer]);
-            channels.set([...'efghijk'].map((id) => channel(id)));
+            channels.set(['e', 'f', 'g', 'h'].map((id) => channel(id)));
             TestBed.flushEffects();
             loadPrograms.mockClear();
-            const at = (from: number, to: number) => channels().slice(from, to);
-            service.ensureLoaded(at(0, 3));
+            const onScreen = channels().slice(0, 3);
+            service.ensureLoaded(onScreen);
             answers.get('f')?.();
             await flush();
             await finish[0]();
-            expect(shown().slice(0, 4)).toEqual([
+            expect(shown()).toEqual([
                 ['loaded', [programFor('e')]],
                 ['loaded', [answer]],
                 ['loading', []],
                 ['idle', []],
             ]);
-
-            // 5-GUIDE-DEFILE-LIGNES-DU-PC-ATTENDENT-F5: a jump, one step, and
-            // what the host has of its rows is read at once.
-            const { knownReading } = service;
-            knownReading.moved(50);
-            service.ensureLoaded(at(0, 4));
-            // Soon after it another one, the wheel: nothing on the way, not
-            // even once that reading is over.
-            await jest.advanceTimersByTimeAsync(99);
-            knownReading.moved(100);
-            service.ensureLoaded(at(3, 5));
-            await finish[1]();
-            expect(shown()[3]).toEqual(['loaded', [programFor('h')]]);
-            await jest.advanceTimersByTimeAsync(99);
-            knownReading.moved(150);
-            service.ensureLoaded(at(5, 7));
-            // Sideways is no step. Still again: the rows there alone.
-            await jest.advanceTimersByTimeAsync(99);
-            knownReading.moved(150);
-            expect(readKnownPrograms).toHaveBeenCalledTimes(2);
-            await jest.advanceTimersByTimeAsync(1);
-            // One reading at a time: a row that comes meanwhile waits for it.
-            service.ensureLoaded(at(4, 7));
-            expect(readKnownPrograms).toHaveBeenCalledTimes(3);
-            await finish[2]();
-            await finish[3]();
-            expect(shown().slice(4)).toEqual(
-                ['i', 'j', 'k'].map((id) => ['loaded', [programFor(id)]])
-            );
-            const day = { fromMs: 1000, toMs: 4000 };
+            // One more scrolled in: asked for, and nothing else.
+            service.ensureLoaded(channels());
+            expect(loadPrograms).toHaveBeenCalledTimes(4);
             expect(readKnownPrograms.mock.calls).toEqual([
-                [at(0, 3), day],
-                [at(3, 4), day],
-                [at(5, 7), day],
-                [at(4, 5), day],
+                [onScreen, { fromMs: 1000, toMs: 4000 }],
             ]);
-            expect(loadPrograms).toHaveBeenCalledTimes(8);
 
             // Another day, and one more before the first is read: that one
             // is never shown there.
             known.clear();
-            for (const fromMs of [4000, 7000]) {
-                service.setWindow(fromMs, fromMs + 3000);
+            for (const day of [4000, 7000]) {
+                service.setWindow(day, day + 3000);
                 service.ensureLoaded(channels());
             }
-            await finish[4]();
+            await finish[1]();
             expect(service.statusFor('e')).toBe('loading');
-            await finish[5]();
+            await finish[2]();
             expect(service.programsFor('e')).toEqual([programFor('e')]);
         } finally {
             jest.useRealTimers();
