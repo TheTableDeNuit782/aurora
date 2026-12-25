@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
     addXtreamPortal,
     closeElectronApp,
@@ -7,7 +7,6 @@ import {
     resetMockServers,
     test,
     waitForXtreamWorkspaceReady,
-    xtreamMockServer,
 } from './electron-test-fixtures';
 import { streamsAsked } from './support/streams-asked';
 import { configureLiveFormat } from './xtream-live-format.fixture';
@@ -27,20 +26,6 @@ const tile = (page: Page, word: string) =>
     page.locator(
         `app-grid-list.live-all-items-grid mat-card.grid-card--tile[aria-label*="${word}"]`
     );
-
-/** One request of a silent channel (`silent-live.ts` of the Xtream mock). */
-interface SilentAsk {
-    readonly at: number;
-    readonly id: number;
-    readonly what: 'playlist' | 'segment' | 'stream';
-    readonly heldMs: number | null;
-}
-
-const silentAsked = async (request: APIRequestContext, id: number) => {
-    const response = await request.get(`${xtreamMockServer}/silent-live/asked`);
-    const { asked } = (await response.json()) as { asked: SilentAsk[] };
-    return asked.filter((ask) => ask.id === id);
-};
 
 test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MORTES-WARN)', () => {
     test('tries each version once, then says it; a second click never asks the dead twin again', async ({
@@ -106,80 +91,6 @@ test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MO
             expect(
                 [...new Set(await streamsAsked(request, 'mortes'))].sort()
             ).toEqual([10000, 10001]);
-        } finally {
-            await closeElectronApp(app);
-        }
-    });
-});
-
-// PROVISOIRE, jamais à commiter : ce que master fait devant chaque chaîne muette, 80 s chacune.
-test.describe('Aurora: chaîne muette, relevé', () => {
-    test('relève', async ({ dataDir, request }, testInfo) => {
-        test.setTimeout(900_000);
-        await resetMockServers(request, ['xtream']);
-        const app = await launchElectronApp(dataDir);
-        const page = app.mainWindow;
-        const failure = page.getByTestId('playback-diagnostic-banner');
-        try {
-            await page.setViewportSize({ width: 1600, height: 900 });
-            // « auto », as Hugo's: the `.m3u8` first, the `.ts` once refused.
-            await configureLiveFormat(page, 'html5');
-            await addXtreamPortal(page, {
-                username: 'muettes',
-                password: 'muettes',
-            });
-            await waitForXtreamWorkspaceReady(page);
-            await page.getByTestId('bar-tab-live').click();
-
-            const report: string[] = [];
-            for (const [word, silent, other] of [
-                ['TF1', 10000, 10001],
-                ['FRANCE 2', 10002, 10003],
-                ['M6', 10004, 10005],
-                ['ARTE', 10006, 10007],
-                ['CANAL+', 10008, -1],
-            ] as const) {
-                await expect(tile(page, word).first()).toBeVisible({
-                    timeout: 60_000,
-                });
-                const clicked = Date.now();
-                const since = (at: number) =>
-                    ((at - clicked) / 1000).toFixed(1);
-                await tile(page, word).first().click();
-                const told: string[] = [];
-                let last = '';
-                let relayed = false;
-                while (Date.now() - clicked < 80_000 && !relayed) {
-                    const asked = await streamsAsked(request, 'muettes');
-                    const state = [
-                        (await page.getByText('slow to answer').count()) > 0
-                            ? 'mot'
-                            : '',
-                        (await failure.count()) > 0 ? 'panneau' : '',
-                        asked.includes(other) ? 'relève' : '',
-                    ].join(',');
-                    if (state !== last)
-                        told.push(`${since(Date.now())} s ${state}`);
-                    last = state;
-                    relayed = asked.includes(other);
-                    await page.waitForTimeout(250);
-                }
-                await page.screenshot({
-                    path: testInfo.outputPath(`muette-${silent}.png`),
-                });
-                const origin = (await streamsAsked(request, 'muettes')).filter(
-                    (id) => id === silent
-                ).length;
-                const asks = (await silentAsked(request, silent)).map(
-                    (ask) =>
-                        `${since(ask.at)}${ask.what[0]}${ask.heldMs === null ? '…' : ask.heldMs ? `(${(ask.heldMs / 1000).toFixed(1)})` : ''}`
-                );
-                report.push(
-                    `${word} : origine ${origin} fois ; ${told.join(' | ') || 'rien dit'} ; demandes ${asks.join(' ')}`
-                );
-                await page.keyboard.press('Alt+ArrowLeft');
-            }
-            expect(report.join('\n')).toBe('LE RELEVÉ, ROUGE VOULU');
         } finally {
             await closeElectronApp(app);
         }

@@ -1,117 +1,143 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-index ff2976d0a..110fea872 100644
---- a/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-@@ -1,4 +1,4 @@
--import type { APIRequestContext, Page } from '@playwright/test';
-+import type { Page } from '@playwright/test';
- import {
-     addXtreamPortal,
-     closeElectronApp,
-@@ -7,7 +7,6 @@ import {
-     resetMockServers,
-     test,
-     waitForXtreamWorkspaceReady,
--    xtreamMockServer,
- } from './electron-test-fixtures';
- import { streamsAsked } from './support/streams-asked';
- import { configureLiveFormat } from './xtream-live-format.fixture';
-@@ -28,20 +27,6 @@ const tile = (page: Page, word: string) =>
-         `app-grid-list.live-all-items-grid mat-card.grid-card--tile[aria-label*="${word}"]`
-     );
+diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+index fd8a7eae6..8a05391f0 100644
+--- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+@@ -42,8 +42,6 @@ interface MediaCounters {
+     __failurePanelSeen?: boolean;
+     __emptied?: number;
+     __playingAfterEmptied?: number;
+-    /** How long its picture had been still when it was opened again. */
+-    __stillForMs?: number;
+ }
  
--/** One request of a silent channel (`silent-live.ts` of the Xtream mock). */
--interface SilentAsk {
--    readonly at: number;
--    readonly id: number;
--    readonly what: 'playlist' | 'segment' | 'stream';
--    readonly heldMs: number | null;
--}
--
--const silentAsked = async (request: APIRequestContext, id: number) => {
--    const response = await request.get(`${xtreamMockServer}/silent-live/asked`);
--    const { asked } = (await response.json()) as { asked: SilentAsk[] };
--    return asked.filter((ask) => ask.id === id);
--};
--
- test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MORTES-WARN)', () => {
-     test('tries each version once, then says it; a second click never asks the dead twin again', async ({
-         dataDir,
-@@ -111,77 +96,3 @@ test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MO
+ test.use({
+@@ -60,30 +58,15 @@ test.skip(
+  * A live channel: a window of three segments that slides every six seconds,
+  * each after a discontinuity (the same file replayed restarts its
+  * timestamps). While `state.refuse` is above 0, playlist requests answer 403;
+- * while `state.down`, the provider does not answer at all. With
+- * `state.bySession`, as CANAL+ on Hugo's account (25 Dec 2026), its address
+- * opens a session, whose own playlist is read from then on; the pieces of the
+- * sessions up to `state.frozen` never answer, their playlist going on.
++ * while `state.down`, the provider does not answer at all.
+  */
+ async function routeLiveChannel(page: Page) {
+-    const state = {
+-        refuse: 0,
+-        refused: 0,
+-        down: false,
+-        asked: 0,
+-        bySession: false,
+-        sessions: 0,
+-        frozen: 0,
+-    };
++    const state = { refuse: 0, refused: 0, down: false, asked: 0 };
+     const startedAt = Date.now();
+     await page.route(`${origin}/**`, async (route) => {
+         state.asked++;
+         if (state.down) return route.abort('connectionrefused');
+-        const { pathname } = new URL(route.request().url());
+-        const session = Number(/^\/session-(\d+)\//u.exec(pathname)?.[1] ?? 0);
+-        if (!pathname.endsWith('.m3u8')) {
+-            // Left open without a byte: neither a refusal nor a cut.
+-            if (session > 0 && session <= state.frozen) return undefined;
++        if (!new URL(route.request().url()).pathname.endsWith('.m3u8')) {
+             return route.fulfill({ contentType: 'video/mp2t', body: segment });
          }
-     });
- });
--
--// PROVISOIRE, jamais à commiter : ce que master fait devant chaque chaîne muette, 80 s chacune.
--test.describe('Aurora: chaîne muette, relevé', () => {
--    test('relève', async ({ dataDir, request }, testInfo) => {
--        test.setTimeout(900_000);
--        await resetMockServers(request, ['xtream']);
--        const app = await launchElectronApp(dataDir);
--        const page = app.mainWindow;
--        const failure = page.getByTestId('playback-diagnostic-banner');
--        try {
--            await page.setViewportSize({ width: 1600, height: 900 });
--            // « auto », as Hugo's: the `.m3u8` first, the `.ts` once refused.
--            await configureLiveFormat(page, 'html5');
--            await addXtreamPortal(page, {
--                username: 'muettes',
--                password: 'muettes',
+         if (state.refuse > 0) {
+@@ -91,14 +74,6 @@ async function routeLiveChannel(page: Page) {
+             state.refused++;
+             return route.fulfill({ status: 403, body: 'Token expired' });
+         }
+-        if (state.bySession && session === 0) {
+-            state.sessions++;
+-            return route.fulfill({
+-                contentType: 'application/vnd.apple.mpegurl',
+-                headers: { 'Cache-Control': 'no-store' },
+-                body: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nsession-${state.sessions}/live.m3u8\n`,
 -            });
--            await waitForXtreamWorkspaceReady(page);
--            await page.getByTestId('bar-tab-live').click();
--
--            const report: string[] = [];
--            for (const [word, silent, other] of [
--                ['TF1', 10000, 10001],
--                ['FRANCE 2', 10002, 10003],
--                ['M6', 10004, 10005],
--                ['ARTE', 10006, 10007],
--                ['CANAL+', 10008, -1],
--            ] as const) {
--                await expect(tile(page, word).first()).toBeVisible({
--                    timeout: 60_000,
--                });
--                const clicked = Date.now();
--                const since = (at: number) =>
--                    ((at - clicked) / 1000).toFixed(1);
--                await tile(page, word).first().click();
--                const told: string[] = [];
--                let last = '';
--                let relayed = false;
--                while (Date.now() - clicked < 80_000 && !relayed) {
--                    const asked = await streamsAsked(request, 'muettes');
--                    const state = [
--                        (await page.getByText('slow to answer').count()) > 0
--                            ? 'mot'
--                            : '',
--                        (await failure.count()) > 0 ? 'panneau' : '',
--                        asked.includes(other) ? 'relève' : '',
--                    ].join(',');
--                    if (state !== last)
--                        told.push(`${since(Date.now())} s ${state}`);
--                    last = state;
--                    relayed = asked.includes(other);
--                    await page.waitForTimeout(250);
--                }
--                await page.screenshot({
--                    path: testInfo.outputPath(`muette-${silent}.png`),
--                });
--                const origin = (await streamsAsked(request, 'muettes')).filter(
--                    (id) => id === silent
--                ).length;
--                const asks = (await silentAsked(request, silent)).map(
--                    (ask) =>
--                        `${since(ask.at)}${ask.what[0]}${ask.heldMs === null ? '…' : ask.heldMs ? `(${(ask.heldMs / 1000).toFixed(1)})` : ''}`
--                );
--                report.push(
--                    `${word} : origine ${origin} fois ; ${told.join(' | ') || 'rien dit'} ; demandes ${asks.join(' ')}`
--                );
--                await page.keyboard.press('Alt+ArrowLeft');
--            }
--            expect(report.join('\n')).toBe('LE RELEVÉ, ROUGE VOULU');
--        } finally {
--            await closeElectronApp(app);
 -        }
+         const first = Math.floor(
+             (Date.now() - startedAt) / 1000 / SEGMENT_SECONDS
+         );
+@@ -186,7 +161,7 @@ const currentTime = (video: ReturnType<Page['locator']>) =>
+ test('@web a live channel whose playlist is refused: for a few seconds while it plays it comes back without the failure panel, before it ever played it shows it', async ({
+     page,
+ }, testInfo) => {
+-    test.setTimeout(480_000);
++    test.setTimeout(390_000);
+     const state = await routeLiveChannel(page);
+     const video = await startChannel(page);
+     const listUrl = page.url();
+@@ -425,71 +400,6 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+         await expect(word).toHaveCount(0, { timeout: 10_000 });
+     });
+ 
+-    // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE. jest holds its rules; here,
+-    // what hls.js really does of pieces that never answer: it tries each one
+-    // again, takes it for a hole, goes on with the next, and never fails.
+-    await test.step('its pieces no longer answer while it plays, their connection left open: it is opened again without the failure panel', async () => {
+-        state.bySession = true;
+-        await page.goto(listUrl);
+-        await m3uChannels(page).first().click();
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 30_000 })
+-            .toBeGreaterThan(1);
+-        await page.evaluate(() => {
+-            const c = window as unknown as MediaCounters;
+-            c.__playingAfterEmptied = 0;
+-            let [at, movedAt] = [0, Date.now()];
+-            document.addEventListener(
+-                'timeupdate',
+-                ({ target }) => {
+-                    const { currentTime } = target as HTMLVideoElement;
+-                    if (currentTime !== at) movedAt = Date.now();
+-                    at = currentTime;
+-                },
+-                true
+-            );
+-            document.addEventListener(
+-                'emptied',
+-                () => (c.__stillForMs ??= Date.now() - movedAt),
+-                true
+-            );
+-        });
+-
+-        // What is held plays on, up to three pieces; then nothing comes.
+-        state.frozen = state.sessions;
+-        const reopened = await expect
+-            .poll(() => state.sessions, { timeout: 75_000 })
+-            .toBeGreaterThan(state.frozen)
+-            .then(
+-                () => true,
+-                () => false
+-            );
+-        await page.screenshot({
+-            animations: 'disabled',
+-            path: testInfo.outputPath('hls-live-frozen.png'),
+-        });
+-        expect(reopened, 'the channel is opened again').toBe(true);
+-        await expect
+-            .poll(async () => (await counters(page)).playingAfterEmptied, {
+-                timeout: 30_000,
+-            })
+-            .toBeGreaterThan(0);
+-        const resumedAt = await currentTime(video);
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 15_000 })
+-            .toBeGreaterThan(resumedAt + 1.5);
+-        // After 25 s without a byte: a piece only late (they last 8 to 17 s
+-        // on Hugo's account) does not cut the channel.
+-        const still = await page.evaluate(
+-            () => (window as unknown as MediaCounters).__stillForMs ?? 0
+-        );
+-        expect(still).toBeGreaterThan(20_000);
+-        expect(still).toBeLessThan(35_000);
+-        expect((await counters(page)).failurePanelSeen).toBe(false);
+-        await expect(page.locator(banner)).toHaveCount(0);
+-        state.bySession = false;
 -    });
--});
+-
+     await test.step('refused before it ever played, it still shows the failure panel', async () => {
+         state.refuse = 1_000;
+         await page.goto(listUrl);
