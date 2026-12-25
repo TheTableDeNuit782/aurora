@@ -4,6 +4,8 @@ interface ReadName {
     readonly numbers: readonly number[];
     /** Its only number stands between words: « Mission Impossible 4 Ghost Protocol ». */
     readonly subtitled: boolean;
+    /** A number is said to be one: « épisode I ». */
+    readonly episode: boolean;
 }
 
 /** What a film TMDB proposes is called. */
@@ -18,6 +20,8 @@ const ROMANS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const PART = /^(?:episode|chapitre|chapter)$/;
 /** « Fast and Furious », « Fast & Furious ». */
 const AND = /^(?:and|et)$/;
+/** What TMDB adds to a saga's name: « Star Wars - Saga ». */
+const SAGA = /^(?:saga|collection)$/;
 
 /**
  * « 5 », « V »: the number of a film. A letter alone is one at the end of the
@@ -43,20 +47,24 @@ function read(name: string): ReadName {
     const words: string[] = [];
     const numbers: number[] = [];
     let before = 0;
+    let episode = false;
     all.forEach((word, at) => {
         const number = numberOf(all, at);
         if (number !== null) {
             numbers.push(number);
             before = words.length;
+            episode ||= at > 0 && PART.test(all[at - 1]);
         } else if (!PART.test(word) && !AND.test(word)) words.push(word);
     });
     const subtitled =
         numbers.length === 1 && before > 0 && words.length > before;
-    return { numbers, subtitled, words };
+    return { episode, numbers, subtitled, words };
 }
 
-const sameWords = (one: ReadName, other: ReadName): boolean =>
-    one.words.join('') === other.words.join('');
+const sameWords = (
+    one: Pick<ReadName, 'words'>,
+    other: Pick<ReadName, 'words'>
+): boolean => one.words.join('') === other.words.join('');
 
 /** Whole words of `long`, in a row: « ch'tis » is « chtis », « saw » not « chainsaw ». */
 function holds(long: ReadName, short: ReadName): boolean {
@@ -84,7 +92,8 @@ const share = (some: readonly number[], others: readonly number[]): boolean =>
  *   Ghost Protocol » is « Mission: Impossible - Ghost Protocol »;
  * - `null`: another film, by its name, its number or its year.
  *
- * It proves nothing alone: the length does (`pcLibraryFilmByLength`).
+ * It proves nothing alone: the length does (`PcLibraryFilmByLength`), or a
+ * name said whole (`pcLibrarySaysWhole`).
  */
 export function pcLibraryKinOf(
     { title, year }: { readonly title: string; readonly year?: number },
@@ -125,6 +134,32 @@ export function pcLibraryKinOf(
                 (file.subtitled && sameWords(name, file)))
     );
     return isKin ? 'kin' : null;
+}
+
+/**
+ * Whether a file's name says all of a film's, its number aside: « Star Wars La
+ * Menace fantôme » is « Star Wars, épisode I - La Menace fantôme », and « Star
+ * Wars L'Empire contre-attaque » the film of that title in the saga « Star
+ * Wars ». Asked of the films `pcLibraryKinOf` keeps: a number the file writes
+ * is theirs. Such a name proves the film alone, as the very name does: TMDB's
+ * length was 3 to 11 minutes away from these files.
+ */
+export function pcLibrarySaysWhole(
+    title: string,
+    film: ProposedFilm,
+    saga = ''
+): boolean {
+    const file = read(title);
+    const sagaWords = read(saga).words.filter((word) => !SAGA.test(word));
+    return [film.title, film.original_title]
+        .filter((name): name is string => !!name)
+        .map(read)
+        .some((name) =>
+            name.numbers.length > 0
+                ? name.episode && name.subtitled && sameWords(name, file)
+                : sagaWords.length > 0 &&
+                  sameWords({ words: [...sagaWords, ...name.words] }, file)
+        );
 }
 
 /** What TMDB is asked: a saga's first film bears no « 1 » there. */

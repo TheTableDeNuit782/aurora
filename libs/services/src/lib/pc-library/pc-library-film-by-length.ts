@@ -11,7 +11,11 @@ import {
 import { TmdbEnrichmentService } from '../tmdb/tmdb-enrichment.service';
 import { TmdbRuntimeService } from '../tmdb/tmdb-runtime.service';
 import type { TmdbMovieDetails } from '../tmdb/tmdb.types';
-import { pcLibraryKinOf, pcLibrarySoughtName } from './pc-library-title-kin';
+import {
+    pcLibraryKinOf,
+    pcLibrarySaysWhole,
+    pcLibrarySoughtName,
+} from './pc-library-title-kin';
 
 /** The file's length and TMDB's this close are one film's. */
 const SLACK_SECONDS = 3 * 60;
@@ -39,6 +43,7 @@ const isOlder = (
  * name, the only one as long as the file. None, or two, is no answer: no
  * picture is better than another film's. Two are told apart for a saga's first
  * film alone: « Scream 1 » is the oldest « Scream », if it is the nearest too.
+ * The only one whose name the file says whole needs no length.
  */
 @Injectable({ providedIn: 'root' })
 export class PcLibraryFilmByLength {
@@ -55,7 +60,8 @@ export class PcLibraryFilmByLength {
             sought,
             this.runtime.appLanguage()
         );
-        const lookupKey = `title:${title.toLowerCase()}|year:${year ?? ''}|length:${durationSeconds}|v5`;
+        // v6: a « nothing » of v5, kept 7 days, knew no name said whole.
+        const lookupKey = `title:${title.toLowerCase()}|year:${year ?? ''}|length:${durationSeconds}|v6`;
         const kept = await this.cache.get('movie', lookupKey, language);
         const keptMs = kept?.tmdbId
             ? TMDB_MATCH_CACHE_TTL_MS
@@ -81,6 +87,15 @@ export class PcLibraryFilmByLength {
         );
         // So may a page that did not come.
         if (pages.includes(null)) return null;
+        const whole = pages.filter(
+            (page) =>
+                !!page &&
+                pcLibrarySaysWhole(
+                    title,
+                    page,
+                    page.belongs_to_collection?.name
+                )
+        );
         const slack = year ? SLACK_WITH_YEAR_SECONDS : SLACK_SECONDS;
         const gap = ({ runtime }: TmdbMovieDetails) =>
             runtime
@@ -93,7 +108,8 @@ export class PcLibraryFilmByLength {
             .sort((one, other) => gap(one) - gap(other));
         const isFirst =
             bare !== title && others.every((other) => isOlder(nearest, other));
-        const found = others.length === 0 || isFirst ? nearest : null;
+        const byLength = others.length === 0 || isFirst ? nearest : null;
+        const found = whole.length === 1 ? whole[0] : byLength;
         keepTmdbRow(this.cache, {
             language,
             lookupKey,
