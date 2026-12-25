@@ -1,152 +1,113 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-index bd22b8870..110fea872 100644
---- a/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-live-dead-twins.e2e.ts
-@@ -1,4 +1,4 @@
--import type { APIRequestContext, Page } from '@playwright/test';
-+import type { Page } from '@playwright/test';
- import {
-     addXtreamPortal,
-     closeElectronApp,
-@@ -7,13 +7,9 @@ import {
-     resetMockServers,
-     test,
-     waitForXtreamWorkspaceReady,
--    xtreamMockServer,
- } from './electron-test-fixtures';
- import { streamsAsked } from './support/streams-asked';
--import {
--    configureLiveFormat,
--    expectLiveFormatPlaying,
--} from './xtream-live-format.fixture';
-+import { configureLiveFormat } from './xtream-live-format.fixture';
+diff --git a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
+index e2011790e..12e246ed6 100644
+--- a/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-catalog-cover-sizes.e2e.ts
+@@ -523,16 +523,6 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
+                     await page.mouse.move(x, y);
+                     await page.mouse.down();
+                     await frames(page);
+-                    // A few px down and back, in the same row, and not by the
+-                    // grid: the title it holds is the same. With the first of
+-                    // the row instead, the columns back left the list a row
+-                    // too high.
+-                    for (const px of [6, -6]) {
+-                        await grid.evaluate((host, more) => {
+-                            host.scrollTop += more;
+-                        }, px);
+-                        await frames(page);
+-                    }
+                     // Until it is let go, and the cards read: how far the title
+                     // at the top went, and, told only, the longest frame.
+                     await grid.evaluate((host, key) => {
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
+index 2d165258c..071c71452 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-column-drag.ts
+@@ -1,5 +1,5 @@
+ import { gridRowAt, GridRowsLayout } from './grid-near-rows';
+-import { gridTopLine, gridTopTitleCard, inSameGridRow } from './grid-top-title';
++import { gridTopLine, gridTopTitleCard } from './grid-top-title';
+ import { countColumns, gridCards } from './grid-window';
  
- // ---------------------------------------------------------------------------
- // 3R-JUMELLES-MORTES-WARN (the 5th window, 5 Dec 2026): « FR: SOCCER PPV
-@@ -31,20 +27,6 @@ const tile = (page: Page, word: string) =>
-         `app-grid-list.live-all-items-grid mat-card.grid-card--tile[aria-label*="${word}"]`
-     );
- 
--/** One request of a silent channel (`silent-live.ts` of the Xtream mock). */
--interface SilentAsk {
--    readonly at: number;
--    readonly id: number;
--    readonly what: 'playlist' | 'segment' | 'stream';
--    readonly heldMs: number | null;
--}
--
--const silentAsked = async (request: APIRequestContext, id: number) => {
--    const response = await request.get(`${xtreamMockServer}/silent-live/asked`);
--    const { asked } = (await response.json()) as { asked: SilentAsk[] };
--    return asked.filter((ask) => ask.id === id);
--};
--
- test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MORTES-WARN)', () => {
-     test('tries each version once, then says it; a second click never asks the dead twin again', async ({
-         dataDir,
-@@ -114,105 +96,3 @@ test.describe('Aurora: a channel whose versions all send nothing (3R-JUMELLES-MO
+ /**
+@@ -90,11 +90,11 @@ export class GridColumnDrag {
+     holds(columns: number): boolean {
+         const { host, title } = this;
+         const cards = gridCards(this.grid());
+-        const first = cards[0]?.getBoundingClientRect();
+-        if (!(first?.height > 0) || this.columns(cards) !== columns) {
++        const boxAt = (at: number) => cards[at]?.getBoundingClientRect();
++        if (!(boxAt(0)?.height > 0) || this.columns(cards) !== columns) {
+             return false;
          }
-     });
- });
+-        const box = this.held(cards)?.getBoundingClientRect();
++        const box = boxAt(this.cells().findIndex((c) => c.at === title?.place));
+         if (title && box) {
+             const hidden = Math.min(title.above, box.height - 1);
+             const off = box.top + hidden - this.hostTop() - this.line;
+@@ -105,12 +105,10 @@ export class GridColumnDrag {
+     }
+ 
+     /**
+-     * Scrolled meanwhile, and not by the grid: the title now there is the one
+-     * held. Read on the page: the heights known are those of before the drag.
+-     * Near its end, a page less tall takes the list up with it: no hand did,
+-     * the title held stays. So does one still in the row at the top, as in
+-     * `take`, from where it now is: a few px were enough to hold the first of
+-     * its row, and the columns back left the list a row too high.
++     * Scrolled by a hand meanwhile: the title now there is the one held. Read
++     * on the page: the heights known are those of before the drag. Near its
++     * end, a page less tall takes the list up with it: no hand did, the title
++     * held stays.
+      */
+     scrolled(): void {
+         const { host } = this;
+@@ -121,11 +119,8 @@ export class GridColumnDrag {
+         // The end is told in whole pixels: one of them is no move.
+         if (Math.abs(host.scrollTop - this.putAt) <= 1) return;
+         this.put();
+-        const cards = gridCards(grid);
+-        const top = gridTopTitleCard(host, grid);
+-        const held = this.held(cards);
+-        const card = top && held && inSameGridRow(held, top) ? held : top;
+-        const cell = card && this.cells()[cards.indexOf(card)];
++        const card = gridTopTitleCard(host, grid);
++        const cell = card && this.cells()[gridCards(grid).indexOf(card)];
+         const line = gridTopLine(host) ?? 0;
+         this.line = line - this.hostTop();
+         this.title = cell
+@@ -136,12 +131,6 @@ export class GridColumnDrag {
+             : null;
+     }
+ 
+-    /** The card of the title held, when it is on the page. */
+-    private held(cards: readonly HTMLElement[]): HTMLElement | undefined {
+-        const place = this.title?.place;
+-        return cards[this.cells().findIndex((cell) => cell.at === place)];
+-    }
 -
--// ---------------------------------------------------------------------------
--// DEFAUT-CHAINE-MUETTE-SANS-RELEVE (Hugo's CANAL+, 25 Dec 2026 at 17:52): a
--// channel that opens and then sends nothing left the player black for 71 s,
--// and no other version was tried — only a failure starts one, and a stream
--// kept open never fails. The `muettes` portal: the FHD version of TF1, France
--// 2, M6 and Arte goes silent, each at another step (`silent-channels.ts`), its
--// HD version plays; CANAL+ HD, silent too, has no other version.
--// ---------------------------------------------------------------------------
--test.describe('Aurora: a channel that keeps the player waiting (DEFAUT-CHAINE-MUETTE-SANS-RELEVE)', () => {
--    test('gives way to its other version, whatever it does not send, and says so when it has none', async ({
--        dataDir,
--        request,
--    }, testInfo) => {
--        test.setTimeout(900_000);
--        await resetMockServers(request, ['xtream']);
--        const app = await launchElectronApp(dataDir);
--        const page = app.mainWindow;
--        const failure = page.getByTestId('playback-diagnostic-banner');
--        try {
--            await page.setViewportSize({ width: 1600, height: 900 });
--            // « auto », as Hugo's: the `.m3u8` first, the `.ts` once refused.
--            await configureLiveFormat(page, 'html5');
--            await addXtreamPortal(page, {
--                username: 'muettes',
--                password: 'muettes',
--            });
--            await waitForXtreamWorkspaceReady(page);
--            await page.getByTestId('bar-tab-live').click();
+     private hostTop(): number {
+         return this.host.getBoundingClientRect().top + this.host.clientTop;
+     }
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+index 5d19e1cd9..f78d1ff61 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+@@ -784,17 +784,6 @@ describe('GridListComponent, the rows near the screen', () => {
+         await pixel(578, 5.5);
+         await render();
+         expect(topOf(160)).toBe(LINE - 40);
 -
--            for (const [word, silent, other] of [
--                ['TF1', 10000, 10001],
--                ['FRANCE 2', 10002, 10003],
--                ['M6', 10004, 10005],
--                ['ARTE', 10006, 10007],
--            ] as const) {
--                await expect(tile(page, word).first()).toBeVisible({
--                    timeout: 60_000,
--                });
--                const given = page
--                    .waitForRequest(
--                        (asked) =>
--                            new RegExp(
--                                `(/|%2F)${other}\\.(ts|m3u8)\\b`,
--                                'i'
--                            ).test(asked.url()),
--                        { timeout: 40_000 }
--                    )
--                    .then(() => Date.now());
--                const clicked = Date.now();
--                await tile(page, word).first().click();
--                // Not before 12 s without a byte (a slow channel starts within
--                // 7.7 s on his account), and never the minute it took.
--                const seconds = ((await given) - clicked) / 1000;
--                expect(seconds, `${word} gave way`).toBeGreaterThan(11.5);
--                expect(seconds, `${word} gave way`).toBeLessThan(20);
--                await expectLiveFormatPlaying(page, 'html5');
--                // The silent one let go of the account's place.
--                await expect
--                    .poll(async () =>
--                        (await silentAsked(request, silent)).filter(
--                            (ask) => ask.heldMs === null
--                        )
--                    )
--                    .toEqual([]);
--                await page.keyboard.press('Alt+ArrowLeft');
--            }
--
--            // A second click: straight to the version that played, the silent
--            // one is not asked again.
--            const before = await streamsAsked(request, 'muettes');
--            await expect(tile(page, 'ARTE').first()).toBeVisible({
--                timeout: 30_000,
--            });
--            await tile(page, 'ARTE').first().click();
--            await expectLiveFormatPlaying(page, 'html5');
--            const again = (await streamsAsked(request, 'muettes')).slice(
--                before.length
--            );
--            expect(again).toContain(10007);
--            expect(again).not.toContain(10006);
--            await page.keyboard.press('Alt+ArrowLeft');
--
--            // Nothing to try instead: the player says so, later.
--            await expect(tile(page, 'CANAL+').first()).toBeVisible({
--                timeout: 60_000,
--            });
--            const clicked = Date.now();
--            await tile(page, 'CANAL+').first().click();
--            await expect(failure).toBeVisible({ timeout: 45_000 });
--            const seconds = (Date.now() - clicked) / 1000;
--            expect(seconds, 'CANAL+ said to fail').toBeGreaterThan(24.5);
--            expect(seconds, 'CANAL+ said to fail').toBeLessThan(33);
--            await page.mouse.move(0, 0);
--            await page.screenshot({
--                path: testInfo.outputPath('direct-chaine-muette.png'),
--            });
--        } finally {
--            await closeElectronApp(app);
--        }
--    });
--});
+-        // A few px more in the same row, whoever scrolled: 160 is still the
+-        // one held, from where it now is, once the columns are back.
+-        await scrollTo(host.scrollTop + 6);
+-        layout.columns = 4;
+-        await pixel(579.5, 5.125);
+-        expect(atTop()).toBe(160);
+-        expect(topOf(160)).toBe(LINE - 46);
+-        layout.columns = 3;
+-        await pixel(578, 5.5);
+-        await render();
+         laidOut = [];
+ 
+         // Scrolled by a hand meanwhile: the title it leaves there is held.

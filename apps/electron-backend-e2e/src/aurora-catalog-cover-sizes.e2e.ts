@@ -523,6 +523,16 @@ test.describe('The cover sizes of Films and Series (C61 2 B)', () => {
                     await page.mouse.move(x, y);
                     await page.mouse.down();
                     await frames(page);
+                    // A few px down and back, in the same row, and not by the
+                    // grid: the title it holds is the same. With the first of
+                    // the row instead, the columns back left the list a row
+                    // too high.
+                    for (const px of [6, -6]) {
+                        await grid.evaluate((host, more) => {
+                            host.scrollTop += more;
+                        }, px);
+                        await frames(page);
+                    }
                     // Until it is let go, and the cards read: how far the title
                     // at the top went, and, told only, the longest frame.
                     await grid.evaluate((host, key) => {

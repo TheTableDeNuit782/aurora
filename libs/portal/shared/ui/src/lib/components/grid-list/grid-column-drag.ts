@@ -1,5 +1,5 @@
 import { gridRowAt, GridRowsLayout } from './grid-near-rows';
-import { gridTopLine, gridTopTitleCard } from './grid-top-title';
+import { gridTopLine, gridTopTitleCard, inSameGridRow } from './grid-top-title';
 import { countColumns, gridCards } from './grid-window';
 
 /**
@@ -90,11 +90,11 @@ export class GridColumnDrag {
     holds(columns: number): boolean {
         const { host, title } = this;
         const cards = gridCards(this.grid());
-        const boxAt = (at: number) => cards[at]?.getBoundingClientRect();
-        if (!(boxAt(0)?.height > 0) || this.columns(cards) !== columns) {
+        const first = cards[0]?.getBoundingClientRect();
+        if (!(first?.height > 0) || this.columns(cards) !== columns) {
             return false;
         }
-        const box = boxAt(this.cells().findIndex((c) => c.at === title?.place));
+        const box = this.held(cards)?.getBoundingClientRect();
         if (title && box) {
             const hidden = Math.min(title.above, box.height - 1);
             const off = box.top + hidden - this.hostTop() - this.line;
@@ -105,10 +105,12 @@ export class GridColumnDrag {
     }
 
     /**
-     * Scrolled by a hand meanwhile: the title now there is the one held. Read
-     * on the page: the heights known are those of before the drag. Near its
-     * end, a page less tall takes the list up with it: no hand did, the title
-     * held stays.
+     * Scrolled meanwhile, and not by the grid: the title now there is the one
+     * held. Read on the page: the heights known are those of before the drag.
+     * Near its end, a page less tall takes the list up with it: no hand did,
+     * the title held stays. So does one still in the row at the top, as in
+     * `take`, from where it now is: a few px were enough to hold the first of
+     * its row, and the columns back left the list a row too high.
      */
     scrolled(): void {
         const { host } = this;
@@ -119,8 +121,11 @@ export class GridColumnDrag {
         // The end is told in whole pixels: one of them is no move.
         if (Math.abs(host.scrollTop - this.putAt) <= 1) return;
         this.put();
-        const card = gridTopTitleCard(host, grid);
-        const cell = card && this.cells()[gridCards(grid).indexOf(card)];
+        const cards = gridCards(grid);
+        const top = gridTopTitleCard(host, grid);
+        const held = this.held(cards);
+        const card = top && held && inSameGridRow(held, top) ? held : top;
+        const cell = card && this.cells()[cards.indexOf(card)];
         const line = gridTopLine(host) ?? 0;
         this.line = line - this.hostTop();
         this.title = cell
@@ -129,6 +134,12 @@ export class GridColumnDrag {
                   above: line - card.getBoundingClientRect().top,
               }
             : null;
+    }
+
+    /** The card of the title held, when it is on the page. */
+    private held(cards: readonly HTMLElement[]): HTMLElement | undefined {
+        const place = this.title?.place;
+        return cards[this.cells().findIndex((cell) => cell.at === place)];
     }
 
     private hostTop(): number {
