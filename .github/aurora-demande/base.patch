@@ -1,122 +1,283 @@
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
-index 507a4f379..f84a9c831 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
-@@ -102,12 +102,6 @@ describe('warmPlayerChunk', () => {
-             return scheduled;
-         }
- 
--        function warmPicture(intro: Promise<unknown> | null = null) {
--            return warm((router, doc, schedule) =>
--                warmPlayerPicture(router, doc, intro, schedule)
--            );
--        }
--
-         it('gets ready at rest with a silence, never played, then let go', () => {
-             Object.assign(window, { electron: {} });
-             const scheduled = warm();
-@@ -139,7 +133,7 @@ describe('warmPlayerChunk', () => {
- 
-         it('starts the decoder at rest with a black picture, never shown, then let go', () => {
-             Object.assign(window, { electron: {} });
--            const scheduled = warmPicture();
-+            const scheduled = warm(warmPlayerPicture);
-             expect(scheduled).toHaveLength(1);
-             expect(made(HTMLVideoElement)).toHaveLength(0);
- 
-@@ -160,35 +154,13 @@ describe('warmPlayerChunk', () => {
-             expect(load).toHaveBeenCalledTimes(1);
-             expect(play).not.toHaveBeenCalled();
-             expect(shell()).toMatch(
--                /\n {8}warmPlayerPicture\(\s+router,\s+inject\(DOCUMENT\),\s+inject\(STARTUP_INTRO_FINISHED, \{ optional: true \}\)\s+\);/
-+                /\n {8}warmPlayerPicture\(router, inject\(DOCUMENT\)\);/
-             );
-         });
- 
--        // The graphics card draws every image of the startup intro, and gets
--        // its decoder ready on the same thread.
--        it('leaves the card to the startup intro until it has gone, even failed', async () => {
--            Object.assign(window, { electron: {} });
--            let gone: () => void = () => undefined;
--            const intro = new Promise<void>((resolve) => (gone = resolve));
--            const scheduled = warmPicture(intro);
--            await Promise.resolve();
--            expect(scheduled).toHaveLength(0);
--
--            // Gone: the rest comes first, then the picture.
--            gone();
--            await intro;
--            expect(scheduled).toHaveLength(1);
--            expect(made(HTMLVideoElement)).toHaveLength(0);
--
--            const failed = Promise.reject(new Error('no intro'));
--            const after = warmPicture(failed);
--            await failed.catch(() => undefined);
--            expect(after).toHaveLength(1);
--        });
--
-         it('is left to the browser on a phone', () => {
-             expect(warm()).toHaveLength(0);
--            expect(warmPicture()).toHaveLength(0);
-+            expect(warm(warmPlayerPicture)).toHaveLength(0);
-         });
+diff --git a/apps/electron-backend/src/app/events/database/download-place.ts b/apps/electron-backend/src/app/events/database/download-place.ts
+index 905986eb8..e6fac800e 100644
+--- a/apps/electron-backend/src/app/events/database/download-place.ts
++++ b/apps/electron-backend/src/app/events/database/download-place.ts
+@@ -106,33 +106,6 @@ const accountOf = (task: DownloadTask): StreamAccount | null =>
+         userAgent: task.headers?.['User-Agent'],
      });
  
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
-index cb0173ac7..d4af07fe9 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
-@@ -59,25 +59,16 @@ export function warmPlayerSound(
+-/**
+- * DEFAUT-TELECHARGEMENT-EN-FILE-ANCIENNE-ADRESSE: a download holds its address
+- * in memory from its click on, and may wait for hours. When he changes his
+- * account meanwhile, its row follows (`moveDownloadAddresses`): here the task
+- * follows its row, or a whole season asks the former account, one failure
+- * after the other. The validator spoke for the former address, and so did the
+- * place. A row that cannot be read leaves the task as it is.
+- */
+-export async function followRowAddress(
+-    db: DownloadsDatabase,
+-    task: DownloadTask
+-): Promise<void> {
+-    try {
+-        const [row] = await db
+-            .select({ url: schema.downloads.url })
+-            .from(schema.downloads)
+-            .where(eq(schema.downloads.id, task.id))
+-            .limit(1);
+-        if (!row?.url || row.url === task.url) return;
+-        leavePlace(task);
+-        task.url = row.url;
+-        task.resumeValidator = null;
+-    } catch {
+-        // As without an order to read (`takeNextQueued`): it goes on.
+-    }
+-}
+-
  /**
-  * Its picture the same way: the graphics card's decoder took 27 to 30 ms to
-  * get the first film of a session ready, 9 to 11 for the next one. A black
-- * picture, loaded at rest and never shown, starts it. The card gets it ready
-- * on the thread that draws the startup intro: it waits for `intro`, its end
-- * (`STARTUP_INTRO_FINISHED`, null when none plays), before that rest.
-+ * picture, loaded at rest and never shown, starts it.
+  * Cut or refused, until it is back, the row waits like a queued one. Still
+  * « downloading », a film he starts meanwhile would take the place of whoever
+@@ -157,8 +130,11 @@ export async function waitForHisFilm(
+     db: DownloadsDatabase,
+     task: DownloadTask
+ ): Promise<void> {
++    const account = accountOf(task);
++    if (!account) return;
++
+     let told = false;
+-    while (!isStopped(task) && (await hisFilmHasThePlace(db, task))) {
++    while (!isStopped(task) && (await hisFilmHasThePlace(task, account))) {
+         if (isStopped(task)) return;
+         if (!told) {
+             console.warn(
+@@ -179,16 +155,13 @@ export async function waitForHisFilm(
+ /**
+  * Nothing of his plays there: no, and nothing is asked. Otherwise the plan says
+  * whether it has another place; without an answer, his film is not risked. A
+- * plan that does not say its places never makes a download wait. The account is
+- * the one of now, at each look: he may have changed it during the wait.
++ * plan that does not say its places never makes a download wait.
   */
- export function warmPlayerPicture(
-     router: Pick<Router, 'events' | 'navigated'>,
-     doc: Document,
--    intro: Promise<unknown> | null,
--    schedule: (run: () => void) => void = afterSettling
-+    schedule?: (run: () => void) => void
- ): void {
-     const black = () =>
-         Object.assign(doc.createElement('video'), { muted: true });
--    const afterIntro = (run: () => void) => {
--        const rest = () => schedule(run);
--        // An intro that failed never holds it.
--        if (intro) void intro.then(rest, rest);
--        else rest();
+ async function hisFilmHasThePlace(
+-    db: DownloadsDatabase,
+-    task: DownloadTask
++    task: DownloadTask,
++    account: StreamAccount
+ ): Promise<boolean> {
+-    await followRowAddress(db, task);
+-    const account = accountOf(task);
+-    if (!account || streamsReading(account) === 0) return false;
++    if (streamsReading(account) === 0) return false;
+     const places = await askPlaces(task, account);
+     // Counted once it answered, which may take 10 s.
+     return streamsReading(account) >= places;
+diff --git a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
+index 723bbb783..ec4ca8621 100644
+--- a/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-queue-yield.spec.ts
+@@ -90,8 +90,6 @@ async function loadRuntime(options: {
+     leaves?: (url: string) => void;
+     /** How many rows a write found; without it, the database says nothing. */
+     found?: (row: Record<string, unknown>) => number;
+-    /** The address a row has by now; without it, no row can be read. */
+-    addressOf?: (id: number) => string;
+ }) {
+     jest.resetModules();
+     const set = jest.fn<{ where: jest.Mock }, [Record<string, unknown>]>(
+@@ -102,23 +100,7 @@ async function loadRuntime(options: {
+             }),
+         })
+     );
+-    const { addressOf } = options;
+-    const dialect = new SQLiteSyncDialect();
+-    const db = {
+-        ...(addressOf && {
+-            select: jest.fn(() => ({
+-                from: jest.fn(() => ({
+-                    where: jest.fn((rows: SQL) => ({
+-                        limit: jest.fn(async () => {
+-                            const [id] = dialect.sqlToQuery(rows).params;
+-                            return [{ url: addressOf(Number(id)) }];
+-                        }),
+-                    })),
+-                })),
+-            })),
+-        }),
+-        update: jest.fn(() => ({ set })),
 -    };
--    warmMedia(black, BLACK_PICTURE, 'loadeddata', router, afterIntro);
-+    warmMedia(black, BLACK_PICTURE, 'loadeddata', router, schedule);
++    const db = { update: jest.fn(() => ({ set })) };
+     const partialSizes = new Map<string, number>();
+     const streams: PassThrough[] = [];
+     const isAccountAsk = (url: string) => url.includes('/player_api.php');
+@@ -602,60 +584,6 @@ describe('a download and whoever is on its account', () => {
+         await waitUntil(() => !runtime.hasRuntimeDownload(42));
+         expect(told).toEqual([film(42).url, 'its end']);
+     });
+-
+-    // DEFAUT-TELECHARGEMENT-EN-FILE-ANCIENNE-ADRESSE: a season may wait for
+-    // hours, each episode with the address it had at his click.
+-    it('he changes his account: the waiting ones ask the new one, and what stops keeps no validator of the former', async () => {
+-        let account = 'panel.example/movie/u/p';
+-        const at = (id: number) => `http://${account}/${id}.mkv`;
+-        const left: string[] = [];
+-        const stopped: unknown[] = [];
+-        let coming = 0;
+-        const { partialSizes, runtime, urls } = await loadRuntime({
+-            headers: RESUMABLE,
+-            queueOrder: async () => [42, 43, 44],
+-            addressOf: at,
+-            leaves: (url) => left.push(url),
+-            refuses: (url) => {
+-                if (!url.endsWith('/44.mkv')) return null;
+-                // Changed again while its server answers.
+-                account = 'last.example/movie/u/r';
+-                return 458;
+-            },
+-            writes: ({ resumeValidator, status }) => {
+-                if (status === 'paused' || status === 'failed')
+-                    stopped.push([status, resumeValidator]);
+-                else if (resumeValidator === RESUMABLE.etag) coming += 1;
+-            },
+-        });
+-        partialSizes.set('/downloads/film-44.mp4', 25);
+-        runtime.enqueueDownload(film(42));
+-        runtime.enqueueDownload(film(43));
+-        runtime.enqueueDownload({
+-            ...film(44),
+-            filePath: '/downloads/film-44.mp4',
+-            resumeValidator: RESUMABLE.etag,
+-            totalBytes: 100,
+-        });
+-        await waitUntil(() => coming === 1);
+-
+-        account = 'new.example/movie/u/q';
+-        const asked = [film(42).url, at(43), at(44)];
+-        await runtime.pauseDownload(42);
+-        await waitUntil(() => coming === 2);
+-        await runtime.pauseDownload(43);
+-        await waitUntil(() => !runtime.hasRuntimeDownload(44));
+-
+-        expect(urls()).toEqual(asked);
+-        expect(stopped).toEqual([
+-            ['paused', null],
+-            // The account did not change under this one.
+-            ['paused', RESUMABLE.etag],
+-            ['failed', null],
+-        ]);
+-        // Each place is left on the account that had it.
+-        expect(left).toEqual(asked);
+-    });
+ });
+ 
+ // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
+diff --git a/apps/electron-backend/src/app/events/database/download-reconnect.spec.ts b/apps/electron-backend/src/app/events/database/download-reconnect.spec.ts
+index f74a319d7..c655c64ac 100644
+--- a/apps/electron-backend/src/app/events/database/download-reconnect.spec.ts
++++ b/apps/electron-backend/src/app/events/database/download-reconnect.spec.ts
+@@ -523,22 +523,10 @@ describe('transferWithReconnects', () => {
+                 .fn()
+                 .mockRejectedValueOnce(interrupted(200_000))
+                 .mockResolvedValue(whole);
+-        /**
+-         * What the row is told, in order, and the address it has by now;
+-         * without one, it cannot be read.
+-         */
+-        const rowOf = (address?: () => string) => {
++        /** What the row is told, in order. */
++        const rowOf = () => {
+             const told: unknown[] = [];
+             const rowDb = {
+-                select:
+-                    address &&
+-                    (() => ({
+-                        from: () => ({
+-                            where: () => ({
+-                                limit: async () => [{ url: address() }],
+-                            }),
+-                        }),
+-                    })),
+                 update: () => ({
+                     set: (row: { errorMessage: unknown; status: unknown }) => {
+                         told.push([row.status, row.errorMessage]);
+@@ -630,51 +618,6 @@ describe('transferWithReconnects', () => {
+             }
+         });
+ 
+-        // DEFAUT-TELECHARGEMENT-EN-FILE-ANCIENNE-ADRESSE
+-        it('he changes his account meanwhile: waits for his film there, then asks the new address, its bytes to compare', async () => {
+-            jest.useFakeTimers();
+-            try {
+-                let address = film();
+-                const { rowDb } = rowOf(() => address);
+-                const task = createTask({
+-                    resumeValidator: '"v1"',
+-                    url: film(),
+-                });
+-                const asked: unknown[] = [];
+-                const transfer = jest.fn(async () => {
+-                    asked.push([task.url, task.resumeValidator]);
+-                    if (asked.length === 1) throw interrupted(200_000);
+-                    return whole;
+-                });
+-                mockedRequest.mockResolvedValue(allows('1'));
+-                noteReading('pc', [film(8)]);
+-                let outcome: unknown;
+-                void transferWithReconnects(rowDb, task, reservation, {
+-                    transfer,
+-                }).then((progress) => (outcome = progress));
+-                await jest.advanceTimersByTimeAsync(5_000);
+-
+-                address = 'http://new.example/movie/u/q/7.mkv';
+-                noteReading('pc', ['http://new.example/movie/u/q/8.mkv']);
+-                await jest.advanceTimersByTimeAsync(30_000);
+-                expect(mockedRequest.mock.calls.map(([url]) => url)).toEqual([
+-                    'http://panel.example/player_api.php?username=u&password=p',
+-                    'http://new.example/player_api.php?username=u&password=q',
+-                ]);
+-                expect(transfer).toHaveBeenCalledTimes(1);
+-
+-                noteReading('pc', []);
+-                await jest.advanceTimersByTimeAsync(30_000);
+-                expect(outcome).toBe(whole);
+-                expect(asked).toEqual([
+-                    [film(), '"v1"'],
+-                    [address, null],
+-                ]);
+-            } finally {
+-                jest.useRealTimers();
+-            }
+-        });
+-
+         it.each([
+             ['the plan has another place', allows('2')],
+             ['the plan does not say its places', allows(null)],
+diff --git a/apps/electron-backend/src/app/events/database/download-runtime.ts b/apps/electron-backend/src/app/events/database/download-runtime.ts
+index 6af5edf6c..ee5c14a1d 100644
+--- a/apps/electron-backend/src/app/events/database/download-runtime.ts
++++ b/apps/electron-backend/src/app/events/database/download-runtime.ts
+@@ -33,7 +33,7 @@ import {
+     runsDuringGame,
+     tellWaitsForGame,
+ } from './download-game';
+-import { followRowAddress, leavePlace, waitForHisFilm } from './download-place';
++import { leavePlace, waitForHisFilm } from './download-place';
+ import { transferWithReconnects } from './download-reconnect';
+ import { readQueueOrder, RUNNING_QUEUE_POSITION } from './download-queue-order';
+ import {
+@@ -348,16 +348,11 @@ async function settlePause(
+     });
  }
  
- /** The PC only: on a phone, the browser plays by itself. */
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
-index 20be69aae..804a57b79 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
-@@ -60,7 +60,6 @@ import {
-     WorkspaceModalCoverService,
-     WorkspaceScrollMemoryService,
-     WorkspaceShellContextDrawerService,
--    STARTUP_INTRO_FINISHED,
- } from '@iptvnator/workspace/shell/util';
- import {
-     CATALOG_LIST_SEARCH,
-@@ -241,11 +240,7 @@ export class WorkspaceShellComponent {
-         // longer waits for its system font (H26 4-6).
-         warmSheetSymbols(router, inject(DOCUMENT));
-         warmPlayerSound(router, inject(DOCUMENT));
--        warmPlayerPicture(
--            router,
--            inject(DOCUMENT),
--            inject(STARTUP_INTRO_FINISHED, { optional: true })
--        );
-+        warmPlayerPicture(router, inject(DOCUMENT));
- 
-         // A route swap lands in one task (workspace-route-swap.e2e.ts): the
-         // router puts the new page in at once, but this shell's own layout —
+-/**
+- * `true` once a pause or a cancel asked meanwhile is written. The address
+- * first: a pause or a failure would write the validator of the former one
+- * beside the new, and the subtitles would be asked at the former.
+- */
++/** `true` once a pause or a cancel asked meanwhile is written. */
+ async function settleStop(
+     db: DownloadsDatabase,
+     task: DownloadTask
+ ): Promise<boolean> {
+-    await followRowAddress(db, task);
+     if (task.cancelRequested) await persistCancellation(db, task);
+     else if (task.pauseRequested) await settlePause(db, task);
+     else return false;
