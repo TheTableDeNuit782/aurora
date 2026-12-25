@@ -1,98 +1,157 @@
-diff --git a/apps/web-e2e/src/aurora-reduced-motion.e2e.ts b/apps/web-e2e/src/aurora-reduced-motion.e2e.ts
-index c54865491..916fe31dc 100644
---- a/apps/web-e2e/src/aurora-reduced-motion.e2e.ts
-+++ b/apps/web-e2e/src/aurora-reduced-motion.e2e.ts
-@@ -22,10 +22,6 @@ import {
-  * 0.001 ms; the code's own (head-glide, season-fade, layout-slide, the hero)
-  * never start under prefers-reduced-motion. Its mutant: the rule taken out of
-  * styles.scss, this test falls (28 Nov 2026, the 5th window).
-- *
-- * 5-TEMOIN-SANS-ANIMATIONS-PLUS-LENT-F3 (25 Dec 2026): under that rule every
-- * element started a transition at each change of its style. Only those that name
-- * one do now.
-  */
- test.use({
-     serviceWorkers: 'block',
-@@ -100,44 +96,6 @@ async function moved(page: Page): Promise<Moved[]> {
-     );
- }
+diff --git a/tools/aurora-speed/measure-gestes.cjs b/tools/aurora-speed/measure-gestes.cjs
+index 2a228d9f9..7cc10cc53 100644
+--- a/tools/aurora-speed/measure-gestes.cjs
++++ b/tools/aurora-speed/measure-gestes.cjs
+@@ -331,9 +331,7 @@ function gesteDansLaPage({
+     if (element.disabled)
+         return Promise.resolve({ ecran: geste, erreur: `inerte : ${sur}` });
+     // Élargir une colonne (la 1, 23 déc., 12:33) : la poignée tirée de « tire » px puis ramenée, un pas par image, comme la souris de Chromium.
+-    // « contenu » est alors la plus longue image, pas un délai ; rien à attendre après : ni « complet ». Lâchée au bout de chaque trajet, puis suivie
+-    // 300 ms (5-MESURE-COLONNE-TIREE-ARRETEE-AU-LACHER-F6, 25 déc.) : ce que la page ne refait qu'une fois le geste fini se sent aussi, et une
+-    // colonne ramenée sans être lâchée n'avait rien à refaire. « apresLacher » le dit à part ; « mediane », les trajets seuls.
++    // « contenu » est alors la plus longue image du trajet, pas un délai ; rien à attendre après : ni « complet ».
+     if (tire) {
+         const largeur = () =>
+             element.parentElement.getBoundingClientRect().width;
+@@ -349,45 +347,26 @@ function gesteDansLaPage({
+                 clientY: b.top + b.height / 2,
+             });
+         return new Promise((fin) => {
+-            const PAS = 30;
+-            const SUITE = 300;
++            const PAS = 60;
+             const images = [];
+-            const suites = [];
+             let ecart = 0;
+             let pas = 0;
+             let avant = 0;
+-            let lachee = 0;
+-            let retour = false;
+-            const ou = () => sens * tire * (retour ? 1 - pas / PAS : pas / PAS);
+             const suite = () => {
+                 const t = performance.now();
+-                if (avant) (lachee ? suites : images).push(t - avant);
++                if (pas > 0) images.push(t - avant);
+                 avant = t;
+                 ecart = Math.max(ecart, Math.abs(largeur() - depart));
+-                if (lachee && t - lachee < SUITE)
+-                    return requestAnimationFrame(suite);
+-                if (lachee && !retour) {
+-                    retour = true;
+-                    lachee = 0;
+-                    pas = 0;
+-                    element.dispatchEvent(souris('mousedown', ou()));
+-                } else if (pas === PAS && !lachee) {
+-                    document.dispatchEvent(souris('mouseup', ou()));
+-                    lachee = t;
+-                    return requestAnimationFrame(suite);
+-                }
+-                if (lachee) {
++                if (pas === PAS) {
++                    document.dispatchEvent(souris('mouseup', 0));
+                     const triees = [...images].sort((x, y) => x - y);
+-                    const apres = Math.max(...suites);
+-                    const pire = Math.round(Math.max(apres, ...images));
+                     const r = {
+                         ecran: geste,
+-                        contenu: pire,
+-                        apresImage: pire,
++                        contenu: Math.round(triees[PAS - 1]),
++                        apresImage: Math.round(triees[PAS - 1]),
+                         complet: null,
+-                        changements: images.length,
+-                        mediane: Math.round(triees[PAS]),
+-                        apresLacher: Math.round(apres),
++                        changements: PAS,
++                        mediane: Math.round(triees[PAS >> 1]),
+                     };
+                     if (ecart < tire / 2)
+                         Object.assign(r, {
+@@ -397,7 +376,12 @@ function gesteDansLaPage({
+                     return fin(r);
+                 }
+                 pas++;
+-                document.dispatchEvent(souris('mousemove', ou()));
++                document.dispatchEvent(
++                    souris(
++                        'mousemove',
++                        sens * tire * (1 - Math.abs((2 * pas) / PAS - 1))
++                    )
++                );
+                 requestAnimationFrame(suite);
+             };
+             element.dispatchEvent(souris('mousedown', 0));
+diff --git a/tools/aurora-speed/measure-gestes.test.cjs b/tools/aurora-speed/measure-gestes.test.cjs
+index dc9bb4c1e..b8f372b89 100644
+--- a/tools/aurora-speed/measure-gestes.test.cjs
++++ b/tools/aurora-speed/measure-gestes.test.cjs
+@@ -698,69 +698,6 @@ test('the night replay of the fifth suite plays only the scenes its ceilings jud
+     }
+ });
  
--type Transitions = { started: string[]; ended: string[] };
--
--/**
-- * Two elements change colour, one that names no transition and one that names
-- * its own: what starts on them, and what ends.
-- */
--async function transitions(page: Page): Promise<Transitions> {
--    return page.evaluate(async () => {
--        const told: Transitions = { started: [], ended: [] };
--        const box = document.createElement('div');
--        const add = (name: string): HTMLElement => {
--            const el = document.createElement('p');
--            el.textContent = name;
--            return box.appendChild(el);
+-/** A column dragged by its handle; let go at another width, the page works `redoes` ms, 150 ms later, as the grid of Films does. */
+-async function dragged(redoes) {
+-    const { window } = new JSDOM(
+-        '<body><aside><div class="handle"></div></aside></body>',
+-        { runScripts: 'outside-only', pretendToBeVisual: true }
+-    );
+-    try {
+-        const { document } = window;
+-        const seen = { downs: 0, width: 260 };
+-        let read = 260;
+-        let from = null;
+-        document.querySelector('.handle').onmousedown = ({ clientX }) => {
+-            seen.downs++;
+-            from = { clientX, width: seen.width };
 -        };
--        const tell = (list: string[], event: TransitionEvent): void => {
--            const { textContent } = event.target as Element;
--            list.push(`${textContent}: ${event.propertyName}`);
+-        document.onmousemove = ({ clientX }) => {
+-            if (from) seen.width = from.width + clientX - from.clientX;
 -        };
--        const images = async (count: number): Promise<void> => {
--            for (let i = 0; i < count; i++) {
--                await new Promise(requestAnimationFrame);
--            }
+-        document.onmouseup = () => {
+-            from = null;
+-            setTimeout(() => {
+-                if (seen.width === read) return;
+-                read = seen.width;
+-                const done = performance.now() + redoes;
+-                while (performance.now() < done);
+-            }, 150);
 -        };
--        const none = add('names none');
--        const one = add('names one');
--        one.style.transition = 'color 120ms';
--        box.addEventListener('transitionrun', (e) => tell(told.started, e));
--        box.addEventListener('transitionend', (e) => tell(told.ended, e));
--        document.body.append(box);
--        await images(2);
--        for (const el of [none, one]) el.style.color = 'rgb(1, 2, 3)';
--        await images(10);
--        box.remove();
--        return told;
--    });
+-        window.Element.prototype.getBoundingClientRect = function () {
+-            const left = this.className === 'handle' ? seen.width - 4 : 0;
+-            const width = this.className === 'handle' ? 8 : seen.width;
+-            const box = { top: 0, bottom: 600, height: 600, y: 0 };
+-            return { ...box, left, x: left, width, right: left + width };
+-        };
+-        const style = window.getComputedStyle.bind(window);
+-        window.getComputedStyle = (element) => {
+-            const { visibility, display, opacity } = style(element);
+-            return { visibility, display, opacity: opacity || '1' };
+-        };
+-        const asked = JSON.stringify({
+-            geste: 'column',
+-            sur: '.handle',
+-            tire: 160,
+-        });
+-        const said = await window.eval(`(${gesteDansLaPage})(${asked})`);
+-        return { ...said, ...seen };
+-    } finally {
+-        window.close();
+-    }
 -}
 -
- /** Hovers the first visible cards one by one: their lift, their shade. */
- async function hoverCards(page: Page, selector: string): Promise<void> {
-     const cards = page.locator(selector);
-@@ -227,13 +185,6 @@ test('@xtream nothing moves on the four screens when Windows turns animations of
-         found['Direct'] = await moved(page);
-     });
- 
--    await test.step('named transitions alone start', async () => {
--        expect(await transitions(page)).toEqual({
--            started: ['names one: color'],
--            ended: ['names one: color'],
--        });
--    });
+-test('a column dragged is let go at both ends and watched a while more: what the page redoes once it is over counts in its longest frame', async () => {
+-    const said = await dragged(200);
+-    assert.equal(said.erreur, undefined);
+-    assert.ok(said.contenu >= 200, `the longest frame: ${said.contenu}`);
+-    assert.equal(said.apresLacher, said.contenu);
+-    assert.ok(said.mediane < 100, `the drag itself: ${said.mediane}`);
+-    // Dragged out, then back where it was: nothing kept for the next pass.
+-    assert.deepEqual(
+-        { downs: said.downs, frames: said.changements, width: said.width },
+-        { downs: 2, frames: 60, width: 260 }
+-    );
+-});
 -
-     await testInfo.attach('animations-vues.json', {
-         body: JSON.stringify(found, null, 2),
-         contentType: 'application/json',
-diff --git a/apps/web/src/styles.scss b/apps/web/src/styles.scss
-index 628454d7b..adf46b808 100644
---- a/apps/web/src/styles.scss
-+++ b/apps/web/src/styles.scss
-@@ -568,11 +568,6 @@ body.dark-theme {
- //   - smooth scrolling off.
- // 0.001ms, not none: `animationend` and `transitionend` still fire for the
- // code that waits on them. Delays stay: a hover delay is not a motion.
--//
--// 5-TEMOIN-SANS-ANIMATIONS-PLUS-LENT-F3: that duration alone gave every element
--// « transition: all 0.001ms », and each change of style started one. An element
--// that names no transition has none any more; without !important, one that names
--// its own keeps it, and its `transitionend`.
- // Guarded by apps/web-e2e/src/aurora-reduced-motion.e2e.ts.
- @media (prefers-reduced-motion: reduce) {
-     *,
-@@ -580,7 +575,6 @@ body.dark-theme {
-     *::after {
-         animation-duration: 0.001ms !important;
-         animation-iteration-count: 1 !important;
--        transition-property: none;
-         transition-duration: 0.001ms !important;
-         scroll-behavior: auto !important;
-     }
+ test('no ceiling of this probe reads « complet », which the short wait no longer says', () => {
+     const at = (name) => path.join(__dirname, name);
+     const files = new Set(
