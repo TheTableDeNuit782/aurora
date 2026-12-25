@@ -535,6 +535,15 @@ export function normalizeTitleKeysWithCopyMark(
 }
 
 /**
+ * Whether a title wears « HQ » after its year. A list that opens one copy of a
+ * film takes such a row last: eight French films of the real catalogue also
+ * have a plain copy, five of them in 4K (25 Dec 2026).
+ */
+export function isMarkedCopy(raw: string): boolean {
+    return HQ_COPY_MARK.test(raw);
+}
+
+/**
  * The title to SEND to a remote search such as TMDB: the same tag, bracket,
  * season and year stripping as `normalizeTitle`, but with the letters left
  * exactly as the provider wrote them — no diacritic folding, no lowercasing.
