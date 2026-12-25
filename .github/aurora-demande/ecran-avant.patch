@@ -1,161 +1,309 @@
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
-index 7c49518..0d72f01 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/category-list-room.ts
-@@ -19,19 +19,14 @@ import { DestroyRef, NgZone } from '@angular/core';
-  * room: the page has risen, and what it leaves empty under the last line is
-  * taken back, the lines sliding down to the window's foot. Set as the list's
-  * own padding, not as a variable, which would restyle each of its lines.
-- *
-- * Returns the measure, for a reveal to take first: a line near the list's end
-- * only comes above the window's foot with this room under it.
-  */
- export function keepListEndInWindow(options: {
-     /** The list, which scrolls. */
-     list: HTMLElement;
-     zone: NgZone;
-     destroyRef: DestroyRef;
--    /** Turned, pressed or typed in: where the list stands is the user's. */
--    touched: () => void;
--}): () => void {
--    const { list, zone, touched } = options;
-+}): void {
-+    const { list, zone } = options;
-     let room = 0;
- 
-     /** How far `bottom` is under the window's foot, in whole pixels. */
-@@ -78,28 +73,21 @@ export function keepListEndInWindow(options: {
-         // A click focuses too: its line is seen already, and must not move
-         // between the button's press and its release.
-         if (!line.matches(':focus-visible')) return;
--        touched();
-         measure();
-         const below = under(line.getBoundingClientRect().bottom);
-         if (below) list.scrollTop += below;
-     };
- 
-     const passive = { passive: true } as const;
--    const touches = ['wheel', 'pointerdown', 'keydown'] as const;
-     zone.runOutsideAngular(() => {
--        for (const touch of touches) {
--            list.addEventListener(touch, touched, passive);
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.html
+index cf9bc94..5e26370 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.html
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.html
+@@ -41,11 +41,16 @@
+             class="downloads-disk__rescanned"
+             data-test-id="downloads-files-status"
+             role="status"
++            >{{
++                failed() && library.contents()
++                    ? ('DOWNLOADS.PC_FILES.FAILED' | translate)
++                    : adding() && library.contents()?.reading
++                      ? ('DOWNLOADS.PC_FILES.READING' | translate)
++                      : rescanState() === 'done'
++                        ? ('DOWNLOADS.LIBRARY.RESCANNED' | translate)
++                        : ''
++            }}</span
+         >
+-            @if (statusKey(); as key) {
+-                {{ key | translate }}
+-            }
+-        </span>
+         @if (library.can('pcLibraryRescan')) {
+             <button
+                 type="button"
+@@ -140,11 +145,7 @@
+                         (click)="chooseKind(pill.kind)"
+                     >
+                         {{ pill.labelKey | translate }}
+-                        @if (pill.count !== null) {
+-                            <b class="downloads-disk__count">{{
+-                                pill.count
+-                            }}</b>
+-                        }
++                        <b class="downloads-disk__count">{{ pill.count }}</b>
+                     </button>
+                 }
+             </nav>
+@@ -169,24 +170,6 @@
+                 (itemClicked)="open($event)"
+             />
+         }
+-        @case ('sagas') {
+-            <div
+-                class="pc-library__grid pc-library__sagas"
+-                data-workspace-scroll-key="downloads-files-sagas"
+-                data-test-id="downloads-files-sagas"
+-            >
+-                @for (saga of sagaRows(); track saga.id) {
+-                    <app-similar-rail
+-                        testId="downloads-files-saga"
+-                        [title]="
+-                            saga.name ?? ('XTREAM.SAGA_UNNAMED' | translate)
+-                        "
+-                        [items]="saga.items"
+-                        (selected)="sagas.open($event)"
+-                    />
+-                }
+-            </div>
 -        }
-         list.addEventListener('pointerenter', measure, passive);
-         list.addEventListener('wheel', measure, passive);
-         list.addEventListener('focusin', onFocus);
-     });
-     options.destroyRef.onDestroy(() => {
--        for (const touch of touches) list.removeEventListener(touch, touched);
-         list.removeEventListener('pointerenter', measure);
-         list.removeEventListener('wheel', measure);
-         list.removeEventListener('focusin', onFocus);
-         document.removeEventListener('scrollend', settle, true);
-     });
--    return measure;
- }
-diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
-index 5c85352..c40da49 100644
---- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
-+++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
-@@ -19,7 +19,6 @@ import { NgTemplateOutlet } from '@angular/common';
- import { MatIcon } from '@angular/material/icon';
- import { MatListModule } from '@angular/material/list';
+         @case ('loading') {
+             <p class="downloads-disk__message" aria-busy="true">
+                 {{ 'CHANNELS.LOADING' | translate }}
+@@ -232,9 +215,7 @@
+             <p
+                 class="downloads-disk__message"
+                 data-test-id="downloads-files-message"
+-                [attr.aria-busy]="
+-                    state() === 'reading' || state() === 'sagas-sorting'
+-                "
++                [attr.aria-busy]="state() === 'reading'"
+             >
+                 {{
+                     (state() === 'reading'
+@@ -245,11 +226,7 @@
+                             ? 'DOWNLOADS.PC_FILES.PHONE_EMPTY'
+                             : state() === 'failed'
+                               ? 'DOWNLOADS.PC_FILES.FAILED'
+-                              : state() === 'sagas-sorting'
+-                                ? 'DOWNLOADS.PC_FILES.SAGAS_SORTING'
+-                                : state() === 'no-saga'
+-                                  ? 'DOWNLOADS.PC_FILES.SAGAS_NONE'
+-                                  : 'DOWNLOADS.PC_FILES.NOTHING'
++                              : 'DOWNLOADS.PC_FILES.NOTHING'
+                     ) | translate
+                 }}
+             </p>
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
+index 6d33275..5e7241b 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.ts
+@@ -25,7 +25,6 @@ import {
+     pcLibraryTmdbTitle,
+     withPcLibraryPoster,
+ } from '@iptvnator/services/pc-library';
+-import { SimilarRailComponent } from '@iptvnator/ui/components';
  import { TranslatePipe } from '@ngx-translate/core';
--import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
- import { stripCategoryLabel } from '@iptvnator/shared/interfaces';
- import { touchPhone } from '@iptvnator/workspace/shell/util';
- import { keepListEndInWindow } from './category-list-room';
-@@ -159,21 +158,10 @@ export class WorkspaceContextCategoryViewComponent {
+ import { fromEvent, startWith } from 'rxjs';
+ import { foldForSearch } from '../library/download-library-layout';
+@@ -34,9 +33,8 @@ import {
+     type LibraryRescanState,
+ } from '../library/library-rescan';
+ import { pcLibraryCard } from './pc-library-cards';
+-import { injectPcLibrarySagaRows } from './pc-library-saga-rows';
+ 
+-type PcLibraryKind = 'films' | 'sagas' | 'series';
++type PcLibraryKind = 'films' | 'series';
+ 
+ /** What the tab was left on. */
+ interface PcLibraryLeftOn {
+@@ -59,7 +57,6 @@ const sameJson = (a: unknown, b: unknown): boolean =>
+         GridListComponent,
+         MatIconModule,
+         MatTooltipModule,
+-        SimilarRailComponent,
+         TranslatePipe,
+     ],
+     templateUrl: './pc-library-tab.component.html',
+@@ -104,32 +101,25 @@ export class PcLibraryTabComponent {
+         { equal: sameJson }
      );
+     private readonly titles = computed(() => pcLibraryTitles(this.files()));
+-    private readonly isNamed = computed(() => {
+-        const wanted = foldForSearch(this.query());
+-        return (name: string) =>
+-            !wanted || foldForSearch(name).includes(wanted);
+-    });
+     private readonly matching = computed(() => {
+-        const isNamed = this.isNamed();
++        const wanted = foldForSearch(this.query());
+         const named = <T extends PcLibraryTitle>(titles: readonly T[]) =>
+-            titles.filter(({ title }) => isNamed(title));
++            wanted
++                ? titles.filter(({ title }) =>
++                      foldForSearch(title).includes(wanted)
++                  )
++                : titles;
+         const { films, series } = this.titles();
+         return { films: named(films), series: named(series) };
+     });
  
+-    protected readonly sagas = injectPcLibrarySagaRows(
+-        () => this.titles().films
+-    );
+-    private readonly hasSagas = computed(
+-        () => this.sagas.isAvailable() && this.titles().films.length > 0
+-    );
+-
+     /** Films first; the series when the disk has nothing else. */
+     protected readonly kind = computed<PcLibraryKind>(() => {
+         const { films, series } = this.titles();
+-        const chosen = this.chosenKind();
+-        if (chosen && (chosen !== 'sagas' || this.hasSagas())) return chosen;
+-        return films.length === 0 && series.length > 0 ? 'series' : 'films';
++        return (
++            this.chosenKind() ??
++            (films.length === 0 && series.length > 0 ? 'series' : 'films')
++        );
+     });
+     protected readonly pills = computed(() => [
+         {
+@@ -137,27 +127,14 @@ export class PcLibraryTabComponent {
+             kind: 'films' as const,
+             labelKey: 'DOWNLOADS.LIBRARY.KIND.MOVIES',
+         },
+-        // Without a number: counting them asks TMDB for every film.
+-        ...(this.hasSagas()
+-            ? [
+-                  {
+-                      count: null,
+-                      kind: 'sagas' as const,
+-                      labelKey: 'DOWNLOADS.PC_FILES.SAGAS',
+-                  },
+-              ]
+-            : []),
+         {
+             count: this.matching().series.length,
+             kind: 'series' as const,
+             labelKey: 'DOWNLOADS.LIBRARY.KIND.SERIES',
+         },
+     ]);
+-    protected readonly cards = computed<GridListItem[]>(() => {
+-        const kind = this.kind();
+-        const titles: readonly PcLibraryTitle[] =
+-            kind === 'sagas' ? [] : this.matching()[kind];
+-        return titles.map((title) =>
++    protected readonly cards = computed<GridListItem[]>(() =>
++        this.matching()[this.kind()].map((title) =>
+             withPcLibraryPoster(
+                 pcLibraryCard(title),
+                 // Read when the card is drawn: a disk of a thousand films
+@@ -166,19 +143,8 @@ export class PcLibraryTabComponent {
+                     title.posterUrl ??
+                     this.tmdb.poster(pcLibraryTmdbTitle(title))
+             )
+-        );
+-    });
+-    /** By the saga's name, or by one of its films'. */
+-    protected readonly sagaRows = computed(() => {
+-        const isNamed = this.isNamed();
+-        return this.sagas
+-            .all()
+-            .rows.filter(
+-                ({ items, name }) =>
+-                    isNamed(name ?? '') ||
+-                    items.some(({ title }) => isNamed(title))
+-            );
+-    });
++        )
++    );
+     protected readonly total = computed(() => {
+         const files = this.files();
+         const bytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
+@@ -190,7 +156,6 @@ export class PcLibraryTabComponent {
+         const contents = this.library.contents();
+         if (!contents) return this.failed() ? 'failed' : 'loading';
+         if (this.files().length > 0) {
+-            if (this.kind() === 'sagas') return this.sagasState();
+             return this.cards().length > 0 ? null : 'no-match';
+         }
+         // The folders stay on the PC: its phone is told none.
+@@ -202,19 +167,6 @@ export class PcLibraryTabComponent {
+             : 'nothing';
+     });
+ 
+-    /** Said beside the filter, where it moves nothing. */
+-    protected readonly statusKey = computed(() => {
+-        const contents = this.library.contents();
+-        if (this.failed() && contents) return 'DOWNLOADS.PC_FILES.FAILED';
+-        if (this.adding() && contents?.reading) {
+-            return 'DOWNLOADS.PC_FILES.READING';
+-        }
+-        if (this.rescanState() === 'done') return 'DOWNLOADS.LIBRARY.RESCANNED';
+-        return this.state() === 'sagas' && this.sagas.all().sorting
+-            ? 'DOWNLOADS.PC_FILES.SAGAS_SORTING'
+-            : null;
+-    });
+-
      constructor() {
--        // The showcase the column starts below gives its height after the
--        // column's first render: back on Films from another screen, the row
--        // was judged with the column at the top, then went under the window's
--        // foot with it. It is judged again as that height comes, until the
--        // list is touched or the page left (a sheet's Back finds it as it was).
--        const layout = inject(CatalogShowcaseLayoutService);
--        let following = false;
--        let revealedLead = 0;
--        const measureRoom = keepListEndInWindow({
-+        keepListEndInWindow({
-             list: this.hostEl.nativeElement,
-             zone: inject(NgZone),
-             destroyRef: inject(DestroyRef),
--            touched: () => {
--                following = false;
--            },
-         });
+         // On opening, and when he comes back from the Explorer.
+         fromEvent(window, 'focus')
+@@ -263,12 +215,6 @@ export class PcLibraryTabComponent {
+         );
+     }
  
-         // Keep the selected category in view, but only when it is not
-@@ -189,8 +177,6 @@ export class WorkspaceContextCategoryViewComponent {
-             // Track the rows too: while they are still loading there is no
-             // selected row to reveal, and their arrival must retry.
-             this.items();
--            const inPage = this.showcase() && !this.phone();
--            const lead = inPage ? layout.leadHeight() : 0;
-             if (selectedCategory == null) {
-                 this.scrollPosition.cancel();
-                 // A cleared selection must not leave its reveal behind:
-@@ -199,9 +185,7 @@ export class WorkspaceContextCategoryViewComponent {
-                 revealedSelection = undefined;
-                 return;
-             }
--            const again = selectedCategory === revealedSelection;
--            if (again && !lead && revealedLead) following = false;
--            if (again && (!following || lead === revealedLead)) {
-+            if (selectedCategory === revealedSelection) {
-                 return;
-             }
-             this.scrollPosition.cancel();
-@@ -218,45 +202,32 @@ export class WorkspaceContextCategoryViewComponent {
-             }
+-    private sagasState() {
+-        if (this.sagaRows().length > 0) return 'sagas';
+-        if (this.sagas.all().sorting) return 'sagas-sorting';
+-        return this.query().trim() ? 'no-match' : 'no-saga';
+-    }
+-
+     private async load(): Promise<void> {
+         this.failed.set(!(await this.library.load()));
+     }
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+index de15473..28b7959 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+@@ -336,9 +336,6 @@
+         }
  
-             revealedSelection = selectedCategory;
--            revealedLead = lead;
--            following = true;
--            if (lead) measureRoom();
+         <div detail-extras>
+-            @if (shown.kind === 'film') {
+-                <app-pc-library-saga-row [filmKey]="shown.key" />
+-            }
+             <!-- No actor page without an account: the people stay plain
+                  entries. -->
+             <app-cast-crew-row [cast]="castMembers()" [interactive]="false" />
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+index 1a441cb..57cdce3 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
+@@ -51,7 +51,6 @@ import {
+ } from '../offline-detail/download-offline-detail.presentation';
+ import { playOfflineOnArrival } from '../offline-detail/download-offline-playback.service';
+ import { PcLibraryPlaybackService } from './pc-library-playback.service';
+-import { PcLibrarySagaRowComponent } from './pc-library-saga-row.component';
+ import {
+     pcLibraryEpisodeRow,
+     type PcLibraryEpisodeRow,
+@@ -81,7 +80,6 @@ const TMDB_AWAITED_MS = 4000;
+         MatIconModule,
+         MatMenuModule,
+         MetaChipComponent,
+-        PcLibrarySagaRowComponent,
+         PortalDetailShellComponent,
+         PortalInlinePlayerComponent,
+         SeasonTabsComponent,
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.scss b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.scss
+index 08949fc..a04e8b3 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.scss
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-tab.component.scss
+@@ -75,16 +75,6 @@
+     @include scrollbar.page;
+ }
  
-             const containerRect = container.getBoundingClientRect();
-             const selectedRect = selected.getBoundingClientRect();
--            // What shows of the list stops at the window's foot; a window too
--            // low for one line of it keeps the list's own, for when it rises.
--            const inWindow = window.innerHeight - containerRect.top;
--            const shown =
--                lead && inWindow >= selectedRect.height
--                    ? Math.min(containerRect.height, inWindow)
--                    : containerRect.height;
-             if (
-                 selectedRect.top >= containerRect.top &&
--                selectedRect.bottom <= containerRect.top + shown
-+                selectedRect.bottom <= containerRect.bottom
-             ) {
-                 // Fully visible — but an earlier reveal may still be
-                 // smooth-scrolling towards the previous selection; stop
--                // it here so it cannot carry this row out of view. Its own
--                // reveal goes on to its end.
--                if (!again) this.scrollPosition.preserve(container);
-+                // it here so it cannot carry this row out of view.
-+                this.scrollPosition.preserve(container);
-                 return;
-             }
- 
-             const targetTop =
-                 container.scrollTop +
-                 (selectedRect.top - containerRect.top) -
--                shown / 2 +
-+                container.clientHeight / 2 +
-                 selectedRect.height / 2;
-             const maxScrollTop = Math.max(
-                 0,
-                 container.scrollHeight - container.clientHeight
-             );
- 
--            // At once while the showcase's height is still to come, or as it
--            // comes: a slide under way would end where it was first aimed.
-             container.scrollTo({
--                behavior: again || (inPage && !lead) ? 'instant' : 'smooth',
-+                behavior: 'smooth',
-                 top: Math.min(maxScrollTop, Math.max(0, targetTop)),
-             });
-         });
+-// One saga under the other, each its own row of posters.
+-.pc-library__sagas {
+-    --detail-gutter: var(--downloads-gutter, 40px);
+-
+-    display: flex;
+-    flex-direction: column;
+-    gap: 28px;
+-    padding-top: 8px;
+-}
+-
+ .pc-library__first {
+     margin-top: 8px;
+ }
