@@ -73,6 +73,14 @@ export class GridColumnDrag {
             top && rowOf(kept) === rowOf(top.place)
                 ? { ...top, place: kept }
                 : top;
+        sonde('prise', {
+            tenu: kept,
+            haut: top?.place ?? null,
+            pris: this.title?.place ?? null,
+            col: layout.columns,
+            su: Math.round(scrollTop),
+            vrai: Math.round(this.host.scrollTop),
+        });
         this.line = layout.line;
         this.put();
     }
@@ -118,6 +126,8 @@ export class GridColumnDrag {
         this.putAt = Math.min(this.putAt, end);
         // The end is told in whole pixels: one of them is no move.
         if (Math.abs(host.scrollTop - this.putAt) <= 1) return;
+        const tenu = this.title?.place ?? null;
+        const ecart = Math.round(host.scrollTop - this.putAt);
         this.put();
         const card = gridTopTitleCard(host, grid);
         const cell = card && this.cells()[gridCards(grid).indexOf(card)];
@@ -129,6 +139,12 @@ export class GridColumnDrag {
                   above: line - card.getBoundingClientRect().top,
               }
             : null;
+        sonde('main', {
+            tenu,
+            pris: this.title?.place ?? null,
+            ecart,
+            col: this.columns(gridCards(grid)),
+        });
     }
 
     private hostTop(): number {
@@ -144,4 +160,10 @@ export class GridColumnDrag {
             cards
         );
     }
+}
+
+/** LA SONDE, jamais commitée : ce que la grille fait du titre tenu. */
+export function sonde(quoi: string, dit: object): void {
+    const { __sonde } = globalThis as unknown as { __sonde?: object[] };
+    __sonde?.push({ t: Math.round(performance.now()), quoi, ...dit });
 }
