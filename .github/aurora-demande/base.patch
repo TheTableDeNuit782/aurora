@@ -1,171 +1,210 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts b/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
-index 7c92e9ac0..954969245 100644
---- a/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
-@@ -42,13 +42,6 @@ import { openActiveAccount } from './support/open-active-account';
+diff --git a/apps/electron-backend-e2e/src/card-hover.helpers.ts b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+index 7f4827819..acc293861 100644
+--- a/apps/electron-backend-e2e/src/card-hover.helpers.ts
++++ b/apps/electron-backend-e2e/src/card-hover.helpers.ts
+@@ -1,4 +1,4 @@
+-import { expect, type Locator } from '@playwright/test';
++import type { Locator } from '@playwright/test';
+ import sharp from 'sharp';
  
- /** What the route waits for at most (`XTREAM_SERIES_OPENING_WAIT_MS`). */
- const OPENING_WAIT_MS = 150;
--/**
-- * What the opening then waits for TMDB's merge at most, once the provider has
-- * answered (`XTREAM_SHEET_AHEAD_MERGE_WAIT_MS`).
-- */
--const MERGE_WAIT_MS = 300;
--/** Longer than any case lasts: a stretched wait never ends by itself. */
--const STRETCHED_MS = 60_000;
- /** How long a held answer stays held: far past the route's wait. */
- const HELD_MS = 1_200;
- /** How long an opened head is watched, frame by frame. */
-@@ -423,18 +416,10 @@ async function recordedHeads(page: Page): Promise<Head[]> {
- }
- 
- /**
-- * Watches the opened sheet WATCH_MS from TMDB's head on; its heads, in order,
-- * told apart by their title, their summary and « pending ». TMDB's comes when
-- * it can on a busy machine (its summary was still empty after WATCH_MS, once in
-- * 20 runs, two at a time); one that never comes is told by what is expected of
-- * the heads.
-+ * Watches the opened sheet WATCH_MS; its heads, in order, told apart by their
-+ * title, their summary and « pending ».
-  */
- async function watchedHeads(page: Page, label: string): Promise<Head[]> {
--    await page
--        .locator('app-content-hero .details__description')
--        .filter({ hasText: /TMDB overview of .+\./ })
--        .waitFor({ timeout: 10_000 })
--        .catch(() => undefined);
-     await page.waitForTimeout(WATCH_MS);
-     const look = (head: Head) =>
-         JSON.stringify([head.title, head.description, head.pending]);
-@@ -486,46 +471,6 @@ async function restOn(card: Locator, portal: GatedPortal): Promise<string> {
-     return nextAsked(portal.asked, from, 'get_series_info');
- }
- 
--type SetTimer = (run: () => void, ms?: number, ...rest: unknown[]) => number;
--
--/**
-- * The opening's two waits last STRETCHED_MS from now on, until
-- * `ownOpeningWaits`: an answer let go after the click then comes within them
-- * on a busy machine too (548 ms after the press, seen at two runs at a time).
-- * What opens the sheet is then the answer, never the end of a wait.
-- */
--async function stretchOpeningWaits(page: Page): Promise<void> {
--    await page.evaluate(
--        ({ waits, stretched }) => {
--            const w = window as unknown as {
--                setTimeout: SetTimer;
--                e2eOwnSetTimeout?: SetTimer;
--            };
--            const own = w.setTimeout;
--            w.e2eOwnSetTimeout = own;
--            w.setTimeout = (run, ms, ...rest) =>
--                own.call(
--                    window,
--                    run,
--                    waits.includes(ms ?? 0) ? stretched : ms,
--                    ...rest
--                );
--        },
--        { waits: [OPENING_WAIT_MS, MERGE_WAIT_MS], stretched: STRETCHED_MS }
--    );
--}
--
--/** The app's own waits again. */
--async function ownOpeningWaits(page: Page): Promise<void> {
--    await page.evaluate(() => {
--        const w = window as unknown as {
--            setTimeout: SetTimer;
--            e2eOwnSetTimeout?: SetTimer;
--        };
--        if (w.e2eOwnSetTimeout) w.setTimeout = w.e2eOwnSetTimeout;
--    });
--}
--
- const cardTitle = async (card: ReturnType<Page['locator']>): Promise<string> =>
-     // textContent: a card whose poster is shown hides its title.
-     ((await card.locator('.title').first().textContent()) ?? '').trim();
-@@ -636,48 +581,14 @@ function expectRowsStill(rows: readonly Rows[], label: string): void {
-     // A list drawn in parts may add rows; none ever changes or waits.
-     const last = rows[rows.length - 1];
-     for (const row of rows) {
--        expect(row.skeletons, `« ${label} », skeletons`).toBe(0);
--        expect(row.episodes, `« ${label} », rows`).toEqual(
-+        expect(row.skeletons).toBe(0);
-+        expect(row.episodes).toEqual(
-             last.episodes.slice(0, row.episodes.length)
-         );
-     }
-     expect(last.episodes[0]).toContain(EPISODE_STORY);
+ /** The brightest point of a box as it is drawn, 0 to 255: a light text's ink. */
+@@ -96,39 +96,11 @@ export function hoveredCard(
+     }, parts);
  }
  
 -/**
-- * The series open on `page` is on the disk with its season told by TMDB. The
-- * app writes it in the background, just before it shows it: closed at that
-- * very moment, it keeps the sheet of before (seen once in 75 runs, two at a
-- * time).
+- * Until a list wears the mark of a list on its way no longer, and what the
+- * mouse then lit on its cards has come to its end.
 - */
--async function expectSeasonOnDisk(page: Page): Promise<void> {
--    const url = page.url();
--    const playlistId = xtreamPlaylistIdFromUrl(url);
--    const itemId = /\/series\/[^/?#]+\/(\d+)/.exec(url)?.[1];
--    if (!playlistId || !itemId) throw new Error(`No series sheet in ${url}`);
+-async function atRest(list: Locator): Promise<void> {
 -    await expect
 -        .poll(
 -            () =>
--                page.evaluate(
--                    async ({ id, item, story }) => {
--                        const kept =
--                            await window.electron.dbGetXtreamDetailAnswers?.(
--                                id
--                            );
--                        return (kept ?? []).some(
--                            (row) =>
--                                row.kind === 'series' &&
--                                row.itemId === item &&
--                                !!row.merge?.includes(story)
--                        );
--                    },
--                    { id: playlistId, item: itemId, story: EPISODE_STORY }
+-                list.evaluate(
+-                    (element) =>
+-                        element.classList.contains('is-scrolling') ||
+-                        element
+-                            .getAnimations({ subtree: true })
+-                            .some((motion) => motion instanceof CSSTransition)
 -                ),
--            { message: 'the season TMDB told, on the disk', timeout: 10_000 }
+-            {
+-                message: 'the list on its way, or its cards in motion',
+-                intervals: [20],
+-                timeout: 10_000,
+-            }
 -        )
--        .toBe(true);
+-        .toBe(false);
 -}
 -
- /** Back to the list, the same card again: one head, TMDB's, from the first frame. */
- async function reopenedHeads(
-     page: Page,
-@@ -776,15 +687,13 @@ test.describe('Aurora: a series rested on, then clicked, opens whole (C156 b); a
- 
-                     // 2. Hugo's case: rested on, then clicked while its answer is
-                     //    on its way, and the answer comes just after the click —
--                    //    within the route's wait, stretched so that « within »
--                    //    does not hang on the machine. The grid stays, then the
--                    //    sheet shows TMDB's head from its first frame: one head.
-+                    //    within the route's wait. The grid stays, then the sheet
-+                    //    shows TMDB's head from its first frame: one head.
-                     {
-                         const card = await seriesCard(page, 2);
-                         portal.hold();
-                         const sheet = await restOn(card, portal);
-                         await recordHeads(page);
--                        await stretchOpeningWaits(page);
-                         await card.click();
-                         portal.release();
-                         expectWholeAtOnce(
-@@ -793,7 +702,6 @@ test.describe('Aurora: a series rested on, then clicked, opens whole (C156 b); a
-                                 'answer just after the click'
-                             )
-                         );
--                        await ownOpeningWaits(page);
-                         expect(await pageAsks(page, sheet)).toBe(1);
-                         await page.goBack();
-                     }
-@@ -909,7 +817,6 @@ test.describe('Aurora: a series rested on, then clicked, opens whole (C156 b); a
-                         movies: movie,
-                         series: await openCard(page, 'series', 1),
-                     };
--                    await expectSeasonOnDisk(page);
- 
-                     app = await restartElectronApp(app, dataDir);
-                     page = app.mainWindow;
+ /**
+  * The wheel over a list, the mouse where it was: what it set in motion on the
+  * cards (`parts`) that passed under it, how seen the `veil` of the one under
+  * it was, how far the list went; then, the list at rest, that veil again, and
+  * what the mouse moves on `next`, the next card it is put on.
+- *
+- * On a slow machine the list may rest between two notches: the card under the
+- * mouse then lights up, as it must, and part of that is told once the next
+- * notch has set the list off again. Such a go tells nothing, another is made.
+  */
+ export async function motionsUnderTheWheel(
+     list: Locator,
+@@ -145,8 +117,6 @@ export async function motionsUnderTheWheel(
+             now: new Set<string>(),
+             /** Kept as the list comes to rest: the card then lights up. */
+             onTheWay: null as string[] | null,
+-            /** How many times the list set off: once, unless it rested. */
+-            starts: 0,
+         };
+         element.addEventListener('transitionrun', (event) => {
+             const part = event.target as Element;
+@@ -155,13 +125,10 @@ export async function motionsUnderTheWheel(
+                 seen.now.add(`${part.classList[0]} ${propertyName}`);
+             }
+         });
+-        const marked = () => element.classList.contains('is-scrolling');
+-        let moving = marked();
+         new MutationObserver(() => {
+-            if (marked() === moving) return;
+-            moving = !moving;
+-            if (moving) seen.starts++;
+-            else seen.onTheWay = Array.from(seen.now);
++            if (!element.classList.contains('is-scrolling')) {
++                seen.onTheWay = [...(seen.onTheWay ?? []), ...seen.now];
++            }
+             seen.now.clear();
+         }).observe(element, { attributeFilter: ['class'] });
+         return seen;
+@@ -176,29 +143,23 @@ export async function motionsUnderTheWheel(
+             };
+         }, veil);
+     const looks = [await look()];
+-    for (let go = 1; ; go++) {
+-        for (const notch of notches) {
+-            await page.mouse.wheel(0, notch);
+-            await page.waitForTimeout(40);
+-            looks.push(await look());
+-        }
+-        await atRest(list);
+-        if ((await motions.evaluate(({ starts }) => starts)) < 2) break;
+-        if (go === 10) {
+-            throw new Error('the list rested between two notches, ten times');
+-        }
+-        await motions.evaluate((seen) => {
+-            seen.onTheWay = null;
+-            seen.starts = 0;
+-        });
+-        looks.splice(0, looks.length, await look());
++    for (const notch of notches) {
++        await page.mouse.wheel(0, notch);
++        await page.waitForTimeout(40);
++        looks.push(await look());
+     }
++    await list.evaluate(async (element) => {
++        while (element.classList.contains('is-scrolling')) {
++            await new Promise((later) => setTimeout(later, 20));
++        }
++    });
+     const onTheWay = await motions.evaluate(
+         (seen) => seen.onTheWay ?? Array.from(seen.now)
+     );
++    await page.waitForTimeout(300);
+     const { veil: veilAtRest } = await look();
+     await next().hover();
+-    await atRest(list);
++    await page.waitForTimeout(300);
+     const places = looks.map(({ top }) => top);
+     return {
+         went: Math.max(...places) - Math.min(...places),
+@@ -218,70 +179,37 @@ export async function motionsUnderTheWheel(
+ /**
+  * A click given while the list is still on its way, kept from the app: did it
+  * reach a card? The list then goes back to its place.
+- *
+- * On a slow machine the click may come once the list is at rest again, or its
+- * two halves on two cards: it is given anew, the other way, ten times at most.
+  */
+ export async function clickOnTheWay(list: Locator, notch: number) {
+-    const { mouse } = list.page();
++    const page = list.page();
+     const told = await list.evaluateHandle((element) => {
+-        const marked = () => element.classList.contains('is-scrolling');
+-        const state = { setOff: false, moving: false, card: false };
+-        const kept = new AbortController();
++        const click = { moving: false, card: false };
+         element.addEventListener(
+             'click',
+             (event) => {
+                 event.preventDefault();
+                 event.stopImmediatePropagation();
+-                state.moving = marked();
+-                state.card = !!(event.target as Element).closest('mat-card');
++                click.moving = element.classList.contains('is-scrolling');
++                click.card = !!(event.target as Element).closest('mat-card');
+             },
+-            { capture: true, signal: kept.signal }
++            { capture: true, once: true }
+         );
+-        // Watched from before the wheel: the mark may be gone again when a
+-        // question asked after the wheel reaches the page.
+-        const watch = new MutationObserver(() => {
+-            if (marked()) state.setOff = true;
+-        });
+-        watch.observe(element, { attributeFilter: ['class'] });
+-        const top = element.scrollTop;
+-        return {
+-            state,
+-            forget() {
+-                Object.assign(state, {
+-                    setOff: false,
+-                    moving: false,
+-                    card: false,
+-                });
+-            },
+-            /** The list has set off, or two seconds went by. */
+-            async setOff() {
+-                const from = performance.now();
+-                while (!state.setOff && !marked()) {
+-                    if (performance.now() - from > 2000) return;
+-                    await new Promise((later) => setTimeout(later, 4));
+-                }
+-            },
+-            end() {
+-                watch.disconnect();
+-                kept.abort();
+-                element.scrollTop = top;
+-            },
+-        };
++        return click;
+     });
+-    let click = { moving: false, card: false };
+-    for (let go = 0; go < 10 && !(click.moving && click.card); go++) {
+-        await told.evaluate((page) => page.forget());
+-        await mouse.wheel(0, go % 2 ? -notch : notch);
+-        await told.evaluate((page) => page.setOff());
+-        await mouse.down();
+-        await mouse.up();
+-        click = await told.evaluate(({ state: { moving, card } }) => ({
+-            moving,
+-            card,
+-        }));
+-    }
+-    await atRest(list);
+-    await told.evaluate((page) => page.end());
+-    return click;
++    const place = await list.evaluate((element) => element.scrollTop);
++    await page.mouse.wheel(0, notch);
++    await list.evaluate(async (element) => {
++        while (!element.classList.contains('is-scrolling')) {
++            await new Promise((later) => requestAnimationFrame(later));
++        }
++    });
++    await page.mouse.down();
++    await page.mouse.up();
++    await list.evaluate(async (element, top) => {
++        while (element.classList.contains('is-scrolling')) {
++            await new Promise((later) => setTimeout(later, 20));
++        }
++        element.scrollTop = top;
++    }, place);
++    return told.jsonValue();
+ }
