@@ -1,642 +1,503 @@
 diff --git a/apps/web-e2e/src/aurora-telephone-hero.e2e.ts b/apps/web-e2e/src/aurora-telephone-hero.e2e.ts
-index fb3c2bd6d..4539f86aa 100644
+index 9b6555ce0..fb3c2bd6d 100644
 --- a/apps/web-e2e/src/aurora-telephone-hero.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-hero.e2e.ts
-@@ -352,49 +352,5 @@ test.describe('@telephone le grand titre sur le PC', () => {
-         ).toHaveCount(1);
-         await expect(page.locator('lib-dashboard-hero-phone')).toHaveCount(0);
-         await expect(page.locator('.hero-phone__card')).toHaveCount(0);
--
--        // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5 : la souris posée sur
--        // « Lire », sans clic, demande déjà combien de places prend le compte ;
--        // sa fiche, qui lance en arrivant, n'attend plus la réponse.
--        const places: string[] = [];
--        page.on('request', (demande) => {
+@@ -3,7 +3,6 @@ import type {
+     Browser,
+     Locator,
+     Page,
+-    Request,
+ } from '@playwright/test';
+ import { expect, test } from './fixtures';
+ import { configureMockProviderBackend } from './provider-target-route';
+@@ -342,20 +341,6 @@ test.describe('@telephone le grand titre sur le PC', () => {
+     }) => {
+         await page.setViewportSize({ width: 1440, height: 900 });
+         await preparer(page, request);
+-        // L'Accueil lit lui-même le compte, une fois par chargement, quand ses
+-        // rangées sont là (l'avis du fournisseur) : chargé à neuf, cette
+-        // lecture passée, seules celles de la souris se comptent plus bas.
+-        const compteLu = (demande: Request) => {
 -            const adresse = new URL(demande.url());
--            if (
+-            return (
 -                adresse.pathname.endsWith('/xtream') &&
 -                adresse.searchParams.get('action') === 'get_account_info'
--            )
--                places.push(adresse.href);
--        });
--        const vitrine = page.locator('lib-dashboard-hero');
--        const lire = vitrine.getByTestId('dashboard-hero-primary-action');
--        await expect(lire).toContainText('Lire');
--        await lire.hover();
--        await expect.poll(() => places.length).toBe(1);
--
--        // La vitrine tourne toutes les 6 s, même sous une souris laissée là,
--        // et la réponse ne vaut que 10 s : le « Lire » du titre suivant arrive
--        // sous la souris, qui n'a pas bougé, et rien ne se redemande.
--        const premier = (await lire.getAttribute('href')) ?? '';
--        await page.evaluate(() => {
--            const vraie = Date.now.bind(Date);
--            Date.now = () => vraie() + 11_000;
--        });
--        await vitrine
--            .locator('[data-test-id="dashboard-hero-dot"]:not([aria-current])')
--            .last()
--            .evaluate((bouton: HTMLElement) => bouton.click());
--        await expect(lire).not.toHaveAttribute('href', premier);
--        await expect(lire).toContainText('Lire');
--        await expect
--            .poll(() => lire.evaluate((bouton) => bouton.matches(':hover')))
--            .toBe(true);
--        // eslint-disable-next-line playwright/no-wait-for-timeout -- la souris posée 0,15 s demande : le temps de voir qu'elle ne l'a pas fait
--        await page.waitForTimeout(600);
--        expect(places).toHaveLength(1);
--
--        // Appuyé, « Lire » redemande : la réponse d'avant était bien trop vieille.
--        await page.mouse.down();
--        await expect.poll(() => places.length).toBe(2);
--        await expect(page).toHaveURL(/\/workspace\/dashboard$/);
+-            );
+-        };
+-        await page.goto('about:blank');
+-        const parLAccueil = page.waitForRequest(compteLu);
+-        await page.goto('/workspace/dashboard');
+-        await parLAccueil;
+         // La diapositive montrée et son image de fond : la scène du PC.
+         await expect(
+             page
+@@ -373,7 +358,12 @@ test.describe('@telephone le grand titre sur le PC', () => {
+         // sa fiche, qui lance en arrivant, n'attend plus la réponse.
+         const places: string[] = [];
+         page.on('request', (demande) => {
+-            if (compteLu(demande)) places.push(demande.url());
++            const adresse = new URL(demande.url());
++            if (
++                adresse.pathname.endsWith('/xtream') &&
++                adresse.searchParams.get('action') === 'get_account_info'
++            )
++                places.push(adresse.href);
+         });
+         const vitrine = page.locator('lib-dashboard-hero');
+         const lire = vitrine.getByTestId('dashboard-hero-primary-action');
+@@ -383,10 +373,8 @@ test.describe('@telephone le grand titre sur le PC', () => {
+ 
+         // La vitrine tourne toutes les 6 s, même sous une souris laissée là,
+         // et la réponse ne vaut que 10 s : le « Lire » du titre suivant arrive
+-        // sous la souris, qui n'a pas bougé, et rien ne se redemande. Son nom
+-        // le dit : quatre favoris ont tous la même adresse.
+-        const titre = vitrine.getByTestId('dashboard-hero-slide').locator('h2');
+-        const premier = (await titre.innerText()).trim();
++        // sous la souris, qui n'a pas bougé, et rien ne se redemande.
++        const premier = (await lire.getAttribute('href')) ?? '';
+         await page.evaluate(() => {
+             const vraie = Date.now.bind(Date);
+             Date.now = () => vraie() + 11_000;
+@@ -395,7 +383,7 @@ test.describe('@telephone le grand titre sur le PC', () => {
+             .locator('[data-test-id="dashboard-hero-dot"]:not([aria-current])')
+             .last()
+             .evaluate((bouton: HTMLElement) => bouton.click());
+-        await expect(titre).not.toHaveText(premier);
++        await expect(lire).not.toHaveAttribute('href', premier);
+         await expect(lire).toContainText('Lire');
+         await expect
+             .poll(() => lire.evaluate((bouton) => bouton.matches(':hover')))
+diff --git a/libs/portal/shared/util/src/index.ts b/libs/portal/shared/util/src/index.ts
+index 8a3771559..d17906f1d 100644
+--- a/libs/portal/shared/util/src/index.ts
++++ b/libs/portal/shared/util/src/index.ts
+@@ -47,7 +47,6 @@ export * from './lib/navigation/live-collection-playlist-navigation';
+ export * from './lib/navigation/portal-rail-links';
+ export * from './lib/navigation/provider-detail-mode';
+ export * from './lib/navigation/portal-route.utils';
+-export * from './lib/navigation/sheet-opening';
+ export * from './lib/navigation/workspace-portal-navigation';
+ export * from './lib/navigation/stalker-similar-navigation';
+ export * from './lib/collection';
+diff --git a/libs/portal/shared/util/src/lib/portal-sheet-prefetch.spec.ts b/libs/portal/shared/util/src/lib/portal-sheet-prefetch.spec.ts
+index e13fac9d4..6a815c4a9 100644
+--- a/libs/portal/shared/util/src/lib/portal-sheet-prefetch.spec.ts
++++ b/libs/portal/shared/util/src/lib/portal-sheet-prefetch.spec.ts
+@@ -1,9 +1,4 @@
+ import { TestBed } from '@angular/core/testing';
+-import { sheetTargetOfOpening } from './navigation/sheet-opening';
+-import {
+-    getGlobalFavoriteNavigation,
+-    getRecentItemNavigation,
+-} from './navigation/workspace-portal-navigation';
+ import {
+     PORTAL_SHEET_PREFETCH,
+     type PortalSheetPrefetch,
+@@ -81,79 +76,3 @@ describe('sheetTargetOfLink (C145 d2)', () => {
+         expect(sheetTargetOfLink([])).toBeNull();
      });
  });
-diff --git a/apps/web/src/app/app.config.ts b/apps/web/src/app/app.config.ts
-index 8fb60a76a..7cbd5189c 100644
---- a/apps/web/src/app/app.config.ts
-+++ b/apps/web/src/app/app.config.ts
-@@ -37,7 +37,6 @@ import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
- import {
-     ACCOUNT_SEARCH_INITIAL,
-     PORTAL_EXTERNAL_PLAYBACK,
--    PORTAL_PLACE_AHEAD,
-     WAITED_SEARCHES_AFTER_UPDATE,
- } from '@iptvnator/portal/shared/util/tokens';
- import { STALKER_PLAYLIST_CONNECTION_EDITOR } from '@iptvnator/playlist/shared/ui/stalker-connection-editor';
-@@ -81,7 +80,6 @@ import { providePhoneDownloadPause } from './phone-download-pause';
- import {
-     notePlaybackCutFactory,
-     placeAfterCutFactory,
--    placeAheadFactory,
- } from './place-after-cut';
- import { provideBackupLists } from './backup-lists.provider';
- import { provideRemovedIntroSkipCleanup } from './removed-intro-skip';
-@@ -212,9 +210,6 @@ export const appConfig: ApplicationConfig = {
-         // 3R-FILM-COUPE-REPART-SEUL-F1: the account asked before a cut film
-         // starts again by itself (loaded at the first cut)
-         { provide: ASK_PLACE_AFTER_CUT, useFactory: placeAfterCutFactory },
--        // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: « Lire » on a showcase
--        // (loaded at its first hover)
--        { provide: PORTAL_PLACE_AHEAD, useFactory: placeAheadFactory },
-         // 3R-FILM-COUPE-DIAGNOSTIC-MUET-F1: each cut kept on the PC
-         { provide: NOTE_PLAYBACK_CUT, useFactory: notePlaybackCutFactory },
-         ...provideSourceSync(),
-diff --git a/apps/web/src/app/place-after-cut.ts b/apps/web/src/app/place-after-cut.ts
-index 8872dd2bd..105b0918a 100644
---- a/apps/web/src/app/place-after-cut.ts
-+++ b/apps/web/src/app/place-after-cut.ts
-@@ -1,10 +1,7 @@
- import { EnvironmentInjector, inject } from '@angular/core';
--import { selectAllPlaylistsMeta } from '@iptvnator/m3u-state';
--import type { AskPlaceAhead } from '@iptvnator/portal/shared/util/tokens';
- import type { AskPlaceAfterCut, NotePlaybackCut } from '@iptvnator/services';
- import { sourceConnection } from '@iptvnator/services/source-sync/connection';
- import type { PlaybackCut } from '@iptvnator/shared/interfaces';
--import { Store } from '@ngrx/store';
- 
- /**
-  * 3R-FILM-COUPE-REPART-SEUL-F1 (C647 B): what the player asks before it
-@@ -21,26 +18,6 @@ export function placeAfterCutFactory(): AskPlaceAfterCut {
-     };
- }
- 
--/**
-- * 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: the places of an account asked as
-- * the pointer rests on « Lire » of a showcase (`PORTAL_PLACE_AHEAD`), as a
-- * sheet asks them before its own button is pressed.
-- */
--export function placeAheadFactory(): AskPlaceAhead {
--    const injector = inject(EnvironmentInjector);
--    const playlists = inject(Store).selectSignal(selectAllPlaylistsMeta);
--    return (playlistId) =>
--        void import('@iptvnator/portal/xtream/feature')
--            .then(({ askPlaceAheadOf }) =>
--                askPlaceAheadOf(
--                    injector,
--                    playlists().find(({ _id }) => _id === playlistId)
+-
+-// A favourite and a title to resume share one link, over « Favoris » and
+-// « À reprendre »: which one a click opens is only in their navigation state.
+-describe('sheetTargetOfOpening (5-ACCUEIL-REPRENDRE-ET-FAVORIS-FICHE-PAS-PREPAREE-F5)', () => {
+-    const row = {
+-        id: 81,
+-        title: 'One',
+-        type: 'movie' as const,
+-        playlist_id: 'p1',
+-        category_id: 12,
+-        xtream_id: 99,
+-        source: 'xtream' as const,
+-        added_at: '2026-03-01T00:00:00.000Z',
+-        viewed_at: '2026-03-01T00:00:00.000Z',
+-    };
+-
+-    it('reads a favourite and a title to resume in their navigation state', () => {
+-        const film = {
+-            kind: 'vod',
+-            id: 99,
+-            categoryId: '12',
+-            playlistId: 'p1',
+-        };
+-        expect(sheetTargetOfOpening(getGlobalFavoriteNavigation(row))).toEqual(
+-            film
+-        );
+-        expect(sheetTargetOfOpening(getRecentItemNavigation(row))).toEqual(
+-            film
+-        );
+-    });
+-
+-    it('opens the series of an episode to resume, never the episode', () => {
+-        expect(
+-            sheetTargetOfOpening(
+-                getRecentItemNavigation(
+-                    { ...row, type: 'series', xtream_id: 8024 },
+-                    {
+-                        seriesXtreamId: 8000,
+-                        contentXtreamId: 8024,
+-                        seasonNumber: 2,
+-                        episodeNumber: 4,
+-                    }
 -                )
 -            )
--            // Not loaded: the click asks for itself.
--            .catch(() => undefined);
--}
--
- /**
-  * 3R-FILM-COUPE-DIAGNOSTIC-MUET-F1 (C647 B): where each cut goes
-  * (`NOTE_PLAYBACK_CUT`). The PC writes it down itself; a phone tells its PC,
-diff --git a/libs/portal/shared/util/src/lib/portal-sheet-prefetch.ts b/libs/portal/shared/util/src/lib/portal-sheet-prefetch.ts
-index 557a410a3..0a3a6385c 100644
---- a/libs/portal/shared/util/src/lib/portal-sheet-prefetch.ts
-+++ b/libs/portal/shared/util/src/lib/portal-sheet-prefetch.ts
-@@ -59,17 +59,3 @@ export function sheetTargetOfLink(
- export const PORTAL_SHEET_PREFETCH = new InjectionToken<PortalSheetPrefetch>(
-     'PORTAL_SHEET_PREFETCH'
- );
--
--/**
-- * 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: asks how many places a playlist's
-- * account uses, ahead of a click that starts one of its titles as its sheet
-- * opens (« Lire » on a showcase): before a start, « Compte plein » waits for
-- * that answer, and the sheet asks it too late. As for the sheet, it never
-- * throws nor shows anything: the start asks for itself when nothing came.
-- */
--export type AskPlaceAhead = (playlistId: string) => void;
--
--/** Provided by the app, its code loaded at the first use; inject it optionally. */
--export const PORTAL_PLACE_AHEAD = new InjectionToken<AskPlaceAhead>(
--    'PORTAL_PLACE_AHEAD'
--);
-diff --git a/libs/portal/xtream/feature/src/index.ts b/libs/portal/xtream/feature/src/index.ts
-index eeb8569b0..a8f0ae199 100644
---- a/libs/portal/xtream/feature/src/index.ts
-+++ b/libs/portal/xtream/feature/src/index.ts
-@@ -1,4 +1,3 @@
--export { askPlaceAheadOf } from './lib/account-full/ask-place-ahead';
- export { PlaceAfterCutService } from './lib/account-full/place-after-cut.service';
- export { PlaybackDownloadPauseService } from './lib/account-full/playback-download-pause.service';
- export * from './lib/category-management-dialog/category-management-dialog.component';
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.spec.ts
-index 48ea568de..903d0ff95 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.spec.ts
-@@ -2,14 +2,11 @@ import {
-     Component,
-     computed,
-     CUSTOM_ELEMENTS_SCHEMA,
--    Injector,
-     signal,
- } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
--import { PHONE_CALM } from '@iptvnator/services';
--import type { PlaylistMeta } from '@iptvnator/shared/interfaces';
- import { AccountFullCheckService } from './account-full-check.service';
--import { askPlaceAhead, askPlaceAheadOf } from './ask-place-ahead';
-+import { askPlaceAhead } from './ask-place-ahead';
- 
- const PLAYLIST = {
-     id: 'mine',
-@@ -149,35 +146,4 @@ describe('askPlaceAhead (5-LECTEUR-F5)', () => {
-         expect(askChannelAhead).toHaveBeenCalledTimes(4);
-         expect(askAhead).not.toHaveBeenCalled();
-     });
--
--    // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: « Lire » on a showcase
--    // waited, after its click, for the provider to say its places.
--    it('asks for the account of a button outside its fiche, never a list without one, nor on a phone kept calm', () => {
--        const calm = signal(false);
--        TestBed.configureTestingModule({
--            providers: [
--                { provide: AccountFullCheckService, useValue: { askAhead } },
--                { provide: PHONE_CALM, useValue: calm },
--            ],
+-        ).toEqual({
+-            kind: 'series',
+-            id: 8000,
+-            categoryId: '12',
+-            playlistId: 'p1',
 -        });
--        const { id, ...account } = PLAYLIST;
--        const mine = { ...account, _id: id, title: 'Mon compte' };
--        const ask = (playlist?: object) =>
--            askPlaceAheadOf(
--                TestBed.inject(Injector),
--                playlist as PlaylistMeta | undefined
--            );
--
--        ask(mine);
--        expect(askAhead.mock.calls).toEqual([
--            [expect.objectContaining(PLAYLIST)],
--        ]);
--        calm.set(true);
--        ask(mine);
--        expect(askAhead).toHaveBeenCalledTimes(1);
--        calm.set(false);
--        ask({ _id: 'm3u', title: 'Une liste' });
--        ask();
--        expect(askAhead.mock.calls.slice(1)).toEqual([[null], [null]]);
 -    });
- });
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.ts b/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.ts
-index a4ffcafc5..716b3bbc0 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/ask-place-ahead.ts
-@@ -3,13 +3,9 @@ import {
-     effect,
-     ElementRef,
-     inject,
--    type Injector,
-     type Signal,
-     untracked,
- } from '@angular/core';
--import { PHONE_CALM } from '@iptvnator/services';
--import type { PlaylistMeta } from '@iptvnator/shared/interfaces';
--import { toXtreamPlaylistData } from '../xtream-route-playlist';
- import {
-     AccountFullCheckService,
-     type AccountFullPlaylist,
-@@ -69,18 +65,3 @@ export function askPlaceAhead(place: PagePlace): void {
-         page.removeEventListener('focusin', reached);
-     });
- }
 -
--/**
-- * 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: the same for a button that starts
-- * a title from outside its fiche (`PORTAL_PLACE_AHEAD`). As for the fiche it
-- * prepares, a phone hot or short of battery asks nothing before the click.
-- */
--export function askPlaceAheadOf(
--    injector: Injector,
--    playlist: PlaylistMeta | undefined
--): void {
--    if (injector.get(PHONE_CALM)()) return;
--    injector
--        .get(AccountFullCheckService)
--        .askAhead(toXtreamPlaylistData(playlist ?? null));
--}
-diff --git a/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.spec.ts b/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.spec.ts
-index 5573d7b36..44b6b5905 100644
---- a/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.spec.ts
-+++ b/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.spec.ts
-@@ -15,10 +15,7 @@ import {
-                 tabindex="0"
-                 appSheetPrefetch
-                 [sheetPrefetchOff]="off()"
--                (sheetPrefetch)="
--                    asked.push({ card, urgent: $event.urgent });
--                    still.push($event.still)
--                "
-+                (sheetPrefetch)="asked.push({ card, urgent: $event.urgent })"
-                 (keydown.enter)="opened.push(wait.lastPress())"
-             ></div>
-         }
-@@ -37,7 +34,6 @@ class HostComponent {
-     readonly cards = signal(['a', 'b']);
-     readonly off = signal(false);
-     readonly asked: { card: string; urgent: boolean }[] = [];
--    readonly still: (true | undefined)[] = [];
-     readonly wait = inject(SheetPrefetchWait);
-     /** `lastPress()` as the card's own Enter handler sees it. */
-     readonly opened: number[] = [];
-@@ -147,24 +143,6 @@ describe('SheetPrefetchDirective (C145 d2)', () => {
-         cards[0].dispatchEvent(pointer('pointerenter'));
-         jest.advanceTimersByTime(SHEET_PREFETCH_DWELL_MS);
-         expect(host.asked).toHaveLength(2);
--        cards[0].dispatchEvent(pointer('pointerleave'));
+-    it('keeps the sheet its link names, whatever its state says', () => {
+-        expect(
+-            sheetTargetOfOpening({
+-                ...getGlobalFavoriteNavigation(row),
+-                link: ['/workspace', 'xtreams', 'p2', 'series', '8', '7'],
+-            })
+-        ).toEqual({
+-            kind: 'series',
+-            id: '7',
+-            categoryId: '8',
+-            playlistId: 'p2',
+-        });
+-    });
 -
--        // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: a showcase that turns
--        // brings its next button under a pointer that did not move.
--        host.still.length = 0;
--        for (const [card, screenX, screenY] of [
--            [1, 7, 5],
--            [0, 7, 5],
--            [1, 8, 5],
--            [0, 8, 6],
--        ]) {
--            cards[card].dispatchEvent(
--                Object.assign(pointer('pointerenter'), { screenX, screenY })
--            );
--            jest.advanceTimersByTime(SHEET_PREFETCH_DWELL_MS);
--            cards[card].dispatchEvent(pointer('pointerleave'));
--        }
--        expect(host.still).toEqual([undefined, true, undefined, undefined]);
-     });
- 
-     it('asks at once, urgent, when the main button goes down', () => {
-diff --git a/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.ts b/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.ts
-index 2237739e8..7e7e89633 100644
---- a/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.ts
-+++ b/libs/ui/components/src/lib/sheet-prefetch/sheet-prefetch.directive.ts
-@@ -26,8 +26,6 @@ export class SheetPrefetchWait {
-     private owner: object | null = null;
-     private timer: ReturnType<typeof setTimeout> | null = null;
-     private pressAt = -Infinity;
--    /** Where the pointer entered the last card it entered, on the screen. */
--    private enteredAt: readonly [number, number] | null = null;
- 
-     /**
-      * H26 4-9, C156 b (Hugo, 27 Nov 2026 at 12:45: « Le choix 156 B »): when
-@@ -45,18 +43,6 @@ export class SheetPrefetchWait {
-         this.pressAt = performance.now();
-     }
- 
--    /**
--     * 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: notes where the pointer
--     * enters a card; `true` when it entered the one before at the same point.
--     * The page then changed under a pointer that never moved: a showcase that
--     * turns, a wheel that scrolls.
--     */
--    entered({ screenX, screenY }: PointerEvent): boolean {
--        const last = this.enteredAt;
--        this.enteredAt = [screenX, screenY];
--        return last !== null && last[0] === screenX && last[1] === screenY;
--    }
--
-     start(owner: object, fire: () => void): void {
-         this.end();
-         this.owner = owner;
-@@ -82,8 +68,6 @@ export class SheetPrefetchWait {
- /** What a card asks: `urgent` once it is pressed (main button, Enter or Space). */
- export interface SheetPrefetchEvent {
-     readonly urgent: boolean;
--    /** Said when the page brought the card under a pointer that did not move. */
--    readonly still?: true;
- }
- 
- /**
-@@ -121,14 +105,7 @@ export class SheetPrefetchDirective {
-     constructor() {
-         const card = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-         const listeners: [string, (event: Event) => void][] = [
--            [
--                'pointerenter',
--                (event) =>
--                    this.enter(
--                        'hovered',
--                        this.wait.entered(event as PointerEvent)
--                    ),
--            ],
-+            ['pointerenter', () => this.enter('hovered')],
-             ['pointerleave', () => this.leave('hovered')],
-             [
-                 'focus',
-@@ -156,14 +133,12 @@ export class SheetPrefetchDirective {
-         });
-     }
- 
--    private enter(how: 'hovered' | 'framed', still = false): void {
-+    private enter(how: 'hovered' | 'framed'): void {
-         this[how] = true;
-         if (this.sent || this.sheetPrefetchOff()) return;
-         this.wait.start(this, () => {
-             this.sent = true;
--            this.sheetPrefetch.emit(
--                still ? { urgent: false, still } : { urgent: false }
--            );
-+            this.sheetPrefetch.emit({ urgent: false });
-         });
-     }
- 
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-actions.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-actions.ts
-index f2b666bb7..2ef9967c3 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-actions.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-actions.ts
-@@ -118,14 +118,6 @@ export function dashboardHeroActionsFor(
-     }
- }
- 
--/** « Lire » and « Reprendre »: the click starts the title. */
--export function playsTitle({ labelKey }: DashboardHeroAction): boolean {
--    return (
--        labelKey === 'WORKSPACE.DASHBOARD.HERO_PLAY_TITLE' ||
--        labelKey === 'WORKSPACE.DASHBOARD.HERO_CONTINUE'
--    );
--}
--
- /**
-  * The old Films showcase's third round (`.heroRond`, « Télécharger ce
-  * film »): a film just added to an Xtream account; its detail page starts
+-    it('reads nothing from Stalker, a channel, or a list opened alone', () => {
+-        for (const opening of [
+-            getGlobalFavoriteNavigation({ ...row, source: 'stalker' }),
+-            getGlobalFavoriteNavigation({ ...row, type: 'live' }),
+-            { link: ['/workspace', 'global-favorites'] },
+-            { link: ['/workspace', 'global-recent'], state: {} },
+-        ])
+-            expect(sheetTargetOfOpening(opening)).toBeNull();
+-    });
+-});
 diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.html b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.html
-index 264030d49..db25dfda6 100644
+index 2edd83b3f..264030d49 100644
 --- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.html
 +++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.html
-@@ -86,7 +86,6 @@
+@@ -49,7 +49,6 @@
+                     (sheetPrefetch)="
+                         prefetched.emit({
+                             link: detail.link,
+-                            state: detail.state,
+                             urgent: $event.urgent,
+                         })
+                     "
+@@ -86,7 +85,6 @@
+                         (sheetPrefetch)="
                              prefetched.emit({
                                  link: primary.link,
+-                                state: primary.state,
                                  urgent: $event.urgent,
--                                plays: playsTitle(primary) && !$event.still,
+                                 plays: playsTitle(primary) && !$event.still,
                              })
-                         "
-                     >
 diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.spec.ts
-index a91fd789d..9f5001089 100644
+index 25eeab9de..a91fd789d 100644
 --- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.spec.ts
 +++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.spec.ts
-@@ -153,22 +153,6 @@ describe('DashboardHeroPhoneComponent', () => {
-         expect(navigate.mock.calls[0][1]).toMatchObject({
-             state: { fav: true },
+@@ -119,15 +119,10 @@ describe('DashboardHeroPhoneComponent', () => {
+     // Hugo's choice C120 1: touching a title opens its page, never playing;
+     // on the phone the whole card is the title's, off its buttons.
+     it("opens the title's page from its card, and a channel's card stays still", () => {
+-        const first = slide('a', 'First');
+         render(
+             [
+                 {
+-                    ...first,
+-                    primaryAction: {
+-                        ...first.primaryAction,
+-                        state: { play: true },
+-                    },
++                    ...slide('a', 'First'),
+                     detailLink: {
+                         link: ['/workspace', 'a', 'details'],
+                         state: { fav: true },
+@@ -160,8 +155,7 @@ describe('DashboardHeroPhoneComponent', () => {
          });
+ 
+         // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: its button alone says
+-        // that it starts the title. Both hand over the state they open with:
+-        // a favourite names its film there alone.
++        // that it starts the title.
+         const asked = jest.fn();
+         fixture.componentInstance.prefetched.subscribe(asked);
+         for (const selector of ['.hero-phone__open', '.hero-phone__primary'])
+@@ -171,11 +165,9 @@ describe('DashboardHeroPhoneComponent', () => {
+                     isPrimary: true,
+                 })
+             );
+-        expect(
+-            asked.mock.calls.map(([{ plays, state }]) => [plays, state])
+-        ).toEqual([
+-            [undefined, { fav: true }],
+-            [true, { play: true }],
++        expect(asked.mock.calls.map(([{ plays }]) => plays)).toEqual([
++            undefined,
++            true,
+         ]);
+     });
+ 
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
+index cf6eade7a..77d410238 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
+@@ -14,7 +14,6 @@ import {
+ import { MatIcon } from '@angular/material/icon';
+ import { RouterLink } from '@angular/router';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import type { SheetOpening } from '@iptvnator/portal/shared/util';
+ import { SheetPrefetchDirective } from '@iptvnator/ui/components';
+ import { playsTitle } from './dashboard-hero-actions';
+ import { heroPhoneIndexAt, heroPhonePill } from './dashboard-hero-phone.utils';
+@@ -25,7 +24,8 @@ import type { DashboardHeroSlide } from './dashboard-hero.utils';
+ const SCROLL_REST_MS = 120;
+ 
+ /** A link of a card asked ahead, as the PC's buttons ask it (`prefetchLink`). */
+-export interface DashboardHeroPhonePrefetch extends SheetOpening {
++export interface DashboardHeroPhonePrefetch {
++    readonly link: readonly string[];
+     readonly urgent: boolean;
+     /** Its touch starts the title (« Lire »), never its page alone. */
+     readonly plays?: boolean;
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
+index 88a367b99..3f139a6f9 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
+@@ -3,11 +3,8 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
+ import { provideRouter, Router } from '@angular/router';
+ import { TranslateModule } from '@ngx-translate/core';
+ import {
+-    getGlobalFavoriteNavigation,
+-    getRecentItemNavigation,
+     PORTAL_PLACE_AHEAD,
+     PORTAL_SHEET_PREFETCH,
+-    type SheetOpening,
+ } from '@iptvnator/portal/shared/util';
+ import { SHEET_PREFETCH_DWELL_MS } from '@iptvnator/ui/components';
+ import { DashboardHeroComponent } from './dashboard-hero.component';
+@@ -117,47 +114,30 @@ describe('DashboardHeroComponent title link (C120 1)', () => {
+     // because the showcase turned under a pointer left there.
+     it('asks the places of the account ahead for « Lire » and « Reprendre » alone, once for a pointer that stays', () => {
+         jest.useFakeTimers();
+-        const opens = (
+-            label: string,
+-            opening: SheetOpening
+-        ): DashboardHeroSlide => {
++        const opens = (label: string, link: string[]): DashboardHeroSlide => {
+             const made = slide(label, label);
+-            const link = [...opening.link];
+             return {
+                 ...made,
+                 primaryAction: {
+                     ...made.primaryAction,
+                     labelKey: `WORKSPACE.DASHBOARD.${label}`,
+                     link,
+-                    state: opening.state,
+                 },
+-                detailLink: { link, state: opening.state },
++                detailLink: { link, state: { resume: false } },
+             };
+         };
+-        const film = {
+-            id: 81,
+-            title: 'One',
+-            type: 'movie' as const,
+-            playlist_id: 'p1',
+-            category_id: 5,
+-            source: 'xtream' as const,
+-            added_at: '2026-03-01T00:00:00.000Z',
+-            viewed_at: '2026-03-01T00:00:00.000Z',
+-        };
+-        // As the showcase opens them: a favourite and a title to resume name
+-        // their film in their state alone, a title just added in its link.
++        const film = ['/workspace', 'xtreams', 'p1', 'vod', '5'];
+         slides.set([
+-            opens(
+-                'HERO_PLAY_TITLE',
+-                getGlobalFavoriteNavigation({ ...film, xtream_id: 42 })
+-            ),
+-            opens(
+-                'HERO_CONTINUE',
+-                getRecentItemNavigation({ ...film, xtream_id: 43 })
+-            ),
+-            opens('HERO_EPISODES', {
+-                link: ['/workspace', 'xtreams', 'p2', 'series', '6', '7'],
+-            }),
++            opens('HERO_PLAY_TITLE', [...film, '42']),
++            opens('HERO_CONTINUE', [...film, '43']),
++            opens('HERO_EPISODES', [
++                '/workspace',
++                'xtreams',
++                'p2',
++                'series',
++                '6',
++                '7',
++            ]),
+         ]);
+         render();
+         const point = (type: string, button: Element | undefined) => {
+@@ -178,7 +158,7 @@ describe('DashboardHeroComponent title link (C120 1)', () => {
+ 
+         point('pointerdown', title);
+         point('pointerdown', episodes);
+-        expect(prefetch.mock.calls.map(([{ id }]) => id)).toEqual([42, '7']);
++        expect(prefetch.mock.calls.map(([{ id }]) => id)).toEqual(['42', '7']);
+         expect(askPlace).not.toHaveBeenCalled();
+         point('pointerenter', lire);
+         expect(askPlace.mock.calls).toEqual([['p1']]);
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
+index 376977476..8a5b528cb 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
+@@ -33,7 +33,9 @@
+                 (rotationEnded)="onRotationTick()"
+                 (favoriteToggled)="presenter.toggleFavorite($event)"
+                 (imageFailed)="presenter.markImageFailed($event)"
+-                (prefetched)="prefetchLink($event, $event.urgent, $event.plays)"
++                (prefetched)="
++                    prefetchLink($event.link, $event.urgent, $event.plays)
++                "
+             />
+         } @else {
+             <!-- Every slide's backdrop stays mounted so switching crossfades
+@@ -324,7 +326,7 @@
+                                 [state]="detail.state ?? {}"
+                                 appSheetPrefetch
+                                 (sheetPrefetch)="
+-                                    prefetchLink(detail, $event.urgent)
++                                    prefetchLink(detail.link, $event.urgent)
+                                 "
+                                 >{{ slide.title }}</a
+                             >
+@@ -383,7 +385,7 @@
+                             appSheetPrefetch
+                             (sheetPrefetch)="
+                                 prefetchLink(
+-                                    primary,
++                                    primary.link,
+                                     $event.urgent,
+                                     playsTitle(primary) && !$event.still
+                                 )
+@@ -414,7 +416,7 @@
+                                 [state]="secondary.state ?? {}"
+                                 appSheetPrefetch
+                                 (sheetPrefetch)="
+-                                    prefetchLink(secondary, $event.urgent)
++                                    prefetchLink(secondary.link, $event.urgent)
+                                 "
+                                 [attr.aria-label]="
+                                     secondary.labelKey | translate
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
+index 374f4955d..0648cb845 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
+@@ -17,8 +17,7 @@ import { TranslatePipe } from '@ngx-translate/core';
+ import {
+     PORTAL_PLACE_AHEAD,
+     PORTAL_SHEET_PREFETCH,
+-    type SheetOpening,
+-    sheetTargetOfOpening,
++    sheetTargetOfLink,
+ } from '@iptvnator/portal/shared/util';
+ import { PHONE_CALM } from '@iptvnator/services';
+ import {
+@@ -143,8 +142,12 @@ export class DashboardHeroComponent {
+      * pointer rests on it (`urgent` once pressed); for one that `plays`,
+      * the places of its account too.
+      */
+-    prefetchLink(opens: SheetOpening, urgent: boolean, plays?: boolean): void {
+-        const target = sheetTargetOfOpening(opens);
++    prefetchLink(
++        link: readonly string[],
++        urgent: boolean,
++        plays?: boolean
++    ): void {
++        const target = sheetTargetOfLink(link);
+         if (target) this.sheetPrefetch?.prefetch(target, urgent);
+         if (plays && target?.playlistId) this.askPlace?.(target.playlistId);
+     }
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-sheet-prefetch.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-sheet-prefetch.spec.ts
+index ca3583545..11b01783d 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-sheet-prefetch.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-sheet-prefetch.spec.ts
+@@ -3,7 +3,6 @@ import { TestBed } from '@angular/core/testing';
+ import { provideRouter } from '@angular/router';
+ import { TranslateModule } from '@ngx-translate/core';
+ import {
+-    getRecentItemNavigation,
+     PORTAL_SHEET_PREFETCH,
+     type PortalSheetTarget,
+ } from '@iptvnator/portal/shared/util';
+@@ -50,17 +49,6 @@ describe('DashboardRailComponent — sheets asked ahead (C145 d2)', () => {
+             link,
+         }) as DashboardRailCard;
+ 
+-    const resumed = getRecentItemNavigation({
+-        id: 81,
+-        title: 'resumed',
+-        type: 'movie',
+-        playlist_id: 'p3',
+-        category_id: 12,
+-        xtream_id: 99,
+-        source: 'xtream',
+-        viewed_at: '2026-03-01T00:00:00.000Z',
+-    });
 -
--        // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: its button alone says
--        // that it starts the title.
--        const asked = jest.fn();
--        fixture.componentInstance.prefetched.subscribe(asked);
--        for (const selector of ['.hero-phone__open', '.hero-phone__primary'])
--            cards[0].querySelector(selector)?.dispatchEvent(
--                Object.assign(new Event('pointerdown'), {
--                    button: 0,
--                    isPrimary: true,
--                })
--            );
--        expect(asked.mock.calls.map(([{ plays }]) => plays)).toEqual([
--            undefined,
+     const render = async (provided: boolean) => {
+         const asked: [PortalSheetTarget, boolean][] = [];
+         await TestBed.configureTestingModule({
+@@ -113,8 +101,6 @@ describe('DashboardRailComponent — sheets asked ahead (C145 d2)', () => {
+                 '5',
+                 '9',
+             ]),
+-            // « À reprendre »: its link names no film, its state does.
+-            { ...card('resumed', 'movie', resumed.link), state: resumed.state },
+         ]);
+         fixture.detectChanges();
+         const links = [
+@@ -135,7 +121,7 @@ describe('DashboardRailComponent — sheets asked ahead (C145 d2)', () => {
+     it("asks a film's or series' sheet with its card's playlist after 0.15 s of hover, at once when pressed", async () => {
+         jest.useFakeTimers();
+         const { asked, links } = await render(true);
+-        expect(links).toHaveLength(4);
++        expect(links).toHaveLength(3);
+ 
+         links[0].dispatchEvent(new Event('pointerenter'));
+         jest.advanceTimersByTime(149);
+@@ -153,12 +139,6 @@ describe('DashboardRailComponent — sheets asked ahead (C145 d2)', () => {
+             { kind: 'series', id: '7', categoryId: '8', playlistId: 'p2' },
+             true,
+         ]);
+-
+-        press(links[3]);
+-        expect(asked[2]).toEqual([
+-            { kind: 'vod', id: 99, categoryId: '12', playlistId: 'p3' },
 -            true,
 -        ]);
      });
  
-     it('finds the card whose left edge is nearest to where the track rests', () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
-index 77d410238..7b90cc1f6 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-phone.component.ts
-@@ -15,7 +15,6 @@ import { MatIcon } from '@angular/material/icon';
- import { RouterLink } from '@angular/router';
- import { TranslatePipe } from '@ngx-translate/core';
- import { SheetPrefetchDirective } from '@iptvnator/ui/components';
--import { playsTitle } from './dashboard-hero-actions';
- import { heroPhoneIndexAt, heroPhonePill } from './dashboard-hero-phone.utils';
- import { HERO_THUMBNAILS_ALL_SHOWN } from './dashboard-hero-places';
- import type { DashboardHeroSlide } from './dashboard-hero.utils';
-@@ -27,8 +26,6 @@ const SCROLL_REST_MS = 120;
- export interface DashboardHeroPhonePrefetch {
-     readonly link: readonly string[];
-     readonly urgent: boolean;
--    /** Its touch starts the title (« Lire »), never its page alone. */
--    readonly plays?: boolean;
- }
- 
- /**
-@@ -77,7 +74,6 @@ export class DashboardHeroPhoneComponent {
-     readonly prefetched = output<DashboardHeroPhonePrefetch>();
- 
-     readonly pillOf = heroPhonePill;
--    readonly playsTitle = playsTitle;
- 
-     /**
-      * The shown title's bar is filled, running or standing still. About to
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
-index 3f139a6f9..9db791876 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-title-link.spec.ts
-@@ -2,11 +2,6 @@ import { signal } from '@angular/core';
- import { TestBed, type ComponentFixture } from '@angular/core/testing';
- import { provideRouter, Router } from '@angular/router';
- import { TranslateModule } from '@ngx-translate/core';
--import {
--    PORTAL_PLACE_AHEAD,
--    PORTAL_SHEET_PREFETCH,
--} from '@iptvnator/portal/shared/util';
--import { SHEET_PREFETCH_DWELL_MS } from '@iptvnator/ui/components';
- import { DashboardHeroComponent } from './dashboard-hero.component';
- import { DASHBOARD_HERO_IMAGE_DECODER } from './dashboard-hero-image-decoder';
- import { HERO_THUMBNAILS_ALL_SHOWN } from './dashboard-hero-places';
-@@ -21,10 +16,6 @@ import { heroSpecSlide as slide } from './dashboard-hero.spec-helpers';
- describe('DashboardHeroComponent title link (C120 1)', () => {
-     let fixture: ComponentFixture<DashboardHeroComponent>;
-     const slides = signal<DashboardHeroSlide[]>([]);
--    const prefetch = jest.fn();
--    const askPlace = jest.fn();
--
--    afterEach(() => jest.useRealTimers());
- 
-     const host = () => fixture.nativeElement as HTMLElement;
-     const activeTitle = () =>
-@@ -47,8 +38,6 @@ describe('DashboardHeroComponent title link (C120 1)', () => {
-                     useValue: jest.fn(() => Promise.resolve()),
-                 },
-                 { provide: DASHBOARD_HERO_CLOCK, useValue: () => 0 },
--                { provide: PORTAL_SHEET_PREFETCH, useValue: { prefetch } },
--                { provide: PORTAL_PLACE_AHEAD, useValue: askPlace },
-             ],
-         });
-         TestBed.overrideComponent(DashboardHeroComponent, {
-@@ -108,70 +97,4 @@ describe('DashboardHeroComponent title link (C120 1)', () => {
-             state: { resume: false },
-         });
-     });
--
--    // 5-VITRINE-PLACE-DEMANDEE-AVANT-LE-CLIC-F5: only a button that starts
--    // its title has the places of its account asked with its sheet, and never
--    // because the showcase turned under a pointer left there.
--    it('asks the places of the account ahead for « Lire » and « Reprendre » alone, once for a pointer that stays', () => {
--        jest.useFakeTimers();
--        const opens = (label: string, link: string[]): DashboardHeroSlide => {
--            const made = slide(label, label);
--            return {
--                ...made,
--                primaryAction: {
--                    ...made.primaryAction,
--                    labelKey: `WORKSPACE.DASHBOARD.${label}`,
--                    link,
--                },
--                detailLink: { link, state: { resume: false } },
--            };
--        };
--        const film = ['/workspace', 'xtreams', 'p1', 'vod', '5'];
--        slides.set([
--            opens('HERO_PLAY_TITLE', [...film, '42']),
--            opens('HERO_CONTINUE', [...film, '43']),
--            opens('HERO_EPISODES', [
--                '/workspace',
--                'xtreams',
--                'p2',
--                'series',
--                '6',
--                '7',
--            ]),
--        ]);
--        render();
--        const point = (type: string, button: Element | undefined) => {
--            button?.dispatchEvent(
--                Object.assign(new Event(type), {
--                    button: 0,
--                    isPrimary: true,
--                    screenX: 7,
--                    screenY: 5,
--                })
--            );
--            jest.advanceTimersByTime(SHEET_PREFETCH_DWELL_MS);
--        };
--        const [lire, reprendre, episodes] = host().querySelectorAll(
--            '.hero__button--primary'
--        );
--        const [title] = host().querySelectorAll('a.hero__title-link');
--
--        point('pointerdown', title);
--        point('pointerdown', episodes);
--        expect(prefetch.mock.calls.map(([{ id }]) => id)).toEqual(['42', '7']);
--        expect(askPlace).not.toHaveBeenCalled();
--        point('pointerenter', lire);
--        expect(askPlace.mock.calls).toEqual([['p1']]);
--        // The showcase turns: its next title comes under the same pointer,
--        // which has its sheet prepared but asks the provider nothing.
--        point('pointerleave', lire);
--        point('pointerenter', reprendre);
--        expect(prefetch).toHaveBeenCalledTimes(4);
--        expect(askPlace).toHaveBeenCalledTimes(1);
--        // Pressed, both ask.
--        point('pointerdown', reprendre);
--        expect(askPlace).toHaveBeenCalledTimes(2);
--        point('pointerdown', lire);
--        expect(askPlace).toHaveBeenCalledTimes(3);
--    });
- });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
-index 8a5b528cb..c613199c6 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.html
-@@ -33,9 +33,7 @@
-                 (rotationEnded)="onRotationTick()"
-                 (favoriteToggled)="presenter.toggleFavorite($event)"
-                 (imageFailed)="presenter.markImageFailed($event)"
--                (prefetched)="
--                    prefetchLink($event.link, $event.urgent, $event.plays)
--                "
-+                (prefetched)="prefetchLink($event.link, $event.urgent)"
-             />
-         } @else {
-             <!-- Every slide's backdrop stays mounted so switching crossfades
-@@ -384,11 +382,7 @@
-                             [state]="primary.state ?? {}"
-                             appSheetPrefetch
-                             (sheetPrefetch)="
--                                prefetchLink(
--                                    primary.link,
--                                    $event.urgent,
--                                    playsTitle(primary) && !$event.still
--                                )
-+                                prefetchLink(primary.link, $event.urgent)
-                             "
-                         >
-                             <mat-icon
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
-index 0648cb845..9ff787059 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero.component.ts
-@@ -15,7 +15,6 @@ import { MatIcon } from '@angular/material/icon';
- import { RouterLink } from '@angular/router';
+     it('asks nothing for a card whose link is not an Xtream sheet, nor without an asker', async () => {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
+index 25c5e7b1f..597097f05 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
+@@ -28,7 +28,7 @@ import { RouterLink } from '@angular/router';
  import { TranslatePipe } from '@ngx-translate/core';
  import {
--    PORTAL_PLACE_AHEAD,
      PORTAL_SHEET_PREFETCH,
-     sheetTargetOfLink,
+-    sheetTargetOfOpening,
++    sheetTargetOfLink,
  } from '@iptvnator/portal/shared/util';
-@@ -29,7 +28,6 @@ import {
-     touchPhone,
-     WorkspaceBarOverlayService,
- } from '@iptvnator/workspace/shell/util';
--import { playsTitle } from './dashboard-hero-actions';
- import {
-     isOnArt,
-     sharpPosterUrl,
-@@ -133,23 +131,15 @@ export class DashboardHeroComponent {
-     private readonly sheetPrefetch = inject(PORTAL_SHEET_PREFETCH, {
-         optional: true,
-     });
--    private readonly askPlace = inject(PORTAL_PLACE_AHEAD, { optional: true });
--    readonly playsTitle = playsTitle;
- 
-     /**
-      * C145 d2: the sheet a button of the showcase opens — every one opens
-      * the title's sheet, « Lire » plays it there — asked ahead once the
--     * pointer rests on it (`urgent` once pressed); for one that `plays`,
--     * the places of its account too.
-+     * pointer rests on it (`urgent` once pressed).
+ import { SettingsStore } from '@iptvnator/services';
+ import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
+@@ -531,7 +531,7 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
+      * the one its link opens; any other card asks nothing.
       */
--    prefetchLink(
--        link: readonly string[],
--        urgent: boolean,
--        plays?: boolean
--    ): void {
--        const target = sheetTargetOfLink(link);
-+    prefetchLink(link: readonly string[], urgent: boolean): void {
-+        const target = this.sheetPrefetch && sheetTargetOfLink(link);
+     prefetchCard(card: DashboardRailCard, urgent: boolean): void {
+-        const target = this.sheetPrefetch && sheetTargetOfOpening(card);
++        const target = this.sheetPrefetch && sheetTargetOfLink(card.link);
          if (target) this.sheetPrefetch?.prefetch(target, urgent);
--        if (plays && target?.playlistId) this.askPlace?.(target.playlistId);
      }
  
-     /**
