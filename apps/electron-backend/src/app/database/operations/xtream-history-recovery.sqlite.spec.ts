@@ -95,13 +95,13 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
         const qJournal = await getAppState(db, key('q'));
         await setAppState(db, 'unrelated-setting', 'kept');
         // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the files stay on the
-        // disk, so do the rows that lead to them.
-        db.insert(schema.downloads).values([
-            { playlistId: 'p', xtreamId: 99, contentType: 'vod', title: 'Finished', url: 'http://source.test/99.mkv', filePath: 'finished.mkv', status: 'completed' },
-            { playlistId: 'q', xtreamId: 50, contentType: 'episode', title: 'Paused', url: 'http://source.test/50.mkv', status: 'paused' }
-        ]).run();
+        // disk, so do the rows that lead to them. In plain SQL: this script's
+        // import does not see the tables the schema re-exports.
+        const download = sqlite.prepare('INSERT INTO downloads (playlist_id, xtream_id, content_type, title, url, status) VALUES (?, ?, ?, ?, ?, ?)');
+        download.run('p', 99, 'vod', 'Finished', 'http://source.test/99.mkv', 'completed');
+        download.run('q', 50, 'episode', 'Paused', 'http://source.test/50.mkv', 'paused');
         await deleteAllPlaylists(db);
-        const downloads = db.select().from(schema.downloads).all().map(row => row.title + ' ' + row.status);
+        const downloads = sqlite.prepare('SELECT title, status FROM downloads ORDER BY id').all().map(row => row.title + ' ' + row.status);
         const accounts = db.select().from(schema.playlists).all().length;
         const allDeleted = await getAppState(db, key('q'));
         const setting = await getAppState(db, 'unrelated-setting');

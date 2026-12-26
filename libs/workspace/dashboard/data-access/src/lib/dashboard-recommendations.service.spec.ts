@@ -117,6 +117,14 @@ describe('DashboardRecommendationsService', () => {
         );
     }
 
+    /** « Choisir dans TMDB » on a film's sheet; null: « Automatique ». */
+    function choose(title: string, choice: TmdbMatchChoice | null): void {
+        const key = tmdbMatchTitleKey('movie', title) as string;
+        if (choice) localStorage.setItem(key, JSON.stringify(choice));
+        else localStorage.removeItem(key);
+        tellTmdbTitleChoice({ mediaType: 'movie', title, choice });
+    }
+
     function createService(
         options: { matchingAvailable?: boolean } = {}
     ): DashboardRecommendationsService {
@@ -181,6 +189,8 @@ describe('DashboardRecommendationsService', () => {
         gone.set(new Set());
         hidden.set(hiddenTitleKeysOf([]));
         localStorage.clear();
+        // Read again: no choice of the test before.
+        choose('The Matrix', null);
     });
 
     it('does not retry an Xtream movie seed as a series', async () => {
@@ -232,16 +242,6 @@ describe('DashboardRecommendationsService', () => {
 
     // DEFAUT-VITRINE-CHOIX-TMDB-F2
     it('follows the film he chose by hand for a seed, and leaves out one kept to the provider', async () => {
-        const choose = (choice: TmdbMatchChoice | null) => {
-            const key = tmdbMatchTitleKey('movie', 'The Matrix') as string;
-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
-            else localStorage.removeItem(key);
-            tellTmdbTitleChoice({
-                mediaType: 'movie',
-                title: 'The Matrix',
-                choice,
-            });
-        };
         const service = createService();
         await service.load();
         expect(service.items()[0].title).toBe('Inception');
@@ -253,18 +253,21 @@ describe('DashboardRecommendationsService', () => {
                     .map((title, i) => rec(101 + i, title)),
             },
         });
-        choose({ mode: 'manual', tmdbId: 604, title: 'Matrix Reloaded' });
+        choose('The Matrix', {
+            mode: 'manual',
+            tmdbId: 604,
+            title: 'Matrix Reloaded',
+        });
         await service.load();
         expect(getDetailsForMatch).toHaveBeenCalledWith('movie', 604);
         expect(service.items().map((item) => item.title)).toEqual(
             recTitles.slice(1)
         );
 
-        choose({ mode: 'provider' });
+        choose('The Matrix', { mode: 'provider' });
         await service.load();
         expect(service.items()).toEqual([]);
         expect(enrichMovie).toHaveBeenCalledTimes(1);
-        choose(null);
     });
 
     it('hides the rail below the minimum match count without latching', async () => {
@@ -615,20 +618,30 @@ describe('DashboardRecommendationsService', () => {
             );
         });
 
-        it('stay watched: the rail never recommends them', async () => {
+        it('stay watched: the rail never recommends them, nor one left to its provider, which takes no seed its place', async () => {
             recentVod = [];
             recentAll = [];
-            const service = createService();
-            service.keepAsSeeds([
+            // DEFAUT-VITRINE-CHOIX-TMDB-F2: « Données du fournisseur ».
+            choose('Tenet', { mode: 'provider' });
+            createService().keepAsSeeds([
                 matrix,
                 { title: 'Inception', type: 'movie', viewed_at: '2026-11-17' },
+                { title: 'Heat', type: 'movie', viewed_at: '2026-11-16' },
+                { title: 'Tenet', type: 'movie', viewed_at: '2026-11-19' },
             ]);
+            TestBed.resetTestingModule();
+            const service = createService();
 
             await service.load();
 
             const titles = service.items().map((item) => item.title);
             expect(titles).not.toContain('Inception');
+            expect(titles).not.toContain('Tenet');
             expect(titles).toContain('Interstellar');
+            const looked = enrichMovie.mock.calls.map(
+                ([query]: [{ title: string }]) => query.title
+            );
+            expect(looked).toEqual(['The Matrix', 'Inception', 'Heat']);
         });
 
         it('are three at most, the most recently watched, and a channel is none', () => {

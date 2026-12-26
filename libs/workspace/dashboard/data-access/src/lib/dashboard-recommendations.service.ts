@@ -15,6 +15,7 @@ import { toDateTimestamp } from './dashboard-mappers';
 import {
     DashboardTmdbLookupItem,
     askDashboardTmdb,
+    automaticDashboardTmdbAttempts,
     buildDashboardTmdbAttempts,
     dashboardTmdbLookupKey,
 } from './dashboard-tmdb-lookup.util';
@@ -65,19 +66,20 @@ export type DashboardKeptSeed = DashboardTmdbLookupItem & {
 };
 
 /**
- * The seeds among `items`, most recently watched first (a stable sort: the
- * history's own order among equal dates), one per TMDB lookup.
+ * Those that count among `items`, most recently watched first (a stable sort:
+ * the history's own order among equal dates), one per TMDB lookup.
  */
-function mostRecentSeeds<T extends DashboardKeptSeed>(
-    items: readonly T[]
-): T[] {
-    const seeds: T[] = [];
+function mostRecent(
+    items: readonly DashboardKeptSeed[],
+    counts: (item: DashboardKeptSeed) => boolean
+): DashboardKeptSeed[] {
+    const seeds: DashboardKeptSeed[] = [];
     const seen = new Set<string>();
     const byDate = [...items].sort(
         (a, b) => toDateTimestamp(b.viewed_at) - toDateTimestamp(a.viewed_at)
     );
     for (const item of byDate) {
-        if (buildDashboardTmdbAttempts(item).length === 0) {
+        if (!counts(item)) {
             continue;
         }
         const key = dashboardTmdbLookupKey(item);
@@ -91,6 +93,26 @@ function mostRecentSeeds<T extends DashboardKeptSeed>(
         }
     }
     return seeds;
+}
+
+function isSeed(item: DashboardKeptSeed): boolean {
+    return buildDashboardTmdbAttempts(item).length > 0;
+}
+
+/**
+ * What is kept of the titles taken out of « Reprendre »: the seeds, then as
+ * many titles left to their provider (« Données du fournisseur »). Those take
+ * no seed's place, stay watched, and seed again once back to « Automatique ».
+ */
+function mostRecentKept(
+    items: readonly DashboardKeptSeed[]
+): DashboardKeptSeed[] {
+    const isLeftToProvider = (item: DashboardKeptSeed) =>
+        !isSeed(item) && automaticDashboardTmdbAttempts(item).length > 0;
+    return [
+        ...mostRecent(items, isSeed),
+        ...mostRecent(items, isLeftToProvider),
+    ];
 }
 
 /** What a kept seed needs for its lookup, and nothing of the row besides. */
@@ -196,7 +218,7 @@ export class DashboardRecommendationsService {
     private loadedKey: string | null = null;
     private rerunQueued = false;
     /** Titles taken out of « Reprendre », still seeds; most recent first. */
-    private keptSeeds: DashboardKeptSeed[] = mostRecentSeeds(readKeptSeeds());
+    private keptSeeds: DashboardKeptSeed[] = mostRecentKept(readKeptSeeds());
 
     /**
      * « Retirer » or « Tout retirer » of « Reprendre » takes titles out of
@@ -215,10 +237,10 @@ export class DashboardRecommendationsService {
     keepAsSeeds(items: readonly DashboardKeptSeed[]): () => void {
         const before = this.keptSeeds;
         const added = new Set(items.map(toKeptSeed));
-        this.saveKeptSeeds(mostRecentSeeds([...added, ...before]));
+        this.saveKeptSeeds(mostRecentKept([...added, ...before]));
         return () =>
             this.saveKeptSeeds(
-                mostRecentSeeds([
+                mostRecentKept([
                     ...this.keptSeeds.filter((seed) => !added.has(seed)),
                     ...before,
                 ])
@@ -430,10 +452,10 @@ export class DashboardRecommendationsService {
      * history's, and those taken out of « Reprendre » (`keepAsSeeds`).
      */
     private selectSeeds(): DashboardTmdbLookupItem[] {
-        return mostRecentSeeds<DashboardKeptSeed>([
-            ...this.data.globalRecentVodItems(),
-            ...this.visibleKeptSeeds(),
-        ]);
+        return mostRecent(
+            [...this.data.globalRecentVodItems(), ...this.visibleKeptSeeds()],
+            isSeed
+        );
     }
 
     private async recommendationsForSeed(
