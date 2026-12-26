@@ -127,8 +127,9 @@ async function atRest(list: Locator): Promise<void> {
  * what the mouse moves on `next`, the next card it is put on.
  *
  * On a slow machine the list may rest between two notches: the card under the
- * mouse then lights up, as it must, and part of that is told once the next
- * notch has set the list off again. Such a go tells nothing, another is made.
+ * mouse then lights up, as it must, and part of that may be told once the next
+ * notch has set the list off again. Or it sets off only later. Such a go tells
+ * nothing, another is made.
  */
 export async function motionsUnderTheWheel(
     list: Locator,
@@ -176,6 +177,7 @@ export async function motionsUnderTheWheel(
             };
         }, veil);
     const looks = [await look()];
+    let onTheWay: string[];
     for (let go = 1; ; go++) {
         for (const notch of notches) {
             await page.mouse.wheel(0, notch);
@@ -183,9 +185,18 @@ export async function motionsUnderTheWheel(
             looks.push(await look());
         }
         await atRest(list);
-        if ((await motions.evaluate(({ starts }) => starts)) < 2) break;
+        const told = await motions.evaluate((seen) => ({
+            starts: seen.starts,
+            onTheWay: seen.onTheWay,
+        }));
+        if (told.starts === 1 && told.onTheWay) {
+            onTheWay = told.onTheWay;
+            break;
+        }
         if (go === 10) {
-            throw new Error('the list rested between two notches, ten times');
+            throw new Error(
+                `the list never went in one go, ten times (it set off ${told.starts} times the last one)`
+            );
         }
         await motions.evaluate((seen) => {
             seen.onTheWay = null;
@@ -193,9 +204,6 @@ export async function motionsUnderTheWheel(
         });
         looks.splice(0, looks.length, await look());
     }
-    const onTheWay = await motions.evaluate(
-        (seen) => seen.onTheWay ?? Array.from(seen.now)
-    );
     const { veil: veilAtRest } = await look();
     await next().hover();
     await atRest(list);
@@ -270,6 +278,7 @@ export async function clickOnTheWay(list: Locator, notch: number) {
         };
     });
     let click = { moving: false, card: false };
+    const again = { atRest: 0, offCard: 0 };
     for (let go = 0; go < 10 && !(click.moving && click.card); go++) {
         await told.evaluate((page) => page.forget());
         await mouse.wheel(0, go % 2 ? -notch : notch);
@@ -280,7 +289,13 @@ export async function clickOnTheWay(list: Locator, notch: number) {
             moving,
             card,
         }));
+        if (!click.moving) again.atRest++;
+        else if (!click.card) again.offCard++;
     }
+    // A click lost now and then would show here only: a next one is enough.
+    console.log(
+        `[click on the way] ${again.atRest} came at rest, ${again.offCard} on the way but on no card`
+    );
     await atRest(list);
     await told.evaluate((page) => page.end());
     return click;
