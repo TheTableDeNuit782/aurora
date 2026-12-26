@@ -1,0 +1,119 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts b/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
+index d4ed67d44..ec8ec29fd 100644
+--- a/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
+@@ -747,10 +747,6 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
+ 
+                 // A programme's title: its hit hangs below the bar, and the
+                 // channels, none of them named so, give way to « no channel ».
+-                const lane = await scrollLaneBy(
+-                    page,
+-                    awayFromNow((await measure(page)).now as number)
+-                );
+                 await field.fill(title);
+                 const hit = guide
+                     .getByRole('listbox')
+@@ -779,31 +775,6 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
+                 await page.screenshot({
+                     path: test.info().outputPath('guide-champ-resultat.png'),
+                 });
+-                // Seen in the app on 26 Dec 2026 at 16:55: without a channel,
+-                // the lane went back to midnight and stayed there. It keeps its
+-                // time, the message in the window's middle, no line across it.
+-                await expectKept(page, lane);
+-                await expect
+-                    .poll(() =>
+-                        guide
+-                            .locator('.epg-guide__no-rows p')
+-                            .evaluate((words) => {
+-                                const viewport = words.closest(
+-                                    '.epg-guide__viewport'
+-                                ) as HTMLElement;
+-                                const box = words.getBoundingClientRect();
+-                                return Math.abs(
+-                                    box.x +
+-                                        box.width / 2 -
+-                                        viewport.getBoundingClientRect().x -
+-                                        viewport.clientWidth / 2
+-                                );
+-                            })
+-                    )
+-                    .toBeLessThanOrEqual(1);
+-                await expect(guide.locator('.epg-guide__now-line')).toHaveCount(
+-                    0
+-                );
+ 
+                 // The hit's channel was hidden by the words: the field empties,
+                 // the row comes back focused and the programme opens on it —
+@@ -823,7 +794,6 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
+                     page.locator('app-epg-item-description')
+                 ).toHaveCount(0);
+                 await expect(rowOf(owner)).toBeVisible();
+-                await expectKept(page, lane);
+                 await expect(rowOf(owner)).toHaveAttribute('tabindex', '0');
+                 await page.keyboard.press('Escape');
+                 await expect(closeSheet).toHaveCount(0);
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
+index fe7ab5514..94f51e122 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
+@@ -97,7 +97,6 @@
+ <div
+     class="epg-guide__grid"
+     [style.--epg-guide-channel-col.px]="channelColumnPx"
+-    [style.--epg-guide-day.px]="channelColumnPx + view.trackWidthPx()"
+ >
+     <div class="epg-guide__ruler">
+         <!-- Idée 2: « 6 chaînes sur 10 », what the filters leave. -->
+@@ -188,11 +187,7 @@
+             (watchRequested)="watch(channel, $event)"
+         />
+         @if (rows().length === 0) {
+-            <!-- As wide as the window, not as the day it slides over. -->
+-            <div
+-                class="epg-guide__no-rows"
+-                [style.width.px]="channelColumnPx + view.laneWidthPx()"
+-            >
++            <div class="epg-guide__no-rows">
+                 <mat-icon svgIcon="search_off" />
+                 <p>
+                     {{
+@@ -208,10 +203,9 @@
+         }
+     </cdk-virtual-scroll-viewport>
+ 
+-    <!-- Clipped to the lane so the line never paints over the sticky column;
+-         without a channel, it would cross the message. -->
++    <!-- Clipped to the lane so the line never paints over the sticky column. -->
+     <div class="epg-guide__now-clip">
+-        @if (rows().length && view.nowLineLeftPx() !== null) {
++        @if (view.nowLineLeftPx() !== null) {
+             <div
+                 class="epg-guide__now-line"
+                 [style.left.px]="view.nowLineLeftPx()"
+diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
+index 16ff1e107..e3fa3904b 100644
+--- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
++++ b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
+@@ -112,13 +112,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
+     flex: 1;
+     min-height: 0;
+     overflow: auto;
+-
+-    // The day keeps its width without a channel: narrower, the browser took
+-    // the lane back to midnight, where it stayed once the channels were back.
+-    ::ng-deep > .cdk-virtual-scroll-content-wrapper {
+-        min-width: var(--epg-guide-day);
+-        min-height: 1px;
+-    }
+ }
+ 
+ .epg-guide__now-clip {
+@@ -149,7 +142,6 @@ $faint: var(--app-faint-color, #{$text-tertiary});
+ .epg-guide__no-rows {
+     position: sticky;
+     left: 0;
+-    box-sizing: border-box;
+     display: flex;
+     flex-direction: column;
+     align-items: center;

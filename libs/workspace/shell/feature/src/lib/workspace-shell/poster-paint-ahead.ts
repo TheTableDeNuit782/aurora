@@ -125,12 +125,6 @@ export async function paintPostersAhead(
     idle: () => Promise<void> = nextIdle,
     picture: () => Promise<void> = nextPicture
 ): Promise<void> {
-    // THROWAWAY (window 8, 26 Dec 2026), never on master.
-    const dit = globalThis as unknown as { __f8Ordre?: 'avec' | 'sans' };
-    while (!dit.__f8Ordre) await new Promise((ok) => setTimeout(ok, 50));
-    const suivi = { faits: 0, fini: dit.__f8Ordre === 'sans', rates: 0 };
-    Object.assign(globalThis, { __f8Boite: suivi });
-    if (suivi.fini) return;
     const box = doc.createElement('div');
     box.style.cssText = BOX;
     box.inert = true;
@@ -145,11 +139,9 @@ export async function paintPostersAhead(
             doc.body.append(box);
             await picture();
             await picture();
-            suivi.faits++;
         } catch {
-            suivi.rates++;
+            // The first wheel draws this one, as before.
         }
     }
     box.remove();
-    suivi.fini = true;
 }
