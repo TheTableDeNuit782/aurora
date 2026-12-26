@@ -165,7 +165,7 @@ function nothing(bytes: number): Buffer {
  * ffmpeg's film as mkvmerge writes one: its tags after its table, and the
  * index at its start that says so. All the rest stays where it was.
  */
-function tagsLast(film: Buffer): Buffer {
+function tagsLast(film: Buffer): Buffer<ArrayBuffer> {
     const segment = element(film, element(film, 0).to);
     const parts = new Map<string, ReturnType<typeof element>>();
     for (let at = segment.from; at < film.length;) {

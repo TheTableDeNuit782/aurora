@@ -219,6 +219,7 @@ describe('main preload DB IPC contract', () => {
             origin: null,
             convertVideo: true,
             rewrapVideo: true,
+            live: true,
             startSeconds: 534.2,
         };
         await api.openAudioRelay?.(asked);
