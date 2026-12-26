@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import {
+    FailedUntilBack,
     TmdbEnrichmentService,
     extractYear,
     tmdbBackdropUrl,
@@ -7,6 +8,7 @@ import {
 import {
     DashboardTmdbAttempt,
     DashboardTmdbLookupItem,
+    askDashboardTmdb,
     buildDashboardTmdbAttempts,
     dashboardTmdbLookupKey,
 } from '@iptvnator/workspace/dashboard/data-access';
@@ -62,6 +64,10 @@ export class DashboardHeroTmdbService {
         string,
         DashboardHeroTmdbExtras | null
     >();
+    /** Asked before the click, with no answer: the click asks again. */
+    private readonly silentAhead = new Set<string>();
+    /** The lookups TMDB gave nothing for, by `lookupKey`. */
+    private readonly unanswered = new FailedUntilBack();
 
     /**
      * What TMDB answered in this session, by `keyFor`: a showcase opened
@@ -80,10 +86,20 @@ export class DashboardHeroTmdbService {
      * Identity of the lookup for an item — the memo key, and the staleness
      * guard callers compare against while a request is in flight. The TMDB
      * language is part of it: the overview and genre names are localized,
-     * so a language change must load them again. Reactive when read inside
-     * a computed or effect (settings signal underneath).
+     * so a language change must load them again. So does his own choice on
+     * the title's sheet, as he makes it. And « nothing » heard while the
+     * device had no network is no answer of TMDB's: once it is back, the key
+     * changes and the title is asked again
+     * (DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7). Reactive when read inside
+     * a computed or effect (signals underneath).
      */
     keyFor(item: DashboardHeroTmdbItem): string {
+        const key = this.lookupKey(item);
+        const round = this.unanswered.round(key);
+        return round ? `${key}//${round}` : key;
+    }
+
+    private lookupKey(item: DashboardHeroTmdbItem): string {
         return `${this.enrichment.language()}//${dashboardTmdbLookupKey(item)}`;
     }
 
@@ -101,12 +117,38 @@ export class DashboardHeroTmdbService {
             return cached;
         }
 
+        const lookup = this.lookupKey(item);
         const pending = this.loadExtras(attempts).then((extras) => {
             this.answered.set(key, extras);
+            if (!extras) this.unanswered.add(lookup);
             return extras;
         });
         this.memo.set(key, pending);
         return pending;
+    }
+
+    /**
+     * The same, asked before a showcase is opened. « Nothing » is also what
+     * comes back with the line down: it is not kept as TMDB's answer, and is
+     * asked once only.
+     */
+    async getExtrasAhead(
+        item: DashboardHeroTmdbItem
+    ): Promise<DashboardHeroTmdbExtras | null> {
+        const key = this.keyFor(item);
+        if (this.memo.has(key) || !this.enrichment.isEnabled()) {
+            return this.getExtras(item);
+        }
+        if (this.silentAhead.has(key)) {
+            return null;
+        }
+        const extras = await this.getExtras(item);
+        if (!extras) {
+            this.silentAhead.add(key);
+            this.memo.delete(key);
+            this.answered.delete(key);
+        }
+        return extras;
     }
 
     private async loadExtras(
@@ -114,16 +156,10 @@ export class DashboardHeroTmdbService {
     ): Promise<DashboardHeroTmdbExtras | null> {
         try {
             for (const attempt of attempts) {
-                const query = {
-                    title: attempt.title,
-                    originalTitle: attempt.originalTitle,
-                    tmdbId: attempt.tmdbId,
-                    year: attempt.year,
-                };
-                const details =
-                    attempt.mediaType === 'tv'
-                        ? await this.enrichment.enrichTv(query)
-                        : await this.enrichment.enrichMovie(query);
+                const details = await askDashboardTmdb(
+                    this.enrichment,
+                    attempt
+                );
                 if (details) {
                     return toHeroExtras(details);
                 }
