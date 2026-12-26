@@ -40,7 +40,9 @@ export default defineConfig({
     webServer: [
         ...mockServers,
         {
-            command: `pnpm nx run web:serve --port=${process.env['SOURCE_SYNC_WEB_PORT']}`,
+            /* Without hot reload, as in apps/web-e2e: with it, a page asks for
+             * 193 more modules, and three devices open their pages here. */
+            command: `pnpm nx run web:serve:e2e --port=${process.env['SOURCE_SYNC_WEB_PORT']}`,
             url: frontendUrl,
             reuseExistingServer: false,
             cwd: workspaceRoot,
