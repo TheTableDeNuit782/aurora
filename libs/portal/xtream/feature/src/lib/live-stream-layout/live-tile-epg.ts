@@ -74,6 +74,9 @@ export interface LiveTileEpg {
     readonly onAboutToOpen: (item: Record<string, unknown>) => void;
 }
 
+/** The page's first tiles, as many as a list's first page. */
+const DRAWN_AHEAD = 50;
+
 /** The tiles the queue can ask for: a provider stream id, a positive integer. */
 function tileChannels(
     items: readonly Record<string, unknown>[],
@@ -106,8 +109,15 @@ function tileChannels(
  * picks (a programme on air or the next; never walking a tile back to a
  * finished one, #767), in the provider's clock with the display offset. The
  * guide turned off in the settings asks for nothing.
+ *
+ * `list`: what the grid is about to draw. What this PC knows of its first
+ * tiles is under them before they are drawn: told by `onVisible` alone, once
+ * the grid is laid out, it had every tile drawn and laid out a second time
+ * before Direct's first picture (5-DIRECT-OUVRIR-REMONTE-DEPUIS-LE-24-F1).
  */
-export function injectLiveTileEpg(): LiveTileEpg {
+export function injectLiveTileEpg(
+    list: () => readonly Record<string, unknown>[] = () => []
+): LiveTileEpg {
     const store = inject(XtreamStore);
     const queue = inject(EpgQueueService);
     const coordinator = inject(EpgRefreshCoordinator);
@@ -127,6 +137,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
     let visible: TileChannel[] = [];
     /** Those on screen now, a scroll under way or not. */
     let onScreen: TileChannel[] = [];
+    /** Shown before the grid was drawn, not known to be on screen yet. */
+    const drawnAhead = new Set<number>();
 
     const clockMs = (): number =>
         epgProviderClockMs(
@@ -190,7 +202,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
         onScreen: () => onScreen,
         entryOf: (channel, playlistId) =>
             epgQueueEntryFor(channel, playlistId, channel.lender),
-        lacks,
+        // This PC's guide is read behind an old answer, drawn ahead or not.
+        lacks: (streamId) => drawnAhead.has(streamId) || lacks(streamId),
         show,
         failed: (error) => logger.warn('Guide of this PC not read', error),
         gapMs: TILE_PASSING_GAP_MS,
@@ -228,7 +241,8 @@ export function injectLiveTileEpg(): LiveTileEpg {
         for (const channel of channels) {
             const streamId = channel.xtream_id;
             let items = queue.getCached(streamId);
-            if (items === null && lacks(streamId)) {
+            const ahead = drawnAhead.delete(streamId);
+            if (items === null && (ahead || lacks(streamId))) {
                 uncached.push(channel);
                 // Direct opened again after a film: what was heard last and is
                 // still on shows in the first picture, and is asked again
@@ -239,6 +253,23 @@ export function injectLiveTileEpg(): LiveTileEpg {
         }
         show(known);
         request(uncached, channels);
+    };
+
+    /** Nothing is asked for here: `load` does, for the tiles on screen. */
+    const drawAhead = (items: readonly Record<string, unknown>[]): void => {
+        const account = playlist();
+        if (items.length === 0 || !isOn() || !account) return;
+        queue.enterAccount(account.id);
+        const known = new Map<number, EpgItem[]>();
+        for (const item of items.slice(0, DRAWN_AHEAD)) {
+            const streamId = Number(item['xtream_id']);
+            if (!lacks(streamId)) continue;
+            const heard = queue.getCached(streamId) ?? queue.recall(streamId);
+            if (!heard) continue;
+            known.set(streamId, heard);
+            drawnAhead.add(streamId);
+        }
+        show(known);
     };
 
     const onResult = ({
@@ -256,6 +287,10 @@ export function injectLiveTileEpg(): LiveTileEpg {
     /** On screen or not (the list's method of the same name). */
     const dropProgramsLongOver = (now: number): void => {
         const over = new Map<string, null>();
+        // Drawn ahead and never on screen, its bar would stand still: it
+        // fills again, as the others, when its tile comes.
+        for (const streamId of drawnAhead) over.set(String(streamId), null);
+        drawnAhead.clear();
         for (const [key, { program }] of untracked(shown)) {
             if (isEpgProgramLongOver(program, now)) over.set(key, null);
         }
@@ -330,6 +365,7 @@ export function injectLiveTileEpg(): LiveTileEpg {
     // tiles on screen are picked again; another account, other ids.
     const repick = () => {
         shown.set(new Map());
+        drawnAhead.clear();
         load(visible);
     };
     const sources = inject(EpgSourceSettingsService);
@@ -352,6 +388,12 @@ export function injectLiveTileEpg(): LiveTileEpg {
         }
         applied = key;
         untracked(repick);
+    });
+    // After the one above, which empties the tiles of another account. An
+    // effect of the page runs before the grid under it is drawn.
+    effect(() => {
+        const items = list();
+        untracked(() => drawAhead(items));
     });
 
     return {

@@ -501,7 +501,7 @@ export class LiveStreamLayoutComponent
      */
     private startAsked: LiveStartAsked | null = null;
     /** The programme on air under each tile on screen (C88 A). */
-    readonly liveTileEpg = injectLiveTileEpg();
+    readonly liveTileEpg = injectLiveTileEpg(() => this.liveRootItems());
     /** The tiles, or one row per channel (`direct.md` § 6 point 5). */
     readonly liveView = createLiveTilesView();
     /** What the player saw of the channels he started here (C179, C236 a). */

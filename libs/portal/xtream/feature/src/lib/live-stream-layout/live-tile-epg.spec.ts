@@ -55,7 +55,9 @@ const tile = (id: number | string, epg = 'tf1.fr') => ({
 
 @Component({ selector: 'app-tiles-host', template: '' })
 class TilesHostComponent {
-    readonly epg: LiveTileEpg = injectLiveTileEpg();
+    /** What the grid is about to draw. */
+    readonly list = signal<readonly Record<string, unknown>[]>([]);
+    readonly epg: LiveTileEpg = injectLiveTileEpg(this.list);
 }
 
 describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88 A)', () => {
@@ -218,6 +220,54 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
         expect(
             contribution?.staleEntries.map((entry) => entry.streamId)
         ).toEqual([101]);
+    });
+
+    // The lock of the cause (5-DIRECT-OUVRIR-REMONTE-DEPUIS-LE-24-F1): told
+    // once the grid was laid out, what this PC knew had every tile drawn and
+    // laid out twice before Direct's first picture.
+    it('puts what this PC knows under its tiles before the grid has drawn them, and changes nothing once it has', () => {
+        cache.set(103, [JOURNAL]);
+        cache.set(104, [JOURNAL]);
+        old.set(101, [JOURNAL, FILM]);
+        const { fixture, epg } = create();
+        const page = [tile(101), tile(102), tile(103), tile('pas-un-id')];
+        fixture.componentInstance.list.set([...page, tile(104)]);
+        TestBed.tick();
+        const drawn = epg.programs();
+        expect(titles(epg)).toEqual({
+            '101': 'Le Journal',
+            '103': 'Le Journal',
+            '104': 'Le Journal',
+        });
+        expect(queue.enterAccount).toHaveBeenCalledWith('compte-1');
+        expect(queue.enqueue).not.toHaveBeenCalled();
+
+        // Behind an old answer, this PC's guide is read all the same.
+        epg.onPassing([tile(101), tile(103)]);
+        expect(
+            queue.showFromThisPc.mock.lastCall?.[0].map(
+                (entry: { streamId: number }) => entry.streamId
+            )
+        ).toEqual([101]);
+
+        // And its provider is asked, once.
+        epg.onVisible(page);
+        epg.onVisible(page);
+        expect(epg.programs()).toBe(drawn);
+        expect(
+            queue.enqueue.mock.calls.map(([entries]) =>
+                entries.map((entry: { streamId: number }) => entry.streamId)
+            )
+        ).toEqual([[101, 102], [102]]);
+
+        // The minute: 104, never on screen, waits for its tile to come.
+        collect?.();
+        expect(titles(epg)).toEqual({
+            '101': 'Le Journal',
+            '103': 'Le Journal',
+        });
+        epg.onPassing([tile(104)]);
+        expect(titles(epg)['104']).toBe('Le Journal');
     });
 
     // Idea 44: of a channel's versions, the one shown may have no guide.
