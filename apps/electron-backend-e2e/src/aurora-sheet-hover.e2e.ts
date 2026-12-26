@@ -163,7 +163,7 @@ async function startCountingPortal(
     // its way, the same detail is kept once. `asked` tells what was asked, and
     // when; how many times, the page does (`pageAsks`).
     const onTheWay = new Map<string, number>();
-    const server = createServer(async (request, response) => {
+    const server = createServer((request, response) => {
         const url = new URL(request.url ?? '/', 'http://proxy.invalid');
         const action = url.searchParams.get('action') ?? '';
         const detail = (DETAIL_ACTIONS as readonly string[]).includes(action);
@@ -174,13 +174,6 @@ async function startCountingPortal(
         const idParam = action === 'get_vod_info' ? 'vod_id' : 'series_id';
         const key = `${action}:${url.searchParams.get(idParam)}`;
         if (detail) {
-            // ESSAI : une redemande partie avant la réponse, reçue après.
-            if (onTheWay.get(key)) {
-                while (onTheWay.get(key))
-                    await new Promise((later) => setTimeout(later, 5));
-                asked.push(key);
-                return;
-            }
             const already = onTheWay.get(key) ?? 0;
             onTheWay.set(key, already + 1);
             response.once('close', () =>

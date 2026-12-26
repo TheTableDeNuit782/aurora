@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import sharp from 'sharp';
 
 /** The brightest point of a box as it is drawn, 0 to 255: a light text's ink. */
@@ -118,6 +118,50 @@ export async function motionsUnderTheWheel(
             /** Kept as the list comes to rest: the card then lights up. */
             onTheWay: null as string[] | null,
         };
+        // SONDE, jetable.
+        const marked = () => element.classList.contains('is-scrolling');
+        const probe = {
+            lines: [] as {
+                name: string;
+                from: number;
+                heard: Map<string, number>;
+            }[],
+            rested: (): void => undefined,
+            open(name: string) {
+                probe.lines.push({
+                    name,
+                    from: performance.now(),
+                    heard: new Map(),
+                });
+            },
+            hear(what: string) {
+                const line = probe.lines[probe.lines.length - 1];
+                const image = Number(document.timeline.currentTime) - line.from;
+                const key = `${marked() ? '*' : ''}${Math.round(image)} ${what}`;
+                line.heard.set(key, (line.heard.get(key) ?? 0) + 1);
+            },
+        };
+        Object.assign(window, { auroraProbe: probe });
+        probe.open('avant');
+        new MutationObserver(() => {
+            if (marked()) {
+                probe.hear('MARQUE');
+            } else {
+                probe.open('crans');
+                probe.rested();
+            }
+        }).observe(element, { attributeFilter: ['class'] });
+        for (const [type, name] of [
+            ['transitionrun', 'part'],
+            ['transitioncancel', 'annule'],
+        ]) {
+            element.addEventListener(type, (event) => {
+                if (!(event.target as Element).matches(css)) return;
+                const { propertyName: of } = event as TransitionEvent;
+                const kind = of.startsWith('border') ? 'cadre' : of;
+                probe.hear(`${name} ${kind}`);
+            });
+        }
         element.addEventListener('transitionrun', (event) => {
             const part = event.target as Element;
             const { propertyName } = event as TransitionEvent;
@@ -135,6 +179,7 @@ export async function motionsUnderTheWheel(
                 // in motion is told just after the next notch's mark, in the
                 // same image. What moves under the mark is told an image later.
                 requestAnimationFrame(() => {
+                    probe.hear('EFFACE');
                     if (moving()) seen.now.clear();
                 });
             }
@@ -167,6 +212,85 @@ export async function motionsUnderTheWheel(
     );
     await page.waitForTimeout(300);
     const { veil: veilAtRest } = await look();
+    type Probe = {
+        lines: { name: string; from: number; heard: Map<string, number> }[];
+        rested: () => void;
+    };
+    await list.evaluate(async (element, css) => {
+        const { auroraProbe: probe } = window as unknown as {
+            auroraProbe: Probe;
+        };
+        const wait = (ms: number) =>
+            new Promise<void>((later) => setTimeout(later, ms));
+        const rested = () =>
+            Promise.race([
+                new Promise<void>((later) => (probe.rested = later)),
+                wait(2000),
+            ]);
+        let way = 4;
+        let rest = rested();
+        element.scrollTop += way;
+        const read = () => {
+            const lit = element.querySelector(css);
+            return lit && getComputedStyle(lit).opacity;
+        };
+        for (const how of ['page', 'lu avant', 'lu après']) {
+            for (const late of [0, 4, 8, 12, 16, 20, 25, 30, 40, 60, 100]) {
+                await rest;
+                rest = rested();
+                probe.lines[probe.lines.length - 1].name = `${how} ${late}`;
+                if (late) await wait(late);
+                if (how === 'lu avant') read();
+                way = -way;
+                element.scrollTop += way;
+                if (how === 'lu après') read();
+            }
+        }
+        await rest;
+    }, veil);
+    const until = (mark: boolean, name?: string) =>
+        list.evaluate(
+            async (element, [mark, name]) => {
+                const { auroraProbe: probe } = window as unknown as {
+                    auroraProbe: Probe;
+                };
+                const from = performance.now();
+                while (
+                    element.classList.contains('is-scrolling') !== mark &&
+                    performance.now() - from < 2000
+                ) {
+                    await new Promise((later) => setTimeout(later, 4));
+                }
+                if (name) probe.lines[probe.lines.length - 1].name = name;
+            },
+            [mark, name] as const
+        );
+    let way = 100;
+    // « lue » : « look » juste avant et juste après le cran, comme l'essai.
+    for (const how of ['molette', 'molette lue']) {
+        for (const late of [0, 0, 5, 10, 15, 20, 30, 40, 60, 80, 120]) {
+            await until(false, `${how} ${late}`);
+            if (late) await page.waitForTimeout(late);
+            if (how === 'molette lue') await look();
+            await page.mouse.wheel(0, way);
+            if (how === 'molette lue') await look();
+            await until(true);
+            way = -way;
+        }
+    }
+    await until(false);
+    const told = await page.evaluate(() =>
+        (window as unknown as { auroraProbe: Probe }).auroraProbe.lines.map(
+            ({ name, heard }) =>
+                `${name} : ${Array.from(heard)
+                    .map(([what, times]) =>
+                        times > 1 ? `${what} x${times}` : what
+                    )
+                    .join(', ')}`
+        )
+    );
+    const counted = await motions.evaluate((seen) => seen.onTheWay ?? []);
+    expect([`compté en tout : ${counted.join(', ')}`, ...told]).toEqual([]);
     await next().hover();
     await page.waitForTimeout(300);
     const places = looks.map(({ top }) => top);

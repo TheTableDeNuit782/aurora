@@ -90,20 +90,13 @@ async function startGatedPortal(): Promise<GatedPortal> {
     // its way, the same detail is kept once. `asked` tells what was asked, and
     // when; how many times, the page does (`pageAsks`).
     const onTheWay = new Map<string, number>();
-    const server = createServer(async (request, response) => {
+    const server = createServer((request, response) => {
         const url = new URL(request.url ?? '/', 'http://proxy.invalid');
         const action = url.searchParams.get('action');
         const film = action === 'get_vod_info';
         const detail = film || action === 'get_series_info';
         if (detail && !film) {
             const key = `get_series_info:${url.searchParams.get('series_id')}`;
-            // ESSAI : une redemande partie avant la réponse, reçue après.
-            if (onTheWay.get(key)) {
-                while (onTheWay.get(key))
-                    await new Promise((later) => setTimeout(later, 5));
-                asked.push(key);
-                return;
-            }
             const already = onTheWay.get(key) ?? 0;
             onTheWay.set(key, already + 1);
             response.once('close', () =>
