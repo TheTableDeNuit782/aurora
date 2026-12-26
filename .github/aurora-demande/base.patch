@@ -1,1429 +1,446 @@
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.spec.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.spec.ts
-index 5433d90f6..b71f258ce 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.spec.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.spec.ts
-@@ -102,22 +102,6 @@ describe('CatalogFeaturedComponent', () => {
- 
-         feature('seven');
-         expect(image()?.getAttribute('src')).toBe(tmdb('w342', 'seven'));
--
--        // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--            fixture.detectChanges();
--        };
--        network(false);
--        fail();
--        fail();
--        expect(image()).toBeNull();
--        network(true);
--        expect(image()?.getAttribute('src')).toBe(tmdb('w342', 'seven'));
--        onLine.mockRestore();
-     });
- 
-     it('opens the featured title on « Détails »', () => {
-diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.ts b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.ts
-index ba3b70f28..4b91e222c 100644
---- a/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.ts
-+++ b/libs/portal/catalog/feature/src/lib/category-content-view/catalog-featured/catalog-featured.component.ts
-@@ -8,7 +8,6 @@ import {
-     output,
- } from '@angular/core';
- import { MatIcon } from '@angular/material/icon';
--import { NetworkAbsences } from '@iptvnator/services';
- import { PosterTwins, SheetPrefetchDirective } from '@iptvnator/ui/components';
- import { TranslatePipe } from '@ngx-translate/core';
- import type {
-@@ -51,15 +50,12 @@ export class CatalogFeaturedComponent {
- 
-     private readonly twins = inject(PosterTwins);
- 
--    private readonly absences = inject(NetworkAbsences);
--
--    /**
--     * The addresses that failed to load, until another title is featured or a
--     * missing network is back.
--     */
--    private readonly failedPosters = linkedSignal<string, ReadonlySet<string>>({
--        source: () =>
--            `${this.absences.rounds()} ${this.featured()?.poster ?? ''}`,
-+    /** The addresses that failed to load, until another title is featured. */
-+    private readonly failedPosters = linkedSignal<
-+        string | null,
-+        ReadonlySet<string>
-+    >({
-+        source: () => this.featured()?.poster ?? null,
-         computation: () => new Set<string>(),
-     });
- 
-diff --git a/libs/portal/downloads/feature/src/lib/download-library.component.ts b/libs/portal/downloads/feature/src/lib/download-library.component.ts
-index 789cdc827..bdb509f04 100644
---- a/libs/portal/downloads/feature/src/lib/download-library.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/download-library.component.ts
-@@ -6,6 +6,7 @@ import {
-     inject,
-     input,
-     output,
-+    signal,
- } from '@angular/core';
- import { MatButtonModule } from '@angular/material/button';
- import { MatDividerModule } from '@angular/material/divider';
-@@ -13,7 +14,6 @@ import { MatIconModule } from '@angular/material/icon';
- import { MatMenuModule } from '@angular/material/menu';
- import { MatTooltipModule } from '@angular/material/tooltip';
- import {
--    FailedUntilBack,
-     formatByteAmount,
-     injectDateLocale,
-     injectTranslationTick,
-@@ -78,7 +78,7 @@ export class DownloadLibraryComponent {
-     readonly canRelocate = input(false);
-     readonly relocateMany = output<readonly DownloadItem[]>();
-     /** The addresses that failed: the next picture is tried. */
--    private readonly failedArtwork = new FailedUntilBack();
-+    readonly failedArtwork = signal<ReadonlySet<string>>(new Set());
-     private readonly translate = inject(TranslateService);
-     private readonly languageChange = injectTranslationTick();
-     private readonly language = computed(() => {
-@@ -155,14 +155,14 @@ export class DownloadLibraryComponent {
-     }
- 
-     protected artworkUrl(entity: DownloadLibraryEntity): string | undefined {
--        return libraryArtwork(entity, this.failedArtwork.now());
-+        return libraryArtwork(entity, this.failedArtwork());
-     }
- 
-     protected markArtworkFailed(url: string, event: Event): void {
--        if (this.failedArtwork.has(url)) {
-+        if (this.failedArtwork().has(url)) {
-             return;
-         }
--        this.failedArtwork.add(url);
-+        this.failedArtwork.update((failed) => new Set(failed).add(url));
-         (event.target as HTMLImageElement | null)?.removeAttribute('src');
-     }
- 
-diff --git a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-index 9bf4f75bf..acc58769b 100644
---- a/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/library/download-library-list.component.ts
-@@ -11,7 +11,6 @@ import {
- import { MatIconModule } from '@angular/material/icon';
- import { MatTooltipModule } from '@angular/material/tooltip';
- import {
--    FailedUntilBack,
-     formatByteAmount,
-     injectTranslationTick,
-     type DownloadItem,
-@@ -107,7 +106,7 @@ export class DownloadLibraryListComponent {
-     readonly selected = model<ReadonlySet<string>>(new Set());
-     protected readonly columns = COLUMNS;
-     protected readonly kindLabels = KIND_LABELS;
--    private readonly failedArtwork = new FailedUntilBack();
-+    protected readonly failedArtwork = signal<ReadonlySet<string>>(new Set());
- 
-     private readonly translate = inject(TranslateService);
-     private readonly languageChange = injectTranslationTick();
-@@ -234,11 +233,11 @@ export class DownloadLibraryListComponent {
-     }
- 
-     protected artwork(entity: DownloadLibraryEntity): string | undefined {
--        return libraryArtwork(entity, this.failedArtwork.now());
-+        return libraryArtwork(entity, this.failedArtwork());
-     }
- 
-     protected markArtworkFailed(url: string): void {
--        this.failedArtwork.add(url);
-+        this.failedArtwork.update((failed) => new Set(failed).add(url));
-     }
- 
-     /** « 1 h 52 » for a film whose length is known, as in the mock-up. */
-diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-index 24f567f72..740289b3f 100644
---- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.ts
-@@ -4,6 +4,7 @@ import {
-     computed,
-     effect,
-     inject,
-+    signal,
-     untracked,
- } from '@angular/core';
- import { MatIconModule } from '@angular/material/icon';
-@@ -18,7 +19,6 @@ import {
- } from '@iptvnator/shared/interfaces';
- import {
-     DownloadsService,
--    FailedUntilBack,
-     injectByteSizeText,
-     keptImage,
-     SettingsStore,
-@@ -300,7 +300,7 @@ export class DownloadOfflineDetailComponent {
-     readonly positiveFinite = offlinePositiveFinite;
-     readonly scrollToCast = scrollToCastCrewRow;
-     /** Images that failed to load (no Internet): the next one is tried. */
--    private readonly failedStills = new FailedUntilBack();
-+    private readonly failedStills = signal<ReadonlySet<string>>(new Set());
- 
-     constructor() {
-         void this.downloadsService.loadDownloads();
-@@ -366,7 +366,7 @@ export class DownloadOfflineDetailComponent {
- 
-     /** The episode's image, else the series' poster, else none: its number. */
-     episodeStill(episode: DownloadOfflineEpisode): string | null {
--        const failed = this.failedStills.now();
-+        const failed = this.failedStills();
-         const still = episode.episodeMetadata?.stillUrl?.trim();
-         return (
-             [this.keptOr(still), still, this.posterUrl()].find(
-@@ -381,7 +381,7 @@ export class DownloadOfflineDetailComponent {
-     }
- 
-     onStillError(url: string): void {
--        this.failedStills.add(url);
-+        this.failedStills.update((failed) => new Set(failed).add(url));
-     }
- 
-     isPending(item: OfflineDetailItem): boolean {
-diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-index ad45849ec..56a735b7e 100644
---- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-+++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.ts
-@@ -20,7 +20,7 @@ import {
-     pcLibraryTitles,
-     pcLibraryUpNext,
- } from '@iptvnator/portal/shared/util';
--import { FailedUntilBack, injectByteSizeText } from '@iptvnator/services';
-+import { injectByteSizeText } from '@iptvnator/services';
- import {
-     PcLibraryService,
-     PcLibraryTmdbService,
-@@ -259,7 +259,7 @@ export class PcLibrarySheetComponent {
-         (this.season()?.episodes ?? []).map((file) => this.rowOf(file))
-     );
-     /** Images that failed to load (no Internet): the next one is tried. */
--    private readonly failedStills = new FailedUntilBack();
-+    private readonly failedStills = signal<ReadonlySet<string>>(new Set());
- 
-     constructor() {
-         void this.library.load().then(() => this.answered.set(true));
-@@ -336,7 +336,7 @@ export class PcLibrarySheetComponent {
- 
-     /** The episode's image, else the series' poster, else none: its number. */
-     stillOf({ stillUrl }: PcLibraryEpisodeRow): string | null {
--        const failed = this.failedStills.now();
-+        const failed = this.failedStills();
-         return (
-             [stillUrl, this.posterUrl()].find(
-                 (url): url is string => !!url && !failed.has(url)
-@@ -345,7 +345,7 @@ export class PcLibrarySheetComponent {
-     }
- 
-     onStillError(url: string): void {
--        this.failedStills.add(url);
-+        this.failedStills.update((failed) => new Set(failed).add(url));
-     }
- 
-     goBack(): void {
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.spec.ts
-index 56889c211..020f876ef 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.spec.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.spec.ts
-@@ -1,4 +1,3 @@
--import { TestBed } from '@angular/core/testing';
- import type { PosterTwins } from '@iptvnator/ui/components';
- import { GridPosterArtwork, tmdbPosterOf } from './grid-poster-artwork';
- 
-@@ -59,19 +58,12 @@ describe('GridPosterArtwork.shown, the TMDB poster last', () => {
-     const TMDB = 'https://image.tmdb.org/t/p/w500/fromPass.jpg';
-     const SIZED = 'https://image.tmdb.org/t/p/w342/fromPass.jpg';
-     const artwork = () =>
--        TestBed.runInInjectionContext(
--            () =>
--                new GridPosterArtwork({
--                    cardAddresses: (poster?: string) =>
--                        poster === OWN
--                            ? [OWN, TWIN]
--                            : poster
--                              ? [SIZED, poster]
--                              : [],
--                    broke: jest.fn(),
--                    drew: jest.fn(),
--                } as unknown as PosterTwins)
--        );
-+        new GridPosterArtwork({
-+            cardAddresses: (poster?: string) =>
-+                poster === OWN ? [OWN, TWIN] : poster ? [SIZED, poster] : [],
-+            broke: jest.fn(),
-+            drew: jest.fn(),
-+        } as unknown as PosterTwins);
-     const broken = (a: GridPosterArtwork, ...addresses: string[]) => {
-         for (const address of addresses) {
-             a.broke({ target: null } as unknown as Event, address);
-@@ -104,26 +96,6 @@ describe('GridPosterArtwork.shown, the TMDB poster last', () => {
-         expect(a.shown(OWN, false, () => TMDB)).toBeUndefined();
-     });
- 
--    // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: seven posters of
--    // nine stayed on their letters in Films.
--    it('draws again, the network back, the poster and the logo its absence broke', () => {
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--        };
--        const a = artwork();
--        network(false);
--        broken(a, OWN, TWIN);
--        const shown = () => [a.shown(OWN, false), a.shown(OWN, true)];
--        expect(shown()).toEqual([undefined, undefined]);
--        network(true);
--        expect(shown()).toEqual([OWN, OWN]);
--        expect(a.hasFailed(OWN)).toBe(false);
--        onLine.mockRestore();
--    });
--
-     it('never asks for a logo, which keeps its one address', () => {
-         const a = artwork();
-         const last = jest.fn(() => TMDB);
-diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.ts
-index e8ab5979e..f9a5617bc 100644
---- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.ts
-+++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-poster-artwork.ts
-@@ -1,7 +1,5 @@
--import {
--    FailedUntilBack,
--    type TmdbCardPostersService,
--} from '@iptvnator/services';
-+import { signal } from '@angular/core';
-+import type { TmdbCardPostersService } from '@iptvnator/services';
- import type { PosterTwins } from '@iptvnator/ui/components';
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
+index 9a9a4c99f..4f2afff7d 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
+@@ -38,7 +38,6 @@ export interface RelayCutTarget {
+     timeline(): {
+         readonly offsetSeconds: number;
+         readonly durationSeconds: number;
+-        readonly jumpsBlocked?: boolean;
+     } | null;
+     seek(seconds: number, resume?: boolean): boolean;
+ }
+@@ -68,7 +67,7 @@ export class RelayCutStream {
+         filmUrl = ''
+     ): boolean {
+         const timeline = relay?.timeline();
+-        if (!relay || !timeline || timeline.jumpsBlocked) return false;
++        if (!relay || !timeline) return false;
+         const { offsetSeconds, durationSeconds } = timeline;
+         const second = this.restartAt(
+             offsetSeconds,
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
+index a2c6de32b..acf0c5513 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
+@@ -93,7 +93,6 @@ export function relayTimeline(
+               ...(active.resumedSeconds === undefined
+                   ? {}
+                   : { resumedSeconds: active.resumedSeconds }),
+-              ...(active.jumpsBlocked ? { jumpsBlocked: true } : {}),
+           }
+         : null;
+ }
+@@ -105,8 +104,6 @@ export interface RelayTimeline {
+     readonly audioCodec?: string;
+     /** Where its resume really started, when not the second asked. */
+     readonly resumedSeconds?: number;
+-    /** It can start nowhere else: no jump, and its end is believed. */
+-    readonly jumpsBlocked?: boolean;
+ }
  
  /**
-@@ -47,9 +45,8 @@ export function tmdbPosterOf(
-  * gave its name (`last`), before its letters — asked only then.
-  */
- export class GridPosterArtwork {
--    private readonly failedUrls = new FailedUntilBack();
-+    private readonly failedUrls = signal<ReadonlySet<string>>(new Set());
- 
--    /** Made in an injection context (`FailedUntilBack`). */
-     constructor(private readonly twins: PosterTwins) {}
- 
-     /**
-@@ -62,7 +59,7 @@ export class GridPosterArtwork {
-         ownOnly: boolean,
-         last?: () => string | undefined
-     ): string | undefined {
--        const failed = this.failedUrls.now();
-+        const failed = this.failedUrls();
-         if (ownOnly) return poster && !failed.has(poster) ? poster : undefined;
-         const alive = (url: string | undefined) =>
-             this.twins
-@@ -72,12 +69,17 @@ export class GridPosterArtwork {
-     }
- 
-     hasFailed(address: string): boolean {
--        return this.failedUrls.has(address);
-+        return this.failedUrls().has(address);
-     }
- 
-     /** An image's `error`: its address is remembered, told, and hidden. */
-     broke(event: Event, address: string): void {
--        this.failedUrls.add(address);
-+        this.failedUrls.update((failedUrls) => {
-+            const nextFailedUrls = new Set(failedUrls);
-+            nextFailedUrls.add(address);
-+
-+            return nextFailedUrls;
-+        });
-         this.twins.broke(address);
-         (event.target as HTMLImageElement | null)?.style.setProperty(
-             'display',
-diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
-index fc250a4bb..6e69f89c5 100644
---- a/libs/services/src/index.ts
-+++ b/libs/services/src/index.ts
-@@ -30,7 +30,6 @@ export * from './lib/playlist-refresh.service';
- export * from './lib/playlists.service';
- export * from './lib/playlist-storage-backend';
- export * from './lib/escape-under-tooltip';
--export * from './lib/failed-until-back';
- export * from './lib/network-status.service';
- export * from './lib/next-frame';
- export * from './lib/open-player.service';
-diff --git a/libs/services/src/lib/network-status.service.spec.ts b/libs/services/src/lib/network-status.service.spec.ts
-index f40424368..fd2cce2f6 100644
---- a/libs/services/src/lib/network-status.service.spec.ts
-+++ b/libs/services/src/lib/network-status.service.spec.ts
-@@ -1,5 +1,4 @@
- import { TestBed } from '@angular/core/testing';
--import { FailedUntilBack } from './failed-until-back';
- import { NetworkStatusService } from './network-status.service';
- 
- // 4-29 (idea 65; Hugo, 9 Dec 2026 at 20:50): the device's network, as the
-@@ -126,81 +125,6 @@ describe('NetworkStatusService', () => {
-         });
-     });
- 
--    // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: what a cut broke stayed
--    // broken on the screen once the Internet was back.
--    describe('FailedUntilBack', () => {
--        let failed: FailedUntilBack;
--        const network = (there: boolean, told = true) => {
--            onLine.mockReturnValue(there);
--            const event = there ? 'online' : 'offline';
--            if (told) window.dispatchEvent(new Event(event));
--            TestBed.tick();
--        };
--        const wait = (ms: number) => {
--            jest.advanceTimersByTime(ms);
--            TestBed.tick();
--        };
--
--        beforeEach(() => {
--            jest.useFakeTimers();
--            onLine.mockReturnValue(true);
--            failed = TestBed.runInInjectionContext(() => new FailedUntilBack());
--            TestBed.tick();
--        });
--
--        afterEach(() => jest.useRealTimers());
--
--        it('forgets what the absence of a network broke, when it is back and 3 s after, and nothing else', () => {
--            failed.add('dead');
--            wait(60_000);
--            // A cut breaks a picture a little before the device says it.
--            failed.add('just before');
--            wait(1_000);
--            network(false);
--            failed.add('cut');
--            wait(20_000);
--            expect([...failed.now()]).toEqual(['dead', 'just before', 'cut']);
--
--            network(true);
--            expect([...failed.now()]).toEqual(['dead']);
--            expect([failed.round('dead'), failed.round('cut')]).toEqual([0, 1]);
--
--            // « Back », but nothing answers yet.
--            wait(1_000);
--            failed.add('cut');
--            expect(failed.has('cut')).toBe(true);
--            wait(2_000);
--            expect(failed.has('cut')).toBe(false);
--            expect(failed.round('cut')).toBe(2);
--
--            // It fails with a network: its own fault, it stays failed.
--            wait(1_000);
--            failed.add('cut');
--            wait(600_000);
--            expect([...failed.now()]).toEqual(['dead', 'cut']);
--        });
--
--        it('hears a return the window never told, and forgets each absence’s own', () => {
--            network(false);
--            failed.add('first');
--            wait(20_000);
--            network(true, false);
--            wait(5_000);
--            expect(failed.has('first')).toBe(false);
--
--            wait(60_000);
--            network(false);
--            failed.add('second');
--            wait(20_000);
--            network(true);
--            // Never drawn since: the first one is not failed again.
--            expect([failed.has('first'), failed.has('second')]).toEqual([
--                false,
--                false,
--            ]);
--        });
--    });
--
-     // Chromium does not always send « online » (detail-failure-watch.ts).
-     describe('check()', () => {
-         it('catches up the « online » the window never sent, for every reader', () => {
-diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.html b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.html
-index 27ebf7c5c..a47c9185e 100644
---- a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.html
-+++ b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.html
-@@ -32,18 +32,21 @@
-                     appLogoLoaded
-                     class="channel-logo"
-                     [src]="address"
-+                    [style.display]="logoFailed() ? 'none' : null"
-                     (error)="logoFailed.set(true)"
-                     alt=""
-                 />
--                <!-- Under the logo until it has painted, as on the tiles: a
--                     site that no longer answers left an empty square for 21 s.
--                     Drawn from data-initials: as text, the row would say
--                     them. -->
--                <span
--                    class="channel-logo-waiting"
--                    data-test-id="channel-logo-waiting"
--                    [attr.data-initials]="initials()"
--                ></span>
-+                @if (!logoFailed()) {
-+                    <!-- Under the logo until it has painted, as on the tiles:
-+                         a site that no longer answers left an empty square for
-+                         21 s. Drawn from data-initials: as text, the row would
-+                         say them. -->
-+                    <span
-+                        class="channel-logo-waiting"
-+                        data-test-id="channel-logo-waiting"
-+                        [attr.data-initials]="initials()"
-+                    ></span>
-+                }
-             }
-             @if (starting()) {
-                 <!-- 3R-CASE-ROND-SONDE: it starts — over the logo, as on its
-diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.spec.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.spec.ts
-index 6de6b8865..c97df6d28 100644
---- a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.spec.ts
-+++ b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.spec.ts
-@@ -404,26 +404,7 @@ describe('ChannelListItemComponent', () => {
-         fixture.detectChanges();
-         expect(letters()).toBe('TF1');
-         expect(waiting()).toBeNull();
--        expect(logo()).toBeNull();
--
--        // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: another picture asks
--        // for it once a missing network is back.
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--            fixture.detectChanges();
--        };
--        network(false);
--        expect(logo()).toBeNull();
--        network(true);
--        expect(logo()?.getAttribute('src')).toBe(
--            'http://example.invalid/tf1.png'
--        );
--        expect(letters()).toBeUndefined();
--        expect(waiting()).not.toBeNull();
--        onLine.mockRestore();
-+        expect(logo()?.style.display).toBe('none');
-     });
- 
-     // The M3U lists reuse their rows as they scroll: the last channel's logo
-diff --git a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.ts b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.ts
-index feb5e3520..53c02ed87 100644
---- a/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.ts
-+++ b/libs/ui/components/src/lib/channel-list-container/channel-list-item/channel-list-item.component.ts
-@@ -21,7 +21,7 @@ import {
-     channelNameWithoutQuality,
-     EpgProgram,
- } from '@iptvnator/shared/interfaces';
--import { NetworkAbsences, SettingsStore } from '@iptvnator/services';
-+import { SettingsStore } from '@iptvnator/services';
- import {
-     applyChannelNameStrip,
-     channelInitials,
-@@ -51,22 +51,15 @@ export class ChannelListItemComponent {
- 
-     readonly isDraggable = input(false);
-     readonly logo = input<string | null | undefined>('');
--    private readonly absences = inject(NetworkAbsences);
--    /**
--     * This address failed; another one starts afresh, and this one too once a
--     * missing network is back.
--     */
--    readonly logoFailed = linkedSignal({
--        source: () => `${this.absences.rounds()} ${this.logo() ?? ''}`,
--        computation: () => false,
--    });
--    /**
--     * The logo's address, or none (it failed too: its picture goes, to be
--     * asked again by another): the template tracks its picture by it.
--     */
-+    /** The logo's address, or none: the template tracks its picture by it. */
-     readonly logoAddresses = computed(() => {
-         const address = this.logo();
--        return address && !this.logoFailed() ? [address] : [];
-+        return address ? [address] : [];
-+    });
-+    /** This address failed; another one starts afresh. */
-+    readonly logoFailed = linkedSignal({
-+        source: () => this.logo(),
-+        computation: () => false,
-     });
-     readonly name = input('');
-     readonly disabled = input(false);
-diff --git a/libs/ui/components/src/lib/content-hero/content-hero-poster.spec.ts b/libs/ui/components/src/lib/content-hero/content-hero-poster.spec.ts
-index 51a14d9a2..0b015ab70 100644
---- a/libs/ui/components/src/lib/content-hero/content-hero-poster.spec.ts
-+++ b/libs/ui/components/src/lib/content-hero/content-hero-poster.spec.ts
-@@ -410,41 +410,6 @@ describe('ContentHeroComponent — the poster and its avatar', () => {
-         expect(avatar().classList).not.toContain('poster__initials--waiting');
-     });
- 
--    // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7
--    it('asks again, the network back, for the poster and the backdrop its absence broke', () => {
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--            fixture.detectChanges();
--        };
--        const drawn = () =>
--            ['.poster img.poster__image', 'img.hero__backdrop-image'].map(
--                (image) => host().querySelector(image)?.getAttribute('src')
--            );
--        fixture.componentRef.setInput('title', 'Black Harbor');
--        fixture.componentRef.setInput('contentKey', 'vod:1');
--        fixture.componentRef.setInput('posterUrl', 'poster.jpg');
--        fixture.componentRef.setInput('posterAlternates', ['card.jpg']);
--        fixture.componentRef.setInput('backdropUrl', 'wide.jpg');
--        fixture.detectChanges();
--        expect(drawn()).toEqual(['poster.jpg', 'wide.jpg']);
--
--        network(false);
--        for (let i = 0; i < 2; i++) {
--            host()
--                .querySelectorAll('img')
--                .forEach((image) => image.dispatchEvent(new Event('error')));
--            fixture.detectChanges();
+@@ -233,7 +230,6 @@ export function giveFilmBack(
+         | 'onPictureFailed'
+         | 'sourceUnreachable'
+         | 'onSourceUnreachable'
+-        | 'giveBack'
+     >,
+     source: { readonly url: string; readonly mimeType?: string },
+     position: number,
+@@ -241,10 +237,8 @@ export function giveFilmBack(
+     failed?: { readonly convertVideo?: boolean; readonly rewrapVideo?: boolean }
+ ): void {
+     const giveBack = () => {
+-        if (!config.giveBack?.(source.url, position)) {
+-            restoreElementSource(config.video, source, position, isCurrent);
+-            config.play();
 -        }
--        expect(drawn()).toEqual([undefined, undefined]);
--
--        network(true);
--        expect(drawn()).toEqual(['poster.jpg', 'wide.jpg']);
--        onLine.mockRestore();
--    });
--
-     it('keeps the first one that loads, and starts again for another title (piste 3)', () => {
-         fixture.componentRef.setInput('title', 'Black Harbor');
-         fixture.componentRef.setInput('contentKey', 'vod:1');
-diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.ts b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
-index fcc9a56c7..896d7b911 100644
---- a/libs/ui/components/src/lib/content-hero/content-hero.component.ts
-+++ b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
-@@ -16,7 +16,6 @@ import {
- import { MatButtonModule } from '@angular/material/button';
- import { MatIconModule } from '@angular/material/icon';
- import { MatTooltipModule } from '@angular/material/tooltip';
--import { NetworkAbsences } from '@iptvnator/services';
- import { TranslateModule } from '@ngx-translate/core';
- import { HeroTrailerBackdropComponent } from '../detail-ui/hero-trailer-backdrop.component';
- import { MiniPlayerKeepClearDirective } from '../mini-player-keep-clear/mini-player-keep-clear.directive';
-@@ -346,18 +345,6 @@ export class ContentHeroComponent {
-             this.shownPosterUrl();
-             untracked(() => this.posterError.set(false));
-         });
--        const absences = inject(NetworkAbsences);
--        effect(() => {
--            // A missing network is back: what it broke here is asked again,
--            // the letters under it meanwhile.
--            if (absences.rounds() === 0) return;
--            untracked(() => {
--                this.brokenPosters.set(NO_BROKEN_POSTER);
--                this.posterError.set(false);
--                this.failedHanded.set(null);
--                this.failedBackdropUrl.set(undefined);
--            });
--        });
-         this.followPosterChanges();
-         effect(() => {
-             // C160 b: a drawn poster keeps its site alive for this session.
-diff --git a/libs/ui/components/src/lib/content-hero/poster-twins.service.spec.ts b/libs/ui/components/src/lib/content-hero/poster-twins.service.spec.ts
-index ac463ee09..b0fdbf8cf 100644
---- a/libs/ui/components/src/lib/content-hero/poster-twins.service.spec.ts
-+++ b/libs/ui/components/src/lib/content-hero/poster-twins.service.spec.ts
-@@ -249,17 +249,6 @@ describe('PosterTwins (C160 b)', () => {
-         expect(twins.addresses(DEAD_4)).toEqual([DEAD_4, TWIN_4]);
-     });
- 
--    // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: a cut said every site dead.
--    it('counts no poster broken while the device has no network', () => {
--        const onLine = jest
--            .spyOn(navigator, 'onLine', 'get')
--            .mockReturnValue(false);
--        const twins = new PosterTwins();
--        for (const url of [DEAD, DEAD_2, DEAD_3]) twins.broke(url);
--        onLine.mockRestore();
--        expect(twins.addresses(DEAD_4)).toEqual([DEAD_4, TWIN_4]);
--    });
--
-     it('puts the twin first at the 3rd broken poster of a site, counting neither those without a twin, nor TMDB drawing, nor another site', () => {
-         const twins = new PosterTwins();
-         for (let i = 0; i < 5; i++)
-diff --git a/libs/ui/components/src/lib/content-hero/poster-twins.service.ts b/libs/ui/components/src/lib/content-hero/poster-twins.service.ts
-index 4fae09e9c..5312ad4c6 100644
---- a/libs/ui/components/src/lib/content-hero/poster-twins.service.ts
-+++ b/libs/ui/components/src/lib/content-hero/poster-twins.service.ts
-@@ -1,5 +1,4 @@
- import { Injectable, signal } from '@angular/core';
--import { lacksInternet } from '@iptvnator/shared/interfaces';
- import { PHONE_UPRIGHT_MEDIA } from '../season-container/phone-upright';
- import {
-     PC_POSTER_WIDTH,
-@@ -120,12 +119,9 @@ export class PosterTwins {
-         return all;
-     }
- 
++        restoreElementSource(config.video, source, position, isCurrent);
++        config.play();
+         if (failed?.convertVideo === true || failed?.rewrapVideo === true)
+             config.onPictureFailed?.();
+     };
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
+index d22bc021c..e705ac67a 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
+@@ -115,9 +115,6 @@ export function openedRelay(
+         near: !!emptied?.near && relayElement.canStartNear(video, bridge),
+         convertVideo: emptied?.convertVideo,
+         ...(rewrapVideo ? { rewrapVideo: true } : {}),
+-        ...(source.rawTs && !result.durationSeconds
+-            ? { jumpsBlocked: true as const }
+-            : {}),
+         // C416 A: the sound chosen on the phone, alone; C423 B: else the
+         // one wanted for the film, from its first frame.
+         ...(track > 0 ? { audioTrack: track } : {}),
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
+index 78ecad673..5cf13759a 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
+@@ -26,11 +26,6 @@ export interface AudioRelaySourceRequest {
+      * one. Never sent to the main process.
+      */
+     readonly knownDurationSeconds?: number | null;
 -    /**
--     * `url` broke in an image: counts for its site when it had a twin — not
--     * while the device has no network, which says nothing of the site.
+-     * A raw `.ts`: ffmpeg reads its length at its end, so one without a
+-     * length can start nowhere but at its beginning. Never sent either.
 -     */
-+    /** `url` broke in an image: counts for its site when it had a twin. */
-     broke(url: string | null | undefined): void {
--        if (!url || !tmdbPosterTwin(url) || lacksInternet()) return;
-+        if (!url || !tmdbPosterTwin(url)) return;
-         const host = hostOf(url);
-         if (!host) return;
-         const seen = this.hosts.get(host) ?? { broken: 0, drawn: false };
-diff --git a/libs/ui/components/src/lib/detail-ui/similar-rail.component.ts b/libs/ui/components/src/lib/detail-ui/similar-rail.component.ts
-index 4dd636bbb..0e3586569 100644
---- a/libs/ui/components/src/lib/detail-ui/similar-rail.component.ts
-+++ b/libs/ui/components/src/lib/detail-ui/similar-rail.component.ts
-@@ -5,8 +5,8 @@ import {
-     inject,
-     input,
-     output,
-+    signal,
- } from '@angular/core';
--import { FailedUntilBack } from '@iptvnator/services';
- import { titleDisplay } from '@iptvnator/shared/interfaces';
- import { TranslatePipe } from '@ngx-translate/core';
- import { PosterTwins } from '../content-hero/poster-twins.service';
-@@ -80,7 +80,7 @@ export class SimilarRailComponent<T extends SimilarRailItem = SimilarRailItem> {
-         urgent: boolean;
-     }>();
- 
--    private readonly failedPosters = new FailedUntilBack();
-+    readonly failedPosters = signal<Record<string, true>>({});
- 
-     readonly cards = computed<readonly SimilarRailCard<T>[]>(() =>
-         this.items().map((item) => {
-@@ -100,15 +100,15 @@ export class SimilarRailComponent<T extends SimilarRailItem = SimilarRailItem> {
-      * (5-AFFICHES-TAILLE-RANGEES-FICHE-F8): lighter, and loaded once for all.
-      */
-     posterFor(item: SimilarRailItem): string | null {
--        const failed = this.failedPosters.now();
-+        const failed = this.failedPosters();
-         return (
-             this.twins
-                 .cardAddresses(item.posterUrl)
--                .find((url) => !failed.has(url)) ?? null
-+                .find((url) => !failed[url]) ?? null
-         );
-     }
- 
-     markFailed(url: string): void {
--        this.failedPosters.add(url);
-+        this.failedPosters.update((failed) => ({ ...failed, [url]: true }));
-     }
+-    readonly rawTs?: true;
  }
-diff --git a/libs/ui/components/src/lib/portal-detail-shell/content-about.component.ts b/libs/ui/components/src/lib/portal-detail-shell/content-about.component.ts
-index ead1ebc8f..3b026c98e 100644
---- a/libs/ui/components/src/lib/portal-detail-shell/content-about.component.ts
-+++ b/libs/ui/components/src/lib/portal-detail-shell/content-about.component.ts
-@@ -5,9 +5,9 @@ import {
-     computed,
-     inject,
-     input,
-+    signal,
-     ChangeDetectionStrategy,
- } from '@angular/core';
--import { FailedUntilBack } from '@iptvnator/services';
- import { TranslateModule } from '@ngx-translate/core';
- import { PosterTwins } from '../content-hero/poster-twins.service';
  
-@@ -85,19 +85,19 @@ export class ContentAboutComponent {
- 
-     private readonly twins = inject(PosterTwins);
-     // Keyed by URL so a different poster gets its own load attempt.
--    private readonly failedPosters = new FailedUntilBack();
-+    private readonly failedPosters = signal<ReadonlySet<string>>(new Set());
-     /**
-      * Asked as the sheet's head asked it (5-AFFICHES-TAILLE-A-PROPOS-F8): the
-      * same picture, already there while the film starts.
+ export interface HtmlVideoAudioRelayConfig {
+@@ -64,8 +59,6 @@ export interface HtmlVideoAudioRelayConfig {
+      * an account was cut; nothing restarts before `resumeCut`.
       */
-     protected readonly visiblePosterUrl = computed(() => {
--        const failed = this.failedPosters.now();
-+        const failed = this.failedPosters();
-         return this.twins
-             .cardAddresses(this.posterUrl())
-             .find((url) => !failed.has(url));
-     });
- 
-     protected posterFailed(url: string): void {
--        this.failedPosters.add(url);
-+        this.failedPosters.update((failed) => new Set(failed).add(url));
-     }
+     readonly onCut?: (url: string) => void;
+-    /** What the element cannot read by itself, back at `second`: true. */
+-    readonly giveBack?: (url: string, second: number) => boolean;
  }
-diff --git a/libs/ui/components/src/lib/season-container/episode-item.component.ts b/libs/ui/components/src/lib/season-container/episode-item.component.ts
-index 4bb3f746c..dc2f1e547 100644
---- a/libs/ui/components/src/lib/season-container/episode-item.component.ts
-+++ b/libs/ui/components/src/lib/season-container/episode-item.component.ts
-@@ -6,6 +6,7 @@ import {
-     inject,
-     input,
-     output,
-+    signal,
- } from '@angular/core';
- import { MatIcon } from '@angular/material/icon';
- import { MatMenuModule } from '@angular/material/menu';
-@@ -18,7 +19,6 @@ import {
-     isPortalPlaybackInProgress,
-     isPortalPlaybackWatched,
- } from '@iptvnator/portal/shared/util';
--import { FailedUntilBack } from '@iptvnator/services';
- import {
-     PlaybackPositionData,
-     XtreamSerieEpisode,
-@@ -211,9 +211,9 @@ export class EpisodeItemComponent {
-     });
  
-     /** Images that failed to load: the next one is tried, then the number. */
--    private readonly failedStills = new FailedUntilBack();
-+    private readonly failedStills = signal<ReadonlySet<string>>(new Set());
-     readonly stillUrl = computed(() => {
--        const failed = this.failedStills.now();
-+        const failed = this.failedStills();
-         const own = this.info()?.movie_image;
-         // The poster is asked as the sheet's head asks it: already there.
-         const candidates =
-@@ -240,7 +240,7 @@ export class EpisodeItemComponent {
-     }
+ export interface ActiveRelay {
+@@ -89,8 +82,6 @@ export interface ActiveRelay {
+     readonly audioCodec?: string;
+     /** Opened from what the PC kept of the film, its first picture not here. */
+     fromKept?: boolean;
+-    /** It can start nowhere else ({@link AudioRelaySourceRequest.rawTs}). */
+-    readonly jumpsBlocked?: true;
+ }
  
-     onStillError(url: string): void {
--        this.failedStills.add(url);
-+        this.failedStills.update((failed) => new Set(failed).add(url));
-     }
+ /**
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+index 3a9457147..bf8b3bbe7 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
+@@ -47,8 +47,6 @@ export interface HtmlVideoMpegTsConfig {
+     readonly liveSound?: LiveSoundRelay;
+     /** The channel may have a `.ts`, for a list played without its sound. */
+     readonly playTs?: (sound: ListedSound) => void;
+-    /** A programme watched again, or a film, plays without its sound. */
+-    readonly relayFile?: (url: string) => void;
+ }
+ 
+ /** What a stream the provider closed for good tells the panel. */
+@@ -176,13 +174,10 @@ export class HtmlVideoMpegTs {
  
      /**
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
-index 9ae630a56..fa4918fee 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.spec.ts
-@@ -268,23 +268,9 @@ describe('EpgGuideNowPlayingComponent, Idée 2', () => {
-         const next = host.querySelector('.now-playing__logo')!;
-         expect(next).not.toBe(logo);
-         expect(host.querySelectorAll('.now-playing__logo')).toHaveLength(1);
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--            fixture.detectChanges();
--        };
--        network(false);
-         next.dispatchEvent(new Event('error'));
-         fixture.detectChanges();
-         expect(host.querySelector('.now-playing__logo')).toBeNull();
--        // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7
--        network(true);
--        expect(
--            host.querySelector('.now-playing__logo')?.getAttribute('src')
--        ).toBe('https://logos.example.test/orbit.png');
--        onLine.mockRestore();
-         TestBed.resetTestingModule();
-         expect(
-             render(programme(-20, 63)).host.querySelector('.now-playing__logo')
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
-index 47a07319b..0707b6e52 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-now-playing.component.ts
-@@ -18,7 +18,7 @@ import {
- import { MatButtonModule } from '@angular/material/button';
- import { MatIconModule } from '@angular/material/icon';
- import { normalizeDateLocale } from '@iptvnator/pipes';
--import { FailedUntilBack, injectTranslationTick } from '@iptvnator/services';
-+import { injectTranslationTick } from '@iptvnator/services';
- import { onWallClock } from '@iptvnator/shared/epg';
- import { EpgProgram } from '@iptvnator/shared/interfaces';
- import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-@@ -90,8 +90,8 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
-     /** Set while this strip is drawn tall and offers the guide its sheet. */
-     private leaveSheet?: () => void;
-     private readonly tall = signal(false);
--    /** The logo addresses that failed to load. */
--    private readonly brokenLogos = new FailedUntilBack();
-+    /** A logo address that failed to load: not asked for again. */
-+    private readonly brokenLogo = signal('');
- 
-     /**
-      * C65 A (4): the programme picked in the guide, shown here instead of the
-@@ -120,7 +120,7 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
-     /** The shown channel's logo; none if it has none or it failed to load. */
-     readonly logoAddresses = computed(() => {
-         const url = this.shownLogo();
--        return url && !this.brokenLogos.has(url) ? [url] : [];
-+        return url && url !== this.brokenLogo() ? [url] : [];
-     });
-     readonly currentLocale = computed(() => {
-         this.languageTick();
-@@ -271,7 +271,7 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
-     }
- 
-     onLogoError(): void {
--        this.brokenLogos.add(this.shownLogo());
-+        this.brokenLogo.set(this.shownLogo());
-     }
- 
-     ngOnInit(): void {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-index 6a9ebd5f0..7c20ba5b5 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.spec.ts
-@@ -400,25 +400,6 @@ describe('EpgGuideRowComponent', () => {
-             expect(slot().querySelector('img')?.getAttribute('src')).toBe(
-                 'https://logo.test/c8.png'
-             );
--
--            // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: broken by a missing
--            // network, asked again once it is back.
--            const onLine = jest.spyOn(navigator, 'onLine', 'get');
--            const network = (there: boolean) => {
--                onLine.mockReturnValue(there);
--                window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--                TestBed.tick();
--                fixture.detectChanges();
--            };
--            network(false);
--            slot().querySelector('img')?.dispatchEvent(new Event('error'));
--            fixture.detectChanges();
--            expect(slot().querySelector('img')).toBeNull();
--            network(true);
--            expect(slot().querySelector('img')?.getAttribute('src')).toBe(
--                'https://logo.test/c8.png'
--            );
--            onLine.mockRestore();
+      * A channel whose picture plays without the sound it has goes to its
+-     * relay. The relay is not watched, nor a channel it gave nothing. What is
+-     * no channel goes to the films' (`FileSound`).
++     * relay. The relay is not watched, nor a channel it gave nothing.
+      */
+     private watchSound(engine: mpegts.Player, url: string): void {
+-        const { liveSound, relayFile } = this.config;
+-        const live = this.config.isLive();
+-        if (live ? liveSound?.address || !this.canRelay() : !relayFile) return;
++        if (this.config.liveSound?.address || !this.canRelay()) return;
+         const told: ToldSound = {};
+         engine.on(mpegts.Events.MEDIA_INFO, (info: ToldSound['info']) => {
+             told.info = info;
+@@ -198,8 +193,7 @@ export class HtmlVideoMpegTs {
+             // refused the place just given back is asked again.
+             this.recovery?.markPlaying();
+             rememberSoundlessFilm(url);
+-            if (live) this.relay(url);
+-            else relayFile?.(url);
++            this.relay(url);
          });
+     }
+ 
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+index 6f3f3479b..0276be3a2 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
+@@ -42,11 +42,11 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+         jest.useRealTimers();
      });
  
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-index 01ee8ee9f..07a267b6e 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-row.component.ts
-@@ -5,7 +5,6 @@ import {
-     Component,
-     computed,
-     ElementRef,
--    inject,
-     input,
-     linkedSignal,
-     output,
-@@ -14,7 +13,6 @@ import {
- } from '@angular/core';
- import { MatIconModule } from '@angular/material/icon';
- import { MatTooltipModule } from '@angular/material/tooltip';
--import { NetworkAbsences } from '@iptvnator/services';
- import { EpgProgram } from '@iptvnator/shared/interfaces';
- import { channelInitials } from '@iptvnator/shared/m3u-utils';
- import { LogoLoadedDirective } from '@iptvnator/pipes';
-@@ -126,15 +124,16 @@ export class EpgGuideRowComponent {
-      */
-     readonly focusRequested = output<number | null>();
- 
--    private readonly absences = inject(NetworkAbsences);
-     /**
-      * The address whose picture did not load. Kept by address, not as a
-      * flag: a row given another channel shows its logo again, with nothing
--     * to reset. A guide opened again asks for it once more, as a new one; so
--     * does a missing network, back.
-+     * to reset. A guide opened again asks for it once more, as a new one.
-      */
--    private readonly failedLogo = linkedSignal<string, string | null>({
--        source: () => `${this.absences.rounds()} ${this.shown()?.()}`,
-+    private readonly failedLogo = linkedSignal<
-+        boolean | undefined,
-+        string | null
-+    >({
-+        source: () => this.shown()?.(),
-         computation: () => null,
-     });
-     /** The channel's logo; none if it failed to load: then its letters. */
-diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
-index 75f68e9c5..3b2333b16 100644
---- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
-+++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
-@@ -10,6 +10,7 @@ import {
-     input,
-     linkedSignal,
-     output,
-+    signal,
-     untracked,
-     viewChild,
- } from '@angular/core';
-@@ -17,7 +18,6 @@ import { MatIconModule } from '@angular/material/icon';
- import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
- import { TranslateModule } from '@ngx-translate/core';
- import { afterTheImage } from '@iptvnator/pipes';
--import { FailedUntilBack } from '@iptvnator/services';
- import { SeasonTabsComponent } from '@iptvnator/ui/components';
- import type {
-     FullscreenEpisodePanelItem,
-@@ -75,7 +75,7 @@ export class FullscreenEpisodePanelComponent {
-      * offline machine) must not leave a broken-image frame: the row falls
-      * back to the number it would have had without a still.
-      */
--    private readonly failedStills = new FailedUntilBack();
-+    readonly failedStills = signal<ReadonlySet<number>>(new Set());
- 
-     private readonly list = viewChild<ElementRef<HTMLElement>>('list');
- 
-@@ -162,7 +162,7 @@ export class FullscreenEpisodePanelComponent {
-         countBySeason(this.seasons(), (season) => season.episodes.length)
-     );
-     /** Season poster URLs whose image request failed; the strip then folds. */
--    private readonly failedPosters = new FailedUntilBack();
-+    private readonly failedPosters = signal<ReadonlySet<string>>(new Set());
-     /**
-      * The season strip above the tabs: the shown season's own poster with
-      * its name and episode count. Withheld for one-season series (that
-@@ -179,7 +179,7 @@ export class FullscreenEpisodePanelComponent {
-             !season ||
-             !posterUrl ||
-             this.seasons().length < 2 ||
--            this.failedPosters.has(posterUrl)
-+            this.failedPosters().has(posterUrl)
-         ) {
-             return null;
-         }
-@@ -241,17 +241,15 @@ export class FullscreenEpisodePanelComponent {
-     }
- 
-     onStillError(item: FullscreenEpisodePanelItem): void {
--        this.failedStills.add(`${item.id}`);
-+        this.failedStills.update((failed) => new Set(failed).add(item.id));
-     }
- 
-     onSeasonPosterError(url: string): void {
--        this.failedPosters.add(url);
-+        this.failedPosters.update((failed) => new Set(failed).add(url));
-     }
- 
-     hasStill(item: FullscreenEpisodePanelItem): boolean {
--        return (
--            item.thumbnailUrl !== null && !this.failedStills.has(`${item.id}`)
--        );
-+        return item.thumbnailUrl !== null && !this.failedStills().has(item.id);
-     }
- 
-     /** « 02 », as the series sheet writes an episode's number. */
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.ts b/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.ts
-index ab6d060c5..d4900dd71 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/up-next-rail.component.ts
-@@ -6,11 +6,11 @@ import {
-     ElementRef,
-     input,
-     output,
-+    signal,
-     untracked,
-     viewChild,
- } from '@angular/core';
- import { MatIconModule } from '@angular/material/icon';
--import { FailedUntilBack } from '@iptvnator/services';
- import { TranslateModule } from '@ngx-translate/core';
- import { episodeRowsNearPlaying } from '../fullscreen-episode-panel/episode-rows-near-playing';
- import type { UpNextRailItem } from './up-next-rail.util';
-@@ -43,7 +43,7 @@ export class UpNextRailComponent {
-     );
- 
-     /** Stills that failed to load; their rows fall back to the number. */
--    private readonly failedStills = new FailedUntilBack();
-+    readonly failedStills = signal<ReadonlySet<number>>(new Set());
- 
-     private readonly list = viewChild<ElementRef<HTMLElement>>('list');
-     private readonly playingId = computed(
-@@ -64,13 +64,11 @@ export class UpNextRailComponent {
-     }
- 
-     hasStill(item: UpNextRailItem): boolean {
--        return (
--            item.thumbnailUrl !== null && !this.failedStills.has(`${item.id}`)
--        );
-+        return item.thumbnailUrl !== null && !this.failedStills().has(item.id);
-     }
- 
-     onStillError(item: UpNextRailItem): void {
--        this.failedStills.add(`${item.id}`);
-+        this.failedStills.update((failed) => new Set(failed).add(item.id));
-     }
- 
-     /** « 02 », as the series sheet writes an episode's number. */
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-images.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-images.ts
-index 92608aae2..13c399e4d 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-images.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-images.ts
-@@ -1,26 +1,16 @@
--import { computed, effect, signal, untracked } from '@angular/core';
--import { FailedUntilBack } from '@iptvnator/services';
-+import { signal } from '@angular/core';
- import type { DashboardHeroImageDecoder } from './dashboard-hero-image-decoder';
- 
- const marked = (state: Record<string, true>, url: string) =>
-     state[url] ? state : { ...state, [url]: true as const };
- 
--/**
-- * What became of a showcase's images, by address. Made in an injection
-- * context (`FailedUntilBack`).
-- */
-+/** What became of a showcase's images, by address. */
- export class DashboardHeroImages {
--    private readonly broken = new FailedUntilBack();
--    readonly failed = computed(() => {
--        const failed: Record<string, true> = {};
--        for (const url of this.broken.now()) failed[url] = true;
--        return failed;
--    });
-+    readonly failed = signal<Record<string, true>>({});
-     /** Patched-in images, loaded and decoded: a slide may switch to them. */
-     readonly ready = signal<Record<string, true>>({});
-     /** Decodes on their way: each image decodes once, however often asked. */
-     private readonly decoding = new Set<string>();
--    private readonly asked = new Set<string>();
- 
-     /** `drawn`: the images with nothing left to decode (their still). */
-     constructor(
-@@ -30,30 +20,20 @@ export class DashboardHeroImages {
-         for (const url of drawn) {
-             this.ready.update((state) => marked(state, url));
-         }
--        // What a missing network broke, once it is back: decoded again. The
--        // home page asks for each image with no text only once.
--        effect(() => {
--            this.failed();
--            untracked(() => this.asked.forEach((url) => this.prepare(url)));
--        });
-     }
- 
-     markFailed(url: string): void {
--        this.broken.add(url);
-+        this.failed.update((state) => marked(state, url));
-     }
- 
-     prepare(url: string): void {
--        this.asked.add(url);
-         if (this.ready()[url] || this.failed()[url] || this.decoding.has(url)) {
-             return;
-         }
-         this.decoding.add(url);
-         this.decode(url).then(
-             () => this.ready.update((state) => marked(state, url)),
--            () => {
--                this.decoding.delete(url);
--                this.markFailed(url);
--            }
-+            () => this.markFailed(url)
+-    function playLive(channel = LIVE_TS, isLive = true) {
++    function playLive() {
+         const rendered = renderSharedControls(
+             HtmlVideoPlayerComponent,
+             fixtures,
+-            { channel, isLive }
++            { channel: LIVE_TS, isLive: true }
          );
-     }
- }
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-index aca81ed74..749967bc9 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-@@ -294,43 +294,6 @@ describe('DashboardHeroSlidesPresenter', () => {
-                 ]);
+         const issues: unknown[] = [];
+         rendered.component.playbackIssue.subscribe((issue) => {
+@@ -267,25 +267,19 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
              });
  
--            // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: Films' showcase
--            // stayed empty, the Internet back.
--            it('decodes again, the network back, the images its absence broke', async () => {
--                const onLine = jest.spyOn(navigator, 'onLine', 'get');
--                const network = (there: boolean) => {
--                    onLine.mockReturnValue(there);
--                    window.dispatchEvent(
--                        new Event(there ? 'online' : 'offline')
--                    );
--                    TestBed.tick();
--                };
--                const { done, failed } = pending();
--                const urls = [1, 2].map((id) => wide(id).backdrop_url ?? '');
--                const presenter = create(
--                    1024,
--                    filmsOwn(added([wide(1), wide(2)])),
--                    true
+         async function opens(
+-            answer: object | null = { ok: true, token: 'tok', url: RELAY },
+-            channel: Parameters<typeof moves>[2] = {},
+-            play: () => ReturnType<typeof playLive> = playLive
++            answer: object = { ok: true, token: 'tok', url: RELAY },
++            channel: Parameters<typeof moves>[2] = {}
+         ) {
+             const relay = {
+                 setUserAgent: jest.fn().mockResolvedValue(true),
+-                openAudioRelay: jest.fn<Promise<object | null>, [object]>(
+-                    async () => answer
+-                ),
+-                closeAudioRelay: jest.fn<Promise<void>, [string]>(
+-                    async () => undefined
+-                ),
++                openAudioRelay: jest.fn(async (_payload: object) => answer),
++                closeAudioRelay: jest.fn(async (_token: string) => undefined),
+             };
+-            if (answer)
+-                Object.defineProperty(window, 'electron', {
+-                    configurable: true,
+-                    value: relay,
+-                });
+-            const played = play();
++            Object.defineProperty(window, 'electron', {
++                configurable: true,
++                value: relay,
++            });
++            const played = playLive();
+             const video = played.component.videoPlayer.nativeElement;
+             await moves(video, played.engine, channel);
+             newSource(video);
+@@ -489,127 +483,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
+             expect(engine.destroy).not.toHaveBeenCalled();
+             expect(issues).toEqual([]);
+         });
+-
+-        // DEFAUT-REPLAY-SON-AC3-F7: no channel, a file. The films' relay
+-        // reads it, from its second and with its length.
+-        describe('a programme watched again', () => {
+-            const REPLAY = {
+-                ...TEST_CHANNEL,
+-                url: 'https://example.test/timeshift/u/p/60/2026-12-26:12-00/7.ts',
+-            };
+-            const OPENED = { ok: true, token: 'tok', url: RELAY };
+-            const START = 40;
+-
+-            async function replays(
+-                answer: object | null = OPENED,
+-                sound: Parameters<typeof moves>[2] = {}
+-            ) {
+-                const test = await opens(answer, sound, () => {
+-                    const played = playLive(REPLAY, false);
+-                    const { componentRef } = played.fixture;
+-                    componentRef.setInput('startTime', () => START);
+-                    componentRef.setInput('timelineSegments', [
+-                        { startSeconds: 0, endSeconds: 3_600, title: null },
+-                    ]);
+-                    return played;
+-                });
+-                const ended = jest.fn();
+-                test.component.playbackEnded.subscribe(ended);
+-                const source = () => test.video.querySelector('source');
+-                return { ...test, ended, source };
+-            }
+-
+-            it.each([
+-                ['read by its relay', { durationSeconds: 3_500 }, 3_500],
+-                ['its programme says', {}, 3_600],
+-            ])(
+-                'goes to the films’ relay once its connection is over, with the length %s; the next time, at once',
+-                async (_whose, length, durationSeconds) => {
+-                    const test = await replays({ ...OPENED, ...length });
+-                    const { component, engine, issues, relay, video } = test;
+-                    const { mock } = relay.openAudioRelay;
+-                    expect(mock.calls).toEqual([
+-                        [
+-                            expect.objectContaining({
+-                                url: REPLAY.url,
+-                                startSeconds: START,
+-                            }),
+-                        ],
+-                    ]);
+-                    expect(mock.calls[0][0]).not.toHaveProperty('live');
+-                    expect(
+-                        engine.destroy.mock.invocationCallOrder[0]
+-                    ).toBeLessThan(mock.invocationCallOrder[0]);
+-                    const heard = `${RELAY}?start=${START}&near=1`;
+-                    expect(test.source()?.getAttribute('src')).toBe(heard);
+-
+-                    // Without a length of its own, ffmpeg starts nowhere else:
+-                    // no jump, and the end of what it gives is the end.
+-                    const jumps = 'durationSeconds' in length;
+-                    const state = test.adapter.state();
+-                    expect(state).toMatchObject({
+-                        canSeek: true,
+-                        durationSeconds,
+-                    });
+-                    expect(!state.jumpsBlocked).toBe(jumps);
+-                    video.currentTime = 1_800;
+-                    video.dispatchEvent(new Event('ended'));
+-                    expect(test.ended).toHaveBeenCalledTimes(jumps ? 0 : 1);
+-                    expect(issues).toHaveLength(jumps ? 1 : 0);
+-
+-                    component.playChannel(REPLAY);
+-                    await settle();
+-                    expect(relay.closeAudioRelay.mock.calls).toEqual([['tok']]);
+-                    expect(mock.calls).toHaveLength(2);
+-                    expect(test.source()?.getAttribute('src')).toBe(heard);
+-                    expect(addresses()).toEqual([REPLAY.url]);
+-                }
+-            );
+-
+-            it.each([
+-                ['refused', { ok: false, reason: 'unavailable' }],
+-                ['broken before its picture', OPENED],
+-            ])(
+-                'plays as before, mute, when its relay is %s, and is not sent there again',
+-                async (_how, answer) => {
+-                    const { issues, relay, source, video } =
+-                        await replays(answer);
+-                    video.currentTime = 0;
+-                    source()?.dispatchEvent(new Event('error'));
+-                    await settle();
+-                    await moves(video, last());
+-                    expect(addresses()).toEqual([REPLAY.url, REPLAY.url]);
+-                    expect(relay.openAudioRelay).toHaveBeenCalledTimes(1);
+-                    expect(issues).toEqual([]);
+-                }
+-            );
+-
+-            it('is said to be cut when its relay breaks further on: mpegts.js would start it again', async () => {
+-                const { issues, video } = await replays();
+-                video.currentTime = 600;
+-                video.dispatchEvent(new Event('error'));
+-                await settle();
+-                expect(issues).toContainEqual(
+-                    expect.objectContaining({ code: 'network-error' })
 -                );
--                TestBed.tick();
--
--                network(false);
--                for (const url of urls) failed[url]();
--                await settle();
--                TestBed.tick();
--                expect(presenter.slides()).toEqual([]);
--                expect(decodeImage).toHaveBeenCalledTimes(2);
--
--                network(true);
--                expect(decodeImage).toHaveBeenCalledTimes(4);
--                for (const url of urls) done[url]();
--                await settle();
--                expect(
--                    presenter.slides().map((slide) => slide.backdropUrl)
--                ).toEqual(urls);
--                onLine.mockRestore();
+-                expect(addresses()).toEqual([REPLAY.url]);
 -            });
 -
-             // 5-FILMS-VITRINE-VIGNETTES-SAUTENT-F6: the row grew by one
-             // thumbnail at each image, and jumped (22 Dec 2026).
-             it('keeps in the thumbnails’ row the place of each title whose image is on its way', async () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec.ts
-index 4ce4317ef..6030ad432 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.spec.ts
-@@ -51,7 +51,6 @@ import {
-     toggleXtreamFavorite,
-     watchedMovie,
- } from './dashboard-hero-slides.presenter.spec-helpers';
--import { cutThenBack } from './dashboard-rail.spec-helpers';
- 
- // The titles, the fakes and `create` are shared with
- // dashboard-hero-slides.presenter.films.spec.ts (a page's own titles).
-@@ -706,14 +705,6 @@ describe('DashboardHeroSlidesPresenter', () => {
-                 .slides()
-                 .some((slide) => slide.title === 'Synthetic Series Beta')
-         ).toBe(false);
--
--        // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: a cut broke it; the
--        // network back, it is asked for once more, and shown.
--        decodeImage.mockResolvedValue(undefined);
--        cutThenBack();
--        await Promise.resolve();
--        expect(decodeImage).toHaveBeenCalledTimes(2);
--        expect(beta(presenter).backdropUrl).toBe('https://tmdb/missing.jpg');
+-            it.each([
+-                ['has a sound that plays', OPENED, { codec: 'mp4a.40.2' }],
+-                ['is read by a browser, without a relay', null, {}],
+-            ])('stays as it is when it %s', async (_why, answer, sound) => {
+-                const { engine, issues, source } = await replays(answer, {
+-                    seconds: 4,
+-                    ...sound,
+-                    sound: answer ? 512 : 0,
+-                });
+-                expect(engine.destroy).not.toHaveBeenCalled();
+-                expect(source()).toBeNull();
+-                expect(addresses()).toEqual([REPLAY.url]);
+-                expect(issues).toEqual([]);
+-            });
+-        });
      });
  
-     it('loads the extras again when the TMDB language changes', async () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-index 9c89f79cb..011e969ab 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-@@ -333,33 +333,6 @@ describe('DashboardHeroTmdbService', () => {
-         expect(enrichTv).toHaveBeenCalledTimes(2);
-     });
- 
--    // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: « nothing » heard
--    // during a cut was TMDB's answer until the app was closed.
--    it('asks again, the network back, for a title its absence left with nothing', async () => {
--        const onLine = jest.spyOn(navigator, 'onLine', 'get');
--        const network = (there: boolean) => {
--            onLine.mockReturnValue(there);
--            window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--            TestBed.tick();
--        };
--        enrichTv.mockResolvedValueOnce(null);
--        const service = createService();
--        const boys = { title: 'The Boys', type: 'series' } as const;
--        const key = service.keyFor(boys);
--
--        network(false);
--        await expect(service.getExtras(boys)).resolves.toBeNull();
--        expect(service.keyFor(boys)).toBe(key);
--
--        network(true);
--        expect(service.keyFor(boys)).not.toBe(key);
--        const extras = await service.getExtras(boys);
--        expect(extras?.rating).toBe('7.4');
--        await service.getExtras(boys);
--        expect(enrichTv).toHaveBeenCalledTimes(2);
--        onLine.mockRestore();
+     // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: it played, then its
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+index e6dacc4ab..40090b093 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
+@@ -51,14 +51,19 @@ import {
+ } from '../web-video-support/web-video-native-source.util';
+ import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
+ import { attachHtmlVideoLegacyShortcuts } from './html-video-legacy-shortcuts';
+-import { StreamProbeService } from '@iptvnator/services';
+-import { HtmlVideoAudioRelay } from './html-video-audio-relay';
++import {
++    hostedAudioRelayBridge,
++    StreamProbeService,
++} from '@iptvnator/services';
++import {
++    HtmlVideoAudioRelay,
++    readAudioRelayBridge,
++} from './html-video-audio-relay';
+ import { PLAYER_TITLE_SOURCE } from '../player-controls/controls-title-memory';
+ import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
+ import { isTouchPhone } from '../player-controls/touch-phone';
+ import { titleWantedSound } from './html-video-wanted-sound';
+ import { HtmlVideoElementSession } from './html-video-element-session';
+-import { FileSound } from './html-video-file-sound';
+ import { noPictureNotice } from './html-video-no-picture';
+ import { HtmlVideoHls } from './html-video-hls';
+ import { liveSoundOf } from './html-video-live-sound';
+@@ -184,7 +189,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+         onAnsweredEmpty: () => this.getVideoSession().sayFailure(),
+         liveSound: liveSoundOf(() => this.channel),
+         playTs: (sound) => this.playTs()?.(sound),
+-        relayFile: (url) => this.fileSound.relay(url),
+     };
+     /** hls.js, back after a fatal error (H26-5-1). */
+     private readonly hls = new HtmlVideoHls(
+@@ -194,16 +198,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+     );
+     /** mpegts.js for raw MPEG-TS streams, back after a live cut (H26-5-1b) */
+     private readonly mpegTs = new HtmlVideoMpegTs(this.engineConfig);
+-    /** What mpegts.js reads that is no channel, its sound not one it plays. */
+-    private readonly fileSound = new FileSound(this, {
+-        mpegTs: this.mpegTs,
+-        relay: () => this.getAudioRelay(),
+-        // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
+-        reach: relaySourceReach(this.probes, (issue) =>
+-            this.emitPlaybackIssue(issue)
+-        ),
+-        bind: (source) => this.bindControlsSource(source),
 -    });
--
-     describe('stalker items', () => {
-         it('queries with the year, original title and id the detail view used', async () => {
-             // Without these the search runs on the title alone, and the
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-index d5a8acc54..13d393dcd 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-@@ -1,6 +1,5 @@
- import { Injectable, inject } from '@angular/core';
- import {
--    FailedUntilBack,
-     TmdbEnrichmentService,
-     extractYear,
-     tmdbBackdropUrl,
-@@ -66,8 +65,6 @@ export class DashboardHeroTmdbService {
-     >();
-     /** Asked before the click, with no answer: the click asks again. */
-     private readonly silentAhead = new Set<string>();
--    /** The lookups TMDB gave nothing for, by `lookupKey`. */
--    private readonly unanswered = new FailedUntilBack();
- 
-     /**
-      * What TMDB answered in this session, by `keyFor`: a showcase opened
-@@ -87,19 +84,10 @@ export class DashboardHeroTmdbService {
-      * guard callers compare against while a request is in flight. The TMDB
-      * language is part of it: the overview and genre names are localized,
-      * so a language change must load them again. So does his own choice on
--     * the title's sheet, as he makes it. And « nothing » heard while the
--     * device had no network is no answer of TMDB's: once it is back, the key
--     * changes and the title is asked again
--     * (DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7). Reactive when read inside
--     * a computed or effect (signals underneath).
-+     * the title's sheet, as he makes it. Reactive when read inside a computed
-+     * or effect (signals underneath).
-      */
-     keyFor(item: DashboardHeroTmdbItem): string {
--        const key = this.lookupKey(item);
--        const round = this.unanswered.round(key);
--        return round ? `${key}//${round}` : key;
--    }
--
--    private lookupKey(item: DashboardHeroTmdbItem): string {
-         return `${this.enrichment.language()}//${dashboardTmdbLookupKey(item)}`;
-     }
- 
-@@ -117,10 +105,8 @@ export class DashboardHeroTmdbService {
-             return cached;
-         }
- 
--        const lookup = this.lookupKey(item);
-         const pending = this.loadExtras(attempts).then((extras) => {
-             this.answered.set(key, extras);
--            if (!extras) this.unanswered.add(lookup);
-             return extras;
+     /** The phone app, hidden: a channel gives its connection back (3.19). */
+     private readonly phoneLive = followPhoneLive({
+         video: () => this.videoPlayer.nativeElement,
+@@ -360,7 +354,9 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+                 sourceKind === PlaybackSourceKind.MpegTs &&
+                 mpegts.isSupported()
+             ) {
+-                this.fileSound.start(url);
++                this.mpegTs.start(url, () =>
++                    this.bindControlsSource({ kind: 'mpegts' })
++                );
+             } else if (
+                 sourceKind !== PlaybackSourceKind.Native &&
+                 Hls &&
+@@ -395,7 +391,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+     /** What played goes, its engine and its connection with it. */
+     private stopSource(): void {
+         this.videoSession?.newPlayback();
+-        this.fileSound.reset();
+         this.getAudioRelay().reset();
+         this.clearControlsSource();
+         this.mpegTs.stop();
+@@ -498,6 +493,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+             getStartTime: () => this.startTime(),
+             onChange: () => this.controlsAdapter.refresh(),
+             play: () => this.handlePlayOperation(),
++            // C329 a: on the phone, the PC's relay through its server.
++            bridge: () => readAudioRelayBridge() ?? hostedAudioRelayBridge(),
+             warn: (...args) => debugHtmlPlayer(...args),
+             // 3R-ST-FILM-PREFERENCE: a film's own subtitle shows by itself.
+             showCaptions: () => this.showCaptions(),
+@@ -508,7 +505,10 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
+             // C423 B: on the phone, the film starts in its wanted language.
+             wantedSound: () =>
+                 titleWantedSound(this.titleSource, this.preferredLanguages),
+-            ...this.fileSound.relayConfig,
++            // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
++            ...relaySourceReach(this.probes, (issue) =>
++                this.emitPlaybackIssue(issue)
++            ),
          });
-         this.memo.set(key, pending);
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-pictures.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-pictures.ts
-index b515bc1a3..2c169eceb 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-pictures.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail-pictures.ts
-@@ -1,5 +1,5 @@
--import { inject } from '@angular/core';
--import { FailedUntilBack, TmdbCardPostersService } from '@iptvnator/services';
-+import { inject, signal } from '@angular/core';
-+import { TmdbCardPostersService } from '@iptvnator/services';
- import { PosterTwins } from '@iptvnator/ui/components';
- import { DASHBOARD_RAIL_PHONE_RESUME_WIDTH } from './dashboard-rail-first-cards';
- import type { DashboardRailCard } from './dashboard-rail.component';
-@@ -17,7 +17,7 @@ import type { DashboardRailCard } from './dashboard-rail.component';
- export class DashboardRailPictures {
-     private readonly twins = inject(PosterTwins);
-     private readonly tmdbPosters = inject(TmdbCardPostersService);
--    private readonly broken = new FailedUntilBack();
-+    private readonly broken = signal<ReadonlySet<string>>(new Set());
- 
-     /** `resume`: the row's cards are wide. */
-     constructor(private readonly resume: () => boolean) {}
-@@ -27,7 +27,7 @@ export class DashboardRailPictures {
-      * fallback (a wide card's poster); else none, and the card's icon shows.
+         return this.audioRelay;
+     }
+diff --git a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
+index cbbd2a96c..8bdd19883 100644
+--- a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
++++ b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
+@@ -105,8 +105,6 @@ export interface WebVideoTimeline {
+      * chosen on the bar, not a step from here (C658 B).
       */
-     of(card: DashboardRailCard): string | null {
--        const broken = this.broken.now();
-+        const broken = this.broken();
-         // A site another row found dead: this row's next cards skip it too.
-         this.twins.deadSites();
-         const type = card.contentType;
-@@ -50,7 +50,7 @@ export class DashboardRailPictures {
+     seek(seconds: number, pointed?: boolean): void;
+-    /** The source can start nowhere else: its jumps go (C491 A). */
+-    readonly jumpsBlocked?: boolean;
+     /** A burst of jumps holds the element empty until its last restart (C1). */
+     readonly restarting?: boolean;
+     /** While restarting: whether that restart plays. */
+@@ -240,8 +238,7 @@ export class WebVideoControlsAdapter implements PlayerController {
+         // C491 A: a film its server lets jump nowhere would land each jump on
+         // 0. Its timeline stays a timeline (time left, end time); its jumps go.
+         const jumpsBlocked =
+-            canSeek &&
+-            (timeline ? !!timeline.jumpsBlocked : canJumpNowhere(video));
++            canSeek && timeline === null && canJumpNowhere(video);
+         const liveHeld =
+             isLive && timeline === null ? readLiveHeld(video) : null;
  
-     /** An image's `error`: the card draws its next address. */
-     broke(url: string): void {
--        this.broken.add(url);
-+        this.broken.update((broken) => new Set(broken).add(url));
-         this.twins.broke(url);
-     }
- 
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.html b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.html
-index 117fa5f2a..4e50ee1c3 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.html
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.html
-@@ -107,12 +107,12 @@
-                                     class="rail__channel-logo"
-                                     [class.rail__channel-logo--fallback]="
-                                         !card.imageUrl ||
--                                        failedImages.has(card.id)
-+                                        failedImages()[card.id]
-                                     "
-                                 >
-                                     @if (
-                                         card.imageUrl &&
--                                        !failedImages.has(card.id)
-+                                        !failedImages()[card.id]
-                                     ) {
-                                         <img
-                                             [src]="card.imageUrl"
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
-index 5c5b502b0..78d086881 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.spec.ts
-@@ -19,7 +19,6 @@ import {
-     DashboardRailComponent,
- } from './dashboard-rail.component';
- import {
--    cutThenBack,
-     type FakeResizeObserver,
-     fakeResizeObserver,
- } from './dashboard-rail.spec-helpers';
-@@ -637,14 +636,6 @@ describe('DashboardRailComponent', () => {
-             expect(await breakPicture(0)).toBeUndefined();
-             // A channel's logo keeps its one address.
-             expect(await breakPicture(1)).toBeUndefined();
--
--            // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: a cut broke them;
--            // the network back, they are asked for again. Twelve series of
--            // fourteen stayed on their icon.
--            cutThenBack();
--            fixture.detectChanges();
--            expect(picture(0)?.getAttribute('src')).toBe(own('girl'));
--            expect(picture(1)?.getAttribute('src')).toBe(own('tf1'));
-         });
- 
-         it('tells a site is alive at its first picture drawn, and leaves one another row found dead', async () => {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
-index 2af8c3823..597097f05 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.component.ts
-@@ -30,7 +30,7 @@ import {
-     PORTAL_SHEET_PREFETCH,
-     sheetTargetOfLink,
- } from '@iptvnator/portal/shared/util';
--import { FailedUntilBack, SettingsStore } from '@iptvnator/services';
-+import { SettingsStore } from '@iptvnator/services';
- import { applyChannelNameStrip } from '@iptvnator/shared/m3u-utils';
- import { SheetPrefetchDirective } from '@iptvnator/ui/components';
- import { AuroraIconDirective } from '@iptvnator/ui/icons';
-@@ -284,7 +284,7 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
-     readonly canScrollLeft = signal(false);
-     readonly canScrollRight = signal(false);
-     /** The channel rows whose logo broke, by card id. */
--    readonly failedImages = new FailedUntilBack();
-+    readonly failedImages = signal<Record<string, true>>({});
-     protected readonly pictures = new DashboardRailPictures(this.resume);
-     /** The cards its window shows, then all of them (5-ACCUEIL-F4). */
-     protected readonly cards = dashboardRailFirstCards(this);
-@@ -499,7 +499,9 @@ export class DashboardRailComponent implements AfterViewInit, OnDestroy {
-     }
- 
-     markFailed(id: string): void {
--        this.failedImages.add(id);
-+        this.failedImages.update((state) =>
-+            state[id] ? state : { ...state, [id]: true }
-+        );
-     }
- 
-     stopActionEvent(event: Event): void {
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.spec-helpers.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.spec-helpers.ts
-index c5706ff84..9b9379b96 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.spec-helpers.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-rail.spec-helpers.ts
-@@ -1,16 +1,3 @@
--import { TestBed } from '@angular/core/testing';
--
--/** The device loses its network, then has it back, as the browser says it. */
--export function cutThenBack(): void {
--    const onLine = jest.spyOn(navigator, 'onLine', 'get');
--    for (const there of [false, true]) {
--        onLine.mockReturnValue(there);
--        window.dispatchEvent(new Event(there ? 'online' : 'offline'));
--        TestBed.tick();
--    }
--    onLine.mockRestore();
--}
--
- /** The browser's `ResizeObserver` for a test that says when it lays out. */
- export interface FakeResizeObserver {
-     readonly ResizeObserver: unknown;
