@@ -1,0 +1,134 @@
+diff --git a/apps/web-e2e/src/startup-stuck.test.ts b/apps/web-e2e/src/startup-stuck.test.ts
+index 29228de66..0bef2870e 100644
+--- a/apps/web-e2e/src/startup-stuck.test.ts
++++ b/apps/web-e2e/src/startup-stuck.test.ts
+@@ -13,8 +13,6 @@ const ECRAN = 'http://localhost:4210/chunk-ABCD1234.js';
+ const AUTRE = 'http://localhost:4210/chunk-EFGH5678.js';
+ 
+ type Base = 'lue' | 'vide' | 'refusée' | 'muette';
+-/** L'horloge d'un essai, avancée à la main. */
+-type Horloge = typeof mock.timers;
+ 
+ /** Une base qui répond comme dit ; « muette » ne répond jamais. */
+ function fausseBase(reponse: Base): { open: (nom: string) => unknown } {
+@@ -90,7 +88,7 @@ function faussePage({
+             };
+             g['indexedDB'] = fausseBase(base);
+             try {
+-                return await lire(donnees);
++                return await lire({ ...donnees, delai: 50 });
+             } finally {
+                 delete g['document'];
+                 delete g['indexedDB'];
+@@ -138,25 +136,10 @@ function unScriptRecent(depuisMs = 0): string[] {
+     return depuisMs <= 1_000 ? [`${ECRAN} (1.0 s)`] : [];
+ }
+ 
+-/**
+- * Ce que dit une page bloquée, sa base répondant comme donné. Le délai de la
+- * base ne court pas pour de vrai : sur une machine chargée, 50 ms passaient
+- * avant la réponse (5-ESSAI-DEMARRAGE-BLOQUE-190-INSTABLE-F5).
+- */
+-async function bloquee(
+-    horloge: Horloge,
+-    base: Base,
+-    scripts: string[] = []
+-): Promise<unknown> {
++/** Ce que dit une page bloquée, sa base répondant comme donné. */
++async function bloquee(base: Base, scripts: string[] = []): Promise<unknown> {
+     const { page } = faussePage({ base });
+-    const fin = finir(page, () => scripts);
+-    // La base répond aussitôt ; muette, elle laisse passer son délai.
+-    horloge.tick(1);
+-    horloge.tick(2_000);
+-    // Pas encore finie : au délai de la page, l'essai tombe au lieu d'attendre sans fin.
+-    await new Promise((suite) => setImmediate(suite));
+-    horloge.tick(5_000);
+-    const { annotations, lignes } = await fin;
++    const { annotations, lignes } = await finir(page, () => scripts);
+     const [annotation] = annotations as { type: string; description: string }[];
+     assert.equal(annotations.length, 1);
+     assert.equal(annotation.type, 'demarrage-bloque');
+@@ -187,30 +170,24 @@ test('seuls les scripts de l’app restés sans réponse se disent, avec leur â
+     );
+ });
+ 
+-test('le code de l’écran ne répond pas : le fichier se dit, la base a répondu', async (t) => {
+-    t.mock.timers.enable({ apis: ['setTimeout'] });
++test('le code de l’écran ne répond pas : le fichier se dit, la base a répondu', async () => {
+     assert.equal(
+-        await bloquee(t.mock.timers, 'lue', [`${ECRAN} (28.4 s)`]),
++        await bloquee('lue', [`${ECRAN} (28.4 s)`]),
+         `« Tes réglages » tourne encore ; scripts sans réponse : ${ECRAN} (28.4 s) ; base des réglages lue`
+     );
+ });
+ 
+-test('aucun script attendu : la base muette, refusée ou vide se dit', async (t) => {
+-    const horloge = t.mock.timers;
+-    horloge.enable({ apis: ['setTimeout'] });
++test('aucun script attendu : la base muette, refusée ou vide se dit', async () => {
+     const debut = '« Tes réglages » tourne encore ; aucun script attendu ; ';
+     assert.equal(
+-        await bloquee(horloge, 'muette'),
+-        `${debut}base des réglages sans réponse après 2 s`
++        await bloquee('muette'),
++        `${debut}base des réglages sans réponse après 0.05 s`
+     );
+     assert.equal(
+-        await bloquee(horloge, 'refusée'),
++        await bloquee('refusée'),
+         `${debut}base des réglages refusée (UnknownError)`
+     );
+-    assert.equal(
+-        await bloquee(horloge, 'vide'),
+-        `${debut}base des réglages vide`
+-    );
++    assert.equal(await bloquee('vide'), `${debut}base des réglages vide`);
+ });
+ 
+ test('une page qui ne répond plus à rien : l’essai finit, et le dit', async (t) => {
+diff --git a/tools/aurora-speed/direct-guide-ceilings-f5.json b/tools/aurora-speed/direct-guide-ceilings-f5.json
+index eb92b3c04..481685e04 100644
+--- a/tools/aurora-speed/direct-guide-ceilings-f5.json
++++ b/tools/aurora-speed/direct-guide-ceilings-f5.json
+@@ -507,17 +507,6 @@
+             "mesure_du": "73f97395e9, 26 déc. 2026 à 06:51, guide importé : normal 48 (47–55), sans animations 49 (48–61)",
+             "raison": "posé à la mesure plus un sixième, 20 ms au moins (Hugo #386, 23 déc. 2026)"
+         },
+-        {
+-            "nom": "Guide TV, arrêter la molette, les chaînes que ton PC ne connaît pas",
+-            "ligne": 85,
+-            "ecran": "guide-arret",
+-            "tour": 2,
+-            "mesure": "contenu",
+-            "reduitMax": 1256,
+-            "normalMax": 1204,
+-            "mesure_du": "73f97395e, 26 déc. 2026 à 09:58, guide importé : normal 943 (934–1184), sans animations 982 (957–1236)",
+-            "raison": "le temps de la réponse du fournisseur, les lignes montrées demandées avant les cachées ; posé à la mesure plus un sixième (Hugo #386, 23 déc. 2026), ou au pire passage plus 20 ms quand il la dépasse : un fournisseur un peu plus lent ne doit pas la faire tomber"
+-        },
+         {
+             "nom": "Guide TV, ouvrir un résultat de la recherche",
+             "ligne": 87,
+diff --git a/tools/aurora-speed/measure-gestes.test.cjs b/tools/aurora-speed/measure-gestes.test.cjs
+index 5361677f9..309fea2f0 100644
+--- a/tools/aurora-speed/measure-gestes.test.cjs
++++ b/tools/aurora-speed/measure-gestes.test.cjs
+@@ -884,7 +884,7 @@ test('what the page does as soon as the handle is taken counts too: its first fr
+     assert.ok(said.mediane < 100, `the drag itself: ${said.mediane}`);
+ });
+ 
+-test('no ceiling of this probe reads « complet », which the short wait no longer says; one alone of the TV guide waits for the provider', () => {
++test('no ceiling of this probe reads « complet », which the short wait no longer says; none of the TV guide waits for the provider', () => {
+     const at = (name) => path.join(__dirname, name);
+     const files = new Set(
+         fs
+@@ -913,8 +913,7 @@ test('no ceiling of this probe reads « complet », which the short wait no long
+         assert.ok(!measures.includes('complet'), name);
+ 
+     // The TV guide: wherever the provider may answer, the time judged is that of the rows this PC knows, and the probe takes it. Looking for a
+-    // programme reads this PC's own. « guide-arret » alone waits for the provider: the rows it stops on are known to nobody else. Its ceiling
+-    // leaves room above the worst pass, far under the 2.4 s of the hidden rows asked for first.
++    // programme reads this PC's own.
+     const { SUITE } = require('./measure-direct-guide.cjs');
+     const { verrous } = JSON.parse(
+         fs.readFileSync(at('direct-guide-ceilings-f5.json'), 'utf8')

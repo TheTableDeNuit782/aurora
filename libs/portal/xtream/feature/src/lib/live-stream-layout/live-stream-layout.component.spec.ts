@@ -50,6 +50,7 @@ import {
     StubPortalChannelsListComponent,
     StubWebPlayerViewComponent,
 } from './live-stream-layout-stubs.spec-data';
+import { replayForms } from './replay-forms.spec-data';
 import { provideEmptyLiveTileEpgQueue } from './live-tile-epg.test-fixture';
 
 const LIVE_CHANNEL_SORT_STORAGE_KEY = 'xtream-live-channel-sort-mode';
@@ -61,11 +62,6 @@ describe('LiveStreamLayoutComponent', () => {
         ReturnType<typeof convertToParamMap>
     >;
     const fixedNow = new Date('2026-04-05T12:00:00.000Z');
-    /** The guide comes one image after the player (`after-image.ts`). */
-    const imageDrawn = () => {
-        jest.advanceTimersByTime(20);
-        fixture.detectChanges();
-    };
 
     const categories = signal([{ category_id: 1, category_name: 'News' }]);
     const categoryItemCounts = signal(new Map<number, number>([[1, 1]]));
@@ -124,6 +120,11 @@ describe('LiveStreamLayoutComponent', () => {
         resolveCatchupUrl: jest
             .fn()
             .mockResolvedValue('https://example.com/timeshift.ts'),
+        startCatchup: jest
+            .fn()
+            .mockResolvedValue(
+                replayForms(['https://example.com/timeshift.ts'])
+            ),
     };
     const settingsStore = {
         // Reset in beforeEach: the store is module-scoped, so a test failure
@@ -161,6 +162,7 @@ describe('LiveStreamLayoutComponent', () => {
         hasMoreContent.set(false);
         favoritesService.getFavorites.mockClear();
         xtreamUrlService.resolveCatchupUrl.mockClear();
+        xtreamUrlService.startCatchup.mockClear();
 
         epgItems.set([]);
         currentEpgItem.set(null);
@@ -316,15 +318,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
-        // Its box alone in the image of the click: built with the player and its
-        // column, the guide held that image back (52 to 81 ms).
-        expect(
-            fixture.nativeElement.querySelector('.epg--inline')
-        ).not.toBeNull();
-        expect(
-            fixture.nativeElement.querySelector('app-epg-timeline')
-        ).toBeNull();
-        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-timeline')
         ).not.toBeNull();
@@ -336,7 +329,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-list-view')
         ).not.toBeNull();
@@ -369,7 +361,6 @@ describe('LiveStreamLayoutComponent', () => {
             fixture.nativeElement.querySelector('app-web-player-view')
         ).not.toBeNull();
         expect(fixture.nativeElement.querySelector('.epg')).not.toBeNull();
-        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-timeline')
         ).not.toBeNull();
@@ -385,7 +376,6 @@ describe('LiveStreamLayoutComponent', () => {
         fixture.detectChanges();
 
         expect(component.isLiveEpgPanelCollapsed()).toBe(true);
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -401,7 +391,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -429,7 +418,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -829,7 +817,9 @@ describe('LiveStreamLayoutComponent', () => {
             },
         });
 
-        expect(xtreamUrlService.resolveCatchupUrl).toHaveBeenCalledWith(
+        // The channel may still play: the address is not asked for first.
+        expect(xtreamUrlService.resolveCatchupUrl).not.toHaveBeenCalled();
+        expect(xtreamUrlService.startCatchup).toHaveBeenCalledWith(
             'playlist-1',
             {
                 allowedOutputFormats: undefined,
@@ -917,8 +907,8 @@ describe('LiveStreamLayoutComponent', () => {
     });
 
     it('does not attach a pending catchup result to a newer live owner', async () => {
-        let resolveCatchup!: (url: string) => void;
-        xtreamUrlService.resolveCatchupUrl.mockReturnValueOnce(
+        let resolveCatchup!: (replay: ReturnType<typeof replayForms>) => void;
+        xtreamUrlService.startCatchup.mockReturnValueOnce(
             new Promise((resolve) => {
                 resolveCatchup = resolve;
             })
@@ -937,7 +927,9 @@ describe('LiveStreamLayoutComponent', () => {
             'https://example.com/channel-202.ts'
         );
         component.playLive(newerChannel);
-        resolveCatchup('https://stale.example/channel-101-timeshift.ts');
+        resolveCatchup(
+            replayForms(['https://stale.example/channel-101-timeshift.ts'])
+        );
         await catchup;
 
         expect(component.activePlayback()?.streamUrl).toBe(
@@ -978,7 +970,6 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1021,7 +1012,6 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1061,7 +1051,6 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
-        imageDrawn();
         let epgTimeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1152,7 +1141,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(nonArchiveChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1181,7 +1169,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1340,7 +1327,6 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(nonArchiveChannel);
         fixture.detectChanges();
 
-        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
