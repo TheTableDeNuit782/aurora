@@ -1,394 +1,765 @@
-diff --git a/apps/electron-backend/src/app/database/operations/playlist.operations.ts b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-index ab0302788..7230f7585 100644
---- a/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-+++ b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
-@@ -789,11 +789,6 @@ export async function setAppState(
-     return { success: true };
- }
+diff --git a/libs/services/src/lib/tmdb/index.ts b/libs/services/src/lib/tmdb/index.ts
+index 3783af0cc..71b9a71b2 100644
+--- a/libs/services/src/lib/tmdb/index.ts
++++ b/libs/services/src/lib/tmdb/index.ts
+@@ -11,11 +11,6 @@ export type {
+     TmdbMatchService,
+ } from './tmdb-match.service';
+ export * from './tmdb-runtime.service';
+-export {
+-    tellTmdbTitleChoice,
+-    tmdbMatchTitleKey,
+-    tmdbTitleChoice,
+-} from './tmdb-title-choice';
+ export * from './tmdb-pc-relay.service';
+ export * from './tmdb-id-resolver.service';
+ export * from './tmdb-episode-merge';
+diff --git a/libs/services/src/lib/tmdb/tmdb-title-choice.spec.ts b/libs/services/src/lib/tmdb/tmdb-title-choice.spec.ts
+index c721f8175..3cda17fef 100644
+--- a/libs/services/src/lib/tmdb/tmdb-title-choice.spec.ts
++++ b/libs/services/src/lib/tmdb/tmdb-title-choice.spec.ts
+@@ -1,4 +1,3 @@
+-import { computed } from '@angular/core';
+ import {
+     askCardTitle,
+     followTitleChoice,
+@@ -7,7 +6,6 @@ import {
+     tellTmdbTitleChoice,
+     titlesFollowingChoice,
+     tmdbMatchTitleKey,
+-    tmdbTitleChoice,
+ } from './tmdb-title-choice';
  
--/**
-- * Removes every account and what hangs on it. The downloads stay, as when a
-- * single account is removed: their files are still on the disk, and their
-- * rows are the only way back to them.
-- */
- export async function deleteAllPlaylists(
-     db: AppDatabase,
-     control?: OperationControl
-@@ -811,6 +806,10 @@ export async function deleteAllPlaylists(
-             phase: 'deleting-playback-positions',
-             execute: () => db.delete(schema.playbackPositions),
-         },
-+        {
-+            phase: 'deleting-downloads',
-+            execute: () => db.delete(schema.downloads),
-+        },
-         {
-             phase: 'deleting-content',
-             execute: () => db.delete(schema.content),
-diff --git a/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts b/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
-index af82f4e59..f9cf8039f 100644
---- a/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
-+++ b/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
-@@ -94,18 +94,10 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
-         const deleted = await getAppState(db, key('p'));
-         const qJournal = await getAppState(db, key('q'));
-         await setAppState(db, 'unrelated-setting', 'kept');
--        // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the files stay on the
--        // disk, so do the rows that lead to them.
--        db.insert(schema.downloads).values([
--            { playlistId: 'p', xtreamId: 99, contentType: 'vod', title: 'Finished', url: 'http://source.test/99.mkv', filePath: 'finished.mkv', status: 'completed' },
--            { playlistId: 'q', xtreamId: 50, contentType: 'episode', title: 'Paused', url: 'http://source.test/50.mkv', status: 'paused' }
--        ]).run();
-         await deleteAllPlaylists(db);
--        const downloads = db.select().from(schema.downloads).all().map(row => row.title + ' ' + row.status);
--        const accounts = db.select().from(schema.playlists).all().length;
-         const allDeleted = await getAppState(db, key('q'));
-         const setting = await getAppState(db, 'unrelated-setting');
--        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting, downloads, accounts }));
-+        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting }));
-         sqlite.close();
-     `;
-     const result = JSON.parse(
-@@ -144,7 +136,5 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
-         qJournal: true,
-         allDeleted: null,
-         setting: 'kept',
--        downloads: ['Finished completed', 'Paused paused'],
--        accounts: 0,
+ // C204 d (C312 b; Hugo, C260 1: « son choix gardé, la carte et la fiche
+@@ -122,39 +120,6 @@ describe('readTmdbTitleChoice', () => {
      });
  });
-diff --git a/apps/electron-backend/src/app/workers/database-worker.types.ts b/apps/electron-backend/src/app/workers/database-worker.types.ts
-index 3f9bd76d6..b8b7394b3 100644
---- a/apps/electron-backend/src/app/workers/database-worker.types.ts
-+++ b/apps/electron-backend/src/app/workers/database-worker.types.ts
-@@ -182,6 +182,7 @@ export const DB_OPERATION_PHASES = {
-     DELETING_FAVORITES: 'deleting-favorites',
-     DELETING_RECENTLY_VIEWED: 'deleting-recently-viewed',
-     DELETING_PLAYBACK_POSITIONS: 'deleting-playback-positions',
-+    DELETING_DOWNLOADS: 'deleting-downloads',
-     DELETING_CONTENT: 'deleting-content',
-     DELETING_CATEGORIES: 'deleting-categories',
-     DELETING_PLAYLIST: 'deleting-playlist',
-diff --git a/apps/web-e2e/src/stalker-portals-setting.e2e.ts b/apps/web-e2e/src/stalker-portals-setting.e2e.ts
-index f52afa624..c41750e23 100644
---- a/apps/web-e2e/src/stalker-portals-setting.e2e.ts
-+++ b/apps/web-e2e/src/stalker-portals-setting.e2e.ts
-@@ -1,5 +1,4 @@
- import type { Locator, Page, TestInfo } from '@playwright/test';
--import { pictureForCase } from './case-picture.helpers';
- import { setSwitch } from './e2e-helpers';
- import { expect, test } from './fixtures';
- import { showStalkerPortals, STALKER_METHOD } from './stalker-portals.helpers';
-@@ -228,20 +227,6 @@ test.describe('@stalker « Portails Stalker » (C546 D)', () => {
-             await expect
-                 .soft(removeAll.locator('.danger-zone__summary-pill'))
-                 .toHaveCount(2);
+ 
+-describe('tmdbTitleChoice', () => {
+-    it('follows each choice saved, and reads the storage once between two', () => {
+-        const save = (choice: typeof chosen | { mode: 'provider' } | null) => {
+-            const key = tmdbMatchTitleKey('movie', ODYSSEY) as string;
+-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
+-            else localStorage.removeItem(key);
+-            tellTmdbTitleChoice({
+-                mediaType: 'movie',
+-                title: ODYSSEY,
+-                choice,
+-            });
+-        };
+-        const seen = computed(() =>
+-            tmdbTitleChoice('movie', 'The Odyssey (2026)')
+-        );
+-        save(null);
+-        expect(seen()).toBeNull();
 -
--            // « Delete all » opened, nothing confirmed: what it says goes too
--            // is never the downloads (DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2).
--            await removeAll
--                .getByRole('button', { name: 'Delete all', exact: true })
--                .click();
--            const box = page.getByRole('dialog');
--            await expect(box).toContainText('Saved playback positions');
--            await expect(box).not.toHaveClass(/mdc-dialog--opening/);
--            await pictureForCase(
--                page,
--                'DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2'
--            );
--            await expect(box).not.toContainText(/download/i);
+-        save(chosen);
+-        expect(seen()).toEqual(chosen);
+-        const listed = jest.spyOn(Storage.prototype, 'key');
+-        expect(tmdbTitleChoice('movie', ODYSSEY)).toEqual(chosen);
+-        expect(tmdbTitleChoice('tv', ODYSSEY)).toBeNull();
+-        expect(tmdbTitleChoice('movie', 'The Odyssey (1997)')).toBeNull();
+-        expect(listed).not.toHaveBeenCalled();
+-
+-        save({ mode: 'provider' });
+-        expect(seen()).toEqual({ mode: 'provider' });
+-        save(null);
+-        expect(seen()).toBeNull();
+-    });
+-});
+-
+ describe('askCardTitle', () => {
+     it('names the card by the chosen number, never by a search', async () => {
+         const api = fakeApi();
+diff --git a/libs/services/src/lib/tmdb/tmdb-title-choice.ts b/libs/services/src/lib/tmdb/tmdb-title-choice.ts
+index 4c4a41878..1c926c06a 100644
+--- a/libs/services/src/lib/tmdb/tmdb-title-choice.ts
++++ b/libs/services/src/lib/tmdb/tmdb-title-choice.ts
+@@ -1,4 +1,3 @@
+-import { computed, signal } from '@angular/core';
+ import {
+     CARD_TITLE_LANGUAGE,
+     normalizeTitle,
+@@ -19,8 +18,6 @@ import {
+     type UserDataStorage,
+ } from '../user-data-storage';
+ 
+-const TITLE_KEY_PREFIX = 'iptvnator:tmdb-match:v1:title:';
+-
+ /**
+  * C204 d (C312 b; Hugo's words for d, C260 1: « son choix gardé, la carte et
+  * la fiche suivent »; the old sheet's « toutes les copies de ce titre et de
+@@ -39,7 +36,7 @@ export function tmdbMatchTitleKey(
+ ): string | null {
+     const name = normalizeTitle(title);
+     return name
+-        ? TITLE_KEY_PREFIX +
++        ? 'iptvnator:tmdb-match:v1:title:' +
+               JSON.stringify([mediaType, name, releaseTagYear(title)])
+         : null;
+ }
+@@ -90,48 +87,6 @@ export function readTmdbTitleChoice(
+     }
+ }
+ 
+-/** Moves by one at each choice saved, or taken back from a backup. */
+-const choicesSaved = signal(0);
+-
+-/** Every title's choice, read in one go, and the titles already looked up. */
+-const titleChoices = computed(() => {
+-    choicesSaved();
+-    const byKey = new Map<string, TmdbMatchChoice>();
+-    try {
+-        const storage = createBrowserUserDataStorage();
+-        for (const key of storage.keys?.() ?? []) {
+-            if (!key.startsWith(TITLE_KEY_PREFIX)) continue;
+-            const choice = parseTmdbMatchChoice(storage.getItem(key));
+-            if (choice) byKey.set(key, choice);
+-        }
+-    } catch {
+-        /* Unavailable storage leaves automatic matching usable. */
+-    }
+-    return { byKey, byTitle: new Map<string, TmdbMatchChoice | null>() };
+-});
+-
+-/**
+- * DEFAUT-VITRINE-CHOIX-TMDB-F2: the choice kept for a title, for the home
+- * page (its showcase, « Recommandations pour toi », « Cette semaine dans tes
+- * séries »). Reactive: what reads it follows each choice as it is saved. The
+- * storage is read once, then again at the next choice; as long as he chose
+- * nothing by hand, no title is worked out.
+- */
+-export function tmdbTitleChoice(
+-    mediaType: TmdbMediaType,
+-    title: string
+-): TmdbMatchChoice | null {
+-    const { byKey, byTitle } = titleChoices();
+-    if (byKey.size === 0) return null;
+-    const asked = `${mediaType}|${title}`;
+-    let choice = byTitle.get(asked);
+-    if (choice === undefined) {
+-        choice = byKey.get(tmdbMatchTitleKey(mediaType, title) ?? '') ?? null;
+-        byTitle.set(asked, choice);
+-    }
+-    return choice;
+-}
+-
+ /** A choice just saved for a title, as the cards hear it. */
+ export interface TmdbTitleChoiceSaved {
+     readonly mediaType: TmdbMediaType;
+@@ -154,7 +109,6 @@ export function onTmdbTitleChoice(next: TitleChoiceListener): () => void {
+ 
+ /** Told by `TmdbMatchService.save`, once the choice is stored. */
+ export function tellTmdbTitleChoice(saved: TmdbTitleChoiceSaved): void {
+-    choicesSaved.update((count) => count + 1);
+     listener?.(saved);
+ }
+ 
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.spec.ts
+index 0a95143d7..60ddb33be 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.spec.ts
+@@ -4,9 +4,6 @@ import {
+     CatalogTitleMatchService,
+     TmdbEnrichmentService,
+     announceContentLanguageChange,
+-    tellTmdbTitleChoice,
+-    tmdbMatchTitleKey,
+-    type TmdbMatchChoice,
+ } from '@iptvnator/services';
+ import { XTREAM_CATALOG_CHANGED_EVENT } from '@iptvnator/services/xtream-daily-refresh';
+ import { hiddenTitleKeysOf } from '@iptvnator/portal/xtream/data-access';
+@@ -78,7 +75,6 @@ describe('DashboardRecommendationsService', () => {
+     let isEnabled: jest.Mock;
+     let enrichMovie: jest.Mock;
+     let enrichTv: jest.Mock;
+-    let getDetailsForMatch: jest.Mock;
+     let matchTitles: jest.Mock;
+     let recentVod: ActivityStub[];
+     let recentAll: ActivityStub[];
+@@ -128,7 +124,6 @@ describe('DashboardRecommendationsService', () => {
+                         isEnabled,
+                         enrichMovie,
+                         enrichTv,
+-                        getDetailsForMatch,
+                         language: () => tmdbLanguage,
+                     },
+                 },
+@@ -166,7 +161,6 @@ describe('DashboardRecommendationsService', () => {
+             },
+         });
+         enrichTv = jest.fn().mockResolvedValue(null);
+-        getDetailsForMatch = jest.fn().mockResolvedValue(null);
+         matchTitles = jest
+             .fn()
+             .mockImplementation(async (titles: string[]) =>
+@@ -230,43 +224,6 @@ describe('DashboardRecommendationsService', () => {
+         expect(service.loading()).toBe(false);
+     });
+ 
+-    // DEFAUT-VITRINE-CHOIX-TMDB-F2
+-    it('follows the film he chose by hand for a seed, and leaves out one kept to the provider', async () => {
+-        const choose = (choice: TmdbMatchChoice | null) => {
+-            const key = tmdbMatchTitleKey('movie', 'The Matrix') as string;
+-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
+-            else localStorage.removeItem(key);
+-            tellTmdbTitleChoice({
+-                mediaType: 'movie',
+-                title: 'The Matrix',
+-                choice,
+-            });
+-        };
+-        const service = createService();
+-        await service.load();
+-        expect(service.items()[0].title).toBe('Inception');
+-
+-        getDetailsForMatch.mockResolvedValue({
+-            recommendations: {
+-                results: recTitles
+-                    .slice(1)
+-                    .map((title, i) => rec(101 + i, title)),
+-            },
+-        });
+-        choose({ mode: 'manual', tmdbId: 604, title: 'Matrix Reloaded' });
+-        await service.load();
+-        expect(getDetailsForMatch).toHaveBeenCalledWith('movie', 604);
+-        expect(service.items().map((item) => item.title)).toEqual(
+-            recTitles.slice(1)
+-        );
+-
+-        choose({ mode: 'provider' });
+-        await service.load();
+-        expect(service.items()).toEqual([]);
+-        expect(enrichMovie).toHaveBeenCalledTimes(1);
+-        choose(null);
+-    });
+-
+     it('hides the rail below the minimum match count without latching', async () => {
+         matchTitles.mockImplementationOnce(async (titles: string[]) =>
+             titles.slice(0, 4).map((title) => match(title))
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.ts
+index d1e8bf2fc..37a1952a7 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-recommendations.service.ts
+@@ -14,7 +14,6 @@ import { libraryRevision } from './dashboard-library-revision';
+ import { toDateTimestamp } from './dashboard-mappers';
+ import {
+     DashboardTmdbLookupItem,
+-    askDashboardTmdb,
+     buildDashboardTmdbAttempts,
+     dashboardTmdbLookupKey,
+ } from './dashboard-tmdb-lookup.util';
+@@ -440,7 +439,16 @@ export class DashboardRecommendationsService {
+         seed: DashboardTmdbLookupItem
+     ): Promise<SeedRecommendations> {
+         for (const attempt of buildDashboardTmdbAttempts(seed)) {
+-            const details = await askDashboardTmdb(this.enrichment, attempt);
++            const query = {
++                title: attempt.title,
++                originalTitle: attempt.originalTitle,
++                tmdbId: attempt.tmdbId,
++                year: attempt.year,
++            };
++            const details =
++                attempt.mediaType === 'tv'
++                    ? await this.enrichment.enrichTv(query)
++                    : await this.enrichment.enrichMovie(query);
+             if (details) {
+                 return {
+                     resolved: true,
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.spec.ts
+index f23d23e36..d503aa5b2 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.spec.ts
+@@ -1,10 +1,4 @@
+ import {
+-    tellTmdbTitleChoice,
+-    tmdbMatchTitleKey,
+-    type TmdbMatchChoice,
+-} from '@iptvnator/services';
+-import {
+-    askDashboardTmdb,
+     buildDashboardTmdbAttempts,
+     dashboardTmdbLookupKey,
+     type DashboardTmdbLookupItem,
+@@ -143,82 +137,6 @@ describe('buildDashboardTmdbAttempts', () => {
          });
      });
- });
-diff --git a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
-index fc3741322..d39aee1de 100644
---- a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
-+++ b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
-@@ -54,6 +54,7 @@ describe('SettingsDeleteAllPlaylistsDialogComponent', () => {
-                         CONSEQUENCE_FAVORITES: 'Favorites',
-                         CONSEQUENCE_RECENTLY_VIEWED: 'Recently viewed history',
-                         CONSEQUENCE_PLAYBACK: 'Playback positions',
-+                        CONSEQUENCE_DOWNLOADS: 'Download history',
-                         CONSEQUENCE_XTREAM_CACHE: 'Xtream cache',
-                         BACKUP_HINT: 'Use Export first if you need a backup.',
-                         CONFIRM: 'Delete everything',
-@@ -207,9 +208,9 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
-         expect(text).toMatch(/Supprimer la seule source\s\?/);
-         expect(text).toContain('Supprime la seule source de l’application.');
-         expect(text).toContain('Les favoris enregistrés pour cette source');
--        // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the downloads stay.
-+        expect(text).toContain('liées à cette source');
-         expect(text).not.toMatch(
--            /\b1 sources\b|toutes les sources|ces sources|téléchargement/
-+            /\b1 sources\b|toutes les sources|ces sources/
-         );
-     });
  
-@@ -218,7 +219,7 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
-         expect(text).toMatch(/Supprimer toutes les sources\s\?/);
-         expect(text).toContain('Supprime les 3 sources de l’application.');
-         expect(text).toContain('Les favoris enregistrés pour ces sources');
--        expect(text).not.toContain('téléchargement');
-+        expect(text).toContain('liées à ces sources');
-     });
- 
-     it('speaks of « the only playlist » in English for one', async () => {
-@@ -226,8 +227,9 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
-         expect(text).toContain('Delete the only playlist?');
-         expect(text).toContain('Delete the only playlist from the app.');
-         expect(text).toContain('Favorites saved for this playlist');
-+        expect(text).toContain('linked to this playlist');
-         expect(text).not.toMatch(
--            /\b1 playlists\b|all playlists|these playlists|those playlists|download/i
-+            /\b1 playlists\b|all playlists|these playlists|those playlists/
-         );
-     });
- 
-@@ -236,6 +238,6 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
-         expect(text).toContain('Delete all playlists?');
-         expect(text).toContain('Delete all 3 playlists from the app.');
-         expect(text).toContain('Favorites saved for these playlists');
--        expect(text).not.toMatch(/download/i);
-+        expect(text).toContain('linked to those playlists');
-     });
- });
-diff --git a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
-index 72a096f34..9ba18f36c 100644
---- a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
-+++ b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
-@@ -76,13 +76,15 @@ export class SettingsDeleteAllPlaylistsDialogComponent {
-         return kinds.filter((kind) => kind.count > 0);
-     });
- 
--    /** The downloads are not listed: they stay, files and rows alike. */
-     readonly consequenceKeys = [
-         this.single
-             ? 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_FAVORITES_ONE'
-             : 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_FAVORITES',
-         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_RECENTLY_VIEWED',
-         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_PLAYBACK',
-+        this.single
-+            ? 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_DOWNLOADS_ONE'
-+            : 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_DOWNLOADS',
-         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_XTREAM_CACHE',
-     ] as const;
- }
-diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index 49fd865d2..c76324554 100644
---- a/apps/web/src/assets/i18n/en.json
-+++ b/apps/web/src/assets/i18n/en.json
-@@ -153,6 +153,7 @@
-                 "DELETING_FAVORITES": "Removing favorites...",
-                 "DELETING_RECENT": "Removing recently viewed...",
-                 "DELETING_PROGRESS": "Removing playback progress...",
-+                "DELETING_DOWNLOADS": "Removing downloads...",
-                 "DELETING_CONTENT": "Removing cached content...",
-                 "DELETING_CATEGORIES": "Removing categories...",
-                 "DELETING_PLAYLIST": "Removing playlist record..."
-@@ -698,6 +699,8 @@
-             "CONSEQUENCE_FAVORITES_ONE": "Favorites saved for this playlist",
-             "CONSEQUENCE_RECENTLY_VIEWED": "Recently viewed history",
-             "CONSEQUENCE_PLAYBACK": "Saved playback positions",
-+            "CONSEQUENCE_DOWNLOADS": "Download history entries linked to those playlists",
-+            "CONSEQUENCE_DOWNLOADS_ONE": "Download history entries linked to this playlist",
-             "CONSEQUENCE_XTREAM_CACHE": "Imported Xtream categories and locally cached content",
-             "BACKUP_HINT": "Use Export first if you want a restorable backup before deleting.",
-             "CONFIRM": "Delete everything"
-diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index 8962fc714..d4332f6f3 100644
---- a/apps/web/src/assets/i18n/fr.json
-+++ b/apps/web/src/assets/i18n/fr.json
-@@ -153,6 +153,7 @@
-                 "DELETING_FAVORITES": "Suppression des favoris…",
-                 "DELETING_RECENT": "Suppression des éléments récemment consultés…",
-                 "DELETING_PROGRESS": "Suppression de la progression de lecture…",
-+                "DELETING_DOWNLOADS": "Suppression des téléchargements…",
-                 "DELETING_CONTENT": "Suppression du contenu en cache…",
-                 "DELETING_CATEGORIES": "Suppression des catégories…",
-                 "DELETING_PLAYLIST": "Suppression de l'enregistrement de la source…"
-@@ -698,6 +699,8 @@
-             "CONSEQUENCE_FAVORITES_ONE": "Les favoris enregistrés pour cette source",
-             "CONSEQUENCE_RECENTLY_VIEWED": "L’historique de ce que tu as regardé",
-             "CONSEQUENCE_PLAYBACK": "Les positions de lecture enregistrées",
-+            "CONSEQUENCE_DOWNLOADS": "Les entrées d’historique de téléchargement liées à ces sources",
-+            "CONSEQUENCE_DOWNLOADS_ONE": "Les entrées d’historique de téléchargement liées à cette source",
-             "CONSEQUENCE_XTREAM_CACHE": "Les catégories Xtream importées et le contenu mis en cache localement",
-             "BACKUP_HINT": "Utilise d’abord Exporter si tu veux une sauvegarde restaurable avant la suppression.",
-             "CONFIRM": "Tout supprimer"
-diff --git a/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts b/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
-index 1c59d4142..b93d8f578 100644
---- a/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
-+++ b/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
-@@ -14,6 +14,7 @@ const PHASE_KEYS: Record<string, string> = {
-     'deleting-recently-viewed': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_RECENT',
-     'deleting-playback-positions':
-         'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_PROGRESS',
-+    'deleting-downloads': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_DOWNLOADS',
-     'deleting-content': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_CONTENT',
-     'deleting-categories': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_CATEGORIES',
-     'deleting-playlist': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_PLAYLIST',
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
-index c4b774a03..f19d4b572 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
-@@ -65,6 +65,7 @@ describe('LiveStreamLayoutComponent', () => {
-     const categories = signal([{ category_id: 1, category_name: 'News' }]);
-     const categoryItemCounts = signal(new Map<number, number>([[1, 1]]));
-     const epgItems = signal<EpgItem[]>([]);
-+    const currentEpgItem = signal<EpgItem | null>(null);
-     const isLoadingEpg = signal(false);
-     const selectedTypeContentLoading = signal(false);
-     const selectedCategoryId = signal<number | null>(1);
-@@ -82,6 +83,7 @@ describe('LiveStreamLayoutComponent', () => {
-         getPaginatedContent: paginatedContent,
-         hasMoreContent,
-         epgItems,
-+        currentEpgItem,
-         isLoadingEpg,
-         selectedTypeContentLoading,
-         selectedTypeContentReady: signal(true),
-@@ -132,7 +134,6 @@ describe('LiveStreamLayoutComponent', () => {
-         jest.useFakeTimers();
-         jest.setSystemTime(fixedNow);
-         settingsStore.resolvedEpgViewMode.set('timeline');
--        settingsStore.resolvedEpgOffsetMinutes.set(0);
-         localStorage.removeItem(LIVE_CHANNEL_SORT_STORAGE_KEY);
-         localStorage.removeItem(LIVE_EPG_PANEL_STATE_STORAGE_KEY);
-         localStorage.removeItem(liveSidebarStateStorageKey('portal'));
-@@ -157,6 +158,7 @@ describe('LiveStreamLayoutComponent', () => {
-         xtreamUrlService.resolveCatchupUrl.mockClear();
- 
-         epgItems.set([]);
-+        currentEpgItem.set(null);
-         isLoadingEpg.set(false);
-         categories.set([{ category_id: 1, category_name: 'News' }]);
-         categoryItemCounts.set(new Map<number, number>([[1, 1]]));
-@@ -751,6 +753,7 @@ describe('LiveStreamLayoutComponent', () => {
-                 '2026-04-05T12:30:00.000Z'
-             ),
-         ]);
-+        currentEpgItem.set(epgItems()[0]);
- 
-         component.playLive(sampleChannel);
-         fixture.detectChanges();
-@@ -765,9 +768,7 @@ describe('LiveStreamLayoutComponent', () => {
-         ).toContain('EPG.CURRENT_PROGRAM');
-     });
- 
--    // DEFAUT-PANNEAU-EMISSION-FINIE-F2: the header kept naming the programme
--    // that had ended, until the guide was read again.
--    it('names the programme on air, not the first of the schedule, then the next one as it starts', () => {
-+    it('uses currentEpgItem instead of assuming the first schedule item is current', () => {
-         epgItems.set([
-             buildEpgItem(
-                 'past',
-@@ -781,32 +782,17 @@ describe('LiveStreamLayoutComponent', () => {
-                 '2026-04-05T11:30:00.000Z',
-                 '2026-04-05T12:30:00.000Z'
-             ),
--            buildEpgItem(
--                'next',
--                'Next Show',
--                '2026-04-05T12:30:00.000Z',
--                '2026-04-05T13:30:00.000Z'
--            ),
-         ]);
-+        currentEpgItem.set(epgItems()[1]);
- 
-         component.playLive(sampleChannel);
-         fixture.detectChanges();
- 
--        const summary = () =>
--            fixture.nativeElement
--                .querySelector('.live-epg-panel-summary')
--                .textContent.trim();
--        expect(summary()).toBe('Current Show');
+-    // DEFAUT-VITRINE-CHOIX-TMDB-F2: the showcase and « Recommandations pour
+-    // toi » kept the wrong film once he had put it right on its sheet.
+-    describe('with his own choice on the sheet', () => {
+-        const choose = (choice: TmdbMatchChoice | null) => {
+-            const key = tmdbMatchTitleKey('movie', 'Inside Out') as string;
+-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
+-            else localStorage.removeItem(key);
+-            tellTmdbTitleChoice({
+-                mediaType: 'movie',
+-                title: 'Inside Out',
+-                choice,
+-            });
+-        };
 -
--        jest.setSystemTime(new Date('2026-04-05T12:29:30.000Z'));
--        jest.advanceTimersByTime(30_000);
--        fixture.detectChanges();
--        expect(summary()).toBe('Next Show');
+-        afterEach(() => choose(null));
 -
--        // A guide an hour behind: moved on by an hour, the one before is on.
--        settingsStore.resolvedEpgOffsetMinutes.set(60);
--        fixture.detectChanges();
--        expect(summary()).toBe('Current Show');
-+        const summary = fixture.nativeElement.querySelector(
-+            '.live-epg-panel-summary'
-+        ).textContent;
-+        expect(summary).toContain('Current Show');
-+        expect(summary).not.toContain('Past Show');
-     });
- 
-     it('resolves a catchup url for archived program activation, and plays it in the app', async () => {
-@@ -956,13 +942,15 @@ describe('LiveStreamLayoutComponent', () => {
-                 archivedProgram.start,
-                 archivedProgram.stop
-             ),
-+        ]);
-+        currentEpgItem.set(
-             buildEpgItem(
-                 'current',
-                 'Current Show',
-                 '2026-04-05T11:30:00.000Z',
-                 '2026-04-05T12:30:00.000Z'
--            ),
--        ]);
-+            )
-+        );
- 
-         component.playLive(sampleChannel);
-         await component.onProgramActivated({
-@@ -997,14 +985,14 @@ describe('LiveStreamLayoutComponent', () => {
- 
-     it('returns archive playback to the selected live stream from the panel action', async () => {
-         const archivedProgram = buildArchivedProgram();
--        epgItems.set([
-+        currentEpgItem.set(
-             buildEpgItem(
-                 'current',
-                 'Current Show',
-                 '2026-04-05T11:30:00.000Z',
-                 '2026-04-05T12:30:00.000Z'
--            ),
--        ]);
-+            )
-+        );
- 
-         component.playLive(sampleChannel);
-         await component.onProgramActivated({
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-index 38ec6378e..ce6e11947 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
-@@ -301,6 +301,7 @@ export class LiveStreamLayoutComponent
-     readonly categories = this.xtreamStore.getCategoriesBySelectedType;
-     readonly categoryItemCounts = this.xtreamStore.getCategoryItemCounts;
-     readonly epgItems = this.xtreamStore.epgItems;
-+    readonly currentEpgItem = this.xtreamStore.currentEpgItem;
-     readonly isSelectedTypeContentLoading = injectHeldAside(() =>
-         this.xtreamStore.selectedTypeContentLoading()
-     );
-@@ -446,21 +447,9 @@ export class LiveStreamLayoutComponent
-     private readonly livePageLead = viewChild('livePageLead', {
-         read: ElementRef<HTMLElement>,
-     });
+-        it('asks the chosen number alone, whatever the row says', () => {
+-            const unconfirmed = xtreamItem({ source: undefined });
+-            const known = xtreamItem({ tmdb_id: 150540 });
+-            const automatic = dashboardTmdbLookupKey(known);
+-            choose({ mode: 'manual', tmdbId: 150540, title: 'Vice-versa' });
+-
+-            const attempts = [
+-                {
+-                    mediaType: 'movie',
+-                    title: 'Inside Out',
+-                    tmdbId: 150540,
+-                    year: null,
+-                    chosen: true,
+-                },
+-            ];
+-            expect(buildDashboardTmdbAttempts(unconfirmed)).toEqual(attempts);
+-            expect(buildDashboardTmdbAttempts(known)).toEqual(attempts);
+-            // The same number, but no longer checked: another lookup.
+-            expect(dashboardTmdbLookupKey(known)).not.toBe(automatic);
+-        });
+-
+-        it('asks nothing for a title kept to the provider, until « Automatique »', () => {
+-            const row = xtreamItem({ tmdb_id: 150540 });
+-            const automatic = dashboardTmdbLookupKey(row);
+-            choose({ mode: 'provider' });
+-
+-            expect(buildDashboardTmdbAttempts(row)).toEqual([]);
+-            expect(dashboardTmdbLookupKey(row)).not.toBe(automatic);
+-            // Neither another film nor the series of the same name.
+-            const others = [{ title: 'Heat' }, { type: 'series' as const }];
+-            for (const other of others) {
+-                expect(
+-                    buildDashboardTmdbAttempts(xtreamItem(other))
+-                ).toHaveLength(1);
+-            }
+-
+-            choose(null);
+-            expect(dashboardTmdbLookupKey(row)).toBe(automatic);
+-        });
+-
+-        it('takes the chosen number as it is, never checked by its title', async () => {
+-            const details = { id: 2, title: 'Vice-versa' };
+-            const enrichment = {
+-                enrichMovie: jest.fn(),
+-                enrichTv: jest.fn(),
+-                getDetailsForMatch: jest.fn().mockResolvedValue(details),
+-            };
+-            choose({ mode: 'manual', tmdbId: 2, title: 'Vice-versa' });
+-            const [attempt] = buildDashboardTmdbAttempts(xtreamItem());
+-
+-            const page = await askDashboardTmdb(enrichment, attempt);
+-            expect(page).toBe(details);
+-            expect(enrichment.getDetailsForMatch).toHaveBeenCalledWith(
+-                'movie',
+-                2
+-            );
+-            expect(enrichment.enrichMovie).not.toHaveBeenCalled();
+-        });
+-    });
+-
+     describe('lookup identity', () => {
+         it('changes once a detail view has stored identity', () => {
+             // Callers memoize on this key, so a row that has since learned its
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
+index da996298b..e7143ab04 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
+@@ -1,8 +1,3 @@
+-import {
+-    tmdbTitleChoice,
+-    type TmdbDetails,
+-    type TmdbEnrichmentService,
+-} from '@iptvnator/services';
+ import {
+     ContentMetadataPatch,
+     PortalActivityItem,
+@@ -36,11 +31,6 @@ export interface DashboardTmdbAttempt {
+     readonly originalTitle?: string;
+     readonly tmdbId?: number;
+     readonly year: number | null;
 -    /**
--     * The programme on air at the page's clock: the store's own
--     * `currentEpgItem` keeps the one that has ended until the guide is read
--     * again, and the panel's header went on naming it
--     * (DEFAUT-PANNEAU-EMISSION-FINIE-F2).
+-     * Its number is the one he chose on the sheet (« Choisir dans TMDB »):
+-     * taken as it is, never checked by the title nor searched again.
 -     */
--    private readonly programmeOnAir = computed(() =>
--        findCurrentEpgItem(
--            this.epgItems(),
--            epgProviderClockMs(this.currentTimeMs(), this.epgOffsetMinutes())
--        )
--    );
-     readonly liveEpgPanelSummary = computed(() =>
-         this.toLiveEpgPanelSummary(
--            this.activeCatchupProgram() ?? this.programmeOnAir()
-+            this.activeCatchupProgram() ?? this.currentEpgItem()
-         )
-     );
-     readonly liveEpgPanelSummaryLabelKey = computed(() =>
+-    readonly chosen?: true;
+ }
+ 
+ /**
+@@ -95,11 +85,6 @@ function storedIdentity(
+  * episode array — and retrying it as a movie would trade that evidence
+  * for a same-title film: the gate cannot tell an adaptation sharing its
+  * show's name and year from the show itself.
+- *
+- * DEFAUT-VITRINE-CHOIX-TMDB-F2: his own choice on the sheet comes before all
+- * of it, as on the cards (`askCardTitle`). It never reaches the `content`
+- * row, so the home page kept the wrong film's image and plot. « Choisir dans
+- * TMDB »: that number alone; « Données du fournisseur »: no lookup.
+  */
+ export function buildDashboardTmdbAttempts(
+     item: DashboardTmdbLookupItem
+@@ -122,14 +107,6 @@ export function buildDashboardTmdbAttempts(
+ 
+     const mediaType: TmdbMediaType =
+         hints?.mediaType ?? (item.type === 'series' ? 'tv' : 'movie');
+-    const choice = tmdbTitleChoice(mediaType, title);
+-    if (choice?.mode === 'provider') {
+-        return [];
+-    }
+-    if (choice?.mode === 'manual') {
+-        const { tmdbId } = choice;
+-        return [{ mediaType, title, tmdbId, year: null, chosen: true }];
+-    }
+     // Only a `content` row can carry these, and only Xtream reaches that
+     // table — so a row holding them is an Xtream row whose detail page has
+     // been opened. Stalker states the same facts through `hints`, which wins
+@@ -181,25 +158,6 @@ export function dashboardTmdbLookupKey(item: DashboardTmdbLookupItem): string {
+               primary.originalTitle ?? '',
+               primary.year ?? '',
+               primary.tmdbId ?? '',
+-              ...(primary.chosen ? ['chosen'] : []),
+           ].join('|')
+         : `${item.type}:${item.title}`;
+ }
+-
+-/** What TMDB says for one attempt: the home page asks it nowhere else. */
+-export function askDashboardTmdb(
+-    enrichment: Pick<
+-        TmdbEnrichmentService,
+-        'enrichMovie' | 'enrichTv' | 'getDetailsForMatch'
+-    >,
+-    attempt: DashboardTmdbAttempt
+-): Promise<TmdbDetails | null> {
+-    const { mediaType, title, originalTitle, tmdbId, year } = attempt;
+-    if (attempt.chosen && tmdbId !== undefined) {
+-        return enrichment.getDetailsForMatch(mediaType, tmdbId);
+-    }
+-    const query = { title, originalTitle, tmdbId, year };
+-    return mediaType === 'tv'
+-        ? enrichment.enrichTv(query)
+-        : enrichment.enrichMovie(query);
+-}
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.spec.ts
+index f1d444655..d4712a3f6 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.spec.ts
+@@ -1,12 +1,6 @@
+ import { signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import {
+-    TmdbAiringService,
+-    TmdbEnrichmentService,
+-    tellTmdbTitleChoice,
+-    tmdbMatchTitleKey,
+-    type TmdbMatchChoice,
+-} from '@iptvnator/services';
++import { TmdbAiringService, TmdbEnrichmentService } from '@iptvnator/services';
+ import { DashboardDataService } from './dashboard-data.service';
+ import {
+     DASHBOARD_UPCOMING_STORAGE_KEY,
+@@ -41,7 +35,6 @@ describe('DashboardUpcomingService', () => {
+     const favoritesLoaded = signal(true);
+     const enabled = signal(true);
+     let enrichTv: jest.Mock;
+-    let getDetailsForMatch: jest.Mock;
+     let getAiring: jest.Mock;
+ 
+     /** The app opened: what it knew comes back from the storage. */
+@@ -60,11 +53,7 @@ describe('DashboardUpcomingService', () => {
+                 },
+                 {
+                     provide: TmdbEnrichmentService,
+-                    useValue: {
+-                        isEnabled: enabled,
+-                        enrichTv,
+-                        getDetailsForMatch,
+-                    },
++                    useValue: { isEnabled: enabled, enrichTv },
+                 },
+                 { provide: TmdbAiringService, useValue: { getAiring } },
+             ],
+@@ -91,9 +80,6 @@ describe('DashboardUpcomingService', () => {
+         enrichTv = jest.fn(async ({ title }: { title: string }) =>
+             shows[title] ? { id: shows[title].id } : null
+         );
+-        getDetailsForMatch = jest.fn(async (_type: string, id: number) => ({
+-            id,
+-        }));
+         getAiring = jest.fn(async (id: number) => {
+             const show = Object.values(shows).find((item) => item.id === id);
+             return {
+@@ -284,43 +270,6 @@ describe('DashboardUpcomingService', () => {
+         expect(week(service)).toEqual(['Dark 2026-12-29']);
+     });
+ 
+-    // DEFAUT-VITRINE-CHOIX-TMDB-F2: the day of the wrong show stayed.
+-    it('leaves the show he puts right by hand at once, and asks about his', async () => {
+-        const choose = (choice: TmdbMatchChoice | null) => {
+-            const key = tmdbMatchTitleKey('tv', 'Dark') as string;
+-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
+-            else localStorage.removeItem(key);
+-            tellTmdbTitleChoice({
+-                mediaType: 'tv',
+-                title: 'Dark',
+-                choice,
+-            });
+-        };
+-        shows = {
+-            Dark: { id: 10, date: '2026-12-25' },
+-            'Dark, his': { id: 77, date: TOMORROW },
+-        };
+-        recent.set([row(1, 'Dark')]);
+-        const service = launch();
+-        await service.load();
+-        expect(week(service)).toEqual(['Dark 2026-12-25']);
+-
+-        choose({ mode: 'manual', tmdbId: 77, title: 'Dark' });
+-        expect(week(service)).toEqual([]);
+-        await service.load();
+-        await service.load();
+-        expect(getDetailsForMatch.mock.calls).toEqual([['tv', 77]]);
+-        expect(week(launch())).toEqual(['Dark 2026-12-24']);
+-
+-        // « Automatique »: the show of before, asked again the same day.
+-        choose(null);
+-        const again = launch();
+-        expect(week(again)).toEqual([]);
+-        await again.load();
+-        expect(week(again)).toEqual(['Dark 2026-12-25']);
+-        expect(asked()).toEqual(['Dark', 'Dark']);
+-    });
+-
+     it('asks nothing while TMDB is off', async () => {
+         recent.set([row(1, 'Dark')]);
+         enabled.set(false);
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.ts
+index 0c4c37351..3c589a2df 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-upcoming.service.ts
+@@ -7,7 +7,6 @@ import {
+     type GlobalRecentItem,
+ } from './dashboard-data.service';
+ import {
+-    askDashboardTmdb,
+     buildDashboardTmdbAttempts,
+     type DashboardTmdbAttempt,
+ } from './dashboard-tmdb-lookup.util';
+@@ -31,8 +30,6 @@ export interface DashboardUpcomingAnswer {
+     /** The local day it was asked: once a day is enough. */
+     readonly asked: string;
+     readonly tmdbId: number;
+-    /** The number he had chosen by hand (« Choisir dans TMDB »), if any. */
+-    readonly chosen?: number;
+     /** The next episode; null when none is announced with its whole day. */
+     readonly next: {
+         readonly season: number;
+@@ -93,15 +90,6 @@ function readAnswers(): DashboardUpcomingAnswers {
+     }
+ }
+ 
+-/** Whether it is the answer for the show he means now: a choice since? No. */
+-function answersFor(
+-    answer: DashboardUpcomingAnswer | undefined,
+-    lookup: DashboardTmdbAttempt
+-): answer is DashboardUpcomingAnswer {
+-    const chosen = lookup.chosen ? lookup.tmdbId : undefined;
+-    return answer !== undefined && answer.chosen === chosen;
+-}
+-
+ /** Whether `date` is `today` or one of the six days after it. */
+ function isThisWeek(date: string, today: string): boolean {
+     const [year, month, day] = today.split('-').map(Number);
+@@ -174,10 +162,9 @@ export class DashboardUpcomingService {
+         if (!this.ready()) return [];
+         const shows = new Set<number>();
+         const episodes: DashboardUpcomingEpisode[] = [];
+-        for (const { key, series, lookup } of this.series()) {
++        for (const { key, series } of this.series()) {
+             const answer = answers[key];
+-            if (!answersFor(answer, lookup)) continue;
+-            const { next } = answer;
++            const next = answer?.next;
+             if (!next || !isThisWeek(next.date, today)) continue;
+             if (shows.has(answer.tmdbId)) continue;
+             shows.add(answer.tmdbId);
+@@ -210,13 +197,10 @@ export class DashboardUpcomingService {
+             const tried = new Set<string>();
+             while (this.isAvailable) {
+                 const today = localDay(new Date());
+-                const next = this.series().find(({ key, lookup }) => {
+-                    const known = this.kept[key];
+-                    return (
+-                        !tried.has(key) &&
+-                        !(answersFor(known, lookup) && known.asked === today)
+-                    );
+-                });
++                const next = this.series().find(
++                    ({ key }) =>
++                        !tried.has(key) && this.kept[key]?.asked !== today
++                );
+                 if (!next) return;
+                 tried.add(next.key);
+                 const answer = await this.ask(next.lookup, today);
+@@ -232,14 +216,18 @@ export class DashboardUpcomingService {
+         asked: string
+     ): Promise<DashboardUpcomingAnswer | null> {
+         try {
+-            const show = await askDashboardTmdb(this.enrichment, lookup);
++            const show = await this.enrichment.enrichTv({
++                title: lookup.title,
++                originalTitle: lookup.originalTitle,
++                tmdbId: lookup.tmdbId,
++                year: lookup.year,
++            });
+             const airing = show && (await this.airing.getAiring(show.id));
+             if (!airing) return null;
+             const { next } = airing;
+             return {
+                 asked,
+                 tmdbId: show.id,
+-                ...(lookup.chosen ? { chosen: lookup.tmdbId } : {}),
+                 next: next?.date ? { ...next, date: next.date } : null,
+             };
+         } catch {
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
+index 011e969ab..a86f40867 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
+@@ -1,11 +1,5 @@
+-import { computed } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import {
+-    TmdbEnrichmentService,
+-    tellTmdbTitleChoice,
+-    tmdbMatchTitleKey,
+-    type TmdbMatchChoice,
+-} from '@iptvnator/services';
++import { TmdbEnrichmentService } from '@iptvnator/services';
+ import {
+     DashboardHeroTmdbItem,
+     DashboardHeroTmdbService,
+@@ -65,20 +59,13 @@ describe('DashboardHeroTmdbService', () => {
+     let language: jest.Mock;
+     let enrichMovie: jest.Mock;
+     let enrichTv: jest.Mock;
+-    let getDetailsForMatch: jest.Mock;
+ 
+     function createService(): DashboardHeroTmdbService {
+         TestBed.configureTestingModule({
+             providers: [
+                 {
+                     provide: TmdbEnrichmentService,
+-                    useValue: {
+-                        isEnabled,
+-                        language,
+-                        enrichMovie,
+-                        enrichTv,
+-                        getDetailsForMatch,
+-                    },
++                    useValue: { isEnabled, language, enrichMovie, enrichTv },
+                 },
+             ],
+         });
+@@ -90,7 +77,6 @@ describe('DashboardHeroTmdbService', () => {
+         language = jest.fn().mockReturnValue('en-US');
+         enrichMovie = jest.fn().mockResolvedValue(null);
+         enrichTv = jest.fn().mockResolvedValue(tvDetails);
+-        getDetailsForMatch = jest.fn().mockResolvedValue(null);
+     });
+ 
+     it('returns null when TMDB is disabled or the item is live', async () => {
+@@ -182,45 +168,6 @@ describe('DashboardHeroTmdbService', () => {
+         expect(enrichTv).toHaveBeenCalledTimes(2);
+     });
+ 
+-    // DEFAUT-VITRINE-CHOIX-TMDB-F2: the showcase kept the wrong show's image,
+-    // plot and rating once he had put it right on its sheet.
+-    it('follows his choice on the sheet at once, and « Automatique » back', async () => {
+-        const choose = (choice: TmdbMatchChoice | null) => {
+-            const key = tmdbMatchTitleKey('tv', 'Serial') as string;
+-            if (choice) localStorage.setItem(key, JSON.stringify(choice));
+-            else localStorage.removeItem(key);
+-            tellTmdbTitleChoice({
+-                mediaType: 'tv',
+-                title: 'Serial',
+-                choice,
+-            });
+-        };
+-        const service = createService();
+-        const item: DashboardHeroTmdbItem = { title: 'Serial', type: 'series' };
+-        const key = computed(() => service.keyFor(item));
+-        const automatic = key();
+-        await service.getExtras(item);
+-
+-        getDetailsForMatch.mockResolvedValue({
+-            ...tvDetails,
+-            backdrop_path: '/his.jpg',
+-        });
+-        choose({ mode: 'manual', tmdbId: 76479, title: 'Serial' });
+-        expect(key()).not.toBe(automatic);
+-        const his = await service.getExtras(item);
+-        expect(his?.backdropUrl).toContain('/his.jpg');
+-        expect(getDetailsForMatch).toHaveBeenCalledWith('tv', 76479);
+-
+-        choose({ mode: 'provider' });
+-        await expect(service.getExtras(item)).resolves.toBeNull();
+-
+-        choose(null);
+-        expect(key()).toBe(automatic);
+-        const back = await service.getExtras(item);
+-        expect(back?.backdropUrl).toContain('/serial.jpg');
+-        expect(enrichTv).toHaveBeenCalledTimes(1);
+-    });
+-
+     it('reports a missing overview and year as null', async () => {
+         const service = createService();
+ 
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
+index 13d393dcd..2421462af 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
+@@ -7,7 +7,6 @@ import {
+ import {
+     DashboardTmdbAttempt,
+     DashboardTmdbLookupItem,
+-    askDashboardTmdb,
+     buildDashboardTmdbAttempts,
+     dashboardTmdbLookupKey,
+ } from '@iptvnator/workspace/dashboard/data-access';
+@@ -83,9 +82,8 @@ export class DashboardHeroTmdbService {
+      * Identity of the lookup for an item — the memo key, and the staleness
+      * guard callers compare against while a request is in flight. The TMDB
+      * language is part of it: the overview and genre names are localized,
+-     * so a language change must load them again. So does his own choice on
+-     * the title's sheet, as he makes it. Reactive when read inside a computed
+-     * or effect (signals underneath).
++     * so a language change must load them again. Reactive when read inside
++     * a computed or effect (settings signal underneath).
+      */
+     keyFor(item: DashboardHeroTmdbItem): string {
+         return `${this.enrichment.language()}//${dashboardTmdbLookupKey(item)}`;
+@@ -142,10 +140,16 @@ export class DashboardHeroTmdbService {
+     ): Promise<DashboardHeroTmdbExtras | null> {
+         try {
+             for (const attempt of attempts) {
+-                const details = await askDashboardTmdb(
+-                    this.enrichment,
+-                    attempt
+-                );
++                const query = {
++                    title: attempt.title,
++                    originalTitle: attempt.originalTitle,
++                    tmdbId: attempt.tmdbId,
++                    year: attempt.year,
++                };
++                const details =
++                    attempt.mediaType === 'tv'
++                        ? await this.enrichment.enrichTv(query)
++                        : await this.enrichment.enrichMovie(query);
+                 if (details) {
+                     return toHeroExtras(details);
+                 }
