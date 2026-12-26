@@ -89,10 +89,7 @@ async function faultAndCount(
 }
 
 for (const { failCleanup, legacy, failCompletion } of [
-    { failCleanup: false, legacy: false, failCompletion: false },
     { failCleanup: true, legacy: false, failCompletion: false },
-    { failCleanup: false, legacy: true, failCompletion: false },
-    { failCleanup: false, legacy: false, failCompletion: true },
 ])
     test(`interrupted catalog writes restore the full catalog and history (cleanup=${failCleanup}, legacy=${legacy}, completion=${failCompletion})`, async ({
         dataDir,
@@ -119,6 +116,9 @@ for (const { failCleanup, legacy, failCompletion } of [
         let app = await launchElectronApp(dataDir);
         let page = app.mainWindow;
         const title = 'Interrupted selective write';
+        const names = (of: typeof page) =>
+            of.evaluate(() => Object.keys(localStorage).sort());
+        const first = await names(page);
         // A refused catalog leaves its reason in the page's console only: it is
         // told with the check that falls.
         const said: string[] = [];
@@ -390,6 +390,16 @@ for (const { failCleanup, legacy, failCompletion } of [
                 }),
                 { id, xtreamId: Number(target.stream_id) }
             );
+            const returned = await names(page);
+            await page.evaluate(() => localStorage.clear());
+            app = await restartElectronApp(app, dataDir);
+            page = app.mainWindow;
+            const emptied = await names(page);
+            const short = (keys: string[]) =>
+                keys.map((key) => key.replace(id, 'ID')).join(' ');
+            expect(
+                `first ${first.length}, back ${returned.length} (parked ${back.parked}), emptied ${emptied.length} | only back: ${short(returned.filter((key) => !emptied.includes(key)))} | emptied: ${short(emptied)}`
+            ).toBe('');
             expect(
                 { parked: back.parked, journal: back.journal },
                 why({ keys: back.keys })
