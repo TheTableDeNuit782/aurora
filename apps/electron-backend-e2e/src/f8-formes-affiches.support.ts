@@ -20,7 +20,7 @@ import {
 import { ecrire, milieu, pause } from './f8-mesures.support';
 
 /** No graphics card at GitHub's: Windows' software one, behind the same ANGLE. */
-export const CARD = [
+const CARD = [
     '--ignore-gpu-blocklist',
     '--enable-gpu-rasterization',
     '--use-angle=d3d11-warp',
@@ -29,7 +29,7 @@ export const CARD = [
     '--enable-angle-features=dumpShaderSource',
     '--disable-gpu-sandbox',
 ];
-export const CATEGORIES = [
+const CATEGORIES = [
     'toplevel',
     'blink.user_timing',
     'gpu',
@@ -41,7 +41,7 @@ export const CATEGORIES = [
 /** The two programs still without a name on Hugo's card size. */
 const CIBLES = ['17969720', '30660573'];
 const TOURS = 3;
-export const ZERO = 'f8-zero';
+const ZERO = 'f8-zero';
 const CRANS = 45;
 /** Steps of 3 notches: as far down as the whole wheel goes. */
 const PAS = 15;
@@ -69,6 +69,17 @@ interface Facon {
     readonly ouvre?: true;
     /** Down by small steps: where, and what is on screen, when a target comes. */
     readonly pas?: true;
+    /** Chromium's own switch: no multisampling, whatever the layer has. */
+    readonly reglage?: true;
+    /** The app's six drawings at rest (`poster-paint-ahead.ts`) are not made. */
+    readonly sansDessins?: true;
+}
+
+/** What the app's box says of itself, in this throwaway build only. */
+interface Boite {
+    readonly faits: number;
+    readonly fini: boolean;
+    readonly rates: number;
 }
 const cache = (quoi: string) => `${quoi}{visibility:hidden!important}`;
 
@@ -106,6 +117,26 @@ const FACONS: Readonly<Record<string, Facon>> = {
         une: 9,
         boite: true,
         petite: true,
+    },
+    'comme chez lui, réglage': { formes: CHEZ_LUI, une: 9, reglage: true },
+    'comme chez lui, réglage sans dessins': {
+        formes: CHEZ_LUI,
+        une: 9,
+        reglage: true,
+        sansDessins: true,
+    },
+    'petites cartes, réglage': {
+        formes: CHEZ_LUI,
+        une: 9,
+        petite: true,
+        reglage: true,
+    },
+    'petites cartes, réglage sans dessins': {
+        formes: CHEZ_LUI,
+        une: 9,
+        petite: true,
+        reglage: true,
+        sansDessins: true,
     },
     'plus courtes': { formes: PLUS_COURTES, une: 6 },
     'à peu près': { formes: A_PEU_PRES, une: 6 },
@@ -192,7 +223,7 @@ const FACONS: Readonly<Record<string, Facon>> = {
     },
 };
 
-export interface TraceEvent {
+interface TraceEvent {
     readonly name: string;
     readonly ph: string;
     readonly pid: number;
@@ -622,7 +653,7 @@ const inventaire = (page: Page) =>
         return [...vus].map(([dit, n]) => `${n} × ${dit}`);
     });
 
-export interface Programme {
+interface Programme {
     readonly cle: string;
     /** On the wall clock, as `performance.timeOrigin`. */
     readonly quand: number;
@@ -631,7 +662,7 @@ export interface Programme {
 }
 
 /** What ANGLE wrote since the last time, in its order. */
-export function neufs(dossier: string, vus: Set<string>): Programme[] {
+function neufs(dossier: string, vus: Set<string>): Programme[] {
     return readdirSync(dossier)
         .filter((nom) => !vus.has(nom))
         .map((nom) => {
@@ -704,7 +735,7 @@ const finir = (page: Page) =>
         return { depart: s.depart, images: s.images };
     });
 
-export const ajouter = (page: Page, regle: string) =>
+const ajouter = (page: Page, regle: string) =>
     page.evaluate((une) => {
         const feuille = new CSSStyleSheet();
         feuille.replaceSync(une);
@@ -998,9 +1029,9 @@ async function mesurer(
 
 const estCible = (cle: string) => CIBLES.some((un) => cle.startsWith(un));
 
-export const court = (cle: string) => cle.slice(0, 8);
+const court = (cle: string) => cle.slice(0, 8);
 /** The text without what every program has, on one line. */
-export const serrer = (texte: string) =>
+const serrer = (texte: string) =>
     texte
         .replace(/^\s*(#|precision ).*$/gm, '')
         .replace(/\s+/g, ' ')
@@ -1040,7 +1071,9 @@ export async function jouer(
                 .outputPath(`programmes-${tour}-${NOMS.indexOf(nom)}`);
             mkdirSync(dossier, { recursive: true });
             const app = await launchElectronApp(dataDir, {
-                args: CARD,
+                args: FACONS[nom].reglage
+                    ? [...CARD, '--gpu-rasterization-msaa-sample-count=0']
+                    : CARD,
                 env: { ANGLE_SHADER_DUMP_PATH: dossier },
             });
             const page = app.mainWindow;
@@ -1059,6 +1092,26 @@ export async function jouer(
                         quand.set(fait.cle, par);
                     }
                 };
+                await page.evaluate(
+                    (__f8Ordre) => Object.assign(globalThis, { __f8Ordre }),
+                    FACONS[nom].sansDessins ? 'sans' : 'avec'
+                );
+                const lireBoite = () =>
+                    page.evaluate(
+                        () =>
+                            (globalThis as unknown as { __f8Boite?: Boite })
+                                .__f8Boite ?? null
+                    );
+                await expect
+                    .poll(async () => (await lireBoite())?.fini ?? false, {
+                        message: 'the drawings at rest',
+                        timeout: 60_000,
+                    })
+                    .toBe(true);
+                const repos = await lireBoite();
+                expect(repos?.faits, nom).toBe(FACONS[nom].sansDessins ? 0 : 6);
+                expect(repos?.rates, 'drawings that failed').toBe(0);
+                await pause(700);
                 const debut = neufs(dossier, vus);
                 note('d', debut);
                 if (FACONS[nom].petite)
