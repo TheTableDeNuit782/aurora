@@ -1,125 +1,394 @@
-diff --git a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-index 5847b1b49..8f97f8782 100644
---- a/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-+++ b/apps/electron-backend-e2e/src/xtream-status-strip.e2e.ts
-@@ -186,20 +186,11 @@ test('keeps cached portal statuses and scroll ownership consistent across all po
-             }
-             const header = pane.locator('.category-content-header').first();
-             if (await header.isVisible()) {
--                // The page comes in from 6 px lower, in 220 ms: the gap once
--                // it is there.
--                await expect
--                    .poll(
--                        async () => {
--                            const bannerBox = (await strip.boundingBox())!;
--                            const headerBox = (await header.boundingBox())!;
--                            return Math.abs(
--                                headerBox.y - bannerBox.y - bannerBox.height
--                            );
--                        },
--                        { message: `${section}: the header right under it` }
--                    )
--                    .toBeLessThanOrEqual(1);
-+                const bannerBox = (await strip.boundingBox())!;
-+                const headerBox = (await header.boundingBox())!;
-+                expect(
-+                    Math.abs(headerBox.y - bannerBox.y - bannerBox.height)
-+                ).toBeLessThanOrEqual(1);
-             }
-             // Exercise a real route-owned vertical scroller and prove the
-             // status stays in place while its content moves.
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-index f9cb47ee6..352949f7d 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.spec.ts
-@@ -868,42 +868,6 @@ describe('EpgQueueService', () => {
-         await runQueueFor(3000);
+diff --git a/apps/electron-backend/src/app/database/operations/playlist.operations.ts b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
+index ab0302788..7230f7585 100644
+--- a/apps/electron-backend/src/app/database/operations/playlist.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/playlist.operations.ts
+@@ -789,11 +789,6 @@ export async function setAppState(
+     return { success: true };
+ }
  
-         expect(xtreamApi.getShortEpg).toHaveBeenCalledTimes(1);
+-/**
+- * Removes every account and what hangs on it. The downloads stay, as when a
+- * single account is removed: their files are still on the disk, and their
+- * rows are the only way back to them.
+- */
+ export async function deleteAllPlaylists(
+     db: AppDatabase,
+     control?: OperationControl
+@@ -811,6 +806,10 @@ export async function deleteAllPlaylists(
+             phase: 'deleting-playback-positions',
+             execute: () => db.delete(schema.playbackPositions),
+         },
++        {
++            phase: 'deleting-downloads',
++            execute: () => db.delete(schema.downloads),
++        },
+         {
+             phase: 'deleting-content',
+             execute: () => db.delete(schema.content),
+diff --git a/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts b/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
+index af82f4e59..f9cf8039f 100644
+--- a/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/xtream-history-recovery.sqlite.spec.ts
+@@ -94,18 +94,10 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
+         const deleted = await getAppState(db, key('p'));
+         const qJournal = await getAppState(db, key('q'));
+         await setAppState(db, 'unrelated-setting', 'kept');
+-        // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the files stay on the
+-        // disk, so do the rows that lead to them.
+-        db.insert(schema.downloads).values([
+-            { playlistId: 'p', xtreamId: 99, contentType: 'vod', title: 'Finished', url: 'http://source.test/99.mkv', filePath: 'finished.mkv', status: 'completed' },
+-            { playlistId: 'q', xtreamId: 50, contentType: 'episode', title: 'Paused', url: 'http://source.test/50.mkv', status: 'paused' }
+-        ]).run();
+         await deleteAllPlaylists(db);
+-        const downloads = db.select().from(schema.downloads).all().map(row => row.title + ' ' + row.status);
+-        const accounts = db.select().from(schema.playlists).all().length;
+         const allDeleted = await getAppState(db, key('q'));
+         const setting = await getAppState(db, 'unrelated-setting');
+-        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting, downloads, accounts }));
++        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting }));
+         sqlite.close();
+     `;
+     const result = JSON.parse(
+@@ -144,7 +136,5 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
+         qJournal: true,
+         allDeleted: null,
+         setting: 'kept',
+-        downloads: ['Finished completed', 'Paused paused'],
+-        accounts: 0,
+     });
+ });
+diff --git a/apps/electron-backend/src/app/workers/database-worker.types.ts b/apps/electron-backend/src/app/workers/database-worker.types.ts
+index 3f9bd76d6..b8b7394b3 100644
+--- a/apps/electron-backend/src/app/workers/database-worker.types.ts
++++ b/apps/electron-backend/src/app/workers/database-worker.types.ts
+@@ -182,6 +182,7 @@ export const DB_OPERATION_PHASES = {
+     DELETING_FAVORITES: 'deleting-favorites',
+     DELETING_RECENTLY_VIEWED: 'deleting-recently-viewed',
+     DELETING_PLAYBACK_POSITIONS: 'deleting-playback-positions',
++    DELETING_DOWNLOADS: 'deleting-downloads',
+     DELETING_CONTENT: 'deleting-content',
+     DELETING_CATEGORIES: 'deleting-categories',
+     DELETING_PLAYLIST: 'deleting-playlist',
+diff --git a/apps/web-e2e/src/stalker-portals-setting.e2e.ts b/apps/web-e2e/src/stalker-portals-setting.e2e.ts
+index f52afa624..c41750e23 100644
+--- a/apps/web-e2e/src/stalker-portals-setting.e2e.ts
++++ b/apps/web-e2e/src/stalker-portals-setting.e2e.ts
+@@ -1,5 +1,4 @@
+ import type { Locator, Page, TestInfo } from '@playwright/test';
+-import { pictureForCase } from './case-picture.helpers';
+ import { setSwitch } from './e2e-helpers';
+ import { expect, test } from './fixtures';
+ import { showStalkerPortals, STALKER_METHOD } from './stalker-portals.helpers';
+@@ -228,20 +227,6 @@ test.describe('@stalker « Portails Stalker » (C546 D)', () => {
+             await expect
+                 .soft(removeAll.locator('.danger-zone__summary-pill'))
+                 .toHaveCount(2);
 -
--        // Closed while its request still waits for the guides tied by hand.
--        const bridge = window as { electron?: unknown };
--        const electron = bridge.electron;
--        let answer!: (mappings: Record<string, string>) => void;
--        bridge.electron = {
--            getEpgMappingsBatch: () =>
--                new Promise((resolve) => (answer = resolve)),
--        };
--        const tiles = (...streamIds: number[]) =>
--            service.enqueue(
--                streamIds.map((streamId) => ({ streamId, playlistId: 'one' })),
--                new Set(streamIds),
--                credentials
+-            // « Delete all » opened, nothing confirmed: what it says goes too
+-            // is never the downloads (DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2).
+-            await removeAll
+-                .getByRole('button', { name: 'Delete all', exact: true })
+-                .click();
+-            const box = page.getByRole('dialog');
+-            await expect(box).toContainText('Saved playback positions');
+-            await expect(box).not.toHaveClass(/mdc-dialog--opening/);
+-            await pictureForCase(
+-                page,
+-                'DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2'
 -            );
--        const asked = () =>
--            xtreamApi.getShortEpg.mock.calls.map(([, streamId]) => streamId);
--        try {
--            const closed = tiles(7, 8, 9);
--            service.forgetVisible([7, 8, 9]);
--            answer({});
--            await closed;
--            await runQueueFor(3000);
--            const askedOnceClosed = asked();
--
--            // Back after a newer request, an older one leaves its queue alone.
--            const older = tiles(10, 11, 12);
--            await service.enqueue([13, 14], new Set([13, 14]), credentials);
--            answer({});
--            await older;
--            await runQueueFor(3000);
--
--            expect([askedOnceClosed, asked()]).toEqual([[1], [1, 13, 14]]);
--        } finally {
--            bridge.electron = electron;
--        }
+-            await expect(box).not.toContainText(/download/i);
+         });
+     });
+ });
+diff --git a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
+index fc3741322..d39aee1de 100644
+--- a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
++++ b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.spec.ts
+@@ -54,6 +54,7 @@ describe('SettingsDeleteAllPlaylistsDialogComponent', () => {
+                         CONSEQUENCE_FAVORITES: 'Favorites',
+                         CONSEQUENCE_RECENTLY_VIEWED: 'Recently viewed history',
+                         CONSEQUENCE_PLAYBACK: 'Playback positions',
++                        CONSEQUENCE_DOWNLOADS: 'Download history',
+                         CONSEQUENCE_XTREAM_CACHE: 'Xtream cache',
+                         BACKUP_HINT: 'Use Export first if you need a backup.',
+                         CONFIRM: 'Delete everything',
+@@ -207,9 +208,9 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
+         expect(text).toMatch(/Supprimer la seule source\s\?/);
+         expect(text).toContain('Supprime la seule source de l’application.');
+         expect(text).toContain('Les favoris enregistrés pour cette source');
+-        // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the downloads stay.
++        expect(text).toContain('liées à cette source');
+         expect(text).not.toMatch(
+-            /\b1 sources\b|toutes les sources|ces sources|téléchargement/
++            /\b1 sources\b|toutes les sources|ces sources/
+         );
      });
  
-     it('keeps asking for the channels still on screen when another list leaves', async () => {
-diff --git a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-index b8cfadb0a..36fa6d99a 100644
---- a/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-+++ b/libs/portal/xtream/data-access/src/lib/services/epg-queue.service.ts
-@@ -302,15 +302,6 @@ export class EpgQueueService implements OnDestroy {
-         this.retireStateOfPreviousOffset();
-         const generation = ++this.enqueueGeneration;
+@@ -218,7 +219,7 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
+         expect(text).toMatch(/Supprimer toutes les sources\s\?/);
+         expect(text).toContain('Supprime les 3 sources de l’application.');
+         expect(text).toContain('Les favoris enregistrés pour ces sources');
+-        expect(text).not.toContain('téléchargement');
++        expect(text).toContain('liées à ces sources');
+     });
  
--        // The latest viewport at once, before anything is awaited: a running
--        // queue drops the rows scrolled past, and a list that closes while its
--        // request still waits below stays closed (`forgetVisible`). Set once
--        // the mappings were back, it returned the tiles of a Direct just left,
--        // and each was asked for; an older request, back last, emptied the
--        // queue of the newer one.
--        this.visibleSet = new Set(visibleIds);
--        this.queue = [];
--
-         const normalized: EpgQueueEntry[] = streams.map((entry) =>
-             typeof entry === 'number' ? { streamId: entry } : { ...entry }
+     it('speaks of « the only playlist » in English for one', async () => {
+@@ -226,8 +227,9 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
+         expect(text).toContain('Delete the only playlist?');
+         expect(text).toContain('Delete the only playlist from the app.');
+         expect(text).toContain('Favorites saved for this playlist');
++        expect(text).toContain('linked to this playlist');
+         expect(text).not.toMatch(
+-            /\b1 playlists\b|all playlists|these playlists|those playlists|download/i
++            /\b1 playlists\b|all playlists|these playlists|those playlists/
          );
-@@ -326,6 +317,12 @@ export class EpgQueueService implements OnDestroy {
-             await resolveManualMappings(normalized);
-         }
+     });
  
-+        // Make the latest viewport visible to any currently running queue
-+        // before the async XMLTV prefetch returns, so stale queued provider
-+        // requests are dropped immediately on fast scroll.
-+        this.visibleSet = new Set(visibleIds);
-+        this.queue = [];
-+
-         const programmes = await programmesOnThisPc(
-             this.fallbackService,
-             normalized
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
-index d1bf0325b..da2b586b0 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-portal-live-epg.presenter.spec.ts
-@@ -193,9 +193,7 @@ describe('DashboardPortalLiveEpgPresenter', () => {
-             };
+@@ -236,6 +238,6 @@ describe('SettingsDeleteAllPlaylistsDialogComponent counts its sources', () => {
+         expect(text).toContain('Delete all playlists?');
+         expect(text).toContain('Delete all 3 playlists from the app.');
+         expect(text).toContain('Favorites saved for these playlists');
+-        expect(text).not.toMatch(/download/i);
++        expect(text).toContain('linked to those playlists');
+     });
+ });
+diff --git a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
+index 72a096f34..9ba18f36c 100644
+--- a/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
++++ b/apps/web/src/app/settings/settings-delete-all-playlists-dialog.component.ts
+@@ -76,13 +76,15 @@ export class SettingsDeleteAllPlaylistsDialogComponent {
+         return kinds.filter((kind) => kind.count > 0);
+     });
  
-             // Its line waits for the next programme from the first picture.
--            // Over well before the presenter opened (beforeEach): a loaded
--            // machine takes more than a millisecond to get here.
--            endsIn(minutes(-1));
-+            endsIn(-1);
-             expect(presenter.programFor(key)).toBeUndefined();
-             expect(presenter.isPending(key)).toBe(true);
+-    /** The downloads are not listed: they stay, files and rows alike. */
+     readonly consequenceKeys = [
+         this.single
+             ? 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_FAVORITES_ONE'
+             : 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_FAVORITES',
+         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_RECENTLY_VIEWED',
+         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_PLAYBACK',
++        this.single
++            ? 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_DOWNLOADS_ONE'
++            : 'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_DOWNLOADS',
+         'SETTINGS.REMOVE_DIALOG.CONSEQUENCE_XTREAM_CACHE',
+     ] as const;
+ }
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 49fd865d2..c76324554 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -153,6 +153,7 @@
+                 "DELETING_FAVORITES": "Removing favorites...",
+                 "DELETING_RECENT": "Removing recently viewed...",
+                 "DELETING_PROGRESS": "Removing playback progress...",
++                "DELETING_DOWNLOADS": "Removing downloads...",
+                 "DELETING_CONTENT": "Removing cached content...",
+                 "DELETING_CATEGORIES": "Removing categories...",
+                 "DELETING_PLAYLIST": "Removing playlist record..."
+@@ -698,6 +699,8 @@
+             "CONSEQUENCE_FAVORITES_ONE": "Favorites saved for this playlist",
+             "CONSEQUENCE_RECENTLY_VIEWED": "Recently viewed history",
+             "CONSEQUENCE_PLAYBACK": "Saved playback positions",
++            "CONSEQUENCE_DOWNLOADS": "Download history entries linked to those playlists",
++            "CONSEQUENCE_DOWNLOADS_ONE": "Download history entries linked to this playlist",
+             "CONSEQUENCE_XTREAM_CACHE": "Imported Xtream categories and locally cached content",
+             "BACKUP_HINT": "Use Export first if you want a restorable backup before deleting.",
+             "CONFIRM": "Delete everything"
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 8962fc714..d4332f6f3 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -153,6 +153,7 @@
+                 "DELETING_FAVORITES": "Suppression des favoris…",
+                 "DELETING_RECENT": "Suppression des éléments récemment consultés…",
+                 "DELETING_PROGRESS": "Suppression de la progression de lecture…",
++                "DELETING_DOWNLOADS": "Suppression des téléchargements…",
+                 "DELETING_CONTENT": "Suppression du contenu en cache…",
+                 "DELETING_CATEGORIES": "Suppression des catégories…",
+                 "DELETING_PLAYLIST": "Suppression de l'enregistrement de la source…"
+@@ -698,6 +699,8 @@
+             "CONSEQUENCE_FAVORITES_ONE": "Les favoris enregistrés pour cette source",
+             "CONSEQUENCE_RECENTLY_VIEWED": "L’historique de ce que tu as regardé",
+             "CONSEQUENCE_PLAYBACK": "Les positions de lecture enregistrées",
++            "CONSEQUENCE_DOWNLOADS": "Les entrées d’historique de téléchargement liées à ces sources",
++            "CONSEQUENCE_DOWNLOADS_ONE": "Les entrées d’historique de téléchargement liées à cette source",
+             "CONSEQUENCE_XTREAM_CACHE": "Les catégories Xtream importées et le contenu mis en cache localement",
+             "BACKUP_HINT": "Utilise d’abord Exporter si tu veux une sauvegarde restaurable avant la suppression.",
+             "CONFIRM": "Tout supprimer"
+diff --git a/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts b/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
+index 1c59d4142..b93d8f578 100644
+--- a/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
++++ b/libs/playlist/shared/ui/src/lib/source-removal/source-delete-progress.service.ts
+@@ -14,6 +14,7 @@ const PHASE_KEYS: Record<string, string> = {
+     'deleting-recently-viewed': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_RECENT',
+     'deleting-playback-positions':
+         'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_PROGRESS',
++    'deleting-downloads': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_DOWNLOADS',
+     'deleting-content': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_CONTENT',
+     'deleting-categories': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_CATEGORIES',
+     'deleting-playlist': 'HOME.PLAYLISTS.REMOVE_DIALOG.DELETING_PLAYLIST',
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+index c4b774a03..f19d4b572 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.spec.ts
+@@ -65,6 +65,7 @@ describe('LiveStreamLayoutComponent', () => {
+     const categories = signal([{ category_id: 1, category_name: 'News' }]);
+     const categoryItemCounts = signal(new Map<number, number>([[1, 1]]));
+     const epgItems = signal<EpgItem[]>([]);
++    const currentEpgItem = signal<EpgItem | null>(null);
+     const isLoadingEpg = signal(false);
+     const selectedTypeContentLoading = signal(false);
+     const selectedCategoryId = signal<number | null>(1);
+@@ -82,6 +83,7 @@ describe('LiveStreamLayoutComponent', () => {
+         getPaginatedContent: paginatedContent,
+         hasMoreContent,
+         epgItems,
++        currentEpgItem,
+         isLoadingEpg,
+         selectedTypeContentLoading,
+         selectedTypeContentReady: signal(true),
+@@ -132,7 +134,6 @@ describe('LiveStreamLayoutComponent', () => {
+         jest.useFakeTimers();
+         jest.setSystemTime(fixedNow);
+         settingsStore.resolvedEpgViewMode.set('timeline');
+-        settingsStore.resolvedEpgOffsetMinutes.set(0);
+         localStorage.removeItem(LIVE_CHANNEL_SORT_STORAGE_KEY);
+         localStorage.removeItem(LIVE_EPG_PANEL_STATE_STORAGE_KEY);
+         localStorage.removeItem(liveSidebarStateStorageKey('portal'));
+@@ -157,6 +158,7 @@ describe('LiveStreamLayoutComponent', () => {
+         xtreamUrlService.resolveCatchupUrl.mockClear();
  
+         epgItems.set([]);
++        currentEpgItem.set(null);
+         isLoadingEpg.set(false);
+         categories.set([{ category_id: 1, category_name: 'News' }]);
+         categoryItemCounts.set(new Map<number, number>([[1, 1]]));
+@@ -751,6 +753,7 @@ describe('LiveStreamLayoutComponent', () => {
+                 '2026-04-05T12:30:00.000Z'
+             ),
+         ]);
++        currentEpgItem.set(epgItems()[0]);
+ 
+         component.playLive(sampleChannel);
+         fixture.detectChanges();
+@@ -765,9 +768,7 @@ describe('LiveStreamLayoutComponent', () => {
+         ).toContain('EPG.CURRENT_PROGRAM');
+     });
+ 
+-    // DEFAUT-PANNEAU-EMISSION-FINIE-F2: the header kept naming the programme
+-    // that had ended, until the guide was read again.
+-    it('names the programme on air, not the first of the schedule, then the next one as it starts', () => {
++    it('uses currentEpgItem instead of assuming the first schedule item is current', () => {
+         epgItems.set([
+             buildEpgItem(
+                 'past',
+@@ -781,32 +782,17 @@ describe('LiveStreamLayoutComponent', () => {
+                 '2026-04-05T11:30:00.000Z',
+                 '2026-04-05T12:30:00.000Z'
+             ),
+-            buildEpgItem(
+-                'next',
+-                'Next Show',
+-                '2026-04-05T12:30:00.000Z',
+-                '2026-04-05T13:30:00.000Z'
+-            ),
+         ]);
++        currentEpgItem.set(epgItems()[1]);
+ 
+         component.playLive(sampleChannel);
+         fixture.detectChanges();
+ 
+-        const summary = () =>
+-            fixture.nativeElement
+-                .querySelector('.live-epg-panel-summary')
+-                .textContent.trim();
+-        expect(summary()).toBe('Current Show');
+-
+-        jest.setSystemTime(new Date('2026-04-05T12:29:30.000Z'));
+-        jest.advanceTimersByTime(30_000);
+-        fixture.detectChanges();
+-        expect(summary()).toBe('Next Show');
+-
+-        // A guide an hour behind: moved on by an hour, the one before is on.
+-        settingsStore.resolvedEpgOffsetMinutes.set(60);
+-        fixture.detectChanges();
+-        expect(summary()).toBe('Current Show');
++        const summary = fixture.nativeElement.querySelector(
++            '.live-epg-panel-summary'
++        ).textContent;
++        expect(summary).toContain('Current Show');
++        expect(summary).not.toContain('Past Show');
+     });
+ 
+     it('resolves a catchup url for archived program activation, and plays it in the app', async () => {
+@@ -956,13 +942,15 @@ describe('LiveStreamLayoutComponent', () => {
+                 archivedProgram.start,
+                 archivedProgram.stop
+             ),
++        ]);
++        currentEpgItem.set(
+             buildEpgItem(
+                 'current',
+                 'Current Show',
+                 '2026-04-05T11:30:00.000Z',
+                 '2026-04-05T12:30:00.000Z'
+-            ),
+-        ]);
++            )
++        );
+ 
+         component.playLive(sampleChannel);
+         await component.onProgramActivated({
+@@ -997,14 +985,14 @@ describe('LiveStreamLayoutComponent', () => {
+ 
+     it('returns archive playback to the selected live stream from the panel action', async () => {
+         const archivedProgram = buildArchivedProgram();
+-        epgItems.set([
++        currentEpgItem.set(
+             buildEpgItem(
+                 'current',
+                 'Current Show',
+                 '2026-04-05T11:30:00.000Z',
+                 '2026-04-05T12:30:00.000Z'
+-            ),
+-        ]);
++            )
++        );
+ 
+         component.playLive(sampleChannel);
+         await component.onProgramActivated({
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 38ec6378e..ce6e11947 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -301,6 +301,7 @@ export class LiveStreamLayoutComponent
+     readonly categories = this.xtreamStore.getCategoriesBySelectedType;
+     readonly categoryItemCounts = this.xtreamStore.getCategoryItemCounts;
+     readonly epgItems = this.xtreamStore.epgItems;
++    readonly currentEpgItem = this.xtreamStore.currentEpgItem;
+     readonly isSelectedTypeContentLoading = injectHeldAside(() =>
+         this.xtreamStore.selectedTypeContentLoading()
+     );
+@@ -446,21 +447,9 @@ export class LiveStreamLayoutComponent
+     private readonly livePageLead = viewChild('livePageLead', {
+         read: ElementRef<HTMLElement>,
+     });
+-    /**
+-     * The programme on air at the page's clock: the store's own
+-     * `currentEpgItem` keeps the one that has ended until the guide is read
+-     * again, and the panel's header went on naming it
+-     * (DEFAUT-PANNEAU-EMISSION-FINIE-F2).
+-     */
+-    private readonly programmeOnAir = computed(() =>
+-        findCurrentEpgItem(
+-            this.epgItems(),
+-            epgProviderClockMs(this.currentTimeMs(), this.epgOffsetMinutes())
+-        )
+-    );
+     readonly liveEpgPanelSummary = computed(() =>
+         this.toLiveEpgPanelSummary(
+-            this.activeCatchupProgram() ?? this.programmeOnAir()
++            this.activeCatchupProgram() ?? this.currentEpgItem()
+         )
+     );
+     readonly liveEpgPanelSummaryLabelKey = computed(() =>

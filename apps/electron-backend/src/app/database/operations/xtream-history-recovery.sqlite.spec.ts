@@ -94,10 +94,18 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
         const deleted = await getAppState(db, key('p'));
         const qJournal = await getAppState(db, key('q'));
         await setAppState(db, 'unrelated-setting', 'kept');
+        // DEFAUT-TOUT-SUPPRIMER-TELECHARGEMENTS-F2: the files stay on the
+        // disk, so do the rows that lead to them.
+        db.insert(schema.downloads).values([
+            { playlistId: 'p', xtreamId: 99, contentType: 'vod', title: 'Finished', url: 'http://source.test/99.mkv', filePath: 'finished.mkv', status: 'completed' },
+            { playlistId: 'q', xtreamId: 50, contentType: 'episode', title: 'Paused', url: 'http://source.test/50.mkv', status: 'paused' }
+        ]).run();
         await deleteAllPlaylists(db);
+        const downloads = db.select().from(schema.downloads).all().map(row => row.title + ' ' + row.status);
+        const accounts = db.select().from(schema.playlists).all().length;
         const allDeleted = await getAppState(db, key('q'));
         const setting = await getAppState(db, 'unrelated-setting');
-        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting }));
+        console.log(JSON.stringify({ kept, currentTimestamp, returned, resolvedReplay, rejected, rollback, cleared, other, explicit, largeExplicit, lookupRejected, lookupPreserved, globalClear, deleted, qJournal: !!qJournal, allDeleted, setting, downloads, accounts }));
         sqlite.close();
     `;
     const result = JSON.parse(
@@ -136,5 +144,7 @@ it('keeps live history mutations and clears through real SQLite replay, rollback
         qJournal: true,
         allDeleted: null,
         setting: 'kept',
+        downloads: ['Finished completed', 'Paused paused'],
+        accounts: 0,
     });
 });
