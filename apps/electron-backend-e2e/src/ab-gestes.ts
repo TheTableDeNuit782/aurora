@@ -78,6 +78,10 @@ export interface Suite {
     compte: string;
     /** Every fourth category of another language, as on the real account. */
     etranger?: boolean;
+    /** Direct as on the real account: ab-vrai-compte.cjs. */
+    vrai?: boolean;
+    /** The animations stay on, as he has them. */
+    anime?: boolean;
     liste?: boolean;
     tours?: string;
     etapes: { geste?: string }[];
@@ -103,7 +107,8 @@ export function announce(title: string, text: string): void {
  * the real account, and every poster is a picture served from here.
  */
 export async function servePortal(
-    foreign = false
+    foreign = false,
+    real = false
 ): Promise<{ origin: string; server: Server }> {
     const poster = readFileSync(
         join(
@@ -111,6 +116,16 @@ export async function servePortal(
             'apps/web/src/assets/icons/android-chrome-512x512.png'
         )
     );
+    const account = real
+        ? (
+              require(join(PROBE, 'ab-vrai-compte.cjs')) as {
+                  fauxCompte(): {
+                      categories: unknown[];
+                      chaines: { category_id: string; stream_id: number }[];
+                  };
+              }
+          ).fauxCompte()
+        : null;
     let origin = '';
     const server = createServer((request, response) => {
         const url = request.url ?? '/';
@@ -146,6 +161,21 @@ export async function servePortal(
                     let n = 0;
                     text = text.replace(/"category_name":"/g, (key) =>
                         ++n % 4 ? key : `${key}DE | `
+                    );
+                }
+                if (account && /action=get_live_categories(&|$)/.test(url))
+                    text = JSON.stringify(account.categories);
+                if (account && /action=get_live_streams(&|$)/.test(url)) {
+                    const asked = /[?&]category_id=(\d+)/.exec(url)?.[1];
+                    text = JSON.stringify(
+                        account.chaines
+                            .filter(
+                                (one) => !asked || one.category_id === asked
+                            )
+                            .map((one) => ({
+                                ...one,
+                                stream_icon: `${origin}/affiche/chaine-${one.stream_id}`,
+                            }))
                     );
                 }
                 response.writeHead(answer.status, {
@@ -359,7 +389,8 @@ export async function makeProfile(
 export async function withApp(
     profile: string,
     port: number,
-    use: (page: Page) => Promise<void>
+    use: (page: Page) => Promise<void>,
+    animated = false
 ): Promise<void> {
     const app = spawn(
         ELECTRON,
@@ -390,7 +421,7 @@ export async function withApp(
             if (!page) await pause(100);
         }
         await page.waitForLoadState('domcontentloaded');
-        await page.emulateMedia({ reducedMotion: 'reduce' });
+        if (!animated) await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.waitForFunction(
             () =>
                 document.querySelector('[data-test-id="bar-brand"]') &&
@@ -474,7 +505,10 @@ export async function compareGestures(
     const say = (text: string) =>
         trouble.set(text, (trouble.get(text) ?? 0) + 1);
     let stage = 'the portal';
-    const { origin, server } = await servePortal(suite.etranger);
+    const { origin, server } = await servePortal(
+        suite.etranger,
+        suite.vrai
+    );
 
     const copy = (from: string, to: string) => {
         rmSync(to, {
@@ -501,7 +535,7 @@ export async function compareGestures(
         copy(from, profile);
         await place(tree, true);
         try {
-            await withApp(profile, ++port, use);
+            await withApp(profile, ++port, use, suite.anime);
         } finally {
             await place(tree, false);
         }

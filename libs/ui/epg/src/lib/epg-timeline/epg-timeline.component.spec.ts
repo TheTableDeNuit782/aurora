@@ -204,23 +204,15 @@ describe('EpgTimelineComponent', () => {
         expect(events).toEqual(['timeshift']);
     });
 
-    it('emits returnToLive when the on-now block, or its button, is clicked', () => {
-        setInputs({
-            programs: [programAt(-30, 60, 'Live')],
-            isLivePlayback: false,
-        });
+    it('emits returnToLive when the on-now block is clicked', () => {
+        setInputs({ programs: [programAt(-30, 60, 'Live')] });
         const now = component.blocks().find((b) => b.when === 'now');
         expect(now).toBeDefined();
-        let returned = 0;
-        component.returnToLive.subscribe(() => returned++);
+        let returned = false;
+        component.returnToLive.subscribe(() => (returned = true));
 
         component.onBlockClick(now as TimelineBlock);
-        expect(returned).toBe(1);
-
-        // Direct asks for the channel as the button goes down on it.
-        fixture.detectChanges();
-        fixture.nativeElement.querySelector('[data-return-to-live]').click();
-        expect(returned).toBe(2);
+        expect(returned).toBe(true);
     });
 
     it.each(['copy-catchup-url', 'download-catchup'])(

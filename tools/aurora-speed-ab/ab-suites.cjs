@@ -136,8 +136,95 @@ const alaSouris = (nom, cle, vu) => [
     },
 ];
 
+/** Une carte de l'écran sous la souris, 1,2 s comme à la main : sa fiche est demandée d'avance ; le geste d'après est le clic. */
+const survolerUneCarte = (n) => async (page) => {
+    await page.evaluate(
+        ([sur, n]) => {
+            for (const e of document.querySelectorAll('[data-ab]'))
+                e.removeAttribute('data-ab');
+            const carte = document.querySelectorAll(sur)[n];
+            if (!carte) throw new Error(`pas de ${n + 1}e carte`);
+            carte.scrollIntoView({ block: 'center' });
+            carte.setAttribute('data-ab', 'ici');
+        },
+        [CARTE, n]
+    );
+    await page.waitForTimeout(800);
+    await page.locator('[data-ab="ici"]').hover();
+    await page.waitForTimeout(1200);
+};
+const quitterLaFiche = async (page) => {
+    await page.keyboard.press('Escape');
+    await page.locator(FICHE).first().waitFor({ state: 'hidden', timeout: 20000 });
+    await page.locator(CARTE).first().waitFor({ state: 'visible', timeout: 20000 });
+    await page.waitForTimeout(1200);
+};
+/** Deux fiches du même onglet : au 1er tour jamais ouvertes, au 2e gardées. */
+const ouvrirDesFiches = (nom, cle) => [
+    { va: T('bar-brand'), jusqua: '.rails-page' },
+    { va: onglet(cle), jusqua: CARTE },
+    ...[
+        ['a', 2],
+        ['b', 5],
+    ].flatMap(([lettre, n]) => [
+        { prepare: survolerUneCarte(n), neuf: true },
+        {
+            geste: `${nom}-fiche-${lettre}`,
+            ligne: 27,
+            sur: '[data-ab="ici"]',
+            vu: FICHE,
+            neuf: true,
+        },
+        { prepare: quitterLaFiche, neuf: true },
+    ]),
+];
+
+/** Direct, la souris dessus et d'un clic nu (la sonde du PC clique sans survoler) ; Films en témoin. Le 1er de la liste fait la toute 1re visite. */
+const directClic = [
+    { va: T('bar-brand'), jusqua: '.rails-page' },
+    { prepare: (page) => page.waitForTimeout(1500) },
+    {
+        geste: 'direct-ouvrir-clic',
+        ligne: 27,
+        sur: onglet('live'),
+        vu: 'app-grid-list mat-card.grid-card--tile',
+        sousLeBord: true,
+    },
+];
+const directSouris = alaSouris('direct', 'live', 'app-grid-list mat-card.grid-card--tile');
+const directVrai = (...visites) => [
+    { prepare: (page) => page.waitForTimeout(4000) },
+    ...alaSouris('films', 'movies', CARTE),
+    ...visites.flat(),
+];
+
 const suites = {
+    'direct-vrai': { compte: 'performance', vrai: true, tours: 'a-part', etapes: directVrai(directSouris, directClic) },
+    'direct-vrai-anime': { compte: 'performance', vrai: true, anime: true, tours: 'a-part', etapes: directVrai(directClic, directSouris) },
+    // Ouvrir une fiche : a-part, la toute première d'une séance coûte 41 à 50 ms de plus (la 4, ouvrir-serie/LU-0355.md).
+    fiche: {
+        compte: 'performance',
+        tours: 'a-part',
+        etapes: [
+            ...ouvrirDesFiches('film', 'movies'),
+            ...ouvrirDesFiches('serie', 'series'),
+        ],
+    },
     // Le tout premier clic d'une séance : l'app au repos d'abord (tout ce qu'elle prépare seule est fini).
+    // La 1 : Direct depuis la barre, Films en témoin (5-DIRECT-OUVRIR-REMONTE-DEPUIS-LE-24-F1).
+    direct: {
+        compte: 'performance',
+        tours: 'a-part',
+        etapes: [
+            { prepare: (page) => page.waitForTimeout(4000) },
+            ...alaSouris('films', 'movies', CARTE),
+            ...alaSouris(
+                'direct',
+                'live',
+                'app-grid-list mat-card.grid-card--tile'
+            ),
+        ],
+    },
     survol: {
         compte: 'performance',
         tours: 'a-part',

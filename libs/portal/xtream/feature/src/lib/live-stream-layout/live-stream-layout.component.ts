@@ -301,6 +301,7 @@ export class LiveStreamLayoutComponent
     readonly categories = this.xtreamStore.getCategoriesBySelectedType;
     readonly categoryItemCounts = this.xtreamStore.getCategoryItemCounts;
     readonly epgItems = this.xtreamStore.epgItems;
+    readonly currentEpgItem = this.xtreamStore.currentEpgItem;
     readonly isSelectedTypeContentLoading = injectHeldAside(() =>
         this.xtreamStore.selectedTypeContentLoading()
     );
@@ -446,21 +447,9 @@ export class LiveStreamLayoutComponent
     private readonly livePageLead = viewChild('livePageLead', {
         read: ElementRef<HTMLElement>,
     });
-    /**
-     * The programme on air at the page's clock: the store's own
-     * `currentEpgItem` keeps the one that has ended until the guide is read
-     * again, and the panel's header went on naming it
-     * (DEFAUT-PANNEAU-EMISSION-FINIE-F2).
-     */
-    private readonly programmeOnAir = computed(() =>
-        findCurrentEpgItem(
-            this.epgItems(),
-            epgProviderClockMs(this.currentTimeMs(), this.epgOffsetMinutes())
-        )
-    );
     readonly liveEpgPanelSummary = computed(() =>
         this.toLiveEpgPanelSummary(
-            this.activeCatchupProgram() ?? this.programmeOnAir()
+            this.activeCatchupProgram() ?? this.currentEpgItem()
         )
     );
     readonly liveEpgPanelSummaryLabelKey = computed(() =>
@@ -753,6 +742,7 @@ export class LiveStreamLayoutComponent
                 !this.livePanels.isCategoriesRailFolded() &&
                 (this.phone() || !this.isSidebarCollapsed())
         ),
+        tiles: this.liveTilesShown,
         lead: this.livePageLead,
     });
 
@@ -766,8 +756,8 @@ export class LiveStreamLayoutComponent
         });
         // The next channel's list, as the button goes down on it.
         askListAhead({
-            playback: this.activePlayback,
-            channel: this.activeLiveItemId,
+            playing: () =>
+                this.activePlayback()?.isLive ? this.activeLiveItemId() : null,
             failed: (id) => this.liveStarts.failed(id),
         });
         // S2-3a (Hugo, 28 Nov 2026 at 20:32: « quand je suis dans le
