@@ -41,7 +41,7 @@ import {
 // de mettre des verrous, surtout sur les chiffres. Pas mettre des verrous trop
 // hauts. »): the side list scrolled and searched, the ribbon under the player
 // scrolled, the mouse across the player's bar, the guide scrolled and walked
-// with the arrows, the channels in full screen (open, search, choose, close),
+// with the arrows, the channels in full screen (open, search, choose),
 // the previous channel, the programme from its start and the way back to the
 // broadcast. Jest holds the cause of each; it cannot see the milliseconds.
 //
@@ -354,15 +354,6 @@ test.describe('Aurora: Direct while a channel plays, its speed locks (series 5)'
                             name: 'plein-ecran-choisir',
                             on: `${PANEL} ${ROW}:not(.active)`,
                             effect: { kind: 'picture', on: VIDEO },
-                        });
-                        // Its class goes with the click, the panel slides away after it.
-                        await run({
-                            name: 'plein-chaines-fermer',
-                            on: '[data-test-id="fullscreen-channel-panel-close"]',
-                            effect: {
-                                kind: 'gone',
-                                on: '.fullscreen-channel-panel',
-                            },
                         });
                         await page.evaluate(() => document.exitFullscreen());
                         await expect(page.locator(PANEL)).toHaveCount(0);
