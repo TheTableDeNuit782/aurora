@@ -1,75 +1,160 @@
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-index cab3b24fa..de8bf67f2 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-on-tv.ts
-@@ -107,7 +107,6 @@ export function injectSearchOnTv(
-     const languageTick = injectTranslationTick();
-     const answer = signal<Found | null>(null);
-     const languageChanges = signal(0);
--    const hourTick = signal(0);
-     const hiddenChannels = inject(XtreamHiddenTitlesService).channels;
-     /** Those he hid by hand too, where the page leaves out what he hid. */
-     const channelsOf = ({ channels }: ProgrammeSearchHit) =>
-@@ -264,34 +263,8 @@ export function injectSearchOnTv(
-             .navigate(target.link, { state: target.state });
-     };
+diff --git a/apps/electron-backend/src/app/services/hosted-server-process.spec.ts b/apps/electron-backend/src/app/services/hosted-server-process.spec.ts
+index c23dc01fd..72d0999d7 100644
+--- a/apps/electron-backend/src/app/services/hosted-server-process.spec.ts
++++ b/apps/electron-backend/src/app/services/hosted-server-process.spec.ts
+@@ -10,7 +10,6 @@ import {
+     registerHostedServerEvents,
+     stopHostedServerOnQuit,
+ } from './hosted-server.service';
+-import { store } from './store.service';
  
--    /**
--     * DEFAUT-RECHERCHE-EMISSION-FINIE-F3: « en ce moment, jusqu'à 22:05 »
--     * stayed after 22:05, until a letter was typed. The rows are said again
--     * when a programme found starts or ends, and at midnight, when « demain »
--     * becomes « aujourd'hui ». Nothing is asked again.
--     */
--    effect((onCleanup) => {
--        hourTick();
--        const said = found();
--        if (!said) return;
--        const offset = offsetMinutes();
--        const nowMs = Date.now();
--        let next = new Date(nowMs).setHours(24, 0, 0, 0);
--        for (const { start, stop } of said.hits)
--            for (const date of [start, stop]) {
--                const ms = epgDisplayTimeMs(Date.parse(date), offset);
--                if (ms > nowMs && ms < next) next = ms;
--            }
--        const timer = setTimeout(
--            () => hourTick.update((n) => n + 1),
--            next - nowMs
--        );
--        onCleanup(() => clearTimeout(timer));
--    });
--
-     return computed(() => {
-         languageTick();
--        hourTick();
-         const said = found();
-         if (!said || !isSearched() || said.playlistId !== page.playlistId())
-             return null;
-diff --git a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-index a7c8b5fd5..1554cf5ef 100644
---- a/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/search-results/search-results-slots.spec.ts
-@@ -650,23 +650,6 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
-                         .querySelector('[data-test-id="search-near"]')
-                         ?.textContent?.trim()
-                 ).toBe('PORTALS.SEARCH_VIEW.NEAR_TITLES_TOO');
--
--                // DEFAUT-RECHERCHE-EMISSION-FINIE-F3: left open, nothing typed
--                // and nothing asked, the rows follow the hour.
--                dbSearchProgrammes.mockClear();
--                const until = (date: string) => Date.parse(date) - Date.now();
--                expect(await pause(page, until(at(23, 22, 5)) - 1)).toEqual(
--                    KOH_LANTA
--                );
--                expect(await pause(page, 1)).toEqual([KOH_LANTA[1]]);
--                expect(await pause(page, until(at(24, 0)))).toEqual([
--                    'Koh-Lanta : le choc: W9, aujourd’hui à 20:55',
--                ]);
--                expect(await pause(page, until(at(24, 20, 55)))).toEqual([
--                    'Koh-Lanta : le choc: W9, jusqu’à 23:00',
--                ]);
--                expect(await pause(page, until(at(24, 23)))).toEqual([]);
--                expect(dbSearchProgrammes).not.toHaveBeenCalled();
-             });
+ jest.mock('electron', () => ({
+     app: { isPackaged: true, getAppPath: jest.fn() },
+@@ -29,22 +28,12 @@ jest.mock('./database-worker-client', () => ({
+ }));
+ jest.mock('./local-film/hosted-pc-films', () => ({ hostedPcFilms: {} }));
+ jest.mock('./pc-library/pc-library.instance', () => ({ pcLibrary: {} }));
+-jest.mock('./store.service', () => {
+-    const kept = new Map<string, unknown>();
+-    return {
+-        HOSTED_SERVER_ENABLED: 'HOSTED_SERVER_ENABLED',
+-        HOSTED_SERVER_LAN_ADDRESS: 'HOSTED_SERVER_LAN_ADDRESS',
+-        HOSTED_SERVER_PREVIOUS_LAN_ADDRESS:
+-            'HOSTED_SERVER_PREVIOUS_LAN_ADDRESS',
+-        store: {
+-            get: (key: string, fallback: unknown) =>
+-                kept.has(key) ? kept.get(key) : fallback,
+-            set: jest.fn((key: string, value: unknown) => {
+-                kept.set(key, value);
+-            }),
+-        },
+-    };
+-});
++jest.mock('./store.service', () => ({
++    store: {
++        get: (_key: string, fallback: unknown) => fallback,
++        set: jest.fn(),
++    },
++}));
  
-             it('opens on no channel hidden by hand where « Sans ce que tu as caché » is ticked (C704 A)', async () => {
+ const lanAddress = '192.168.40.5';
+ const ready = { ready: true, instanceId: 'synthetic-instance' } as const;
+@@ -163,22 +152,6 @@ describe('the hosted server prepared before the click', () => {
+         await control('stop');
+         jest.advanceTimersByTime(PREPARED_SERVER_MS);
+         expect(server.kill).not.toHaveBeenCalled();
+-
+-        // Started again on the same address: « on » alone is written (each
+-        // write waits for the disk), and the network is read three times
+-        // only: the page's address, the one to take, what the page is told.
+-        jest.mocked(store.set).mockClear();
+-        jest.mocked(networkInterfaces).mockClear();
+-        nextServer();
+-        await control({ start: true, lanAddress });
+-        expect(
+-            jest
+-                .mocked(store.set)
+-                .mock.calls.filter(([key]) =>
+-                    String(key).startsWith('HOSTED_SERVER_')
+-                )
+-        ).toEqual([['HOSTED_SERVER_ENABLED', true]]);
+-        expect(networkInterfaces).toHaveBeenCalledTimes(3);
+     });
+ 
+     it('goes when no click comes, or with the app; the next click then starts a new one', async () => {
+diff --git a/apps/electron-backend/src/app/services/hosted-server-status.ts b/apps/electron-backend/src/app/services/hosted-server-status.ts
+index 31d16e94e..7252babd8 100644
+--- a/apps/electron-backend/src/app/services/hosted-server-status.ts
++++ b/apps/electron-backend/src/app/services/hosted-server-status.ts
+@@ -11,12 +11,6 @@ import {
+     store,
+ } from './store.service';
+ 
+-/** The server's built files are there. */
+-export function hostedServerBuilt(): boolean {
+-    const { entry, assets } = hostedServerPaths();
+-    return existsSync(entry) && existsSync(join(assets, 'index.html'));
+-}
+-
+ /**
+  * What the PC's page shows of its server: the worker's `state`, with what the
+  * machine and the store say now — unavailable without its built files, the
+@@ -25,7 +19,9 @@ export function hostedServerBuilt(): boolean {
+ export function hostedServerStatus(
+     state: HostedServerStatus
+ ): HostedServerStatus {
+-    if (!hostedServerBuilt()) return { state: 'unavailable' };
++    const { entry, assets } = hostedServerPaths();
++    if (!existsSync(entry) || !existsSync(join(assets, 'index.html')))
++        return { state: 'unavailable' };
+     const interfaces = networkInterfaces();
+     const availableAddresses = privateAddresses(interfaces);
+     const lanAddress = store.get(HOSTED_SERVER_LAN_ADDRESS, '') || undefined;
+diff --git a/apps/electron-backend/src/app/services/hosted-server.service.ts b/apps/electron-backend/src/app/services/hosted-server.service.ts
+index aea04b45c..0b528a0a8 100644
+--- a/apps/electron-backend/src/app/services/hosted-server.service.ts
++++ b/apps/electron-backend/src/app/services/hosted-server.service.ts
+@@ -52,7 +52,7 @@ import {
+     hostedServerProcess,
+     prepareServerProcess,
+ } from './hosted-server-process';
+-import { hostedServerBuilt, hostedServerStatus } from './hosted-server-status';
++import { hostedServerStatus } from './hosted-server-status';
+ import { hostedTmdbKey, registerHostedTmdbKey } from './hosted-tmdb-key';
+ import { hostedPcFilm, registerHostedPcFilm } from './hosted-pc-film';
+ import { hostedPcStops, registerHostedPcStops } from './hosted-pc-stops';
+@@ -65,7 +65,6 @@ import {
+     HOSTED_SERVER_LAN_ADDRESS,
+     HOSTED_SERVER_PREVIOUS_LAN_ADDRESS,
+     store,
+-    type StoreType,
+ } from './store.service';
+ import {
+     hostedLanAddressFor,
+@@ -239,16 +238,8 @@ let transition = Promise.resolve();
+ /** What the page shows of the server (`hosted-server-status.ts`). */
+ const status = () => hostedServerStatus(state);
+ 
+-/**
+- * Each write rewrites the whole settings file and waits for the disk: what a
+- * start finds already kept is not written again.
+- */
+-function keep<K extends keyof StoreType>(key: K, value: StoreType[K]): void {
+-    if (store.get(key) !== value) store.set(key, value);
+-}
+-
+ async function start(lanAddress: string): Promise<void> {
+-    if (child || !hostedServerBuilt()) return;
++    if (child || status().state === 'unavailable') return;
+     state = { state: 'starting' };
+     const lanHost = hostedLanAddressFor(lanAddress, privateAddresses());
+     let failure: HostedServerStatus['error'] = 'startup';
+@@ -308,7 +299,7 @@ async function start(lanAddress: string): Promise<void> {
+         // sharing cut (no address asked), the phone still knows the saved one.
+         const previous = store.get(HOSTED_SERVER_PREVIOUS_LAN_ADDRESS, '');
+         const sharedBefore = store.get(HOSTED_SERVER_LAN_ADDRESS, '');
+-        keep(
++        store.set(
+             HOSTED_SERVER_PREVIOUS_LAN_ADDRESS,
+             lanAddress
+                 ? previousLanAddressAfterStart(sharedBefore, lanHost, previous)
+@@ -316,8 +307,8 @@ async function start(lanAddress: string): Promise<void> {
+         );
+         // The address taken in place of a gone one is the one kept from now
+         // on; with none on the network for now, the chosen one stays.
+-        keep(HOSTED_SERVER_LAN_ADDRESS, lanHost || lanAddress);
+-        keep(HOSTED_SERVER_ENABLED, true);
++        store.set(HOSTED_SERVER_LAN_ADDRESS, lanHost || lanAddress);
++        store.set(HOSTED_SERVER_ENABLED, true);
+         setHostedServerSession({ instanceId, code });
+         state = {
+             state: 'running',
+@@ -420,7 +411,7 @@ export function registerHostedServerEvents(
+         // 5-REGLAGES-DEMARRER-SERVEUR-314MS-F8: « Démarrer » is about to be
+         // clicked.
+         if (command === 'prepare') {
+-            if (!child && hostedServerBuilt())
++            if (!child && status().state !== 'unavailable')
+                 prepareServerProcess(
+                     readHostedAccessCode(hostedServerDataDir())
+                 );
