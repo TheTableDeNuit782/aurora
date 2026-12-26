@@ -33,6 +33,10 @@ export default defineConfig({
         '**/favorites-offline-first-edit.e2e.ts',
     ],
     timeout: 180000,
+    /* A click with no limit waited the 180 s out, then the closing of the
+     * devices put its own « Test ended » over the error: the step that hangs
+     * now stops first, and names itself. */
+    use: { ...base.use, actionTimeout: 30000, navigationTimeout: 60000 },
     webServer: [
         ...mockServers,
         {
