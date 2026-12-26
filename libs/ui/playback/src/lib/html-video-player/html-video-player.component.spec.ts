@@ -981,6 +981,8 @@ describe('HtmlVideoPlayerComponent', () => {
         });
         // Said while the page was still being drawn.
         asked.dispatchEvent(new Event('loadedmetadata'));
+        const again = jest.fn();
+        asked.addEventListener('loadedmetadata', again);
 
         const opened = TestBed.createComponent(HtmlVideoPlayerComponent);
         opened.componentRef.setInput('isLive', false);
@@ -998,6 +1000,7 @@ describe('HtmlVideoPlayerComponent', () => {
         expect(notice.video()).toBe(asked);
         // Neither emptied nor asked again: one request.
         expect(loaded).toEqual([url]);
+        expect(asked.querySelector('source')?.src).toBe(url);
         // Never a moment of its start.
         expect(played).toHaveLength(1);
         expect(played[0][0]).toBe(asked);
@@ -1005,6 +1008,7 @@ describe('HtmlVideoPlayerComponent', () => {
 
         // Heard again by the player, which finds it there: one jump.
         await Promise.resolve();
+        expect(again).toHaveBeenCalledTimes(1);
         expect(jumps).toEqual([1601]);
 
         opened.destroy();
