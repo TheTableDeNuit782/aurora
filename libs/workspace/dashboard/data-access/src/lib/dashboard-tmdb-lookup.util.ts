@@ -214,23 +214,19 @@ export function dashboardTmdbLookupKey(item: DashboardTmdbLookupItem): string {
         : `${item.type}:${item.title}`;
 }
 
-/**
- * What TMDB says for one attempt: the home page asks it nowhere else.
- * `onUnanswered`: it could not be asked (`TmdbEnrichmentQuery`).
- */
+/** What TMDB says for one attempt: the home page asks it nowhere else. */
 export function askDashboardTmdb(
     enrichment: Pick<
         TmdbEnrichmentService,
         'enrichMovie' | 'enrichTv' | 'getDetailsForMatch'
     >,
-    attempt: DashboardTmdbAttempt,
-    onUnanswered?: () => void
+    attempt: DashboardTmdbAttempt
 ): Promise<TmdbDetails | null> {
     const { mediaType, title, originalTitle, tmdbId, year } = attempt;
     if (attempt.chosen && tmdbId !== undefined) {
         return enrichment.getDetailsForMatch(mediaType, tmdbId);
     }
-    const query = { title, originalTitle, tmdbId, year, onUnanswered };
+    const query = { title, originalTitle, tmdbId, year };
     return mediaType === 'tv'
         ? enrichment.enrichTv(query)
         : enrichment.enrichMovie(query);

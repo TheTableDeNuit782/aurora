@@ -64,10 +64,10 @@ export class DashboardHeroTmdbService {
         string,
         DashboardHeroTmdbExtras | null
     >();
+    /** Asked before the click, with no answer: the click asks again. */
+    private readonly silentAhead = new Set<string>();
     /** The lookups TMDB gave nothing for, by `lookupKey`. */
     private readonly unanswered = new FailedUntilBack();
-    /** What TMDB could not be asked, by `keyFor`: no answer of its own. */
-    private readonly notAsked = new Set<string>();
 
     /**
      * What TMDB answered in this session, by `keyFor`: a showcase opened
@@ -118,9 +118,7 @@ export class DashboardHeroTmdbService {
         }
 
         const lookup = this.lookupKey(item);
-        const pending = this.loadExtras(attempts, () =>
-            this.notAsked.add(key)
-        ).then((extras) => {
+        const pending = this.loadExtras(attempts).then((extras) => {
             this.answered.set(key, extras);
             if (!extras) this.unanswered.add(lookup);
             return extras;
@@ -130,11 +128,9 @@ export class DashboardHeroTmdbService {
     }
 
     /**
-     * The same, asked before a showcase is opened. TMDB's « nothing » is kept
-     * like any answer: the title's place goes to the next with the click, not
-     * once TMDB has said it again. With the line down « nothing » comes back
-     * too: that one is not kept, the click asks again, and it is asked once
-     * only before it.
+     * The same, asked before a showcase is opened. « Nothing » is also what
+     * comes back with the line down: it is not kept as TMDB's answer, and is
+     * asked once only.
      */
     async getExtrasAhead(
         item: DashboardHeroTmdbItem
@@ -143,11 +139,12 @@ export class DashboardHeroTmdbService {
         if (this.memo.has(key) || !this.enrichment.isEnabled()) {
             return this.getExtras(item);
         }
-        if (this.notAsked.has(key)) {
+        if (this.silentAhead.has(key)) {
             return null;
         }
         const extras = await this.getExtras(item);
-        if (!extras && this.notAsked.has(key)) {
+        if (!extras) {
+            this.silentAhead.add(key);
             this.memo.delete(key);
             this.answered.delete(key);
         }
@@ -155,27 +152,22 @@ export class DashboardHeroTmdbService {
     }
 
     private async loadExtras(
-        attempts: readonly DashboardTmdbAttempt[],
-        onUnanswered: () => void
+        attempts: readonly DashboardTmdbAttempt[]
     ): Promise<DashboardHeroTmdbExtras | null> {
         try {
             for (const attempt of attempts) {
                 const details = await askDashboardTmdb(
                     this.enrichment,
-                    attempt,
-                    onUnanswered
+                    attempt
                 );
                 if (details) {
                     return toHeroExtras(details);
                 }
-                // A number he chose is a title TMDB has: a failure too.
-                if (attempt.chosen) onUnanswered();
             }
 
             return null;
         } catch (error) {
             console.warn('Dashboard hero TMDB extras failed:', error);
-            onUnanswered();
             return null;
         }
     }
