@@ -42,6 +42,7 @@ import type { DownloadFileActionType } from '../download-actions';
 import { DownloadLibraryNavigationService } from '../download-library-navigation.service';
 import { DownloadManagerActionsService } from '../download-manager-actions.service';
 import { PcLibraryBetterButtonComponent } from '../pc-library/pc-library-better-button.component';
+import { PcLibrarySagaRowComponent } from '../pc-library/pc-library-saga-row.component';
 import {
     buildDownloadOfflineDetail,
     type DownloadOfflineEpisode,
@@ -92,6 +93,7 @@ import { injectOfflineQuality } from './offline-quality';
         MatMenuModule,
         MatTooltipModule,
         PcLibraryBetterButtonComponent,
+        PcLibrarySagaRowComponent,
         PortalDetailShellComponent,
         PortalInlinePlayerComponent,
         SheetPrefetchDirective,
@@ -263,12 +265,9 @@ export class DownloadOfflineDetailComponent {
         const detail = this.detail();
         return detail?.kind === 'series' ? detail.seasons : [];
     });
-    readonly selectedSeason = computed(() => {
-        return this.seasonSelection.selected(
-            this.routeContext(),
-            this.seasons()
-        );
-    });
+    readonly selectedSeason = computed(() =>
+        this.seasonSelection.selected(this.routeContext(), this.seasons())
+    );
     readonly count = computed(() => offlineEpisodeCount(this.selectedSeason()));
     readonly filmQuality = injectOfflineQuality(
         this.detail,

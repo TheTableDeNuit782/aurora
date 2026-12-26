@@ -1355,6 +1355,84 @@ test('@electron @aurora @tmdb with TMDB, a movie sheet shows the other films of 
                 timeout: 20_000,
             });
         });
+
+        // « ceux quej'ai dl » are also the films Aurora downloaded, in « Sur le
+        // disque »: one is his in « Sagas », and its own sheet ends on its
+        // saga, as those of « Mes fichiers » do.
+        await test.step('a film it downloaded is his in « Sagas », and its sheet ends on its saga', async () => {
+            // This test's folder, before anything starts.
+            const folder = join(dataDir, 'e2e-saga-downloads');
+            mkdirSync(folder);
+            await app.electronApp.evaluate(({ dialog }, chosen) => {
+                dialog.showOpenDialog = async () =>
+                    ({
+                        canceled: false,
+                        filePaths: [chosen],
+                    }) as Awaited<ReturnType<typeof dialog.showOpenDialog>>;
+            }, folder);
+            await page.getByTestId('downloads-tab-disk').click();
+            await page.getByTestId('downloads-change-folder').click();
+            await expect(page.getByTestId('downloads-folder')).toContainText(
+                'e2e-saga-downloads'
+            );
+
+            const row = page.getByTestId('downloads-files-saga');
+            const card = row
+                .locator('.similar-card')
+                .filter({ hasText: 'House of Tides' });
+            const where = row.locator('.similar-card__where');
+            await page.getByTestId('downloads-tab-files').click();
+            await page.getByTestId('downloads-files-kind-sagas').click();
+            await expect(where).toHaveText(
+                ['Pas dans ton IPTV', 'Dans ton IPTV'],
+                { timeout: 20_000 }
+            );
+            await card.click();
+            await expect(page.locator('.details__title')).toContainText(
+                'House of Tides',
+                { timeout: 20_000 }
+            );
+            await page.locator('[data-testid="vod-download-start"]').click();
+            await expect
+                .poll(
+                    async () =>
+                        (await vodRows(page)).map((film) => film.status),
+                    { timeout: 60_000 }
+                )
+                .toEqual(['completed']);
+            const [{ id }] = await vodRows(page);
+            await page.getByTestId('workspace-header-back').click();
+            await expect(where).toHaveText(['Pas dans ton IPTV'], {
+                timeout: 20_000,
+            });
+
+            // Its card opens the file's own sheet, not the account's.
+            await card.click();
+            await expect(page).toHaveURL(
+                new RegExp(`/workspace/downloads/${id}$`)
+            );
+            await expect(
+                page.locator('[data-testid="offline-play"]')
+            ).toBeVisible({ timeout: 20_000 });
+            await expect
+                .soft(
+                    page
+                        .getByTestId('pc-library-saga')
+                        .locator('.similar-card__title')
+                )
+                .toHaveText(['Black Harbor', 'White Room Six'], {
+                    timeout: 20_000,
+                });
+            await page
+                .locator('app-portal-detail-shell')
+                .evaluate((shell) => shell.scrollTo(0, shell.scrollHeight));
+            await page.mouse.move(1, 1);
+            await page.screenshot({
+                path: test.info().outputPath('sur-le-disque-saga.png'),
+                animations: 'disabled',
+            });
+            expect(test.info().errors).toHaveLength(0);
+        });
     } finally {
         await closeElectronApp(app);
     }

@@ -1,137 +1,365 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-index eda2a6c42..bd77b354a 100644
---- a/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-movie-sheet-look.e2e.ts
-@@ -23,7 +23,6 @@ import {
-     workspaceRoot,
-     xtreamMockServer,
- } from './electron-test-fixtures';
--import { chooseDownloadsTab } from './downloads-disk.helpers';
- import { fetchXtreamVodFixture, getXtreamTitle } from './portal-mock-fixtures';
- import { waitForSheetHeadSettled } from './support/sheet-head';
+diff --git a/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts b/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
+index fc76b0067..a5b1c9d7e 100644
+--- a/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
++++ b/apps/electron-backend-e2e/src/dashboard-recommendations-keep.e2e.ts
+@@ -1,113 +1,262 @@
++import type { APIRequestContext, Page } from '@playwright/test';
  import {
-@@ -36,11 +35,10 @@ import {
- } from './support/sheet-look';
- import { openDownloads } from './workspace-bar.helpers';
- import { navigateWithinWorkspace } from './workspace-route.e2e-support';
--import { waitForNativeXtreamSource } from './xtream-selection.e2e-support';
++    addXtreamPortal,
++    clickCategoryByNameExact,
+     closeElectronApp,
+     expect,
++    goToDashboard,
+     launchElectronApp,
++    openGlobalRecent,
++    openSettings,
++    openSettingsSection,
++    resetMockServers,
++    saveSettings,
++    setSwitch,
+     test,
++    waitForXtreamWorkspaceReady,
++    xtreamMockServer,
+ } from './electron-test-fixtures';
++import { goBackFromDetail } from './dashboard-e2e-flows';
++import { fetchXtreamVodFixture } from './portal-mock-fixtures';
++import {
++    routePlayableStreams,
++    startAndConfirmPlayback,
++} from './playable-stream-fixture';
++
++// ---------------------------------------------------------------------------
++// Emptying « Reprendre » keeps « Parce que vous avez regardé… »
++//
++// Hugo, 18 Nov 2026 at 02:23: « les trucs dans reprendre ne doit pas faire
++// disparaitre la 4eme categorie ». The recommendations rail is seeded by the
++// titles « Reprendre » shows, which « Vider » takes off the Home page; the
++// titles it takes out stay seeds, across a relaunch too. And they stay in the
++// History (C137 b, Hugo, 25 Nov 2026 at 15:52: « Vider » hides from the Home
++// page only).
++//
++// TMDB is the fixture server's fictional one (`/tmdb/3`, the marketing
++// catalog's own titles and years), with each movie's recommendations added
++// here: every other movie of the same catalog, so they all match.
++// ---------------------------------------------------------------------------
++
++const credentials = { username: 'marketing', password: 'marketing' };
++const RESUME = 'dashboard-continue-watching-rail';
++const RECOMMENDED = 'dashboard-tmdb-recommendations-rail';
++
++type CatalogMovie = { stream_id: number; name: string };
++type MoviePick = { title: string; playlistId: string; vodId: number };
++
++async function fetchCatalogMovies(
++    request: APIRequestContext
++): Promise<CatalogMovie[]> {
++    const response = await request.get(`${xtreamMockServer}/player_api.php`, {
++        params: { ...credentials, action: 'get_vod_streams' },
++    });
++    expect(response.ok()).toBeTruthy();
++    return (await response.json()) as CatalogMovie[];
++}
  
- // A movie's sheet, in two journeys: without TMDB (its look, its « ⋯ », its
- // buttons held, the file quality and the subtitles the provider lists, the
--// film downloaded, then its own sheet on the disk), then with TMDB (its saga, « Similar titles », its words in
-+// film downloaded), then with TMDB (its saga, « Similar titles », its words in
- // French, and the films of his disk by saga). Each `test.step` was its own test, from the same start: ten
- // launches of the app became two (Hugo, 22 Dec 2026 at 01:53: « les réduire
- // au maximum, du coup les fusionner et mettre à jour »).
-@@ -263,7 +261,7 @@ test('@electron @aurora draws the top of a movie sheet like the old Aurora, with
+-// PROBE (window 3, 26 Dec 2026), never delivered, red on purpose: what the
+-// real Electron does of the questions asked around a RELOAD of the page (the
+-// 7's doubt on edd8d8664f). Two kinds: a short script (as the mirror's), and
+-// one that waits 50 ms before it answers. Beside each, what « did-navigate »
+-// would have refused (window 3's remedy): a lost one must be refused, one that
+-// answers must not.
+-test('@probe @electron the questions asked around a reload', async ({
++async function routeTmdb(
++    page: Page,
++    request: APIRequestContext,
++    catalog: readonly CatalogMovie[]
++): Promise<void> {
++    await page.route('https://api.themoviedb.org/**', async (route) => {
++        const url = new URL(route.request().url());
++        const path = url.pathname.replace(/^\/3/, '');
++        const upstream = await request.get(
++            `${xtreamMockServer}/tmdb/3${path}?${url.searchParams}`
++        );
++        if (!upstream.ok()) {
++            return route.fulfill({ status: 404, json: { status_code: 34 } });
++        }
++        const body = (await upstream.json()) as Record<string, unknown>;
++        const movieId = path.match(/^\/movie\/(\d+)$/)?.[1];
++        if (movieId) {
++            body['recommendations'] = {
++                results: catalog
++                    .filter((movie) => movie.stream_id !== Number(movieId))
++                    .map((movie) => ({
++                        id: movie.stream_id,
++                        title: movie.name,
++                        original_title: movie.name,
++                    })),
++            };
++        }
++        return route.fulfill({ json: body });
++    });
++}
++
++async function playMovieAt(page: Page, index: number): Promise<MoviePick> {
++    const card = page.locator('.category-content-layout mat-card').nth(index);
++    await expect(card).toBeVisible({ timeout: 20_000 });
++    let title = '';
++    await expect(async () => {
++        title = ((await card.locator('.title').textContent()) ?? '').trim();
++        expect(title.length).toBeGreaterThan(0);
++    }).toPass({ timeout: 10_000 });
++    await card.click();
++    await page.waitForURL(/\/workspace\/xtreams\/[^/]+\/vod\/[^/]+\/[^/]+$/);
++    const [, playlistId, vodId] =
++        new URL(page.url()).pathname.match(
++            /\/workspace\/xtreams\/([^/]+)\/vod\/[^/]+\/([^/]+)$/
++        ) ?? [];
++    await startAndConfirmPlayback(page, async () => {
++        const playButton = page.locator('button.play-btn').first();
++        await expect(playButton).toBeVisible({ timeout: 20_000 });
++        await playButton.click();
++    });
++    // Back to the list. The header's Back steps back one level (S2-3b): the
++    // playing detail closes its player first, then leaves for the grid.
++    await goBackFromDetail(page);
++    await expect(page.locator('app-web-player-view')).toHaveCount(0, {
++        timeout: 20_000,
++    });
++    await expect(page.locator('app-portal-detail-shell')).toHaveCount(0, {
++        timeout: 20_000,
++    });
++    return { title, playlistId, vodId: Number(vodId) };
++}
++
++test('@dashboard @persistence @electron emptying « Reprendre » keeps « Parce que vous avez regardé… », after a relaunch too', async ({
      dataDir,
-     request,
++    request,
  }) => {
 -    test.setTimeout(300_000);
+-    const app = await launchElectronApp(dataDir);
 +    test.setTimeout(240_000);
-     await resetMockServers(request, ['xtream']);
-     const catalog = await fetchXtreamVodFixture(request, credentials);
-     const harbor = catalog.items.find((item) => item.name === 'Black Harbor');
-@@ -814,102 +812,6 @@ test('@electron @aurora draws the top of a movie sheet like the old Aurora, with
-             expect(existsSync(french)).toBe(false);
-             expect(existsSync(english)).toBe(false);
-         });
--
--        // Hugo, 25 Dec 2026 at 20:04: « me proposer sur ceux quej'ai dl si
--        // meilleurs qualite dans l'app »; at 21:51: « fait ca mtn ». The
--        // sheet of a film Aurora downloaded says what its file is, and offers
--        // the better copy another account has — never the one it came from,
--        // though both accounts give the film the same number. The language, a
--        // setting, changes last.
--        await test.step('a film it downloaded says its quality, and the better one another account has', async () => {
--            // In the folder chosen above.
--            await openBlackHarbor(page);
--            await page.locator('[data-testid="vod-download-start"]').click();
--            await expect
--                .poll(
--                    async () => (await vodRows(page)).map((row) => row.status),
--                    { timeout: 60_000 }
--                )
--                .toEqual(['completed']);
--            const [{ filePath, id }] = await vodRows(page);
--            // The mock sends made-up bytes: a real picture, of 160 × 90.
--            copyFileSync(
--                join(
--                    workspaceRoot,
--                    'apps/xtream-mock-server/src/fixtures/episode.mkv'
--                ),
--                String(filePath)
--            );
--
--            // The account that has it too, there before the sheet opens: an
--            // answer is kept five minutes.
--            const other = { name: 'Second', username: 'marketing2' };
--            await addXtreamPortal(page, { ...other, password: 'marketing2' });
--            await waitForXtreamWorkspaceReady(page);
--            const otherId = await waitForNativeXtreamSource(page, other.name);
--
--            await openSettings(page);
--            await page.getByTestId('select-language').click();
--            await page.getByTestId('fr').click();
--            await saveSettings(page);
--            await navigateWithinWorkspace(page, '/workspace/downloads');
--            await chooseDownloadsTab(page, 'disk');
--            await page
--                .getByTestId(`download-library-movie-${id}`)
--                .locator('.download-library__title-button')
--                .click();
--            await expect(
--                page.locator('[data-testid="offline-play"]')
--            ).toBeVisible({ timeout: 20_000 });
--            const sheet = new URL(page.url()).pathname;
--            expect(sheet).toMatch(new RegExp(`/downloads/${id}$`));
--
--            // Right after its size; the offer last, after the « ⋯ ».
--            const better = page.locator('[data-testid="pc-library-better"]');
--            await expect
--                .soft(better)
--                .toHaveText('En 4K chez ton fournisseur', { timeout: 30_000 });
--            await expect
--                .soft(
--                    page.locator(
--                        '[data-test-id="offline-file-size"] + [data-test-id="offline-quality"]'
--                    )
--                )
--                .toHaveText('160×90');
--            // The « saved » message of the language must not sit on the picture.
--            await expect(
--                page.locator('.mat-mdc-snack-bar-container')
--            ).toHaveCount(0, { timeout: 15_000 });
--            await page.mouse.move(1, 1);
--            await page.screenshot({
--                path: test.info().outputPath('sur-le-disque-fiche.png'),
--                animations: 'disabled',
--            });
--            expect(test.info().errors).toHaveLength(0);
--            const more = await box(
--                page.locator('[data-testid="movie-overflow"]')
--            );
--            const offer = await box(better);
--            expect(offer.x).toBeGreaterThan(more.x + more.width);
--            expect(
--                Math.abs(
--                    offer.y + offer.height / 2 - (more.y + more.height / 2)
--                )
--            ).toBeLessThan(2);
--
--            // The other account's sheet, and « Back » to his film's.
--            await better.click();
--            await page.waitForURL((url) =>
--                url.pathname.includes(`/workspace/xtreams/${otherId}/vod/`)
--            );
--            await expect(page.locator('.details__title')).toContainText(
--                'Black Harbor',
--                { timeout: 20_000 }
--            );
--            await page.getByTestId('workspace-header-back').click();
--            await page.waitForURL((url) => url.pathname === sheet);
--            await expect(better).toHaveText('En 4K chez ton fournisseur');
--        });
++    await resetMockServers(request, ['xtream']);
++    const vodFixture = await fetchXtreamVodFixture(request, credentials);
++    const catalog = await fetchCatalogMovies(request);
++    // Two watched, and still five or more left to recommend.
++    expect(catalog.length).toBeGreaterThanOrEqual(8);
++
++    let app = await launchElectronApp(dataDir);
+     try {
+-        const seen = await app.electronApp.evaluate(
+-            async ({ BrowserWindow }) => {
+-                const page = BrowserWindow.getAllWindows()[0].webContents;
+-                page.setMaxListeners(0);
+-                const wait = (ms: number) =>
+-                    new Promise((done) => setTimeout(done, ms));
+-                interface Asked {
+-                    kind: string;
+-                    waits: boolean;
+-                    end: string;
+-                    refused: boolean;
+-                }
+-                const all: Asked[] = [];
+-                const open = new Set<Asked>();
+-                let navigations = 0;
+-                page.on('did-navigate', () => {
+-                    navigations++;
+-                    for (const one of open) if (!one.waits) one.refused = true;
+-                });
+-                page.on('did-stop-loading', () => {
+-                    for (const one of open) one.waits = false;
+-                });
+-                const ask = (kind: string, code: string) => {
+-                    const one: Asked = {
+-                        kind,
+-                        waits: !page.getURL() || page.isLoadingMainFrame(),
+-                        end: 'never',
+-                        refused: false,
+-                    };
+-                    all.push(one);
+-                    open.add(one);
+-                    const settle = (end: string) => () => {
+-                        one.end = end;
+-                        open.delete(one);
+-                    };
+-                    page.executeJavaScript(code).then(
+-                        settle('answered'),
+-                        settle('error')
+-                    );
+-                };
+-                const ROUNDS = 60;
+-                for (let round = 0; round < ROUNDS; round++) {
+-                    const asking = setInterval(() => {
+-                        ask('short', '1 + 1');
+-                        ask(
+-                            'slow',
+-                            'new Promise((done) => setTimeout(() => done(1), 50))'
+-                        );
+-                    }, 1);
+-                    await wait(100);
+-                    const loaded = new Promise<void>((done) =>
+-                        page.once('did-stop-loading', () => done())
+-                    );
+-                    // By the page itself (as Aurora does), then by the program.
+-                    if (round % 2) page.reload();
+-                    else
+-                        void page
+-                            .executeJavaScript('location.reload()')
+-                            .catch(() => undefined);
+-                    await Promise.race([loaded, wait(5_000)]);
+-                    await wait(100);
+-                    clearInterval(asking);
+-                    await wait(300);
++        let page = app.mainWindow;
++        await routeTmdb(page, request, catalog);
++        await routePlayableStreams(page);
++        await openSettings(page);
++        await openSettingsSection(page, 'tmdb');
++        await setSwitch(
++            page.getByTestId('tmdb-enabled').getByRole('switch'),
++            true
++        );
++        await page.getByTestId('tmdb-api-key').fill('fictional-e2e-key');
++        await saveSettings(page);
++        await goToDashboard(page);
++        await addXtreamPortal(page, credentials);
++        await waitForXtreamWorkspaceReady(page);
++
++        await page.getByRole('link', { name: 'Movies', exact: true }).click();
++        await clickCategoryByNameExact(page, vodFixture.categoryName);
++        const watched = [
++            await playMovieAt(page, 0),
++            await playMovieAt(page, 1),
++        ];
++        for (const movie of watched) {
++            await page.evaluate(
++                ({ playlistId, data }) =>
++                    window.electron.dbSavePlaybackPosition(playlistId, data),
++                {
++                    playlistId: movie.playlistId,
++                    data: {
++                        contentXtreamId: movie.vodId,
++                        contentType: 'vod' as const,
++                        positionSeconds: 1200,
++                        durationSeconds: 5400,
++                    },
+                 }
+-                await wait(5_000);
+-                const count = (kind: string, end: string, refused: boolean) =>
+-                    all.filter(
+-                        (one) =>
+-                            one.kind === kind &&
+-                            one.end === end &&
+-                            one.refused === refused
+-                    ).length;
+-                const of = (kind: string) => ({
+-                    asked: all.filter((one) => one.kind === kind).length,
+-                    answered: count(kind, 'answered', false),
+-                    answeredThoughRefused: count(kind, 'answered', true),
+-                    lostAndRefused: count(kind, 'never', true),
+-                    lostNotRefused: count(kind, 'never', false),
+-                    errors:
+-                        count(kind, 'error', false) +
+-                        count(kind, 'error', true),
+-                });
+-                return {
+-                    rounds: ROUNDS,
+-                    navigations,
+-                    short: of('short'),
+-                    slow: of('slow'),
+-                };
+-            }
++            );
++        }
++
++        await goToDashboard(page);
++        const resumeRail = page.locator(`[data-test-id="${RESUME}"]`);
++        const recommended = page.locator(`[data-test-id="${RECOMMENDED}"]`);
++        const recommendedCards = page.locator(
++            `[data-test-id="${RECOMMENDED}-card"]`
++        );
++        await expect(
++            page.locator(`[data-test-id="${RESUME}-card"]`)
++        ).toHaveCount(2, { timeout: 20_000 });
++        await expect(recommended).toHaveCount(1, { timeout: 40_000 });
++        // The cards the window shows come first, the others right after the
++        // row's first image (`dashboard-rail-first-cards.ts`), in the place
++        // `.rail__rest` keeps: counted before, the row told 9 of its 18.
++        await expect(recommended.locator('.rail__rest')).toHaveCount(0);
++        const shownBefore = await recommendedCards.count();
++        expect(shownBefore).toBeGreaterThanOrEqual(5);
++        // Never a title already watched.
++        for (const movie of watched) {
++            await expect(
++                recommendedCards.filter({ hasText: movie.title })
++            ).toHaveCount(0);
++        }
++
++        // The whole « Reprendre » row, once confirmed: it leaves at once, and
++        // « Annuler » gives it back as it was — the old Aurora's « Vider »
++        // (Hugo, 24 Nov 2026 at 13:31).
++        const resumeCards = page.locator(`[data-test-id="${RESUME}-card"]`);
++        const resumeBefore = await resumeCards.allInnerTexts();
++        const toast = page.locator('lib-dashboard-cleared-toast');
++        await page.getByTestId(`${RESUME}-clear-all`).click();
++        await page.getByTestId('confirm-dialog-confirm').click();
++        await expect(resumeRail).toHaveCount(0, { timeout: 20_000 });
++        await expect(toast).toContainText('Removed from Home');
++        await expect(toast).toContainText('2 titles in progress');
++        await page.getByTestId('dashboard-cleared-toast-undo').click();
++        await expect(toast).toHaveCount(0);
++        await expect(resumeCards).toHaveCount(2, { timeout: 20_000 });
++        // Their place, their progress.
++        await expect(resumeCards).toHaveText(resumeBefore, {
++            useInnerText: true,
++        });
++        await page.waitForTimeout(3_000);
++        await expect(recommendedCards).toHaveCount(shownBefore);
++
++        // Again; its cross closes it, and they are hidden from the Home page
++        // then — the history keeps them.
++        await page.getByTestId(`${RESUME}-clear-all`).click();
++        await page.getByTestId('confirm-dialog-confirm').click();
++        await expect(resumeRail).toHaveCount(0, { timeout: 20_000 });
++        await page.getByTestId('dashboard-cleared-toast-close').click();
++        await expect(toast).toHaveCount(0);
++        // The emptied row starts a new load of the rail: let it settle
++        // before judging the rail.
++        await page.waitForTimeout(3_000);
++        await expect(recommended).toHaveCount(1);
++        await expect(recommendedCards).toHaveCount(shownBefore);
++        for (const movie of watched) {
++            await expect(
++                recommendedCards.filter({ hasText: movie.title })
++            ).toHaveCount(0);
++        }
++
++        // Relaunched: « Reprendre » is still empty, the rail still there.
++        await closeElectronApp(app);
++        app = await launchElectronApp(dataDir);
++        page = app.mainWindow;
++        await routeTmdb(page, request, catalog);
++        await goToDashboard(page);
++        await expect(
++            page.locator(`[data-test-id="${RECOMMENDED}"]`)
++        ).toHaveCount(1, { timeout: 40_000 });
++        await expect(page.locator(`[data-test-id="${RESUME}"]`)).toHaveCount(0);
++        await expect(
++            page.locator(`[data-test-id="${RECOMMENDED}-card"]`)
++        ).toHaveCount(shownBefore);
++
++        // The History keeps both: « Vider » erased nothing (C137 b).
++        await openGlobalRecent(page);
++        const historyTitles = page.locator(
++            'app-unified-history-days li.hist-row .hist-title'
+         );
+-        expect(JSON.stringify(seen)).toBe('PROBE RELOAD');
++        for (const movie of watched) {
++            await expect(
++                historyTitles.filter({
++                    hasText: new RegExp(
++                        `^\\s*${movie.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`
++                    ),
++                })
++            ).toHaveCount(1, { timeout: 20_000 });
++        }
      } finally {
          await closeElectronApp(app);
      }
