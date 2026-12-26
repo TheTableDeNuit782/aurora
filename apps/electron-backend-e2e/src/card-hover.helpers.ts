@@ -155,20 +155,6 @@ export async function motionsUnderTheWheel(
     for (const notch of notches) {
         await page.mouse.wheel(0, notch);
         await page.waitForTimeout(40);
-        // ESSAI : le repos entre deux crans, comme sur une machine lente.
-        if (looks.length === 1) {
-            await list.evaluate(async (element) => {
-                const image = () =>
-                    new Promise((later) => requestAnimationFrame(later));
-                const moving = () => element.classList.contains('is-scrolling');
-                element.scrollTop += 4;
-                while (!moving()) await image();
-                while (moving()) await image();
-                element.scrollTop += 4;
-                await image();
-                await image();
-            });
-        }
         looks.push(await look());
     }
     await list.evaluate(async (element) => {

@@ -1,25 +1,53 @@
-diff --git a/apps/electron-backend-e2e/src/card-hover.helpers.ts b/apps/electron-backend-e2e/src/card-hover.helpers.ts
-index a31f6cfd6..dbc43bfb2 100644
---- a/apps/electron-backend-e2e/src/card-hover.helpers.ts
-+++ b/apps/electron-backend-e2e/src/card-hover.helpers.ts
-@@ -155,20 +155,6 @@ export async function motionsUnderTheWheel(
-     for (const notch of notches) {
-         await page.mouse.wheel(0, notch);
-         await page.waitForTimeout(40);
--        // ESSAI : le repos entre deux crans, comme sur une machine lente.
--        if (looks.length === 1) {
--            await list.evaluate(async (element) => {
--                const image = () =>
--                    new Promise((later) => requestAnimationFrame(later));
--                const moving = () => element.classList.contains('is-scrolling');
--                element.scrollTop += 4;
--                while (!moving()) await image();
--                while (moving()) await image();
--                element.scrollTop += 4;
--                await image();
--                await image();
--            });
--        }
-         looks.push(await look());
-     }
-     await list.evaluate(async (element) => {
+diff --git a/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts b/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
+index 2f900230a..954969245 100644
+--- a/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-series-opening-wait.e2e.ts
+@@ -90,20 +90,13 @@ async function startGatedPortal(): Promise<GatedPortal> {
+     // its way, the same detail is kept once. `asked` tells what was asked, and
+     // when; how many times, the page does (`pageAsks`).
+     const onTheWay = new Map<string, number>();
+-    const server = createServer(async (request, response) => {
++    const server = createServer((request, response) => {
+         const url = new URL(request.url ?? '/', 'http://proxy.invalid');
+         const action = url.searchParams.get('action');
+         const film = action === 'get_vod_info';
+         const detail = film || action === 'get_series_info';
+         if (detail && !film) {
+             const key = `get_series_info:${url.searchParams.get('series_id')}`;
+-            // ESSAI : une redemande partie avant la réponse, reçue après.
+-            if (onTheWay.get(key)) {
+-                while (onTheWay.get(key))
+-                    await new Promise((later) => setTimeout(later, 5));
+-                asked.push(key);
+-                return;
+-            }
+             const already = onTheWay.get(key) ?? 0;
+             onTheWay.set(key, already + 1);
+             response.once('close', () =>
+diff --git a/apps/electron-backend-e2e/src/aurora-sheet-hover.e2e.ts b/apps/electron-backend-e2e/src/aurora-sheet-hover.e2e.ts
+index ae65b8c41..208aa933d 100644
+--- a/apps/electron-backend-e2e/src/aurora-sheet-hover.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-sheet-hover.e2e.ts
+@@ -163,7 +163,7 @@ async function startCountingPortal(
+     // its way, the same detail is kept once. `asked` tells what was asked, and
+     // when; how many times, the page does (`pageAsks`).
+     const onTheWay = new Map<string, number>();
+-    const server = createServer(async (request, response) => {
++    const server = createServer((request, response) => {
+         const url = new URL(request.url ?? '/', 'http://proxy.invalid');
+         const action = url.searchParams.get('action') ?? '';
+         const detail = (DETAIL_ACTIONS as readonly string[]).includes(action);
+@@ -174,13 +174,6 @@ async function startCountingPortal(
+         const idParam = action === 'get_vod_info' ? 'vod_id' : 'series_id';
+         const key = `${action}:${url.searchParams.get(idParam)}`;
+         if (detail) {
+-            // ESSAI : une redemande partie avant la réponse, reçue après.
+-            if (onTheWay.get(key)) {
+-                while (onTheWay.get(key))
+-                    await new Promise((later) => setTimeout(later, 5));
+-                asked.push(key);
+-                return;
+-            }
+             const already = onTheWay.get(key) ?? 0;
+             onTheWay.set(key, already + 1);
+             response.once('close', () =>

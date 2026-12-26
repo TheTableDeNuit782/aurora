@@ -24,6 +24,7 @@ import {
     holdIpcChannel,
     launchElectronWithChannelHolds,
 } from './ipc-channel-hold';
+import { pageAsks } from './page-asks.helpers';
 import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
 
 // ---------------------------------------------------------------------------
@@ -159,9 +160,10 @@ async function startCountingPortal(
     const titles = new Map<string, string>();
     const tmdbIds = new Map<string, number>();
     // A silent provider is asked again (askAgainWhileSilent): while one is on
-    // its way, the same detail counts once — what the page asked.
+    // its way, the same detail is kept once. `asked` tells what was asked, and
+    // when; how many times, the page does (`pageAsks`).
     const onTheWay = new Map<string, number>();
-    const server = createServer((request, response) => {
+    const server = createServer(async (request, response) => {
         const url = new URL(request.url ?? '/', 'http://proxy.invalid');
         const action = url.searchParams.get('action') ?? '';
         const detail = (DETAIL_ACTIONS as readonly string[]).includes(action);
@@ -172,6 +174,13 @@ async function startCountingPortal(
         const idParam = action === 'get_vod_info' ? 'vod_id' : 'series_id';
         const key = `${action}:${url.searchParams.get(idParam)}`;
         if (detail) {
+            // ESSAI : une redemande partie avant la réponse, reçue après.
+            if (onTheWay.get(key)) {
+                while (onTheWay.get(key))
+                    await new Promise((later) => setTimeout(later, 5));
+                asked.push(key);
+                return;
+            }
             const already = onTheWay.get(key) ?? 0;
             onTheWay.set(key, already + 1);
             response.once('close', () =>
@@ -740,7 +749,7 @@ test.describe('Aurora: a card rested on or pressed has its sheet ready (C145 d2)
                         await watchedHeads(page, `${tab} rested on`)
                     );
                     // Neither the provider nor TMDB is asked again.
-                    expect(timesAsked(portal.asked.slice(from), sheet)).toBe(1);
+                    expect(await pageAsks(page, sheet)).toBe(1);
                     expect(timesAsked(tmdbAsked.slice(tmdbFrom), tmdb)).toBe(1);
                     expect(timesAsked(tmdbAsked.slice(tmdbFrom), airing)).toBe(
                         tab === 'series' ? 1 : 0
@@ -789,7 +798,7 @@ test.describe('Aurora: a card rested on or pressed has its sheet ready (C145 d2)
                         'movie:'
                     );
                     expect(timesAsked(tmdbAsked.slice(tmdbFrom), tmdb)).toBe(1);
-                    expect(timesAsked(portal.asked.slice(from), sheet)).toBe(1);
+                    expect(await pageAsks(page, sheet)).toBe(1);
                     await page.goBack();
                 }
 
@@ -880,7 +889,7 @@ test.describe('Aurora: a card rested on or pressed has its sheet ready (C145 d2)
                 await tmdbAnswers(page, tmdb);
                 // Still on the home page: asked from there, before any click.
                 await expect(page).toHaveURL(/\/workspace\/dashboard/);
-                expect(timesAsked(portal.asked.slice(from), sheet)).toBe(1);
+                await expect.poll(() => pageAsks(page, sheet)).toBe(1);
                 expect(timesAsked(tmdbAsked.slice(tmdbFrom), tmdb)).toBe(1);
 
                 await recordHeads(page);
@@ -888,7 +897,7 @@ test.describe('Aurora: a card rested on or pressed has its sheet ready (C145 d2)
                 await card.click();
                 await expect(page).toHaveURL(/\/workspace\/xtreams\/.+\/vod\//);
                 expectWholeAtOnce(await watchedHeads(page, 'home rested on'));
-                expect(timesAsked(portal.asked.slice(from), sheet)).toBe(1);
+                expect(await pageAsks(page, sheet)).toBe(1);
                 expect(timesAsked(tmdbAsked.slice(tmdbFrom), tmdb)).toBe(1);
 
                 // The account's search and the global favourites: two films
@@ -967,7 +976,7 @@ test.describe('Aurora: a card rested on or pressed has its sheet ready (C145 d2)
                     });
                     expect(await greyFrames(page), label).toBe(0);
                     expectWholeAtOnce(heads);
-                    expect(timesAsked(portal.asked.slice(asked), key)).toBe(1);
+                    expect(await pageAsks(page, key)).toBe(1);
                 };
 
                 // From the home card's sheet, the bar looks through the
