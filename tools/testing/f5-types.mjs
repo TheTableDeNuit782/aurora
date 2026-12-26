@@ -1,6 +1,6 @@
-// JETABLE, jamais sur master (la 5, 26 déc. 2026, Hugo #538) : ce que voient, dans le code de l'app, douze règles qui trouvent de vrais défauts
+// JETABLE, jamais sur master (la 5, 26 déc. 2026, Hugo #538) : ce que voient, dans le code de l'app, dix règles de plus qui trouvent de vrais défauts
 // et que notre lint ne joue pas (elles lisent les types). Le vrai eslint et ses greffons du dépôt, rien d'autre.
-//   node f5-promesses.mjs <zone>   écrit <temporaire>/f5-promesses/<zone>.json
+//   node f5-types.mjs <zone>   écrit <temporaire>/f5-types/<zone>.json
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,15 +9,35 @@ import { pathToFileURL } from 'node:url';
 const RACINE = process.cwd();
 export const DOSSIER = path.join(
     process.env.RUNNER_TEMP || tmpdir(),
-    'f5-promesses'
+    'f5-types'
 );
 export const ZONES = {
     serveur: ['apps/electron-backend/src', 'apps/web-backend/src', 'libs/shared'],
     ecrans: ['apps/web/src', 'libs/ui', 'libs/workspace', 'libs/playlist'],
+    partage: ['libs/shared/epg', 'libs/shared/tmdb'],
     reste: ['libs/portal', 'libs/services', 'libs/epg', 'libs/playback', 'libs/m3u-state'],
 };
 // dans l'ordre où elles se disent : les plus sûres d'être un défaut d'abord
+const NEUVES = {
+    B: '@typescript-eslint/return-await',
+    X: '@typescript-eslint/no-misused-spread',
+    U: '@typescript-eslint/unbound-method',
+    W: '@typescript-eslint/switch-exhaustiveness-check',
+    E: 'no-self-compare',
+    Z: 'no-unreachable-loop',
+    G: 'no-template-curly-in-string',
+    N: 'no-unmodified-loop-condition',
+    Y: 'array-callback-return',
+    V: 'require-atomic-updates',
+};
+const OPTIONS = {
+    B: ['error-handling-correctness-only'],
+    W: [{ considerDefaultExhaustiveForUnions: true }],
+    V: [{ allowProperties: true }],
+};
+/** Les douze du premier relevé ne se rejouent que sur « partage », qu'il n'avait pas lu. */
 const REGLES = {
+    ...NEUVES,
     S: '@angular-eslint/no-uncalled-signals',
     L: '@angular-eslint/reactive-context-must-read-signal',
     C: '@angular-eslint/computed-must-return',
@@ -34,6 +54,19 @@ const REGLES = {
 const LETTRE = Object.fromEntries(Object.entries(REGLES).map(([l, r]) => [r, l]));
 /** Un fichier où chaque règle a son erreur : jugé en mémoire, à la place d'un vrai fichier de la zone. */
 const FAUSSES = [
+    ['export async function f5Rendue() { try { return f5Fausse(); } catch { return false; } }', 'B'],
+    ['export class F5Classe { a = 1; lire() { return this.a; } }'],
+    ['export const f5Etale = { ...new F5Classe() };', 'X'],
+    ['export const f5Lire = new F5Classe().lire;', 'U'],
+    ["export function f5Choix(x: 'a' | 'b') { switch (x) { case 'a': return 1; } return 2; }", 'W'],
+    ['export const f5Meme = (x: number) => x === x;', 'E'],
+    ['export function f5Une(l: number[]) { for (const x of l) { return x; } return 0; }', 'Z'],
+    ["export const f5Texte = 'a ${b}';", 'G'],
+    ['export function f5Tourne() { let fini = false; while (!fini) { f5Fausse(); } }', 'N'],
+    ['export const f5Rien = [1].map((x) => { if (x) return 1; });', 'Y'],
+    ['let f5Total = 0;'],
+    ['export async function f5Ajoute() { f5Total += Number(await f5Fausse()); }', 'V'],
+    ['export const f5Vu = () => f5Total;'],
     ["import { computed, effect, signal } from '@angular/core';"],
     ["import { takeUntilDestroyed } from '@angular/core/rxjs-interop';"],
     ['export async function f5Fausse(): Promise<boolean> { return true; }'],
@@ -87,6 +120,13 @@ const charger = async (nom, cle) => {
 };
 
 async function jouer(zone) {
+    const jouees = zone === 'partage' ? REGLES : NEUVES;
+    // aucun tsconfig ne prend ces deux dossiers : un à eux, le temps de l'essai, sur sa machine jetable
+    if (zone === 'partage')
+        writeFileSync(
+            path.join(RACINE, 'libs/shared/tsconfig.json'),
+            JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { strict: true }, include: ['epg/src/**/*.ts', 'tmdb/src/**/*.ts'] })
+        );
     const { ESLint } = await charger('eslint', 'ESLint');
     const ts = await charger('typescript-eslint', 'parser');
     const ng = await charger('angular-eslint', 'tsPlugin');
@@ -107,6 +147,9 @@ async function jouer(zone) {
                     '**/jest.config.ts',
                     '**/testing/**',
                     '**/testing.ts',
+                    '**/*.stub.ts',
+                    '**/*test-helpers.ts',
+                    '**/*fixture*.ts',
                 ],
             },
             {
@@ -116,7 +159,7 @@ async function jouer(zone) {
                     parserOptions: { projectService: true, tsconfigRootDir: RACINE },
                 },
                 plugins: { '@typescript-eslint': ts.plugin, '@angular-eslint': ng.tsPlugin },
-                rules: Object.fromEntries(Object.values(REGLES).map((r) => [r, 'error'])),
+                rules: Object.fromEntries(Object.entries(jouees).map(([l, r]) => [r, ['error', ...(OPTIONS[l] ?? [])]])),
             },
         ],
     });
@@ -147,7 +190,7 @@ async function jouer(zone) {
     const porteur = lus.find((r) => r.messages.every((m) => m.ruleId));
     const [faux] = await eslint.lintText(FAUSSES.map(([l]) => l).join('\n'), { filePath: porteur.filePath });
     const manque = FAUSSES.flatMap(([, regle], i) =>
-        !regle || (zone === 'serveur' && SANS_ANGULAR.includes(regle)) || faux.messages.some((m) => m.line === i + 1 && LETTRE[m.ruleId] === regle) ? [] : [regle]
+        !regle || !jouees[regle] || (zone === 'partage' && SANS_ANGULAR.includes(regle)) || faux.messages.some((m) => m.line === i + 1 && LETTRE[m.ruleId] === regle) ? [] : [regle]
     );
     mkdirSync(DOSSIER, { recursive: true });
     writeFileSync(

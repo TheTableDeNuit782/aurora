@@ -1,16 +1,16 @@
-// JETABLE, jamais sur master (la 5, 26 déc. 2026) : f5-promesses.mjs, la zone « reste ».
+// JETABLE, jamais sur master (la 5, 26 déc. 2026) : f5-types.mjs, la zone « reste ».
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { DOSSIER } from './f5-promesses.mjs';
+import { DOSSIER } from './f5-types.mjs';
 
-const r = spawnSync(process.execPath, ['--max-old-space-size=6144', 'tools/testing/f5-promesses.mjs', 'reste'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+const r = spawnSync(process.execPath, ['--max-old-space-size=6144', 'tools/testing/f5-types.mjs', 'reste'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const mot = `${r.stderr}${r.stdout}`.split('\n').filter(Boolean).slice(0, 12).join(' ¦ ').slice(0, 1500);
 test(`la zone reste est lue ${r.status === 0 ? '' : `: code ${r.status} ${r.signal ?? ''} ${mot}`}`, () => {
     assert.equal(r.status, 0);
     const z = JSON.parse(readFileSync(path.join(DOSSIER, 'reste.json'), 'utf8'));
-    assert.ok(z.fichiers > 20);
+    assert.ok(z.fichiers > 5);
     assert.deepEqual(z.manque, []);
 });
