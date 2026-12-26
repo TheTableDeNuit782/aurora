@@ -26,6 +26,7 @@ import {
     PlaylistDropOverlayComponent,
     PlaylistDropZoneDirective,
 } from '../playlist-drop-overlay';
+import { keptCatalogColumnWidth } from './components/workspace-shell-context-sidebar/catalog-column';
 import { WorkspaceShellContextSidebarComponent } from './components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component';
 import { WorkspaceShellHeaderComponent } from './components/workspace-shell-header/workspace-shell-header.component';
 import { WorkspaceShellImportOverlayComponent } from './components/workspace-shell-import-overlay/workspace-shell-import-overlay.component';
@@ -44,6 +45,7 @@ import { WorkspaceShellHeaderService } from './services/workspace-shell-header.s
 import {
     warmBarPages,
     warmPlayerChunk,
+    warmPlayerPicture,
     warmPlayerSound,
 } from './warm-player-chunk';
 import { warmSheetSymbols } from './warm-symbol-font';
@@ -58,6 +60,7 @@ import {
     WorkspaceModalCoverService,
     WorkspaceScrollMemoryService,
     WorkspaceShellContextDrawerService,
+    STARTUP_INTRO_FINISHED,
 } from '@iptvnator/workspace/shell/util';
 import {
     CATALOG_LIST_SEARCH,
@@ -175,8 +178,15 @@ export class WorkspaceShellComponent {
     readonly catalogLeadHeight = computed(
         () => `${this.catalogLayout.leadHeight()}px`
     );
-    /** The column's width, which the page's header and cards keep clear. */
-    readonly catalogColumnWidth = signal<string | null>(null);
+    /**
+     * The column's width, which the page's header and cards keep clear. The
+     * kept one from the start: the first catalogue page's measure then finds
+     * nothing to change. Written there, it restyled the whole app at that
+     * page's first picture, or just after it (566 elements, 25 Dec 2026).
+     */
+    readonly catalogColumnWidth = signal<string | null>(
+        `${keptCatalogColumnWidth()}px`
+    );
     private readonly sheetLayout = inject(SheetUnderBarService);
     /**
      * C263 a (Hugo, 1 Dec 2026 at 03:31, the band around « Retour »): a
@@ -231,6 +241,11 @@ export class WorkspaceShellComponent {
         // longer waits for its system font (H26 4-6).
         warmSheetSymbols(router, inject(DOCUMENT));
         warmPlayerSound(router, inject(DOCUMENT));
+        warmPlayerPicture(
+            router,
+            inject(DOCUMENT),
+            inject(STARTUP_INTRO_FINISHED, { optional: true })
+        );
 
         // A route swap lands in one task (workspace-route-swap.e2e.ts): the
         // router puts the new page in at once, but this shell's own layout —
@@ -280,12 +295,12 @@ export class WorkspaceShellComponent {
         );
         const scrolls = {
             host: inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
+            page: () => this.workspaceContent()?.nativeElement,
             zone: inject(NgZone),
             destroyRef: inject(DestroyRef),
         };
         watchPhonePageScroll({
             ...scrolls,
-            page: () => this.workspaceContent()?.nativeElement,
             phone: this.phone,
             scrolled: this.phoneScrolled,
         });
