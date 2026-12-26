@@ -158,9 +158,14 @@ test.describe('Material motion without the animations module', () => {
             await expect(tooltip).not.toHaveClass(/_mat-animation-noopable/);
             await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-show');
             await expectMotion(page, 'animationend', 'mat-mdc-tooltip-show');
+            const beforeTooltipHides = await recordedCount(page);
             await page.mouse.move(640, 360);
-            await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-hide');
             await expect(tooltip).toHaveCount(0);
+            await expectLeftAtOnce(
+                page,
+                'mat-mdc-tooltip-hide',
+                beforeTooltipHides
+            );
 
             // Menu: the categories' sort menu.
             await page
