@@ -228,16 +228,18 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
     it('puts what this PC knows under its tiles before the grid has drawn them, and changes nothing once it has', () => {
         cache.set(103, [JOURNAL]);
         cache.set(104, [JOURNAL]);
+        cache.set(105, [JOURNAL]);
         old.set(101, [JOURNAL, FILM]);
         const { fixture, epg } = create();
         const page = [tile(101), tile(102), tile(103), tile('pas-un-id')];
-        fixture.componentInstance.list.set([...page, tile(104)]);
+        fixture.componentInstance.list.set([...page, tile(104), tile(105)]);
         TestBed.tick();
         const drawn = epg.programs();
         expect(titles(epg)).toEqual({
             '101': 'Le Journal',
             '103': 'Le Journal',
             '104': 'Le Journal',
+            '105': 'Le Journal',
         });
         expect(queue.enterAccount).toHaveBeenCalledWith('compte-1');
         expect(queue.enqueue).not.toHaveBeenCalled();
@@ -260,14 +262,31 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
             )
         ).toEqual([[101, 102], [102]]);
 
-        // The minute: 104, never on screen, waits for its tile to come.
+        // The minute: 104, not on screen, waits for its tile to come; 105,
+        // which a scroll is passing over, stays, and its bar moves.
+        epg.onPassing([tile(105)]);
+        now = BASE + 30 * 60_000;
         collect?.();
         expect(titles(epg)).toEqual({
             '101': 'Le Journal',
             '103': 'Le Journal',
+            '105': 'Le Journal',
         });
+        expect(epg.programs()?.get('105')?.progress).toBeCloseTo(75);
         epg.onPassing([tile(104)]);
         expect(titles(epg)['104']).toBe('Le Journal');
+
+        // 20:41, a scroll there and back (the grid tells nothing of it): the
+        // list made again puts the old answer's next one under 101, and the
+        // minute asks its provider all the same.
+        epg.onPassing(page);
+        now = BASE + 41 * 60_000;
+        fixture.componentInstance.list.set([...page]);
+        TestBed.tick();
+        expect(titles(epg)['101']).toBe('Le Film');
+        expect(
+            collect?.()?.staleEntries.map((entry) => entry.streamId)
+        ).toContain(101);
     });
 
     // Idea 44: of a channel's versions, the one shown may have no guide.
@@ -314,7 +333,7 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
         ]);
     });
 
-    it('puts the answer on its tile, and never walks a tile back to a finished programme', () => {
+    it('puts the answer on its tile, never walks a tile back to a finished programme, and draws nothing again for one it shows', () => {
         const { epg } = create();
         epg.onVisible([tile(102)]);
         results.next({ streamId: 102, items: [FILM] });
@@ -325,6 +344,29 @@ describe('injectLiveTileEpg — the programme on air under Direct’s tiles (C88
         results.next({ streamId: 102, items: [item('Avant', -60, -30)] });
         results.next({ streamId: 103, items: [item('Avant', -60, -30)] });
         expect(titles(epg)).toEqual({ '102': 'Le Film' });
+
+        // The lock of the cause (5-DIRECT-OUVRIR-REMONTE-DEPUIS-LE-24-F1):
+        // the old answers said again, then their provider's, each had the
+        // whole grid checked again for the same picture.
+        results.next({ streamId: 101, items: [JOURNAL] });
+        const drawn = epg.programs();
+        now += 5_000;
+        results.next({ streamId: 101, items: [{ ...JOURNAL }] });
+        results.next({ streamId: 102, items: [{ ...FILM }] });
+        expect(epg.programs()).toBe(drawn);
+
+        // Its end or its start moved, its name changed, its bar begun: told.
+        const film = () => epg.programs()?.get('102');
+        results.next({ streamId: 102, items: [item('Le Film', 40, 120)] });
+        expect(film()?.program.stopTimestamp).toBe(BASE / 1000 + 120 * 60);
+        results.next({ streamId: 102, items: [item('Le Film', 45, 120)] });
+        expect(film()?.program.startTimestamp).toBe(BASE / 1000 + 45 * 60);
+        const renamed = item('Le Film (VF)', 45, 120);
+        results.next({ streamId: 102, items: [renamed] });
+        expect(film()?.program.title).toBe('Le Film (VF)');
+        now = BASE + 45 * 60_000 + 4_500;
+        results.next({ streamId: 102, items: [renamed] });
+        expect(film()?.progress).toBeCloseTo(0.1);
     });
 
     it('moves the bar every minute, swaps a finished programme from the cache, asks again once, and names it no more after five minutes', () => {

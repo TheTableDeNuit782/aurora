@@ -76,6 +76,23 @@ export interface LiveTileEpg {
 
 /** The page's first tiles, as many as a list's first page. */
 const DRAWN_AHEAD = 50;
+/** In hundredths of a tile's bar, about a pixel. */
+const BAR_STEP = 0.5;
+
+/** The same title over the same bar: nothing of the tile would change. */
+function drawsTheSame(
+    held: GridTileProgram | undefined,
+    next: GridTileProgram
+): boolean {
+    return (
+        held !== undefined &&
+        held.program.title === next.program.title &&
+        held.program.startTimestamp === next.program.startTimestamp &&
+        held.program.stopTimestamp === next.program.stopTimestamp &&
+        // No bar yet is not a bar at its start.
+        Math.abs((held.progress ?? -1) - (next.progress ?? -1)) < BAR_STEP
+    );
+}
 
 /** The tiles the queue can ask for: a provider stream id, a positive integer. */
 function tileChannels(
@@ -152,16 +169,22 @@ export function injectLiveTileEpg(
             store.liveLines().guideLenderOf(item as unknown as LiveLineRow)
         );
 
+    /**
+     * The whole grid is checked again for each new map: none is made for what
+     * its tiles show already. The queue says an old answer again while its
+     * provider is asked, and the provider then says the same.
+     */
     const set = (changes: Map<string, GridTileProgram | null>): void => {
-        if (changes.size === 0) return;
-        shown.update((current) => {
-            const next = new Map(current);
-            for (const [key, value] of changes) {
-                if (value) next.set(key, value);
-                else next.delete(key);
-            }
-            return next;
-        });
+        const current = untracked(shown);
+        let next: Map<string, GridTileProgram> | null = null;
+        for (const [key, value] of changes) {
+            const held = current.get(key);
+            if (value ? drawsTheSame(held, value) : !held) continue;
+            next ??= new Map(current);
+            if (value) next.set(key, value);
+            else next.delete(key);
+        }
+        if (next) shown.set(next);
     };
     const entryFor = (program: EpgProgram): GridTileProgram => ({
         program,
@@ -286,12 +309,21 @@ export function injectLiveTileEpg(
 
     /** On screen or not (the list's method of the same name). */
     const dropProgramsLongOver = (now: number): void => {
-        const over = new Map<string, null>();
-        // Drawn ahead and never on screen, its bar would stand still: it
-        // fills again, as the others, when its tile comes.
-        for (const streamId of drawnAhead) over.set(String(streamId), null);
-        drawnAhead.clear();
-        for (const [key, { program }] of untracked(shown)) {
+        const over = new Map<string, GridTileProgram | null>();
+        const current = untracked(shown);
+        // At rest, a tile is filled again below and its provider asked: only
+        // those a scroll brought are passing, back where it began or not.
+        const passing = new Set(onScreen.map(({ xtream_id }) => xtream_id));
+        for (const { xtream_id } of visible) passing.delete(xtream_id);
+        // Drawn ahead and not on screen, its bar would stand still: it fills
+        // again, as the others, when its tile comes. Under a scroll, it moves.
+        for (const streamId of drawnAhead) {
+            const held = current.get(String(streamId));
+            const kept = passing.has(streamId) && held;
+            over.set(String(streamId), kept ? entryFor(kept.program) : null);
+            if (!kept) drawnAhead.delete(streamId);
+        }
+        for (const [key, { program }] of current) {
             if (isEpgProgramLongOver(program, now)) over.set(key, null);
         }
         set(over);
