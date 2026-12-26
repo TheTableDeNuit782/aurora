@@ -9,12 +9,13 @@
 export interface GestureEffect {
     /**
      * - `seen`: an element of `on` shows;
+     * - `gone`: none of `on` shows any more;
      * - `list`: the first texts of `on` that show are others;
      * - `focus`: the first element of `on` that shows is another one;
      * - `picture`: another playback draws in the `<video>` of `on`;
      * - `caught-up`: the paused `<video>` of `on` plays, 3 s ahead at least.
      */
-    kind: 'seen' | 'list' | 'focus' | 'picture' | 'caught-up';
+    kind: 'seen' | 'gone' | 'list' | 'focus' | 'picture' | 'caught-up';
     on: string;
 }
 
@@ -216,6 +217,8 @@ export function runGesture(gesture: PlayingGesture): Promise<GestureTime> {
         switch (effect.kind) {
             case 'seen':
                 return all(effect.on).some(seen);
+            case 'gone':
+                return !all(effect.on).some(seen);
             case 'list': {
                 const now = texts();
                 return now !== '' && now !== before.texts;
