@@ -1,1898 +1,502 @@
-diff --git a/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts b/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
-index ec8ec29fd..d4ed67d44 100644
---- a/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
-+++ b/apps/electron-backend-e2e/src/aurora-epg-guide-display.e2e.ts
-@@ -747,6 +747,10 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
- 
-                 // A programme's title: its hit hangs below the bar, and the
-                 // channels, none of them named so, give way to « no channel ».
-+                const lane = await scrollLaneBy(
-+                    page,
-+                    awayFromNow((await measure(page)).now as number)
-+                );
-                 await field.fill(title);
-                 const hit = guide
-                     .getByRole('listbox')
-@@ -775,6 +779,31 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
-                 await page.screenshot({
-                     path: test.info().outputPath('guide-champ-resultat.png'),
-                 });
-+                // Seen in the app on 26 Dec 2026 at 16:55: without a channel,
-+                // the lane went back to midnight and stayed there. It keeps its
-+                // time, the message in the window's middle, no line across it.
-+                await expectKept(page, lane);
-+                await expect
-+                    .poll(() =>
-+                        guide
-+                            .locator('.epg-guide__no-rows p')
-+                            .evaluate((words) => {
-+                                const viewport = words.closest(
-+                                    '.epg-guide__viewport'
-+                                ) as HTMLElement;
-+                                const box = words.getBoundingClientRect();
-+                                return Math.abs(
-+                                    box.x +
-+                                        box.width / 2 -
-+                                        viewport.getBoundingClientRect().x -
-+                                        viewport.clientWidth / 2
-+                                );
-+                            })
-+                    )
-+                    .toBeLessThanOrEqual(1);
-+                await expect(guide.locator('.epg-guide__now-line')).toHaveCount(
-+                    0
-+                );
- 
-                 // The hit's channel was hidden by the words: the field empties,
-                 // the row comes back focused and the programme opens on it —
-@@ -794,6 +823,7 @@ test.describe('Aurora: the TV guide on the maquette, and the svg of every icon b
-                     page.locator('app-epg-item-description')
-                 ).toHaveCount(0);
-                 await expect(rowOf(owner)).toBeVisible();
-+                await expectKept(page, lane);
-                 await expect(rowOf(owner)).toHaveAttribute('tabindex', '0');
-                 await page.keyboard.press('Escape');
-                 await expect(closeSheet).toHaveCount(0);
-diff --git a/apps/electron-backend-e2e/src/xtream-live-format.e2e.ts b/apps/electron-backend-e2e/src/xtream-live-format.e2e.ts
-index a7e446437..45bbb912f 100644
---- a/apps/electron-backend-e2e/src/xtream-live-format.e2e.ts
-+++ b/apps/electron-backend-e2e/src/xtream-live-format.e2e.ts
-@@ -1,5 +1,4 @@
- import {
--    channelItemByTitle,
-     closeElectronApp,
-     expect,
-     launchElectronApp,
-@@ -12,7 +11,6 @@ import {
-     saveSourceDialog,
-     test,
- } from './electron-test-fixtures';
--import { noonTimezone } from './epg-guide.helpers';
- import { closeDesktopMini } from './playable-stream-fixture';
- import { enterAccount } from './support/open-active-account';
- import {
-@@ -27,15 +25,13 @@ import {
- // One app for both choices of Settings → Playback, the hand-picked TS first:
- // after Auto, a channel already played from its TS could play it again
- // whatever the setting says.
--test('@electron @xtream live format, chosen TS then Auto: TS alone, then a failing segment to playable TS; a Dolby channel is heard, its archive too', async ({
-+test('@electron @xtream live format, chosen TS then Auto: TS alone, then a failing segment to playable TS; a Dolby channel is heard', async ({
-     dataDir,
- }) => {
-     test.setTimeout(240_000);
-     const dolby = await startDolbyPortal();
-     const app = await launchElectronApp(dataDir, {
-         args: ['--autoplay-policy=no-user-gesture-required'],
--        // Its past programme is there to be clicked, whatever the hour.
--        env: { TZ: noonTimezone() },
-     });
-     try {
-         const page = app.mainWindow;
-@@ -109,48 +105,6 @@ test('@electron @xtream live format, chosen TS then Auto: TS alone, then a faili
-                 ) => v.webkitAudioDecodedByteCount ?? 0
-             );
-         await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
--        expect(dolby.pieces()).toBe(0);
--        expect(dolby.mostAtOnce()).toBe(1);
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/poster-paint-ahead.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/poster-paint-ahead.ts
+index 189ab2fc7..4b05a61cd 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/poster-paint-ahead.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/poster-paint-ahead.ts
+@@ -10,36 +10,19 @@ const ODD_POSTER =
+ /** With a colour profile: Chromium keeps its colours together, not in three. */
+ const PROFILE_POSTER =
+     'data:image/webp;base64,UklGRmYDAABXRUJQVlA4WAoAAAAgAAAAVQEAxwEASUNDUOABAAAAAAHgbGNtcwQgAABtbnRyUkdCIFhZWiAH4gADABQACQAOAB1hY3NwTVNGVAAAAABzYXdzY3RybAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWhhbmSC4qhyi4o/9yU+uZLuJNauAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApkZXNjAAAA/AAAACRjcHJ0AAABIAAAACJ3dHB0AAABRAAAABRjaGFkAAABWAAAACxyWFlaAAABhAAAABRnWFlaAAABmAAAABRiWFlaAAABrAAAABRyVFJDAAABwAAAACBnVFJDAAABwAAAACBiVFJDAAABwAAAACBtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUAAzAENtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAYAAAAcAEMAQwAwAABYWVogAAAAAAAA9tYAAQAAAADTLXNmMzIAAAAAAAEMQgAABd7///MlAAAHkwAA/ZD///uh///+TgAAA5oAAMAUWFlaIAAAAAAAAIPfAAA9vwAAAABYWVogAAAAAAAASr8AALE3AAAKtVhZWiAAAAAAAAAoOAAAEQoAAMh4cGFyYQAAAAAAAwAAAAJmaQAA8qcAAA1ZAAAT0AAACltWUDggYAEAAJAmAJ0BKlYByAE/zebxc7+4M6ygCAPwOYlpbuF3YRtAC0tk5D32ych77ZOcRHvvNHkvv/t77zR071hwgu0qBZLteLk5D32ych77ZQMvFych77ZOQ+A/S7Xi5OQ99snOIi5OQ99snIe/AEA99snIe+2Tkf88nIe+2TkPfbmX6e2TkPfbJyIgeTkPfbJyHvtmMtPbJyHvtk5D6F9LteLk5D32ygZeLk5D32ych8B+l2vFych77ZOcRFych77ZOQ9+AIB77ZOQ99snI/55OQ99snIe+3Mv09snIe+2TkRA8nIe+2TkPfbMZae2TkPfbJyH0L6Xa8XJyHvtlAy8XJyHvtk5D4D9LteLk5D32yc4iLk5D32ych78AQD32ych77ZOR/zych77ZOQ99uZfp7ZOQ99snIiB5OQ99snIe+sAAP7/hp6ysTcNaDVW+DLSDtP0oEAAAAAAAAAAAAAAAAAAAAA=';
+-/** As high as the card, the usual one: whole in some columns, cut in others. */
+-const POSTER =
+-    'data:image/webp;base64,UklGRpYBAABXRUJQVlA4IIoBAABwKwCdASpWAQECP83m8XO/uDOsoAgD8DmJaW7hd2EbQAtLZOQ99snIe+2TnER77zR5L7/7e+80dO9YcILtKgWS7Xi5OQ99snIe+2UDLxcnIe+2TkPgP0u14uTkPfbJziIuTkPfbJyHvwBAPfbJyHvtk5H/PJyHvtk5D325l+ntk5D32yciIHk5D32ych77ZjLT2ych77ZOQ+hfS7Xi5OQ99soGXi5OQ99snIfAfpdrxcnIe+2TnERcnIe+2TkPfgCAe+2TkPfbJyP+eTkPfbJyHvtzL9PbJyHvtk5EQPJyHvtk5D32zGWntk5D32ych9C+l2vFych77ZQMvFych77ZOQ+A/S7Xi5OQ99snOIi5OQ99snIe/AEA99snIe+2Tkf88nIe+2TkPfbmX6e2TkPfbJyIgeTkPfbJyHvtmMtPbJyHvtk5D6F9LteLk5D32ygZeLk5D32ych8B+l2vFych77Y4AAD+/4aesrE3DWg1Vvgy0g7T9KBAAAAAAAAAAAAAAAAAAAAAAAAA';
+-const POSTER_WITH_PROFILE =
+-    'data:image/webp;base64,UklGRpADAABXRUJQVlA4WAoAAAAgAAAAVQEAAAIASUNDUOABAAAAAAHgbGNtcwQgAABtbnRyUkdCIFhZWiAH4gADABQACQAOAB1hY3NwTVNGVAAAAABzYXdzY3RybAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWhhbmSC4qhyi4o/9yU+uZLuJNauAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApkZXNjAAAA/AAAACRjcHJ0AAABIAAAACJ3dHB0AAABRAAAABRjaGFkAAABWAAAACxyWFlaAAABhAAAABRnWFlaAAABmAAAABRiWFlaAAABrAAAABRyVFJDAAABwAAAACBnVFJDAAABwAAAACBiVFJDAAABwAAAACBtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUAAzAENtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAYAAAAcAEMAQwAwAABYWVogAAAAAAAA9tYAAQAAAADTLXNmMzIAAAAAAAEMQgAABd7///MlAAAHkwAA/ZD///uh///+TgAAA5oAAMAUWFlaIAAAAAAAAIPfAAA9vwAAAABYWVogAAAAAAAASr8AALE3AAAKtVhZWiAAAAAAAAAoOAAAEQoAAMh4cGFyYQAAAAAAAwAAAAJmaQAA8qcAAA1ZAAAT0AAACltWUDggigEAAHArAJ0BKlYBAQI/zebxc7+4M6ygCAPwOYlpbuF3YRtAC0tk5D32ych77ZOcRHvvNHkvv/t77zR071hwgu0qBZLteLk5D32ych77ZQMvFych77ZOQ+A/S7Xi5OQ99snOIi5OQ99snIe/AEA99snIe+2Tkf88nIe+2TkPfbmX6e2TkPfbJyIgeTkPfbJyHvtmMtPbJyHvtk5D6F9LteLk5D32ygZeLk5D32ych8B+l2vFych77ZOcRFych77ZOQ9+AIB77ZOQ99snI/55OQ99snIe+3Mv09snIe+2TkRA8nIe+2TkPfbMZae2TkPfbJyH0L6Xa8XJyHvtlAy8XJyHvtk5D4D9LteLk5D32yc4iLk5D32ych78AQD32ych77ZOR/zych77ZOQ99uZfp7ZOQ99snIiB5OQ99snIe+2Yy09snIe+2TkPoX0u14uTkPfbKBl4uTkPfbJyHwH6Xa8XJyHvtjgAAP7/hp6ysTcNaDVW+DLSDtP0oEAAAAAAAAAAAAAAAAAAAAAAAAA=';
 -
--        // DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: the next one has a list that
--        // plays, without its sound too. Its first piece says so, once the
--        // channel before is gone: its TS is read instead, never with it.
--        await liveChannels(page).nth(1).click();
--        await expect.poll(dolby.pieces, { timeout: 30_000 }).toBeGreaterThan(0);
--        await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
--        expect(dolby.mostAtOnce()).toBe(1);
--
--        // LATM: its TS again, which plays it without the relay.
--        const pieces = dolby.pieces();
--        await liveChannels(page).nth(2).click();
--        await expect
--            .poll(dolby.pieces, { timeout: 30_000 })
--            .toBeGreaterThan(pieces);
--        await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
--        expect(dolby.mostAtOnce()).toBe(1);
--
--        // DEFAUT-REPLAY-SON-AC3-F7: a programme watched again played its
--        // picture alone. The films' relay reads it, once the connection that
--        // told so is over.
--        await openSettings(page);
--        await closeDesktopMini(page);
--        await addLiveFormatPortal(page, {
--            title: 'Dolby archive',
--            serverUrl: dolby.origin,
--            account: 'epg',
--        });
--        await channelItemByTitle(page, 'Timezone News').first().click();
--        await expectLiveFormatPlaying(page, 'html5');
--        await page
--            .locator('app-epg-timeline .epg-timeline__block')
--            .filter({ hasText: 'Earlier Bulletin' })
--            .first()
--            .click();
--        await expect
--            .poll(dolby.programmes, { timeout: 30_000 })
--            .toBeGreaterThan(0);
--        await expectLiveFormatPlaying(page, 'html5');
--        await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
-         expect(dolby.mostAtOnce()).toBe(1);
-     } finally {
-         await closeElectronApp(app);
-diff --git a/apps/electron-backend-e2e/src/xtream-live-format.fixture.ts b/apps/electron-backend-e2e/src/xtream-live-format.fixture.ts
-index 5a86faf04..6b7d2d10c 100644
---- a/apps/electron-backend-e2e/src/xtream-live-format.fixture.ts
-+++ b/apps/electron-backend-e2e/src/xtream-live-format.fixture.ts
-@@ -53,59 +53,18 @@ export async function configureLiveFormat(
-     await page.waitForURL((url) => !url.href.includes('/workspace/settings'));
- }
- 
--/** The sounds no list plays, as broadcasts carry them. */
--const UNHEARD = {
--    /** E-AC-3, named the European way. */
--    dolby: ['-c:a', 'eac3', '-mpegts_flags', 'system_b'],
--    /** AAC wrapped the British way: mpegts.js plays it, hls.js does not. */
--    latm: ['-c:a', 'aac', '-mpegts_flags', 'latm'],
--};
--type UnheardSound = keyof typeof UNHEARD;
--const soundOf = (channel: string): UnheardSound =>
--    channel === '10002' ? 'latm' : 'dolby';
--
--/** Six seconds of a channel of the Dolby portal. */
--const broadcast = (sound: UnheardSound, ...reading: string[]) =>
--    spawn(
--        ffmpegPath ?? 'ffmpeg',
--        [
--            ...['-loglevel', 'error', ...reading, '-i'],
--            join(
--                __dirname,
--                '../../xtream-mock-server/src/fixtures/live.mpegts'
--            ),
--            ...['-c:v', 'copy', ...UNHEARD[sound]],
--            ...['-f', 'mpegts', 'pipe:1'],
--        ],
--        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
--    );
--
- /**
-- * DEFAUT-CHAINE-SON-AC3-F7: the mock's portal, each of its channels a
-- * broadcast whose sound Chromium has no decoder for, and that neither
-- * mpegts.js nor hls.js tells. The first one's list is refused; the others'
-- * plays (DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7), the third one's sound LATM.
-- * Its archive carries the same sounds (DEFAUT-REPLAY-SON-AC3-F7).
-+ * DEFAUT-CHAINE-SON-AC3-F7: the mock's portal, its lists refused and each of
-+ * its channels a broadcast whose sound is E-AC-3, named the European way:
-+ * Chromium has no decoder for it, and mpegts.js does not tell it.
-  */
- export async function startDolbyPortal() {
-     const readable = { 'Access-Control-Allow-Origin': '*' };
--    const sixSeconds = async (sound: UnheardSound) => {
--        const chunks: Buffer[] = [];
--        for await (const chunk of broadcast(sound).stdout) chunks.push(chunk);
--        return Buffer.concat(chunks);
--    };
--    const piece = {
--        dolby: await sixSeconds('dolby'),
--        latm: await sixSeconds('latm'),
--    };
--    /** How many of its channels are being read: the account has one place. */
--    let reading = 0;
-+    let open = 0;
-     let most = 0;
--    let pieces = 0;
--    let programmes = 0;
-     const server = createServer(async (request, response) => {
-         const asked = new URL(request.url ?? '/', liveFormatMock);
--        if (!/^\/(live|timeshift)\//.test(asked.pathname)) {
-+        if (!asked.pathname.startsWith('/live/')) {
-             const answer = await fetch(
-                 new URL(`${asked.pathname}${asked.search}`, liveFormatMock)
-             ).catch(() => null);
-@@ -116,53 +75,30 @@ export async function startDolbyPortal() {
-                 .end(await answer?.text());
-             return;
-         }
--        const [, channel, format] = /(\d+)\.(\w+)$/.exec(asked.pathname) ?? [];
--        if (format !== 'ts') {
--            if (channel === '10000') response.writeHead(404, readable).end();
--            else
--                response
--                    .writeHead(200, {
--                        ...readable,
--                        'content-type': 'application/vnd.apple.mpegurl',
--                    })
--                    .end(
--                        [
--                            '#EXTM3U',
--                            '#EXT-X-VERSION:3',
--                            '#EXT-X-TARGETDURATION:6',
--                            '#EXT-X-MEDIA-SEQUENCE:0',
--                            ...[0, 1, 2].flatMap((at) => [
--                                '#EXT-X-DISCONTINUITY',
--                                '#EXTINF:6,',
--                                `piece-${at}/${channel}.ts`,
--                            ]),
--                            '',
--                        ].join('\n')
--                    );
-+        if (!asked.pathname.endsWith('.ts')) {
-+            response.writeHead(404, readable).end();
-             return;
-         }
--        reading += 1;
--        most = Math.max(most, reading);
-+        most = Math.max(most, ++open);
-+        const broadcast = spawn(
-+            ffmpegPath ?? 'ffmpeg',
-+            [
-+                ...['-loglevel', 'error', '-re', '-stream_loop', '-1', '-i'],
-+                join(
-+                    __dirname,
-+                    '../../xtream-mock-server/src/fixtures/live.mpegts'
-+                ),
-+                ...['-c:v', 'copy', '-c:a', 'eac3'],
-+                ...['-mpegts_flags', 'system_b', '-f', 'mpegts', 'pipe:1'],
-+            ],
-+            { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
-+        );
-+        response.writeHead(200, { ...readable, 'content-type': 'video/mp2t' });
-+        broadcast.stdout.pipe(response);
-         response.once('close', () => {
--            reading -= 1;
-+            open -= 1;
-+            broadcast.kill();
-         });
--        response.writeHead(200, { ...readable, 'content-type': 'video/mp2t' });
--        if (asked.pathname.includes('/piece-')) {
--            pieces += 1;
--            response.end(piece[soundOf(channel)]);
--            return;
--        }
--        // A minute of a programme, as fast as it is read; a channel, for ever.
--        const archived = asked.pathname.startsWith('/timeshift/');
--        if (archived) programmes += 1;
--        const sent = broadcast(
--            soundOf(channel),
--            ...(archived
--                ? ['-stream_loop', '9']
--                : ['-re', '-stream_loop', '-1'])
--        );
--        sent.stdout.pipe(response);
--        response.once('close', () => sent.kill());
-     });
-     await new Promise<void>((resolve) =>
-         server.listen(0, '127.0.0.1', resolve)
-@@ -170,12 +106,8 @@ export async function startDolbyPortal() {
-     const { port } = server.address() as AddressInfo;
-     return {
-         origin: `http://127.0.0.1:${port}`,
--        /** How many of its channels were read at the same time, at most. */
-+        /** How many of its channels were read at the same time. */
-         mostAtOnce: () => most,
--        /** The pieces of its channels' lists asked so far. */
--        pieces: () => pieces,
--        /** How many times a programme of its archive was asked. */
--        programmes: () => programmes,
-         close: () => {
-             server.close();
-             server.closeAllConnections();
-@@ -185,19 +117,15 @@ export async function startDolbyPortal() {
- 
- export async function addLiveFormatPortal(
-     page: Page,
--    {
--        title = 'Synthetic live',
--        serverUrl = liveFormatMock,
--        account = 'live-fallback',
--    } = {}
-+    { title = 'Synthetic live', serverUrl = liveFormatMock } = {}
- ) {
-     await openAddPlaylist(page);
-     const dialog = page.getByRole('dialog');
-     await dialog.getByRole('radio', { name: /Xtream credentials/i }).click();
-     await dialog.locator('#title').fill(title);
-     await dialog.locator('#serverUrl').fill(serverUrl);
--    await dialog.locator('#username').fill(account);
--    await dialog.locator('#password').fill(account);
-+    await dialog.locator('#username').fill('live-fallback');
-+    await dialog.locator('#password').fill('live-fallback');
-     await dialog
-         .getByRole('button', { name: 'Add playlist', exact: true })
-         .click();
-diff --git a/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts b/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
-index bf3654c16..f8645823c 100644
---- a/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
-+++ b/libs/services/src/lib/tmdb/tmdb-enrichment.service.spec.ts
-@@ -552,14 +552,18 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
-         getMovieDetails.mockRejectedValue(new TmdbApiError(503, 'Down'));
-         resolveBySearch.mockResolvedValue(900001);
-         const service = createService();
-+        const onUnanswered = jest.fn();
- 
-         const details = await service.enrichMovie({
-             tmdbId: 900001,
-             title: 'Synthetic Movie Alpha',
-+            onUnanswered,
-         });
- 
-         expect(details).toBeNull();
-         expect(resolveBySearch).not.toHaveBeenCalled();
-+        // This « nothing » is the outage's, not TMDB's word on the title.
-+        expect(onUnanswered).toHaveBeenCalledTimes(1);
-     });
- 
-     it('does not blame the id for a network error', async () => {
-@@ -676,11 +680,20 @@ describe('TmdbEnrichmentService — provider tmdb_id handling', () => {
- 
-     it('returns null when there is no provider id and no search match', async () => {
-         const service = createService();
-+        const onUnanswered = jest.fn();
- 
-         await expect(
--            service.enrichMovie({ title: 'Unknown Thing' })
-+            service.enrichMovie({ title: 'Unknown Thing', onUnanswered })
-         ).resolves.toBeNull();
-         expect(getMovieDetails).not.toHaveBeenCalled();
-+        expect(onUnanswered).not.toHaveBeenCalled();
-+
-+        // The same « nothing » when the search itself could not be made.
-+        resolveBySearch.mockRejectedValueOnce(new Error('offline'));
-+        await expect(
-+            service.enrichMovie({ title: 'Unknown Thing', onUnanswered })
-+        ).resolves.toBeNull();
-+        expect(onUnanswered).toHaveBeenCalledTimes(1);
-     });
- 
-     // 3R-RECHERCHE-NOM-FR-FICHE-F5 (C419 A; Hugo, 8 Dec 2026 at 22:05: « pk
-diff --git a/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts b/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
-index 8aa0c2098..7bcfb46c9 100644
---- a/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb-metadata-client.ts
-@@ -119,6 +119,7 @@ export class TmdbMetadataClient {
-             return show ?? (await searched);
-         } catch {
-             this.report(`TMDB ${mediaType} enrichment failed.`);
-+            query.onUnanswered?.();
-             return null;
-         }
-     }
-diff --git a/libs/shared/tmdb/src/lib/tmdb.types.ts b/libs/shared/tmdb/src/lib/tmdb.types.ts
-index cf249baed..513e1796f 100644
---- a/libs/shared/tmdb/src/lib/tmdb.types.ts
-+++ b/libs/shared/tmdb/src/lib/tmdb.types.ts
-@@ -342,6 +342,11 @@ export interface TmdbEnrichmentQuery {
-      * matched — most often the same. Never `tmdbId`.
-      */
-     onShowMatched?: (tmdbId: number) => void;
-+    /**
-+     * Told when TMDB could not be asked (the line down, its limit, the key):
-+     * the `null` that comes back then says nothing of the title.
-+     */
-+    onUnanswered?: () => void;
-     /**
-      * A show's number as its provider's sheet gives it, which may be another
-      * title's: its page is asked beside the search, and shown without it only
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
-index 94f51e122..fe7ab5514 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.html
-@@ -97,6 +97,7 @@
- <div
-     class="epg-guide__grid"
-     [style.--epg-guide-channel-col.px]="channelColumnPx"
-+    [style.--epg-guide-day.px]="channelColumnPx + view.trackWidthPx()"
- >
-     <div class="epg-guide__ruler">
-         <!-- Idée 2: « 6 chaînes sur 10 », what the filters leave. -->
-@@ -187,7 +188,11 @@
-             (watchRequested)="watch(channel, $event)"
-         />
-         @if (rows().length === 0) {
--            <div class="epg-guide__no-rows">
-+            <!-- As wide as the window, not as the day it slides over. -->
-+            <div
-+                class="epg-guide__no-rows"
-+                [style.width.px]="channelColumnPx + view.laneWidthPx()"
-+            >
-                 <mat-icon svgIcon="search_off" />
-                 <p>
-                     {{
-@@ -203,9 +208,10 @@
-         }
-     </cdk-virtual-scroll-viewport>
- 
--    <!-- Clipped to the lane so the line never paints over the sticky column. -->
-+    <!-- Clipped to the lane so the line never paints over the sticky column;
-+         without a channel, it would cross the message. -->
-     <div class="epg-guide__now-clip">
--        @if (view.nowLineLeftPx() !== null) {
-+        @if (rows().length && view.nowLineLeftPx() !== null) {
-             <div
-                 class="epg-guide__now-line"
-                 [style.left.px]="view.nowLineLeftPx()"
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
-index e3fa3904b..16ff1e107 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.scss
-@@ -112,6 +112,13 @@ $faint: var(--app-faint-color, #{$text-tertiary});
-     flex: 1;
-     min-height: 0;
-     overflow: auto;
-+
-+    // The day keeps its width without a channel: narrower, the browser took
-+    // the lane back to midnight, where it stayed once the channels were back.
-+    ::ng-deep > .cdk-virtual-scroll-content-wrapper {
-+        min-width: var(--epg-guide-day);
-+        min-height: 1px;
-+    }
- }
- 
- .epg-guide__now-clip {
-@@ -142,6 +149,7 @@ $faint: var(--app-faint-color, #{$text-tertiary});
- .epg-guide__no-rows {
-     position: sticky;
-     left: 0;
-+    box-sizing: border-box;
-     display: flex;
-     flex-direction: column;
-     align-items: center;
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
-index 9a9a4c99f..4f2afff7d 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-cut.ts
-@@ -38,7 +38,6 @@ export interface RelayCutTarget {
-     timeline(): {
-         readonly offsetSeconds: number;
-         readonly durationSeconds: number;
--        readonly jumpsBlocked?: boolean;
-     } | null;
-     seek(seconds: number, resume?: boolean): boolean;
- }
-@@ -68,7 +67,7 @@ export class RelayCutStream {
-         filmUrl = ''
-     ): boolean {
-         const timeline = relay?.timeline();
--        if (!relay || !timeline || timeline.jumpsBlocked) return false;
-+        if (!relay || !timeline) return false;
-         const { offsetSeconds, durationSeconds } = timeline;
-         const second = this.restartAt(
-             offsetSeconds,
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
-index a2c6de32b..acf0c5513 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-element.ts
-@@ -93,7 +93,6 @@ export function relayTimeline(
-               ...(active.resumedSeconds === undefined
-                   ? {}
-                   : { resumedSeconds: active.resumedSeconds }),
--              ...(active.jumpsBlocked ? { jumpsBlocked: true } : {}),
-           }
-         : null;
- }
-@@ -105,8 +104,6 @@ export interface RelayTimeline {
-     readonly audioCodec?: string;
-     /** Where its resume really started, when not the second asked. */
-     readonly resumedSeconds?: number;
--    /** It can start nowhere else: no jump, and its end is believed. */
--    readonly jumpsBlocked?: boolean;
- }
- 
- /**
-@@ -233,7 +230,6 @@ export function giveFilmBack(
-         | 'onPictureFailed'
-         | 'sourceUnreachable'
-         | 'onSourceUnreachable'
--        | 'giveBack'
-     >,
-     source: { readonly url: string; readonly mimeType?: string },
-     position: number,
-@@ -241,10 +237,8 @@ export function giveFilmBack(
-     failed?: { readonly convertVideo?: boolean; readonly rewrapVideo?: boolean }
- ): void {
-     const giveBack = () => {
--        if (!config.giveBack?.(source.url, position)) {
--            restoreElementSource(config.video, source, position, isCurrent);
--            config.play();
--        }
-+        restoreElementSource(config.video, source, position, isCurrent);
-+        config.play();
-         if (failed?.convertVideo === true || failed?.rewrapVideo === true)
-             config.onPictureFailed?.();
-     };
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
-index d22bc021c..e705ac67a 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay-start.ts
-@@ -115,9 +115,6 @@ export function openedRelay(
-         near: !!emptied?.near && relayElement.canStartNear(video, bridge),
-         convertVideo: emptied?.convertVideo,
-         ...(rewrapVideo ? { rewrapVideo: true } : {}),
--        ...(source.rawTs && !result.durationSeconds
--            ? { jumpsBlocked: true as const }
--            : {}),
-         // C416 A: the sound chosen on the phone, alone; C423 B: else the
-         // one wanted for the film, from its first frame.
-         ...(track > 0 ? { audioTrack: track } : {}),
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-index 78ecad673..5cf13759a 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-audio-relay.types.ts
-@@ -26,11 +26,6 @@ export interface AudioRelaySourceRequest {
-      * one. Never sent to the main process.
-      */
-     readonly knownDurationSeconds?: number | null;
--    /**
--     * A raw `.ts`: ffmpeg reads its length at its end, so one without a
--     * length can start nowhere but at its beginning. Never sent either.
--     */
--    readonly rawTs?: true;
- }
- 
- export interface HtmlVideoAudioRelayConfig {
-@@ -64,8 +59,6 @@ export interface HtmlVideoAudioRelayConfig {
-      * an account was cut; nothing restarts before `resumeCut`.
-      */
-     readonly onCut?: (url: string) => void;
--    /** What the element cannot read by itself, back at `second`: true. */
--    readonly giveBack?: (url: string, second: number) => boolean;
- }
- 
- export interface ActiveRelay {
-@@ -89,8 +82,6 @@ export interface ActiveRelay {
-     readonly audioCodec?: string;
-     /** Opened from what the PC kept of the film, its first picture not here. */
-     fromKept?: boolean;
--    /** It can start nowhere else ({@link AudioRelaySourceRequest.rawTs}). */
--    readonly jumpsBlocked?: true;
- }
- 
- /**
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-index 3728b8f91..225308f91 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
-@@ -18,7 +18,6 @@ import type { HlsWorkerHandover } from '../web-video-support/hls-worker-handover
- import { LongPause } from '../web-video-support/long-pause';
- import { PausedCut } from '../web-video-support/paused-cut';
- import { hlsReceived, SilentStream } from '../web-video-support/silent-stream';
--import { firstPieceTold, type ListedSound } from './html-video-list-sound';
- import type { HtmlVideoMpegTsConfig } from './html-video-mpegts';
- import {
-     emitFatalHlsPlaybackError,
-@@ -76,15 +75,12 @@ export class HtmlVideoHls {
-      */
-     start(url: string, beforeLoad: (hls: Hls) => void): void {
-         const isLive = this.config.isLive();
--        const hls: Hls = this.handover.start(
-+        const hls = this.handover.start(
-             isLive
-                 ? {
-                       ...HLS_LIVE_HELD,
-                       ...HLS_LIVE_FIRST_PIECE,
-                       pLoader: this.ahead.loader(),
--                      fLoader: firstPieceTold((sound) => {
--                          if (this.player === hls) this.unheard(sound);
--                      }),
-                   }
-                 : {}
-         );
-@@ -148,13 +144,6 @@ export class HtmlVideoHls {
-         this.handover.release();
-     }
- 
--    /** Its `.ts` may need the relay to be heard; black, it shows more anyway. */
--    private unheard(sound: ListedSound): void {
--        const { mute, relayed, black } = sound;
--        const heard = !relayed || this.config.liveSound?.available;
--        if (black || (mute && heard)) this.config.playTs?.(sound);
--    }
--
-     /** Silent, hls.js stops as at a fatal error: one that played reloads. */
-     private watchSilence(hls: Hls, url: string): SilentStream {
-         let listed = false;
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
-index 3a9457147..93ebc4a5d 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-mpegts.ts
-@@ -13,7 +13,6 @@ import {
-     isSoundlessFilm,
-     rememberSoundlessFilm,
- } from './html-video-audio-relay-sound';
--import type { ListedSound } from './html-video-list-sound';
- import {
-     isDroppedSound,
-     type LiveSoundRelay,
-@@ -45,10 +44,6 @@ export interface HtmlVideoMpegTsConfig {
-     readonly onAnsweredEmpty?: () => void;
-     /** Reads a channel whose sound the browser drops, in its place. */
-     readonly liveSound?: LiveSoundRelay;
--    /** The channel may have a `.ts`, for a list played without its sound. */
--    readonly playTs?: (sound: ListedSound) => void;
--    /** A programme watched again, or a film, plays without its sound. */
--    readonly relayFile?: (url: string) => void;
- }
- 
- /** What a stream the provider closed for good tells the panel. */
-@@ -176,13 +171,10 @@ export class HtmlVideoMpegTs {
- 
-     /**
-      * A channel whose picture plays without the sound it has goes to its
--     * relay. The relay is not watched, nor a channel it gave nothing. What is
--     * no channel goes to the films' (`FileSound`).
-+     * relay. The relay is not watched, nor a channel it gave nothing.
-      */
-     private watchSound(engine: mpegts.Player, url: string): void {
--        const { liveSound, relayFile } = this.config;
--        const live = this.config.isLive();
--        if (live ? liveSound?.address || !this.canRelay() : !relayFile) return;
-+        if (this.config.liveSound?.address || !this.canRelay()) return;
-         const told: ToldSound = {};
-         engine.on(mpegts.Events.MEDIA_INFO, (info: ToldSound['info']) => {
-             told.info = info;
-@@ -198,8 +190,7 @@ export class HtmlVideoMpegTs {
-             // refused the place just given back is asked again.
-             this.recovery?.markPlaying();
-             rememberSoundlessFilm(url);
--            if (live) this.relay(url);
--            else relayFile?.(url);
-+            this.relay(url);
-         });
-     }
- 
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
-index b1968a3d2..eb5f84d97 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.hls-recovery.spec.ts
-@@ -1,19 +1,5 @@
--import {
--    ErrorDetails,
--    ErrorTypes,
--    type FragmentLoaderContext,
--    type HlsConfig,
--} from 'hls.js';
-+import { ErrorDetails, ErrorTypes } from 'hls.js';
- import { LONG_PAUSE_MS } from '../web-video-support/long-pause';
--import {
--    AAC,
--    DVB_EAC3,
--    EAC3,
--    H264,
--    LATM,
--    piece,
--    type TableStream,
--} from './html-video-list-sound.spec-fixtures';
- import {
-     MockHls,
-     TEST_CHANNEL,
-@@ -737,87 +723,6 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
-         });
-     });
- 
--    // DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: hls.js leaves Dolby out.
--    describe('a channel whose first piece names its sound', () => {
--        const bridge = Object.getOwnPropertyDescriptor(window, 'electron');
--
--        afterEach(() => {
--            if (bridge) Object.defineProperty(window, 'electron', bridge);
--            else Reflect.deleteProperty(window, 'electron');
--        });
--
--        function plays(relay = true) {
--            Object.defineProperty(window, 'electron', {
--                configurable: true,
--                value: relay
--                    ? {
--                          setUserAgent: jest.fn().mockResolvedValue(true),
--                          openAudioRelay: jest.fn(),
--                          closeAudioRelay: jest.fn(),
--                      }
--                    : undefined,
--            });
--            const played = playLive();
--            const playTs = jest.fn();
--            played.fixture.componentRef.setInput('playTs', playTs);
--            return { ...played, playTs };
--        }
--
--        /** Its first bytes come to hls.js, by the loader it was given. */
--        function comes(hls: MockHls, sound: TableStream): void {
--            const { fLoader: Pieces } = hls.config as HlsConfig;
--            const load = jest.fn();
--            const inner = function () {
--                return { load };
--            };
--            if (!Pieces) throw new Error('Expected a loader of its pieces');
--            const context = { frag: { type: 'main' } } as FragmentLoaderContext;
--            const onProgress = jest.fn();
--            const callbacks = { onProgress } as never;
--            new Pieces({ loader: inner } as unknown as HlsConfig).load(
--                context,
--                {} as never,
--                callbacks
--            );
--            const { buffer } = piece(H264, sound);
--            load.mock.lastCall?.[2].onProgress({}, context, buffer, null);
--            expect(onProgress).toHaveBeenCalledTimes(1);
--        }
--
--        it.each([
--            ['a European E-AC-3', DVB_EAC3, true, true],
--            ['a European E-AC-3', DVB_EAC3, false, false],
--            // Black by its list: its TS shows its picture at least.
--            ['E-AC-3', EAC3, false, true],
--            // mpegts.js plays it: no relay needed.
--            ['LATM', LATM, false, true],
--            ['AAC', AAC, true, false],
--        ])(
--            '%s asks for its TS (a relay here: %#)',
--            (_, sound, relay, asked) => {
--                const { hls, playTs } = plays(relay);
--                comes(hls, sound);
--                expect(playTs).toHaveBeenCalledTimes(asked ? 1 : 0);
--            }
--        );
--
--        it('never of a channel he left, nor of a film', () => {
--            const { component, fixture, hls, playTs } = plays();
--            component.playChannel({
--                ...TEST_CHANNEL,
--                url: 'https://example.test/live/other.m3u8',
--            });
--            comes(hls, DVB_EAC3);
--            expect(playTs).not.toHaveBeenCalled();
--
--            fixture.componentRef.setInput('isLive', false);
--            fixture.detectChanges();
--            component.playChannel(TEST_CHANNEL);
--            const film = hlsInstances[hlsInstances.length - 1];
--            expect(film.config).not.toHaveProperty('fLoader');
--        });
--    });
--
-     it('recovers a fatal decode error mid-stream (capture 3, 23:39)', () => {
-         const { hls, issues } = playLive();
-         hls.emit(MockHls.Events.FRAG_BUFFERED);
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
-index 6f3f3479b..0276be3a2 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.mpegts-recovery.spec.ts
-@@ -42,11 +42,11 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
-         jest.useRealTimers();
-     });
- 
--    function playLive(channel = LIVE_TS, isLive = true) {
-+    function playLive() {
-         const rendered = renderSharedControls(
-             HtmlVideoPlayerComponent,
-             fixtures,
--            { channel, isLive }
-+            { channel: LIVE_TS, isLive: true }
-         );
-         const issues: unknown[] = [];
-         rendered.component.playbackIssue.subscribe((issue) => {
-@@ -267,25 +267,19 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
-             });
- 
-         async function opens(
--            answer: object | null = { ok: true, token: 'tok', url: RELAY },
--            channel: Parameters<typeof moves>[2] = {},
--            play: () => ReturnType<typeof playLive> = playLive
-+            answer: object = { ok: true, token: 'tok', url: RELAY },
-+            channel: Parameters<typeof moves>[2] = {}
-         ) {
-             const relay = {
-                 setUserAgent: jest.fn().mockResolvedValue(true),
--                openAudioRelay: jest.fn<Promise<object | null>, [object]>(
--                    async () => answer
--                ),
--                closeAudioRelay: jest.fn<Promise<void>, [string]>(
--                    async () => undefined
--                ),
-+                openAudioRelay: jest.fn(async (_payload: object) => answer),
-+                closeAudioRelay: jest.fn(async (_token: string) => undefined),
-             };
--            if (answer)
--                Object.defineProperty(window, 'electron', {
--                    configurable: true,
--                    value: relay,
--                });
--            const played = play();
-+            Object.defineProperty(window, 'electron', {
-+                configurable: true,
-+                value: relay,
-+            });
-+            const played = playLive();
-             const video = played.component.videoPlayer.nativeElement;
-             await moves(video, played.engine, channel);
-             newSource(video);
-@@ -489,127 +483,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
-             expect(engine.destroy).not.toHaveBeenCalled();
-             expect(issues).toEqual([]);
-         });
--
--        // DEFAUT-REPLAY-SON-AC3-F7: no channel, a file. The films' relay
--        // reads it, from its second and with its length.
--        describe('a programme watched again', () => {
--            const REPLAY = {
--                ...TEST_CHANNEL,
--                url: 'https://example.test/timeshift/u/p/60/2026-12-26:12-00/7.ts',
--            };
--            const OPENED = { ok: true, token: 'tok', url: RELAY };
--            const START = 40;
--
--            async function replays(
--                answer: object | null = OPENED,
--                sound: Parameters<typeof moves>[2] = {}
--            ) {
--                const test = await opens(answer, sound, () => {
--                    const played = playLive(REPLAY, false);
--                    const { componentRef } = played.fixture;
--                    componentRef.setInput('startTime', () => START);
--                    componentRef.setInput('timelineSegments', [
--                        { startSeconds: 0, endSeconds: 3_600, title: null },
--                    ]);
--                    return played;
--                });
--                const ended = jest.fn();
--                test.component.playbackEnded.subscribe(ended);
--                const source = () => test.video.querySelector('source');
--                return { ...test, ended, source };
--            }
--
--            it.each([
--                ['read by its relay', { durationSeconds: 3_500 }, 3_500],
--                ['its programme says', {}, 3_600],
--            ])(
--                'goes to the films’ relay once its connection is over, with the length %s; the next time, at once',
--                async (_whose, length, durationSeconds) => {
--                    const test = await replays({ ...OPENED, ...length });
--                    const { component, engine, issues, relay, video } = test;
--                    const { mock } = relay.openAudioRelay;
--                    expect(mock.calls).toEqual([
--                        [
--                            expect.objectContaining({
--                                url: REPLAY.url,
--                                startSeconds: START,
--                            }),
--                        ],
--                    ]);
--                    expect(mock.calls[0][0]).not.toHaveProperty('live');
--                    expect(
--                        engine.destroy.mock.invocationCallOrder[0]
--                    ).toBeLessThan(mock.invocationCallOrder[0]);
--                    const heard = `${RELAY}?start=${START}&near=1`;
--                    expect(test.source()?.getAttribute('src')).toBe(heard);
--
--                    // Without a length of its own, ffmpeg starts nowhere else:
--                    // no jump, and the end of what it gives is the end.
--                    const jumps = 'durationSeconds' in length;
--                    const state = test.adapter.state();
--                    expect(state).toMatchObject({
--                        canSeek: true,
--                        durationSeconds,
--                    });
--                    expect(!state.jumpsBlocked).toBe(jumps);
--                    video.currentTime = 1_800;
--                    video.dispatchEvent(new Event('ended'));
--                    expect(test.ended).toHaveBeenCalledTimes(jumps ? 0 : 1);
--                    expect(issues).toHaveLength(jumps ? 1 : 0);
--
--                    component.playChannel(REPLAY);
--                    await settle();
--                    expect(relay.closeAudioRelay.mock.calls).toEqual([['tok']]);
--                    expect(mock.calls).toHaveLength(2);
--                    expect(test.source()?.getAttribute('src')).toBe(heard);
--                    expect(addresses()).toEqual([REPLAY.url]);
--                }
--            );
--
--            it.each([
--                ['refused', { ok: false, reason: 'unavailable' }],
--                ['broken before its picture', OPENED],
--            ])(
--                'plays as before, mute, when its relay is %s, and is not sent there again',
--                async (_how, answer) => {
--                    const { issues, relay, source, video } =
--                        await replays(answer);
--                    video.currentTime = 0;
--                    source()?.dispatchEvent(new Event('error'));
--                    await settle();
--                    await moves(video, last());
--                    expect(addresses()).toEqual([REPLAY.url, REPLAY.url]);
--                    expect(relay.openAudioRelay).toHaveBeenCalledTimes(1);
--                    expect(issues).toEqual([]);
--                }
--            );
--
--            it('is said to be cut when its relay breaks further on: mpegts.js would start it again', async () => {
--                const { issues, video } = await replays();
--                video.currentTime = 600;
--                video.dispatchEvent(new Event('error'));
--                await settle();
--                expect(issues).toContainEqual(
--                    expect.objectContaining({ code: 'network-error' })
--                );
--                expect(addresses()).toEqual([REPLAY.url]);
--            });
--
--            it.each([
--                ['has a sound that plays', OPENED, { codec: 'mp4a.40.2' }],
--                ['is read by a browser, without a relay', null, {}],
--            ])('stays as it is when it %s', async (_why, answer, sound) => {
--                const { engine, issues, source } = await replays(answer, {
--                    seconds: 4,
--                    ...sound,
--                    sound: answer ? 512 : 0,
--                });
--                expect(engine.destroy).not.toHaveBeenCalled();
--                expect(source()).toBeNull();
--                expect(addresses()).toEqual([REPLAY.url]);
--                expect(issues).toEqual([]);
--            });
--        });
-     });
- 
-     // DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: it played, then its
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-index e6dacc4ab..c93a46c85 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-@@ -51,14 +51,19 @@ import {
- } from '../web-video-support/web-video-native-source.util';
- import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
- import { attachHtmlVideoLegacyShortcuts } from './html-video-legacy-shortcuts';
--import { StreamProbeService } from '@iptvnator/services';
--import { HtmlVideoAudioRelay } from './html-video-audio-relay';
-+import {
-+    hostedAudioRelayBridge,
-+    StreamProbeService,
-+} from '@iptvnator/services';
-+import {
-+    HtmlVideoAudioRelay,
-+    readAudioRelayBridge,
-+} from './html-video-audio-relay';
- import { PLAYER_TITLE_SOURCE } from '../player-controls/controls-title-memory';
- import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
- import { isTouchPhone } from '../player-controls/touch-phone';
- import { titleWantedSound } from './html-video-wanted-sound';
- import { HtmlVideoElementSession } from './html-video-element-session';
--import { FileSound } from './html-video-file-sound';
- import { noPictureNotice } from './html-video-no-picture';
- import { HtmlVideoHls } from './html-video-hls';
- import { liveSoundOf } from './html-video-live-sound';
-@@ -118,8 +123,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     readonly askPlace = input<AskPlaceBeforeRestart | null>(null);
-     /** Another version may follow a channel that sends nothing. */
-     readonly anotherVersion = input<(() => boolean) | null>(null);
--    /** Told of a list that plays without its sound: a `.ts` may have it. */
--    readonly playTs = input<HtmlVideoMpegTsConfig['playTs']>();
-     readonly showCaptions = input(false);
-     readonly mediaTitle = input<PlayerMediaTitle | null>(null);
-     readonly upNext = input<PlayerUpNextItem | null>(null);
-@@ -183,8 +186,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         onHeld: (why) => this.connectionLetGo.emit(why),
-         onAnsweredEmpty: () => this.getVideoSession().sayFailure(),
-         liveSound: liveSoundOf(() => this.channel),
--        playTs: (sound) => this.playTs()?.(sound),
--        relayFile: (url) => this.fileSound.relay(url),
-     };
-     /** hls.js, back after a fatal error (H26-5-1). */
-     private readonly hls = new HtmlVideoHls(
-@@ -194,16 +195,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     );
-     /** mpegts.js for raw MPEG-TS streams, back after a live cut (H26-5-1b) */
-     private readonly mpegTs = new HtmlVideoMpegTs(this.engineConfig);
--    /** What mpegts.js reads that is no channel, its sound not one it plays. */
--    private readonly fileSound = new FileSound(this, {
--        mpegTs: this.mpegTs,
--        relay: () => this.getAudioRelay(),
--        // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
--        reach: relaySourceReach(this.probes, (issue) =>
--            this.emitPlaybackIssue(issue)
--        ),
--        bind: (source) => this.bindControlsSource(source),
--    });
-     /** The phone app, hidden: a channel gives its connection back (3.19). */
-     private readonly phoneLive = followPhoneLive({
-         video: () => this.videoPlayer.nativeElement,
-@@ -360,7 +351,9 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-                 sourceKind === PlaybackSourceKind.MpegTs &&
-                 mpegts.isSupported()
-             ) {
--                this.fileSound.start(url);
-+                this.mpegTs.start(url, () =>
-+                    this.bindControlsSource({ kind: 'mpegts' })
-+                );
-             } else if (
-                 sourceKind !== PlaybackSourceKind.Native &&
-                 Hls &&
-@@ -384,9 +377,12 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-                 this.bindControlsSource({ kind: 'native' });
-                 // C329 a: a sound announced as dropped goes to the relay first.
-                 if (relay.openBeforeLoad()) return;
--                const video = this.videoPlayer.nativeElement;
--                setNativeVideoSource(video, url, mimeType);
--                video.load();
-+                setNativeVideoSource(
-+                    this.videoPlayer.nativeElement,
-+                    url,
-+                    mimeType
-+                );
-+                this.videoPlayer.nativeElement.load();
-                 this.handlePlayOperation();
-             }
-         }
-@@ -395,7 +391,6 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     /** What played goes, its engine and its connection with it. */
-     private stopSource(): void {
-         this.videoSession?.newPlayback();
--        this.fileSound.reset();
-         this.getAudioRelay().reset();
-         this.clearControlsSource();
-         this.mpegTs.stop();
-@@ -498,6 +493,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-             getStartTime: () => this.startTime(),
-             onChange: () => this.controlsAdapter.refresh(),
-             play: () => this.handlePlayOperation(),
-+            // C329 a: on the phone, the PC's relay through its server.
-+            bridge: () => readAudioRelayBridge() ?? hostedAudioRelayBridge(),
-             warn: (...args) => debugHtmlPlayer(...args),
-             // 3R-ST-FILM-PREFERENCE: a film's own subtitle shows by itself.
-             showCaptions: () => this.showCaptions(),
-@@ -508,7 +505,10 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-             // C423 B: on the phone, the film starts in its wanted language.
-             wantedSound: () =>
-                 titleWantedSound(this.titleSource, this.preferredLanguages),
--            ...this.fileSound.relayConfig,
-+            // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
-+            ...relaySourceReach(this.probes, (issue) =>
-+                this.emitPlaybackIssue(issue)
-+            ),
-         });
-         return this.audioRelay;
-     }
-diff --git a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
-index cbbd2a96c..8bdd19883 100644
---- a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
-+++ b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
-@@ -105,8 +105,6 @@ export interface WebVideoTimeline {
-      * chosen on the bar, not a step from here (C658 B).
-      */
-     seek(seconds: number, pointed?: boolean): void;
--    /** The source can start nowhere else: its jumps go (C491 A). */
--    readonly jumpsBlocked?: boolean;
-     /** A burst of jumps holds the element empty until its last restart (C1). */
-     readonly restarting?: boolean;
-     /** While restarting: whether that restart plays. */
-@@ -240,8 +238,7 @@ export class WebVideoControlsAdapter implements PlayerController {
-         // C491 A: a film its server lets jump nowhere would land each jump on
-         // 0. Its timeline stays a timeline (time left, end time); its jumps go.
-         const jumpsBlocked =
--            canSeek &&
--            (timeline ? !!timeline.jumpsBlocked : canJumpNowhere(video));
-+            canSeek && timeline === null && canJumpNowhere(video);
-         const liveHeld =
-             isLive && timeline === null ? readLiveHeld(video) : null;
- 
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.spec.ts
-index 9deb255f8..6eedcdfe7 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.spec.ts
-@@ -10,11 +10,6 @@ import {
-     type ResolvedPortalPlayback,
- } from '@iptvnator/shared/interfaces';
- import { ErrorDetails } from 'hls.js';
--import {
--    forgetSoundlessFilms,
--    isSoundlessFilm,
--    rememberSoundlessFilm,
--} from '../html-video-player/html-video-audio-relay-sound';
- import { WebPlayerLiveAutoFormat } from './web-player-live-auto-format';
- 
- @Component({ template: '' })
-@@ -39,8 +34,6 @@ const source: ResolvedPortalPlayback = {
-     userAgent: 'fixture',
-     headers: { Authorization: 'Bearer synthetic' },
- };
--const TS = source.liveAutoTsUrl as string;
--const MUTE = { mute: true, relayed: true, black: false };
- 
- describe('Auto live source-format attempt lifecycle', () => {
-     const playback = signal<ResolvedPortalPlayback | null>(source);
-@@ -70,7 +63,6 @@ describe('Auto live source-format attempt lifecycle', () => {
-     afterEach(() => {
-         controller.destroy();
-         fixture.destroy();
--        forgetSoundlessFilms();
-     });
-     async function render() {
-         fixture.detectChanges();
-@@ -206,88 +198,8 @@ describe('Auto live source-format attempt lifecycle', () => {
-     ])(
-         'excludes VOD, catchup, missing advertisement and DRM: %j',
-         (overrides) => {
--            rememberSoundlessFilm(TS);
-             playback.set({ ...source, ...overrides } as ResolvedPortalPlayback);
--            expect(controller.playback()).toBe(playback());
-             expect(controller.tryFallback(failure)).toBe(false);
--            expect(controller.playTs(MUTE)).toBe(false);
-         }
-     );
--
--    // DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: hls.js leaves Dolby out.
--    describe('a list whose sound does not play', () => {
--        it('goes to its TS though its picture plays; a TS that fails, whatever it says, gives its mute list back, once', async () => {
--            controller.started();
--            expect(controller.playTs(MUTE)).toBe(true);
--            // Its engine asks the relay at once.
--            expect(isSoundlessFilm(TS)).toBe(true);
--            expect(controller.playTs(MUTE)).toBe(false);
--            await render();
--            expect(controller.playback()?.streamUrl).toBe(TS);
--
--            const refused = {
--                ...failure,
--                code: PlaybackDiagnosticCode.UnknownPlaybackError,
--                httpStatus: undefined,
--            };
--            expect(controller.tryFallback(refused)).toBe(true);
--            expect(controller.tryFallback(refused)).toBe(false);
--            await render();
--            expect(controller.playback()).toBe(playback());
--            expect(isSoundlessFilm(TS)).toBe(false);
--            expect(controller.playTs(MUTE)).toBe(false);
--            expect(controller.tryFallback(failure)).toBe(false);
--        });
--
--        it.each([
--            ['played', MUTE],
--            ['has a black list', { ...MUTE, black: true }],
--        ])('shows the failure of a TS that %s', async (why, sound) => {
--            controller.playTs(sound);
--            await render();
--            if (why === 'played') controller.started();
--            expect(controller.tryFallback(failure)).toBe(false);
--            expect(controller.playback()?.streamUrl).toBe(TS);
--        });
--
--        it.each([
--            { mute: false, relayed: false, black: true },
--            { mute: true, relayed: false, black: false },
--        ])('keeps the relay out of a TS that plays a sound: %j', (sound) => {
--            expect(controller.playTs(sound)).toBe(true);
--            expect(isSoundlessFilm(TS)).toBe(false);
--        });
--
--        it('is not opened again: its TS comes first, and its list still after it', async () => {
--            rememberSoundlessFilm(TS);
--            sessionKey.set('playlist-a/channel-2');
--            expect(controller.playback()?.streamUrl).toBe(TS);
--            expect(controller.pending()).toBe(false);
--            expect(controller.tryFallback(failure)).toBe(true);
--            await render();
--            expect(controller.playback()).toBe(playback());
--        });
--
--        it('has its TS again when another version was played meanwhile', async () => {
--            controller.playTs(MUTE);
--            await render();
--            const other = {
--                ...source,
--                streamUrl: 'https://fixture.test/other-version.m3u8',
--                liveAutoTsUrl: 'https://fixture.test/other-version.ts',
--            };
--            playback.set(other);
--            expect(controller.playback()).toBe(other);
--            playback.set({ ...source });
--            expect(controller.playback()?.streamUrl).toBe(TS);
--        });
--
--        it('stays as it is under a format he chose', () => {
--            autoEnabled.set(false);
--            expect(controller.playTs(MUTE)).toBe(false);
--            rememberSoundlessFilm(TS);
--            sessionKey.set('playlist-a/channel-2');
--            expect(controller.playback()).toBe(playback());
--        });
--    });
- });
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.ts b/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.ts
-index 1fd5b5955..d598f91d6 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-live-auto-format.ts
-@@ -2,7 +2,6 @@ import {
-     afterNextRender,
-     computed,
-     linkedSignal,
--    untracked,
-     type AfterRenderRef,
-     type Injector,
-     type Signal,
-@@ -15,30 +14,11 @@ import {
-     type ResolvedPortalPlayback,
-     VideoPlayer,
- } from '@iptvnator/shared/interfaces';
--import {
--    forgetSoundlessFilm,
--    isSoundlessFilm,
--    rememberSoundlessFilm,
--} from '../html-video-player/html-video-audio-relay-sound';
--import type { ListedSound } from '../html-video-player/html-video-list-sound';
--
--interface AutoFormatState {
--    readonly tried: readonly string[];
--    readonly started: boolean;
--    readonly pending: boolean;
--    readonly useTs: boolean;
--    /** The list shows its picture too, mute: better than a `.ts` that fails. */
--    readonly listPlays: boolean;
+-/** Where a card is, in the window: its edges are rarely whole pixels. */
+-export interface PosterPlace {
+-    readonly left: number;
+-    readonly top: number;
+-    readonly width: number;
+-    readonly height: number;
 -}
+-/** Until a list was seen in this window (`poster-places.ts`). */
+-const ANYWHERE: readonly PosterPlace[] = [
+-    { left: 0, top: 0, width: 196, height: 294 },
+-];
  
  /**
-  * One source-format attempt per TS address in a mounted logical live session,
-  * never an engine switch. The other versions of a channel, tried under the
-  * same tile, each have their own (DEFAUT-CHAINE-MUETTE-SANS-RELEVE).
-- *
-- * DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: a list whose sound hls.js leaves out
-- * has its attempt too, though its picture plays: the TS goes through the
-- * relay, which gives the sound back.
+  * A card of Films and Series, as `grid-list-aurora.scss` draws it: another
+  * frame would be another drawing program.
   */
- export class WebPlayerLiveAutoFormat {
-     private callback?: AfterRenderRef;
-@@ -73,25 +53,23 @@ export class WebPlayerLiveAutoFormat {
-             source,
-             previous?: {
-                 source: { key: string; origin: symbol; ts?: string };
--                value: AutoFormatState;
-+                value: {
-+                    tried: readonly string[];
-+                    started: boolean;
-+                    pending: boolean;
-+                    useTs: boolean;
-+                };
-             }
--        ): AutoFormatState => {
--            const tried =
--                previous?.source.key === source.key ? previous.value.tried : [];
--            // Its list was mute this session: not opened again for nothing.
--            const ts = untracked(() => this.readable());
--            const useTs = ts !== null && isSoundlessFilm(ts);
--            return {
--                tried: useTs ? [...tried, ts] : tried,
--                started:
--                    previous?.source.key === source.key &&
--                    previous.source.ts === source.ts &&
--                    previous.value.started,
--                pending: false,
--                useTs,
--                listPlays: useTs,
--            };
--        },
-+        ) => ({
-+            tried:
-+                previous?.source.key === source.key ? previous.value.tried : [],
-+            started:
-+                previous?.source.key === source.key &&
-+                previous.source.ts === source.ts &&
-+                previous.value.started,
-+            pending: false,
-+            useTs: false,
-+        }),
-     });
-     readonly pending = computed(() => this.state().pending);
-     private readonly useTs = computed(() => this.state().useTs);
-@@ -122,19 +100,21 @@ export class WebPlayerLiveAutoFormat {
-     }
+ const FRAME =
+-    'position:absolute;box-sizing:border-box;border:1px solid #24242e;border-radius:14px;overflow:hidden;isolation:isolate;background:#1a1a22';
++    'position:relative;box-sizing:border-box;width:100%;aspect-ratio:2/3;border:1px solid #24242e;border-radius:14px;overflow:hidden;isolation:isolate;background:#1a1a22';
+ /**
+  * Drawn for real, so on the page and over everything (what is covered is not
+  * drawn), but too faint for any screen to show.
+  */
+ const BOX =
+-    'position:fixed;inset:0;z-index:2147483647;pointer-events:none;opacity:.001;will-change:opacity;contain:layout paint';
++    'position:fixed;top:0;left:0;z-index:2147483647;width:196px;opacity:.001;will-change:opacity;contain:layout paint';
+ /**
+  * From six stroked concave paths on, Chromium paints a whole layer with
+  * multisampling (`LayerTreeHostImpl::GetMSAASampleCountForRaster`), and each
+@@ -75,11 +58,12 @@ const waiting: Paint = (frame) => {
+ };
  
-     tryFallback(issue: PlaybackDiagnostic): boolean {
-+        const source = this.deps.playback();
-         const state = this.state();
--        if (this.destroyed || state.started || state.pending) return false;
--        const played = this.ts();
--        if (played && state.useTs && state.listPlays) {
--            // Tuned to again, the channel asks its list first, as always.
--            forgetSoundlessFilm(played);
--            return this.remount(false, state.tried);
--        }
--        const ts = this.readable();
-         const status = issue.httpStatus;
-         if (
--            !ts ||
--            state.tried.includes(ts) ||
-+            this.destroyed ||
-+            !this.deps.autoEnabled() ||
-+            state.started ||
-+            !this.deps.sessionKey() ||
-+            !source?.liveAutoTsUrl ||
-+            state.tried.includes(source.liveAutoTsUrl) ||
-+            source.isLive !== true ||
-+            source.contentInfo ||
-+            source.drm ||
-+            resolvePlaybackUrlSourceKind(source.streamUrl) !== 'hls' ||
-+            resolvePlaybackUrlSourceKind(source.liveAutoTsUrl) !== 'mpegts' ||
-             issue.code !== 'network-error' ||
-             status === undefined ||
-             status < 400 ||
-@@ -144,49 +124,11 @@ export class WebPlayerLiveAutoFormat {
-                 !['manifest', 'level', 'segment'].includes(issue.hls.stage))
-         )
-             return false;
--        return this.remount(true, [...state.tried, ts]);
--    }
+ const poster =
+-    (src: string, opacity = 1): Paint =>
++    (src: string): Paint =>
+     async (frame) => {
+         const picture = frame.ownerDocument.createElement('img');
+         picture.alt = '';
+-        picture.style.cssText = `display:block;width:100%;height:100%;object-fit:cover;opacity:${opacity}`;
++        picture.style.cssText =
++            'display:block;width:100%;height:100%;object-fit:cover';
+         picture.src = src;
+         await picture.decode();
+         frame.append(picture);
+@@ -109,18 +93,6 @@ const halfSeen: Paint = (frame) => {
+     frame.append(group);
+ };
+ 
+-/** How far a film was watched: `app-progress-capsule`. */
+-const progress: Paint = (frame) => {
+-    const bar = frame.ownerDocument.createElement('span');
+-    bar.style.cssText =
+-        'position:absolute;bottom:0;left:0;right:0;height:5px;overflow:hidden;background:rgba(255,255,255,.2)';
+-    const fill = frame.ownerDocument.createElement('span');
+-    fill.style.cssText =
+-        'display:block;width:40%;height:100%;border-radius:0 2px 2px 0;background:linear-gradient(90deg,#6a5cff,#ff6cab)';
+-    bar.append(fill);
+-    frame.append(bar);
+-};
 -
--    /** The list has a sound, and none that plays: its TS, when it has one. */
--    playTs({ relayed, black }: ListedSound): boolean {
--        const { tried, pending } = this.state();
--        const ts = this.readable();
--        if (this.destroyed || pending || !ts || tried.includes(ts))
--            return false;
--        // Its engine then asks the relay at once.
--        if (relayed) rememberSoundlessFilm(ts);
--        return this.remount(true, [...tried, ts], !black);
--    }
--
--    /** The TS of the channel, when « Auto » may read it. */
--    private readable(): string | null {
--        const source = this.deps.playback();
--        const ts = source?.liveAutoTsUrl;
--        return ts &&
--            this.deps.autoEnabled() &&
--            this.deps.sessionKey() &&
--            source?.isLive === true &&
--            !source.contentInfo &&
--            !source.drm &&
--            resolvePlaybackUrlSourceKind(source.streamUrl) === 'hls' &&
--            resolvePlaybackUrlSourceKind(ts) === 'mpegts'
--            ? ts
--            : null;
--    }
--
--    private remount(
--        useTs: boolean,
--        tried: readonly string[],
--        listPlays = false
--    ): true {
--        // Another address, which has played nothing yet.
--        this.state.update((state) => ({
-+        this.state.set({
-             ...state,
--            tried,
--            listPlays,
--            started: false,
-+            tried: [...state.tried, source.liveAutoTsUrl],
-             pending: true,
--        }));
-+        });
-         const origin = this.origin();
-         const key = this.deps.sessionKey();
-         const intent = this.intent();
-@@ -205,7 +147,7 @@ export class WebPlayerLiveAutoFormat {
-                 this.state.update((current) => ({
-                     ...current,
-                     pending: false,
--                    useTs: useTs && intent === this.intent(),
-+                    useTs: intent === this.intent(),
-                 }));
-             },
-             { injector: this.deps.injector }
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-recovery-controller.ts b/libs/ui/playback/src/lib/web-player-view/web-player-recovery-controller.ts
-index ed3be98c7..79a4cc6a5 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-recovery-controller.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-recovery-controller.ts
-@@ -13,7 +13,6 @@ import {
-     VideoPlayer,
-     type ResolvedPortalPlayback,
- } from '@iptvnator/shared/interfaces';
--import type { ListedSound } from '../html-video-player/html-video-list-sound';
- import { getDiagnosticHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
- import {
-     readsOverNetwork,
-@@ -25,7 +24,6 @@ import type {
- } from './playback-recovery-session';
- import type { WebPlayerApplicationHandoffCoordinator } from './web-player-application-handoff';
- import type { WebPlayerApplicationToken } from './web-player-application-state';
--import type { WebPlayerLiveAutoFormat } from './web-player-live-auto-format';
- import { createWebPlayerRecommendations } from './web-player-recovery-policy';
+ /** One drawing for each program the first wheel asked for, and no more. */
+ const PAINTS: readonly Paint[] = [
+     waiting,
+@@ -129,11 +101,6 @@ const PAINTS: readonly Paint[] = [
+     poster(PROFILE_POSTER),
+     hdrTag,
+     halfSeen,
+-    poster(POSTER),
+-    poster(POSTER_WITH_PROFILE),
+-    // A film already seen: `.grid-card--seen`.
+-    poster(POSTER, 0.55),
+-    progress,
+ ];
  
- export interface WebPlayerRecoveryControllerDeps {
-@@ -40,11 +38,7 @@ export interface WebPlayerRecoveryControllerDeps {
-     readonly playbackApplicationToken: Signal<WebPlayerApplicationToken>;
-     readonly resolvedIsLive: Signal<boolean>;
-     readonly alternativeSourceCount: () => number;
--    /** A channel's other address, under « Auto ». */
--    readonly liveFormat: Pick<
--        WebPlayerLiveAutoFormat,
--        'tryFallback' | 'playTs'
--    >;
-+    readonly tryAutoLiveFormat?: (issue: PlaybackDiagnostic) => boolean;
-     /** The device says now it has no network. */
-     readonly offline: () => boolean;
-     readonly emitPlaybackFailed: (code: PlaybackDiagnosticCode) => void;
-@@ -172,7 +166,9 @@ export class WebPlayerRecoveryController {
-                 this.deps.playbackApplicationToken()
-             )
-         ) {
--            this.leaveAddress();
-+            applicationHandoff.invalidate();
-+            recoverySession.clearPlaybackBinding();
-+            this.clearDiagnostic();
-             return;
-         }
-         if (!issue) {
-@@ -181,8 +177,10 @@ export class WebPlayerRecoveryController {
-             this.deps.recovered?.();
-             return;
-         }
--        if (this.deps.liveFormat.tryFallback(issue)) {
--            this.leaveAddress();
-+        if (this.deps.tryAutoLiveFormat?.(issue)) {
-+            applicationHandoff.invalidate();
-+            recoverySession.clearPlaybackBinding();
-+            this.clearDiagnostic();
-             return;
-         }
-         if (!recoverySession.recordFailure(binding)) {
-@@ -193,30 +191,6 @@ export class WebPlayerRecoveryController {
-         this.showFailure(issue);
-     }
- 
--    /**
--     * DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: what the player of `binding`
--     * tells of a list whose sound does not play. Never a player replaced:
--     * the channel shown is not its own.
--     */
--    soundUnheard(binding: PlaybackBinding): (sound: ListedSound) => void {
--        return (sound) => {
--            this.syncSession();
--            const token = this.deps.playbackApplicationToken();
--            if (
--                this.deps.applicationHandoff.owns(binding, token) &&
--                this.deps.liveFormat.playTs(sound)
--            )
--                this.leaveAddress();
--        };
--    }
--
--    /** The channel goes to another address: its player's words are over. */
--    private leaveAddress(): void {
--        this.deps.applicationHandoff.invalidate();
--        this.deps.recoverySession.clearPlaybackBinding();
--        this.clearDiagnostic();
--    }
--
-     showFailure(issue: PlaybackDiagnostic): void {
-         // A film opened again that stays silent is given up without a word of
-         // its player: its start is over, or « Réessayer » would do nothing.
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-index 76ee71c0b..9e7e00edd 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-@@ -24,7 +24,6 @@
-                     [placeAwaited]="placeAwaited()"
-                     [askPlace]="askEnginePlace"
-                     [anotherVersion]="anotherVersion()"
--                    [playTs]="application.playTs"
-                     [startTime]="effectiveStartTime"
-                     [seriesNavigation]="seriesNavigation()"
-                     [hearTime]="application.hearTime"
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
-index 892351ae0..e56f42c77 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-format.spec.ts
-@@ -20,7 +20,6 @@ import { RuntimeCapabilitiesService, SettingsStore } from '@iptvnator/services';
- import { STORE_KEY, VideoPlayer } from '@iptvnator/shared/interfaces';
- import { VodSourceRowComponent } from '@iptvnator/ui/components';
- import { of } from 'rxjs';
--import { forgetSoundlessFilms } from '../html-video-player/html-video-audio-relay-sound';
- import { PlaybackDiagnosticPanelComponent } from '../playback-diagnostic-panel/playback-diagnostic-panel.component';
- import {
-     StubFullscreenChannelPanelComponent,
-@@ -29,8 +28,6 @@ import {
- import { ElectronStreamHeadersService } from './electron-stream-headers.service';
- import type { WebPlayerViewComponent as WebPlayerViewComponentInstance } from './web-player-view.component';
- 
--const MUTE = { mute: true, relayed: true, black: false };
--
- describe('WebPlayerViewComponent live format integration', () => {
-     let WebPlayerViewComponent: typeof import('./web-player-view.component').WebPlayerViewComponent;
-     let fixture: ComponentFixture<WebPlayerViewComponentInstance>;
-@@ -116,10 +113,7 @@ describe('WebPlayerViewComponent live format integration', () => {
-         fixture.componentRef.setInput('playbackSessionKey', 'content-a');
-     });
- 
--    afterEach(() => {
--        fixture.destroy();
--        forgetSoundlessFilms();
--    });
-+    afterEach(() => fixture.destroy());
- 
-     it('retries an ended stream once, without treating the replacement as ended', async () => {
-         await render();
-@@ -226,63 +220,35 @@ describe('WebPlayerViewComponent live format integration', () => {
-         expect(component.visiblePlaybackDiagnostic()).not.toBeNull();
-     });
- 
--    it.each<[string, (player: StubHtmlVideoPlayerComponent) => void]>([
--        [
--            'a refusal',
--            (player) =>
--                player.playbackIssue.emit({
--                    ...networkIssue(),
--                    httpStatus: 403,
--                }),
--        ],
--        // DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7.
--        [
--            'a list without its sound, refused by hls.js next',
--            (player) => {
--                player.playTs()?.(MUTE);
--                player.playbackIssue.emit(networkIssue());
--            },
--        ],
--    ])(
--        'after %s, destroys the previous transport before the TS header handoff',
--        async (_, fails) => {
--            fixture.componentRef.setInput('playback', {
--                streamUrl: 'https://example.com/live.m3u8',
--                title: 'Live',
--                isLive: true,
--                liveAutoTsUrl: 'https://example.com/live.ts',
--            });
--            await render();
--            const player = fixture.debugElement.query(
--                By.directive(StubHtmlVideoPlayerComponent)
--            );
--            const events: string[] = [];
--            player.injector
--                .get(DestroyRef)
--                .onDestroy(() => events.push('destroy-hls'));
--            streamHeaders.apply.mockImplementationOnce(() => {
--                events.push('ts-headers');
--                return null;
--            });
--            // Its host would play another version of the channel.
--            const failed = jest.fn();
--            component.playbackFailed.subscribe(failed);
--            fails(player.componentInstance as StubHtmlVideoPlayerComponent);
--            await render();
--            expect(failed).not.toHaveBeenCalled();
--            expect(events).toEqual(['destroy-hls', 'ts-headers']);
--            expect(component.resolvedPlayback().streamUrl).toBe(
--                'https://example.com/live.ts'
--            );
--        }
--    );
-+    it('destroys the previous transport before the TS header handoff', async () => {
-+        fixture.componentRef.setInput('playback', {
-+            streamUrl: 'https://example.com/live.m3u8',
-+            title: 'Live',
-+            isLive: true,
-+            liveAutoTsUrl: 'https://example.com/live.ts',
-+        });
-+        await render();
-+        const player = fixture.debugElement.query(
-+            By.directive(StubHtmlVideoPlayerComponent)
-+        );
-+        const events: string[] = [];
-+        player.injector
-+            .get(DestroyRef)
-+            .onDestroy(() => events.push('destroy-hls'));
-+        streamHeaders.apply.mockImplementationOnce(() => {
-+            events.push('ts-headers');
-+            return null;
-+        });
-+        (
-+            player.componentInstance as StubHtmlVideoPlayerComponent
-+        ).playbackIssue.emit({ ...networkIssue(), httpStatus: 403 });
-+        await render();
-+        expect(events).toEqual(['destroy-hls', 'ts-headers']);
-+    });
- 
-     it('ignores playing and failure from the old channel before the new render', async () => {
-         await render();
-         const oldBinding = currentBinding();
--        const oldPlayer = fixture.debugElement.query(
--            By.directive(StubHtmlVideoPlayerComponent)
--        ).componentInstance as StubHtmlVideoPlayerComponent;
-         fixture.componentRef.setInput(
-             'playbackSessionKey',
-             'another-playlist/channel'
-@@ -298,11 +264,7 @@ describe('WebPlayerViewComponent live format integration', () => {
-             { ...networkIssue(), httpStatus: 403 },
-             oldBinding
-         );
--        oldPlayer.playTs()?.(MUTE);
-         await render();
--        expect(component.resolvedPlayback().streamUrl).toBe(
--            'https://example.com/new.m3u8'
--        );
-         const binding = currentBinding();
-         component.handlePlaybackIssue(
-             { ...networkIssue(), httpStatus: 403 },
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
-index 948be0522..9c30b7764 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.recovery.spec.ts
-@@ -583,7 +583,6 @@ describe('WebPlayerViewComponent recovery integration', () => {
-             'sourceRevision',
-             'token',
-             'hearTime',
--            'playTs',
-         ]);
-         const inspected = `${String(applicationToken)} ${String(sourceRevisionToken)} ${JSON.stringify({ applicationToken, sourceRevisionToken, ownership })}`;
-         for (const sentinel of sentinels) {
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
-index a3056e374..4a17e8fb3 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
-@@ -279,7 +279,7 @@ export class WebPlayerViewComponent implements OnDestroy {
-         playbackApplicationToken: this.playbackApplicationToken,
-         resolvedIsLive: this.resolvedIsLive,
-         alternativeSourceCount: () => this.alternativeSources().length,
--        liveFormat: this.liveAutoFormat,
-+        tryAutoLiveFormat: (issue) => this.liveAutoFormat.tryFallback(issue),
-         offline: () => !this.network.check(),
-         emitPlaybackFailed: (code) => {
-             this.noteAnswer();
-@@ -328,7 +328,6 @@ export class WebPlayerViewComponent implements OnDestroy {
-                 // function at each check would be a new input each time.
-                 hearTime: (event: PlayerTimeUpdate) =>
-                     this.handleTimeUpdate(event, application),
--                playTs: this.recovery.soundUnheard(binding),
-             }),
-         ];
-     });
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
-index 9b221b56c..184a07149 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.spec-stubs.ts
-@@ -1,6 +1,5 @@
- import { Component, input, output } from '@angular/core';
- import type { PlaybackDiagnostic } from '@iptvnator/playback/util';
--import type { ListedSound } from '../html-video-player/html-video-list-sound';
- import type {
-     HearPlayerTime,
-     PlayerTimeUpdate,
-@@ -40,8 +39,6 @@ export class StubHtmlVideoPlayerComponent {
-     readonly askPlace = input<(() => Promise<unknown>) | null>(null);
-     /** DEFAUT-CHAINE-MUETTE-SANS-RELEVE: asked of a channel that is silent. */
-     readonly anotherVersion = input<(() => boolean) | null>(null);
--    /** DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: a list without its sound. */
--    readonly playTs = input<((sound: ListedSound) => void) | null>(null);
-     /** Handed as a function; `startTime()` is what it answers now. */
-     readonly startsAt = input<() => number>(() => 0, { alias: 'startTime' });
-     readonly startTime = (): number => this.startsAt()();
-diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
-index a62bdf140..b236d7775 100644
---- a/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
-+++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-tmdb-lookup.util.ts
-@@ -214,19 +214,23 @@ export function dashboardTmdbLookupKey(item: DashboardTmdbLookupItem): string {
-         : `${item.type}:${item.title}`;
- }
- 
--/** What TMDB says for one attempt: the home page asks it nowhere else. */
-+/**
-+ * What TMDB says for one attempt: the home page asks it nowhere else.
-+ * `onUnanswered`: it could not be asked (`TmdbEnrichmentQuery`).
-+ */
- export function askDashboardTmdb(
-     enrichment: Pick<
-         TmdbEnrichmentService,
-         'enrichMovie' | 'enrichTv' | 'getDetailsForMatch'
-     >,
--    attempt: DashboardTmdbAttempt
-+    attempt: DashboardTmdbAttempt,
-+    onUnanswered?: () => void
- ): Promise<TmdbDetails | null> {
-     const { mediaType, title, originalTitle, tmdbId, year } = attempt;
-     if (attempt.chosen && tmdbId !== undefined) {
-         return enrichment.getDetailsForMatch(mediaType, tmdbId);
-     }
--    const query = { title, originalTitle, tmdbId, year };
-+    const query = { title, originalTitle, tmdbId, year, onUnanswered };
-     return mediaType === 'tv'
-         ? enrichment.enrichTv(query)
-         : enrichment.enrichMovie(query);
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-index aca81ed74..3771d279e 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-slides.presenter.films.spec.ts
-@@ -428,12 +428,22 @@ describe('DashboardHeroSlidesPresenter', () => {
-                 tmdbAnswers.set('en-US//Film 2', null);
-                 tmdbAnswers.set('en-US//Film 4', answer(4));
-                 tmdbAnswers.set('en-US//Film 5', answer(5, false));
-+                // 5-FILMS-5E-VIGNETTE-APRES-LES-AUTRES-F6: TMDB does not know
-+                // it, and said so before: its place is the next one's at once.
-+                tmdbAnswers.set('en-US//Film 6', null);
-                 const asked = () => decodeImage.mock.calls.map(([url]) => url);
-                 // Wide images of their own: the showcase keeps to them.
-                 const presenter = create(
-                     1024,
-                     filmsOwn(
--                        added([noWide(1), wide(2), wide(3), wide(4), noWide(5)])
-+                        added([
-+                            noWide(1),
-+                            wide(2),
-+                            noWide(6),
-+                            wide(3),
-+                            wide(4),
-+                            noWide(5),
-+                        ])
-                     ),
-                     true
-                 );
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-index 9c89f79cb..3e172813d 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.spec.ts
-@@ -201,12 +201,15 @@ describe('DashboardHeroTmdbService', () => {
-         const automatic = key();
-         await service.getExtras(item);
- 
-+        choose({ mode: 'manual', tmdbId: 76479, title: 'Serial' });
-+        expect(key()).not.toBe(automatic);
-+        // Its page not read before the click: no answer, the click asks again.
-+        await expect(service.getExtrasAhead(item)).resolves.toBeNull();
-+        expect(service.answers.has(key())).toBe(false);
-         getDetailsForMatch.mockResolvedValue({
-             ...tvDetails,
-             backdrop_path: '/his.jpg',
-         });
--        choose({ mode: 'manual', tmdbId: 76479, title: 'Serial' });
--        expect(key()).not.toBe(automatic);
-         const his = await service.getExtras(item);
-         expect(his?.backdropUrl).toContain('/his.jpg');
-         expect(getDetailsForMatch).toHaveBeenCalledWith('tv', 76479);
-@@ -315,10 +318,34 @@ describe('DashboardHeroTmdbService', () => {
-         expect([...service.answers]).toEqual([[service.keyFor(boys), extras]]);
-     });
- 
--    // 5-FILMS-VITRINE-PRETE-AVANT-LE-CLIC-F8: with the line down, TMDB's
--    // answer is « nothing » too.
--    it('leaves « nothing » heard before the click for the click to ask again', async () => {
--        enrichTv.mockResolvedValueOnce(null);
-+    // 5-FILMS-5E-VIGNETTE-APRES-LES-AUTRES-F6: forgotten, a title TMDB does
-+    // not know held a place of the showcase after the click, until TMDB had
-+    // said so again; the thumbnail that took it came after the four others.
-+    it('keeps « nothing » heard before the click: TMDB does not know the title', async () => {
-+        enrichTv.mockResolvedValue(null);
-+        const service = createService();
-+        const unknown = { title: 'Vengeance', type: 'series' } as const;
-+
-+        await expect(service.getExtrasAhead(unknown)).resolves.toBeNull();
-+        expect([...service.answers]).toEqual([[service.keyFor(unknown), null]]);
-+        await expect(service.getExtras(unknown)).resolves.toBeNull();
-+        expect(enrichTv).toHaveBeenCalledTimes(1);
-+    });
-+
-+    // 5-FILMS-VITRINE-PRETE-AVANT-LE-CLIC-F8: with the line down, what comes
-+    // back is « nothing » too.
-+    it.each<[string, (query: { onUnanswered?: () => void }) => Promise<null>]>([
-+        [
-+            'TMDB out of reach',
-+            async ({ onUnanswered }) => {
-+                onUnanswered?.();
-+                return null;
-+            },
-+        ],
-+        ['a request that breaks', () => Promise.reject(new Error('broken'))],
-+    ])('leaves the click to ask again: %s before it', async (_, ask) => {
-+        jest.spyOn(console, 'warn').mockImplementation();
-+        enrichTv.mockImplementationOnce(ask);
-         const service = createService();
-         const boys = { title: 'The Boys', type: 'series' } as const;
- 
-@@ -374,6 +401,7 @@ describe('DashboardHeroTmdbService', () => {
-                 originalTitle: 'Kholod',
-                 tmdbId: 318354,
-                 year: 2026,
-+                onUnanswered: expect.any(Function),
-             });
-             expect(extras?.backdropUrl).toContain('/serial.jpg');
-         });
-diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-index d5a8acc54..f3356dd5a 100644
---- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-+++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-hero-tmdb.service.ts
-@@ -64,10 +64,10 @@ export class DashboardHeroTmdbService {
-         string,
-         DashboardHeroTmdbExtras | null
-     >();
--    /** Asked before the click, with no answer: the click asks again. */
--    private readonly silentAhead = new Set<string>();
-     /** The lookups TMDB gave nothing for, by `lookupKey`. */
-     private readonly unanswered = new FailedUntilBack();
-+    /** What TMDB could not be asked, by `keyFor`: no answer of its own. */
-+    private readonly notAsked = new Set<string>();
- 
-     /**
-      * What TMDB answered in this session, by `keyFor`: a showcase opened
-@@ -118,7 +118,9 @@ export class DashboardHeroTmdbService {
-         }
- 
-         const lookup = this.lookupKey(item);
--        const pending = this.loadExtras(attempts).then((extras) => {
-+        const pending = this.loadExtras(attempts, () =>
-+            this.notAsked.add(key)
-+        ).then((extras) => {
-             this.answered.set(key, extras);
-             if (!extras) this.unanswered.add(lookup);
-             return extras;
-@@ -128,9 +130,11 @@ export class DashboardHeroTmdbService {
-     }
- 
-     /**
--     * The same, asked before a showcase is opened. « Nothing » is also what
--     * comes back with the line down: it is not kept as TMDB's answer, and is
--     * asked once only.
-+     * The same, asked before a showcase is opened. TMDB's « nothing » is kept
-+     * like any answer: the title's place goes to the next with the click, not
-+     * once TMDB has said it again. With the line down « nothing » comes back
-+     * too: that one is not kept, the click asks again, and it is asked once
-+     * only before it.
-      */
-     async getExtrasAhead(
-         item: DashboardHeroTmdbItem
-@@ -139,12 +143,11 @@ export class DashboardHeroTmdbService {
-         if (this.memo.has(key) || !this.enrichment.isEnabled()) {
-             return this.getExtras(item);
-         }
--        if (this.silentAhead.has(key)) {
-+        if (this.notAsked.has(key)) {
-             return null;
-         }
-         const extras = await this.getExtras(item);
--        if (!extras) {
--            this.silentAhead.add(key);
-+        if (!extras && this.notAsked.has(key)) {
-             this.memo.delete(key);
-             this.answered.delete(key);
-         }
-@@ -152,22 +155,27 @@ export class DashboardHeroTmdbService {
-     }
- 
-     private async loadExtras(
--        attempts: readonly DashboardTmdbAttempt[]
-+        attempts: readonly DashboardTmdbAttempt[],
-+        onUnanswered: () => void
-     ): Promise<DashboardHeroTmdbExtras | null> {
+ // The PC only (`warmPosterPaint`): Electron has `requestIdleCallback`.
+@@ -150,13 +117,10 @@ const nextPicture = () =>
+  * card was getting its drawing programs ready, 35 ms each, for what no screen
+  * had shown yet: every one of `PAINTS`. Electron keeps none of them from one
+  * launch to the next. So each is drawn once at rest, one idle moment and two
+- * pictures each, then dropped, at `places`: a poster is cut to the pixel, and
+- * another cut is another program. `stopped`: the list moves, it comes first.
++ * pictures each, then dropped.
+  */
+ export async function paintPostersAhead(
+     doc: Document,
+-    places: readonly PosterPlace[] = ANYWHERE,
+-    stopped: () => boolean = () => false,
+     paints: readonly Paint[] = PAINTS,
+     idle: () => Promise<void> = nextIdle,
+     picture: () => Promise<void> = nextPicture
+@@ -167,15 +131,11 @@ export async function paintPostersAhead(
+     box.setAttribute('aria-hidden', 'true');
+     for (const paint of paints) {
          try {
-             for (const attempt of attempts) {
-                 const details = await askDashboardTmdb(
-                     this.enrichment,
--                    attempt
-+                    attempt,
-+                    onUnanswered
-                 );
-                 if (details) {
-                     return toHeroExtras(details);
-                 }
-+                // A number he chose is a title TMDB has: a failure too.
-+                if (attempt.chosen) onUnanswered();
-             }
+-            const frames = places.map(({ left, top, width, height }) => {
+-                const frame = doc.createElement('div');
+-                frame.style.cssText = `${FRAME};left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+-                return frame;
+-            });
+-            await Promise.all(frames.map((frame) => paint(frame)));
++            const frame = doc.createElement('div');
++            frame.style.cssText = FRAME;
++            await paint(frame);
+             await idle();
+-            if (stopped()) break;
+-            box.replaceChildren(...frames, strokes(doc));
++            box.replaceChildren(frame, strokes(doc));
+             doc.body.append(box);
+             await picture();
+             await picture();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+index fcbd83a31..95dca00c7 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+@@ -4,11 +4,6 @@ import type { Injector } from '@angular/core';
+ import { NavigationEnd, NavigationStart, type Router } from '@angular/router';
+ import { Subject } from 'rxjs';
+ import { paintPostersAhead } from './poster-paint-ahead';
+-import {
+-    keepPostersPainted,
+-    LATE_LIST_LOOKS,
+-    POSTERS_STILL_MS,
+-} from './poster-places';
+ import {
+     warmBarPages,
+     warmPlayerChunk,
+@@ -200,12 +195,11 @@ describe('warmPlayerChunk', () => {
  
-             return null;
-         } catch (error) {
-             console.warn('Dashboard hero TMDB extras failed:', error);
-+            onUnanswered();
-             return null;
-         }
-     }
+         // 5-MOLETTE-FILMS-1RE-DESCENTE-CARTE-F8 (Hugo, 26 Dec 2026).
+         it('gets the drawing programs of the posters ready at rest, after the intro, on the PC only', async () => {
+-            const paint = jest.fn(async (..._: unknown[]) => undefined);
+-            const zone = { runOutsideAngular: jest.fn() };
+-            const code = jest.fn(async () => ({ keepPostersPainted: paint }));
++            const paint = jest.fn(async (_: Document) => undefined);
++            const code = jest.fn(async () => ({ paintPostersAhead: paint }));
+             const posters = (intro: Promise<unknown> | null = null) =>
+                 warm((router, doc, schedule) =>
+-                    warmPosterPaint(router, doc, intro, zone, schedule, code)
++                    warmPosterPaint(router, doc, intro, schedule, code)
+                 );
+             expect(posters()).toHaveLength(0);
+ 
+@@ -223,11 +217,9 @@ describe('warmPlayerChunk', () => {
+ 
+             scheduled[0]();
+             await new Promise((resolve) => setTimeout(resolve, 0));
+-            expect(paint.mock.calls).toEqual([
+-                [document, expect.any(Subject), zone],
+-            ]);
++            expect(paint.mock.calls).toEqual([[document]]);
+             expect(shell()).toMatch(
+-                /\n {8}warmPosterPaint\(\s+router,\s+inject\(DOCUMENT\),\s+inject\(STARTUP_INTRO_FINISHED, \{ optional: true \}\),\s+inject\(NgZone\)\s+\);/
++                /\n {8}warmPosterPaint\(\s+router,\s+inject\(DOCUMENT\),\s+inject\(STARTUP_INTRO_FINISHED, \{ optional: true \}\)\s+\);/
+             );
+         });
+     });
+@@ -245,66 +237,24 @@ describe('warmPlayerChunk', () => {
+                 .filter(Boolean);
+             const strokes = box.querySelectorAll('path[fill="none"][stroke]');
+             const hidden = box.getAttribute('aria-hidden');
+-            const at = Array.from(
+-                box.querySelectorAll<HTMLElement>('[data-name]'),
+-                ({ style }) =>
+-                    [style.left, style.top, style.width, style.height].join(' ')
+-            );
+-            const wheel = box.style.getPropertyValue('pointer-events');
+-            seen.push([
+-                names.join('+'),
+-                box.inert,
+-                hidden,
+-                strokes.length,
+-                at,
+-                wheel,
+-            ]);
++            seen.push([names.join('+'), box.inert, hidden, strokes.length]);
+         };
+         // Six strokes beside the card: under six, Chromium paints the box
+         // with other programs than the list's (poster-paint-ahead.ts).
+-        // One card in each place, to the hundredth of a pixel; the box covers
+-        // the whole window, and lets the wheel through.
+-        const drawn = (name: string) => [
+-            `${name}+${name}`,
+-            true,
+-            'true',
+-            6,
+-            [
+-                '340px 210.5px 158.2px 237.3px',
+-                '514.2px 210.5px 158.2px 237.3px',
+-            ],
+-            'none',
+-        ];
++        const drawn = (name: string) => [name, true, 'true', 6];
+         const idle = jest.fn(async () => undefined);
+         const before = document.body.childElementCount;
+ 
+         // One that fails takes no other with it.
+         const broken = () => Promise.reject(new Error('no picture'));
+         const three = [paint('a'), broken, paint('b')];
+-        const places = [340, 514.2].map((left) => ({
+-            left,
+-            top: 210.5,
+-            width: 158.2,
+-            height: 237.3,
+-        }));
+-        const draw = (
+-            paints: Parameters<typeof paintPostersAhead>[3],
+-            each: () => Promise<void>,
+-            stopped?: () => boolean
+-        ) => paintPostersAhead(document, places, stopped, paints, idle, each);
+-        await draw(three, picture);
++        await paintPostersAhead(document, three, idle, picture);
+         // Two pictures each: laid out, then painted.
+         expect(seen).toEqual([drawn('a'), drawn('a'), drawn('b'), drawn('b')]);
+         expect(idle).toHaveBeenCalledTimes(2);
+         expect(document.body.childElementCount).toBe(before);
+ 
+-        await draw([paint('a')], broken);
+-        expect(document.body.childElementCount).toBe(before);
+-
+-        // The list moves: what comes next is left for later.
+-        seen.length = 0;
+-        await draw([paint('a'), paint('b')], picture, () => seen.length > 0);
+-        expect(seen).toEqual([drawn('a'), drawn('a')]);
++        await paintPostersAhead(document, [paint('a')], idle, broken);
+         expect(document.body.childElementCount).toBe(before);
+ 
+         // The real list, read in its own bytes: a card in wait, then lossy
+@@ -315,30 +265,24 @@ describe('warmPlayerChunk', () => {
+         const read = async () => {
+             const box = document.body.lastElementChild;
+             const src = box?.querySelector('img')?.src;
+-            const opacity = box?.querySelector('img')?.style.opacity;
+-            const seenAt = opacity === '1' ? '' : ` at ${opacity}`;
+             const word = box?.querySelector(
+                 'span[style*="opacity"] > span + span'
+             )
+                 ? 'two half seen'
+-                : box?.querySelector('span[style*="height: 5px"] > span')
+-                  ? 'how far'
+-                  : box?.querySelector('span')?.textContent;
++                : box?.querySelector('span')?.textContent;
+             const bytes = Buffer.from(src?.split(',')[1] ?? '', 'base64');
+             const at = bytes.indexOf('VP8 ');
+             const side = (from: number) =>
+                 bytes.readUInt16LE(at + from) & 0x3fff;
+             const profile = bytes.includes('ICCP') ? ' with a profile' : '';
+             posters.add(
+-                src
+-                    ? `${side(14)}x${side(16)}${profile}${seenAt}`
+-                    : word || 'none yet'
++                src ? `${side(14)}x${side(16)}${profile}` : word || 'none yet'
+             );
+         };
+         // jsdom decodes no picture.
+         const decode = async () => undefined;
+         Object.assign(HTMLImageElement.prototype, { decode });
+-        await draw(undefined, read);
++        await paintPostersAhead(document, undefined, idle, read);
+         Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+         expect([...posters]).toEqual([
+             'none yet',
+@@ -347,167 +291,9 @@ describe('warmPlayerChunk', () => {
+             '342x456 with a profile',
+             'HDR',
+             'two half seen',
+-            '342x513',
+-            '342x513 with a profile',
+-            '342x513 at 0.55',
+-            'how far',
+         ]);
+     });
+ 
+-    // Each column cuts its posters to the pixel in its own way.
+-    describe('the places of the posters', () => {
+-        const { innerWidth } = window;
+-        afterEach(() => {
+-            Object.assign(window, { innerWidth });
+-            document.body.replaceChildren();
+-            Reflect.deleteProperty(globalThis, 'ResizeObserver');
+-            jest.useRealTimers();
+-        });
+-
+-        it('draws the posters where the cards are once they are still, and there at the next launch', async () => {
+-            jest.useFakeTimers();
+-            localStorage.clear();
+-            let resized: () => void = () => undefined;
+-            const observe = jest.fn();
+-            Object.assign(globalThis, {
+-                ResizeObserver: class {
+-                    observe = observe;
+-                    disconnect = jest.fn();
+-                    constructor(told: () => void) {
+-                        resized = told;
+-                    }
+-                },
+-            });
+-            const listAt = (at: () => object[]) => {
+-                const list = document.createElement('app-grid-list');
+-                list.className = 'grid-list--aurora';
+-                const card = '<i class="card-thumbnail-container"></i>';
+-                list.innerHTML = `<div class="grid-list__grid">${card.repeat(2)}</div>`;
+-                list.querySelectorAll('i').forEach((one, n) => {
+-                    one.getBoundingClientRect = () => at()[n] as DOMRect;
+-                });
+-                return list;
+-            };
+-            // The showcase leaves no card on screen in this window (768 px).
+-            let width = 158.2;
+-            let top = 790.5;
+-            const places = () =>
+-                [0, 1].map((n) => ({
+-                    left: 340 + n * (width + 16),
+-                    top,
+-                    width,
+-                    height: width * 1.5,
+-                }));
+-            const onScreen = () =>
+-                places().map((one) => ({ ...one, top: 40.5 }));
+-            const paint = jest.fn<
+-                Promise<void>,
+-                Parameters<typeof paintPostersAhead>
+-            >(async () => undefined);
+-            /** The next painting lasts until it is told. */
+-            const held = () => {
+-                let done: () => void = () => undefined;
+-                paint.mockImplementationOnce(
+-                    () => new Promise<void>((resolve) => (done = resolve))
+-                );
+-                return () => done();
+-            };
+-            let events = new Subject<unknown>();
+-            const launch = (
+-                zone: Parameters<typeof keepPostersPainted>[2] = {
+-                    runOutsideAngular: (run) => run(),
+-                }
+-            ) => {
+-                events = new Subject<unknown>();
+-                return keepPostersPainted(document, events, zone, paint);
+-            };
+-            const open = () =>
+-                events.next(new NavigationEnd(2, '/films', '/films'));
+-            const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+-            const drawn = () => paint.mock.calls.map((call) => call[1]);
+-            const move = (kind: string) =>
+-                document.dispatchEvent(new Event(kind));
+-            // Beside the shell, the list drawn ahead (`rehearseGrid`): not his.
+-            const shell = document.createElement('app-workspace-shell');
+-            const ahead = listAt(() =>
+-                [8, 128].map((left) => ({
+-                    left,
+-                    top: 9,
+-                    width: 112,
+-                    height: 168,
+-                }))
+-            );
+-            document.body.append(shell, ahead);
+-
+-            // All of it outside Angular: each turn of the wheel would check the
+-            // whole page again. A zone that runs nothing: nothing is heard.
+-            const heard = jest.spyOn(document, 'addEventListener');
+-            await launch({ runOutsideAngular: jest.fn() });
+-            open();
+-            expect(heard).not.toHaveBeenCalled();
+-            expect(jest.getTimerCount()).toBe(0);
+-            expect(paint).not.toHaveBeenCalled();
+-            heard.mockRestore();
+-
+-            // Nothing known yet: anywhere. A wheel at Home stops it: once still,
+-            // it starts again.
+-            let done = held();
+-            const launched = launch();
+-            expect(drawn()).toEqual([undefined]);
+-            move('wheel');
+-            expect(paint.mock.calls[0][2]?.()).toBe(true);
+-            done();
+-            await launched;
+-            await wait(POSTERS_STILL_MS);
+-            expect(drawn()).toEqual([undefined, undefined]);
+-            // Home has no list: looked for, then left.
+-            await wait(POSTERS_STILL_MS * LATE_LIST_LOOKS);
+-            expect(jest.getTimerCount()).toBe(0);
+-
+-            // Films open, its list after its categories: once still, the wheel
+-            // first.
+-            open();
+-            await wait(POSTERS_STILL_MS * 2.5);
+-            shell.append(listAt(places));
+-            move('wheel');
+-            await wait(POSTERS_STILL_MS - 1);
+-            expect(paint).toHaveBeenCalledTimes(2);
+-            await wait(1);
+-            expect(drawn().slice(2)).toEqual([onScreen()]);
+-            const grid = shell.querySelector('.grid-list__grid');
+-            expect(observe.mock.calls).toEqual([[grid]]);
+-
+-            // Its rows moved, its columns the same: every program is there.
+-            move('scroll');
+-            top = 12.5;
+-            open();
+-            await wait(POSTERS_STILL_MS);
+-            expect(paint).toHaveBeenCalledTimes(3);
+-
+-            // Other columns, and the wheel while they are drawn: stopped, then
+-            // drawn again once still.
+-            width = 171.4;
+-            done = held();
+-            resized();
+-            await wait(POSTERS_STILL_MS);
+-            const stopped = paint.mock.calls[3][2];
+-            expect(stopped?.()).toBe(false);
+-            move('wheel');
+-            expect(stopped?.()).toBe(true);
+-            done();
+-            await wait(POSTERS_STILL_MS);
+-            expect(drawn().slice(3)).toEqual([onScreen(), onScreen()]);
+-
+-            // The next launch, at Home: there at once. Another window: anywhere.
+-            shell.replaceChildren();
+-            await launch();
+-            expect(drawn().slice(5)).toEqual([onScreen()]);
+-            Object.assign(window, { innerWidth: innerWidth + 1 });
+-            await launch();
+-            expect(drawn().slice(6)).toEqual([undefined]);
+-        });
+-    });
+-
+     // 5-PAGES-CODE-AU-REPOS-F3 (Hugo, 22 Dec 2026: « chaque temps de réponse
+     // de l'application est réduit »): Films, the Settings and the Downloads
+     // read their code from the disk once clicked.
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+index 346f27c6d..59f95c026 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+@@ -1,4 +1,4 @@
+-import type { Injector, NgZone } from '@angular/core';
++import type { Injector } from '@angular/core';
+ import { NavigationEnd, type Router } from '@angular/router';
+ import { filter, take } from 'rxjs';
+ import { BLACK_PICTURE } from './black-picture';
+@@ -82,29 +82,23 @@ export function warmPlayerPicture(
+ 
+ /**
+  * 5-MOLETTE-FILMS-1RE-DESCENTE-CARTE-F8: the drawing programs that the first
+- * wheel down Films asked the graphics card for, 35 ms each, asked for at rest,
+- * then where the cards are (`poster-places.ts`, read from the disk then:
+- * nothing at startup).
++ * wheel down Films asked the graphics card for, 35 ms each, asked for at rest
++ * (`poster-paint-ahead.ts`, read from the disk then: nothing at startup).
+  */
+ export function warmPosterPaint(
+     router: Pick<Router, 'events' | 'navigated'>,
+     doc: Document,
+     intro: Promise<unknown> | null,
+-    zone: Pick<NgZone, 'runOutsideAngular'>,
+     schedule: (run: () => void) => void = afterSettling,
+     load: () => Promise<{
+-        keepPostersPainted: (
+-            doc: Document,
+-            events: Router['events'],
+-            zone: Pick<NgZone, 'runOutsideAngular'>
+-        ) => Promise<void>;
+-    }> = () => import('./poster-places')
++        paintPostersAhead: (doc: Document) => Promise<void>;
++    }> = () => import('./poster-paint-ahead')
+ ): void {
+     // The PC only: a phone's browser paints its own way.
+     if (!window.electron) return;
+     warmPlayerChunk(
+         router,
+-        async () => (await load()).keepPostersPainted(doc, router.events, zone),
++        async () => (await load()).paintPostersAhead(doc),
+         afterIntro(intro, schedule)
+     );
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+index 8f5a97fc4..8a35c99ba 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.ts
+@@ -264,8 +264,7 @@ export class WorkspaceShellComponent {
+         warmPosterPaint(
+             router,
+             inject(DOCUMENT),
+-            inject(STARTUP_INTRO_FINISHED, { optional: true }),
+-            inject(NgZone)
++            inject(STARTUP_INTRO_FINISHED, { optional: true })
+         );
+ 
+         // A route swap lands in one task (workspace-route-swap.e2e.ts): the

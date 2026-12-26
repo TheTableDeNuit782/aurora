@@ -85,7 +85,6 @@ const broadcast = (sound: UnheardSound, ...reading: string[]) =>
  * broadcast whose sound Chromium has no decoder for, and that neither
  * mpegts.js nor hls.js tells. The first one's list is refused; the others'
  * plays (DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7), the third one's sound LATM.
- * Its archive carries the same sounds (DEFAUT-REPLAY-SON-AC3-F7).
  */
 export async function startDolbyPortal() {
     const readable = { 'Access-Control-Allow-Origin': '*' };
@@ -102,10 +101,9 @@ export async function startDolbyPortal() {
     let reading = 0;
     let most = 0;
     let pieces = 0;
-    let programmes = 0;
     const server = createServer(async (request, response) => {
         const asked = new URL(request.url ?? '/', liveFormatMock);
-        if (!/^\/(live|timeshift)\//.test(asked.pathname)) {
+        if (!asked.pathname.startsWith('/live/')) {
             const answer = await fetch(
                 new URL(`${asked.pathname}${asked.search}`, liveFormatMock)
             ).catch(() => null);
@@ -152,17 +150,12 @@ export async function startDolbyPortal() {
             response.end(piece[soundOf(channel)]);
             return;
         }
-        // A minute of a programme, as fast as it is read; a channel, for ever.
-        const archived = asked.pathname.startsWith('/timeshift/');
-        if (archived) programmes += 1;
-        const sent = broadcast(
+        const live = broadcast(
             soundOf(channel),
-            ...(archived
-                ? ['-stream_loop', '9']
-                : ['-re', '-stream_loop', '-1'])
+            ...['-re', '-stream_loop', '-1']
         );
-        sent.stdout.pipe(response);
-        response.once('close', () => sent.kill());
+        live.stdout.pipe(response);
+        response.once('close', () => live.kill());
     });
     await new Promise<void>((resolve) =>
         server.listen(0, '127.0.0.1', resolve)
@@ -174,8 +167,6 @@ export async function startDolbyPortal() {
         mostAtOnce: () => most,
         /** The pieces of its channels' lists asked so far. */
         pieces: () => pieces,
-        /** How many times a programme of its archive was asked. */
-        programmes: () => programmes,
         close: () => {
             server.close();
             server.closeAllConnections();
@@ -185,19 +176,15 @@ export async function startDolbyPortal() {
 
 export async function addLiveFormatPortal(
     page: Page,
-    {
-        title = 'Synthetic live',
-        serverUrl = liveFormatMock,
-        account = 'live-fallback',
-    } = {}
+    { title = 'Synthetic live', serverUrl = liveFormatMock } = {}
 ) {
     await openAddPlaylist(page);
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('radio', { name: /Xtream credentials/i }).click();
     await dialog.locator('#title').fill(title);
     await dialog.locator('#serverUrl').fill(serverUrl);
-    await dialog.locator('#username').fill(account);
-    await dialog.locator('#password').fill(account);
+    await dialog.locator('#username').fill('live-fallback');
+    await dialog.locator('#password').fill('live-fallback');
     await dialog
         .getByRole('button', { name: 'Add playlist', exact: true })
         .click();

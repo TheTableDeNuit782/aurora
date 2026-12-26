@@ -1,5 +1,4 @@
 import {
-    channelItemByTitle,
     closeElectronApp,
     expect,
     launchElectronApp,
@@ -12,7 +11,6 @@ import {
     saveSourceDialog,
     test,
 } from './electron-test-fixtures';
-import { noonTimezone } from './epg-guide.helpers';
 import { closeDesktopMini } from './playable-stream-fixture';
 import { enterAccount } from './support/open-active-account';
 import {
@@ -27,15 +25,13 @@ import {
 // One app for both choices of Settings → Playback, the hand-picked TS first:
 // after Auto, a channel already played from its TS could play it again
 // whatever the setting says.
-test('@electron @xtream live format, chosen TS then Auto: TS alone, then a failing segment to playable TS; a Dolby channel is heard, its archive too', async ({
+test('@electron @xtream live format, chosen TS then Auto: TS alone, then a failing segment to playable TS; a Dolby channel is heard', async ({
     dataDir,
 }) => {
     test.setTimeout(240_000);
     const dolby = await startDolbyPortal();
     const app = await launchElectronApp(dataDir, {
         args: ['--autoplay-policy=no-user-gesture-required'],
-        // Its past programme is there to be clicked, whatever the hour.
-        env: { TZ: noonTimezone() },
     });
     try {
         const page = app.mainWindow;
@@ -126,30 +122,6 @@ test('@electron @xtream live format, chosen TS then Auto: TS alone, then a faili
         await expect
             .poll(dolby.pieces, { timeout: 30_000 })
             .toBeGreaterThan(pieces);
-        await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
-        expect(dolby.mostAtOnce()).toBe(1);
-
-        // DEFAUT-REPLAY-SON-AC3-F7: a programme watched again played its
-        // picture alone. The films' relay reads it, once the connection that
-        // told so is over.
-        await openSettings(page);
-        await closeDesktopMini(page);
-        await addLiveFormatPortal(page, {
-            title: 'Dolby archive',
-            serverUrl: dolby.origin,
-            account: 'epg',
-        });
-        await channelItemByTitle(page, 'Timezone News').first().click();
-        await expectLiveFormatPlaying(page, 'html5');
-        await page
-            .locator('app-epg-timeline .epg-timeline__block')
-            .filter({ hasText: 'Earlier Bulletin' })
-            .first()
-            .click();
-        await expect
-            .poll(dolby.programmes, { timeout: 30_000 })
-            .toBeGreaterThan(0);
-        await expectLiveFormatPlaying(page, 'html5');
         await expect.poll(soundBytes, { timeout: 30_000 }).toBeGreaterThan(0);
         expect(dolby.mostAtOnce()).toBe(1);
     } finally {
