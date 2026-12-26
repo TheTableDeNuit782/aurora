@@ -753,7 +753,6 @@ export class LiveStreamLayoutComponent
                 !this.livePanels.isCategoriesRailFolded() &&
                 (this.phone() || !this.isSidebarCollapsed())
         ),
-        tiles: this.liveTilesShown,
         lead: this.livePageLead,
     });
 
@@ -767,8 +766,8 @@ export class LiveStreamLayoutComponent
         });
         // The next channel's list, as the button goes down on it.
         askListAhead({
-            playing: () =>
-                this.activePlayback()?.isLive ? this.activeLiveItemId() : null,
+            playback: this.activePlayback,
+            channel: this.activeLiveItemId,
             failed: (id) => this.liveStarts.failed(id),
         });
         // S2-3a (Hugo, 28 Nov 2026 at 20:32: « quand je suis dans le
