@@ -533,8 +533,11 @@ describe('FullscreenEpisodePanelComponent', () => {
             ]);
             fixture.detectChanges();
             expect(rows()).toHaveLength(12);
-            jest.advanceTimersByTime(100);
-            fixture.detectChanges();
+            // The next lot alone: they follow one another, an image apart.
+            for (let ms = 0; ms < 100 && rows().length === 12; ms++) {
+                jest.advanceTimersByTime(1);
+                fixture.detectChanges();
+            }
             expect(rows()).toHaveLength(24);
             // No picture is asked for by a panel nobody has opened.
             expect(pictures()).toEqual([null, null]);
