@@ -15,6 +15,15 @@ import {
     playingEpisodeOverview,
 } from '../fullscreen-episode-panel/fullscreen-episode-panel.util';
 
+const f4 = globalThis as { __f4e?: number; __f4t?: Record<string, number> };
+function f4Temps<T>(quoi: string, faire: () => T): T {
+    const debut = performance.now();
+    const rendu = faire();
+    const t = (f4.__f4t ??= {});
+    t[quoi] = (t[quoi] ?? 0) + performance.now() - debut;
+    return rendu;
+}
+
 export type SeasonLoadStates = Readonly<
     Record<string, Exclude<FullscreenPanelSeasonLoadState, 'loaded'>>
 >;
@@ -76,7 +85,7 @@ export function createEpisodePanelHost(
             : null;
     });
     const seasons = computed(() =>
-        buildFullscreenEpisodePanelSeasons({
+        f4Temps('toutes les lignes', () => buildFullscreenEpisodePanelSeasons({
             episodesBySeason: inputs.seriesEpisodes(),
             currentEpisodeId: playingEpisodeId(),
             playbackPositions: inputs.playbackPositions(),
@@ -84,17 +93,30 @@ export function createEpisodePanelHost(
             seasonPosters: inputs.seasonPosters?.() ?? null,
             seriesTitle: inputs.seriesTitle(),
             seriesProviderName: inputs.seriesProviderName?.() ?? null,
-        })
+        }))
     );
     const hasSeasons = computed(
-        () => Object.keys(inputs.seriesEpisodes() ?? {}).length > 0
+        () =>
+            f4.__f4e === 0
+                ? seasons().length > 0
+                : Object.keys(inputs.seriesEpisodes() ?? {}).length > 0
     );
 
     return {
         seasons,
         playingEpisodeId,
         playingOverview: computed(() =>
-            playingEpisodeOverview(inputs.seriesEpisodes(), playingEpisodeId())
+            f4.__f4e === 0
+                ? seasons().reduce(
+                      (t, s) =>
+                          t ||
+                          (s.episodes.find((e) => e.isPlaying)?.overview ?? ''),
+                      ''
+                  )
+                : playingEpisodeOverview(
+                      inputs.seriesEpisodes(),
+                      playingEpisodeId()
+                  )
         ),
         panelTemplate: computed(() =>
             !inputs.panelEnabled() ||
