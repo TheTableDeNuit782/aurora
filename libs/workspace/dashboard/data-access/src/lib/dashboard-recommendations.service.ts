@@ -20,6 +20,7 @@ import {
 } from './dashboard-kept-seeds.util';
 import {
     DashboardTmdbLookupItem,
+    askDashboardTmdb,
     buildDashboardTmdbAttempts,
 } from './dashboard-tmdb-lookup.util';
 import {
@@ -390,16 +391,7 @@ export class DashboardRecommendationsService {
         seed: DashboardTmdbLookupItem
     ): Promise<SeedRecommendations> {
         for (const attempt of buildDashboardTmdbAttempts(seed)) {
-            const query = {
-                title: attempt.title,
-                originalTitle: attempt.originalTitle,
-                tmdbId: attempt.tmdbId,
-                year: attempt.year,
-            };
-            const details =
-                attempt.mediaType === 'tv'
-                    ? await this.enrichment.enrichTv(query)
-                    : await this.enrichment.enrichMovie(query);
+            const details = await askDashboardTmdb(this.enrichment, attempt);
             if (details) {
                 return {
                     resolved: true,
