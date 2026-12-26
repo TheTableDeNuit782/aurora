@@ -1,4 +1,4 @@
-import { expect, type Locator } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import sharp from 'sharp';
 
 /** The brightest point of a box as it is drawn, 0 to 255: a light text's ink. */
@@ -118,52 +118,6 @@ export async function motionsUnderTheWheel(
             /** Kept as the list comes to rest: the card then lights up. */
             onTheWay: null as string[] | null,
         };
-        // SONDE, jetable.
-        const marked = () => element.classList.contains('is-scrolling');
-        const lines: ProbeLine[] = [];
-        /** Where the last mark or wipe of the line in hand is. */
-        let sign = -1;
-        const open = () => {
-            sign = -1;
-            lines.push({ name: '', from: performance.now(), heard: [] });
-        };
-        const hear = (what: string, kind?: string) => {
-            const { from, heard } = lines[lines.length - 1];
-            const at = Math.round(Number(document.timeline.currentTime) - from);
-            const on = marked();
-            const same = heard
-                .slice(sign + 1)
-                .find(
-                    (one) => one.what === what && one.at === at && one.on === on
-                );
-            if (kind && same) {
-                same.kinds.push(kind);
-                return;
-            }
-            heard.push({ at, on, what, kinds: kind ? [kind] : [] });
-            if (!kind) sign = heard.length - 1;
-        };
-        Object.assign(window, { auroraProbe: lines });
-        open();
-        new MutationObserver(() => {
-            if (marked()) hear('M');
-            else open();
-        }).observe(element, { attributeFilter: ['class'] });
-        const short: Record<string, string> = {
-            'box-shadow': 'b',
-            opacity: 'o',
-            transform: 't',
-        };
-        for (const [type, what] of [
-            ['transitionrun', '+'],
-            ['transitioncancel', '-'],
-        ]) {
-            element.addEventListener(type, (event) => {
-                if (!(event.target as Element).matches(css)) return;
-                const { propertyName: of } = event as TransitionEvent;
-                hear(what, of.startsWith('border') ? 'c' : (short[of] ?? of));
-            });
-        }
         element.addEventListener('transitionrun', (event) => {
             const part = event.target as Element;
             const { propertyName } = event as TransitionEvent;
@@ -181,7 +135,6 @@ export async function motionsUnderTheWheel(
                 // in motion is told just after the next notch's mark, in the
                 // same image. What moves under the mark is told an image later.
                 requestAnimationFrame(() => {
-                    hear('E');
                     if (moving()) seen.now.clear();
                 });
             }
@@ -214,78 +167,6 @@ export async function motionsUnderTheWheel(
     );
     await page.waitForTimeout(300);
     const { veil: veilAtRest } = await look();
-    type ProbeLine = {
-        name: string;
-        from: number;
-        heard: { at: number; on: boolean; what: string; kinds: string[] }[];
-    };
-    const until = (mark: boolean, name = '') =>
-        list.evaluate(
-            async (element, [mark, name]) => {
-                const { auroraProbe: lines } = window as unknown as {
-                    auroraProbe: ProbeLine[];
-                };
-                const from = performance.now();
-                while (
-                    element.classList.contains('is-scrolling') !== mark &&
-                    performance.now() - from < 2000
-                ) {
-                    await new Promise((later) => setTimeout(later, 4));
-                }
-                if (name) lines[lines.length - 1].name = name;
-            },
-            [mark, name] as const
-        );
-    let way = 100;
-    for (const how of ['l', 'm']) {
-        for (const late of [0, 5, 10, 15, 20, 30, 40, 60, 80, 120]) {
-            for (let twice = 0; twice < 2; twice++) {
-                await until(false, `${how}${late}`);
-                if (late) await page.waitForTimeout(late);
-                if (how === 'l') await look();
-                await page.mouse.wheel(0, way);
-                if (how === 'l') await look();
-                await until(true);
-                way = -way;
-            }
-        }
-    }
-    await until(false);
-    const told = await page.evaluate(() => {
-        const { auroraProbe: lines } = window as unknown as {
-            auroraProbe: ProbeLine[];
-        };
-        const counted = (kinds: string[]) =>
-            Array.from(new Set(kinds))
-                .sort()
-                .map(
-                    (kind) =>
-                        `${kind}${kinds.filter((one) => one === kind).length}`
-                )
-                .join('');
-        return lines
-            .filter(({ name }) => name)
-            .map(({ name, heard }) => {
-                let when = '';
-                const said = heard.map(({ at, on, what, kinds }) => {
-                    const now = `${at}${on ? '*' : ''}`;
-                    const time = now === when ? '' : now;
-                    when = now;
-                    const many = what === '-' ? kinds.length : counted(kinds);
-                    return `${time}${what}${many}`;
-                });
-                const wiped = heard.findIndex(({ what }) => what === 'E');
-                const late =
-                    wiped >= 0 &&
-                    heard
-                        .slice(wiped)
-                        .some(({ what, on }) => what === '+' && on);
-                return `${late ? 'TARD ' : ''}${name} ${said.join(' ')}`;
-            });
-    });
-    const isLate = (line: string) => Number(line.startsWith('TARD'));
-    told.sort((one, other) => isLate(other) - isLate(one));
-    expect(told.join(' ; ')).toBe('');
     await next().hover();
     await page.waitForTimeout(300);
     const places = looks.map(({ top }) => top);
