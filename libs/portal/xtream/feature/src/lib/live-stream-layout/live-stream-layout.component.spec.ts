@@ -61,6 +61,11 @@ describe('LiveStreamLayoutComponent', () => {
         ReturnType<typeof convertToParamMap>
     >;
     const fixedNow = new Date('2026-04-05T12:00:00.000Z');
+    /** The guide comes one image after the player (`after-image.ts`). */
+    const imageDrawn = () => {
+        jest.advanceTimersByTime(20);
+        fixture.detectChanges();
+    };
 
     const categories = signal([{ category_id: 1, category_name: 'News' }]);
     const categoryItemCounts = signal(new Map<number, number>([[1, 1]]));
@@ -311,6 +316,15 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
+        // Its box alone in the image of the click: built with the player and its
+        // column, the guide held that image back (52 to 81 ms).
+        expect(
+            fixture.nativeElement.querySelector('.epg--inline')
+        ).not.toBeNull();
+        expect(
+            fixture.nativeElement.querySelector('app-epg-timeline')
+        ).toBeNull();
+        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-timeline')
         ).not.toBeNull();
@@ -322,6 +336,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-list-view')
         ).not.toBeNull();
@@ -354,6 +369,7 @@ describe('LiveStreamLayoutComponent', () => {
             fixture.nativeElement.querySelector('app-web-player-view')
         ).not.toBeNull();
         expect(fixture.nativeElement.querySelector('.epg')).not.toBeNull();
+        imageDrawn();
         expect(
             fixture.nativeElement.querySelector('app-epg-timeline')
         ).not.toBeNull();
@@ -369,6 +385,7 @@ describe('LiveStreamLayoutComponent', () => {
         fixture.detectChanges();
 
         expect(component.isLiveEpgPanelCollapsed()).toBe(true);
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -384,6 +401,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -411,6 +429,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -959,6 +978,7 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1001,6 +1021,7 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1040,6 +1061,7 @@ describe('LiveStreamLayoutComponent', () => {
         });
         fixture.detectChanges();
 
+        imageDrawn();
         let epgTimeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1130,6 +1152,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(nonArchiveChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1158,6 +1181,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(sampleChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );
@@ -1316,6 +1340,7 @@ describe('LiveStreamLayoutComponent', () => {
         component.playLive(nonArchiveChannel);
         fixture.detectChanges();
 
+        imageDrawn();
         const timeline = fixture.debugElement.query(
             By.directive(StubEpgTimelineComponent)
         );

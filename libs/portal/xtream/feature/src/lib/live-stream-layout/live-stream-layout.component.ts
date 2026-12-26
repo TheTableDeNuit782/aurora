@@ -140,6 +140,7 @@ import {
 } from '@iptvnator/playback/util';
 import { AccountFullCheckService } from '../account-full/account-full-check.service';
 import { askPlaceAhead } from '../account-full/ask-place-ahead';
+import { afterImage } from './after-image';
 import { askListAhead } from './ask-list-ahead';
 import { injectHeldAside, keepSelectionThroughAside } from './live-page-return';
 import { XtreamStreamFailoverService } from './xtream-stream-failover.service';
@@ -668,6 +669,8 @@ export class LiveStreamLayoutComponent
     readonly activeStreamUrl = computed(
         () => this.activePlayback()?.streamUrl ?? ''
     );
+    /** The guide under the player, one image after it and its column. */
+    readonly guideDrawn = afterImage(computed(() => !!this.activeStreamUrl()));
     private readonly guideChannel = computed(() =>
         this.activePlayback() ? this.activeGuideItem() : null
     );
