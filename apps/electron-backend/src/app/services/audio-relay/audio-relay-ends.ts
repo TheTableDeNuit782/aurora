@@ -130,7 +130,8 @@ export class KeptEnds {
         // Unless the film's tags come after it, as mkvmerge writes them: ffmpeg
         // reads them as it opens the film, and the table only then. A film
         // played to its end gets there too: its last 8 MB are not kept for it.
-        if (asked < end) return;
+        // Nor twice what the tail has, as the same answer goes on into it.
+        if (asked < end || this.tail.read(at).length > 0) return;
         this.beforeTail.add(at, chunk);
         if (!this.beforeTail.joins(this.tail)) return;
         this.tail = this.beforeTail;
