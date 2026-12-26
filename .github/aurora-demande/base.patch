@@ -1,65 +1,304 @@
-diff --git a/apps/electron-backend/src/app/api/main.preload.spec.ts b/apps/electron-backend/src/app/api/main.preload.spec.ts
-index 03ed35ad9..f18d36fda 100644
---- a/apps/electron-backend/src/app/api/main.preload.spec.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.spec.ts
-@@ -11,7 +11,6 @@ import {
-     WINDOW_MINI_FLOAT_POINTER,
- } from '@iptvnator/shared/interfaces';
- import type {
--    AudioRelayOpenPayload,
-     DownloadMetadataSnapshot,
-     ElectronBridgeApi,
- } from '@iptvnator/shared/interfaces';
-@@ -209,24 +208,6 @@ describe('main preload DB IPC contract', () => {
-             }
-         );
- 
--        // 5-REPRISE-RELAYEE-PISTES-RELUES-F4: every field of the type, by
--        // `Required`. One the bridge forgets is lost without a word: a resume
--        // had its film listed again each time, its second never sent.
--        const asked: Required<AudioRelayOpenPayload> = {
--            url: 'http://panel.example/series/u/p/43.mkv',
--            userAgent: null,
--            referer: null,
--            origin: null,
--            convertVideo: true,
--            rewrapVideo: true,
--            startSeconds: 534.2,
--        };
--        await api.openAudioRelay?.(asked);
--        expect(mockIpcRenderer.invoke).toHaveBeenLastCalledWith(
--            'AUDIO_RELAY_OPEN',
--            asked
--        );
+diff --git a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel-state.ts b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel-state.ts
+index d508e3e95..36237ad01 100644
+--- a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel-state.ts
++++ b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel-state.ts
+@@ -45,8 +45,7 @@ export type ChannelPanelOpener = 'pointer' | 'keyboard';
+ export class FullscreenChannelPanelState {
+     readonly open = signal(false);
+     /**
+-     * True from the first open until fullscreen ends — for a list of episodes,
+-     * from just before: it is built at rest. The host template stays
++     * True from the first open until fullscreen ends. The host template stays
+      * mounted while the panel is merely closed so the list keeps its scroll
+      * position and search text between two openings of the same session.
+      */
+diff --git a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.spec.ts b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.spec.ts
+index 426d8c6de..834543187 100644
+--- a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.spec.ts
++++ b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.spec.ts
+@@ -301,11 +301,6 @@ describe('FullscreenChannelPanelComponent', () => {
+         expect(panel()?.getAttribute('aria-hidden')).toBe('true');
+         expect(panel()?.hasAttribute('inert')).toBe(true);
+         expect(query('host-list')).toBeNull();
 -
-         await api.closeAudioRelay?.('token-1');
-         expect(mockIpcRenderer.invoke).toHaveBeenLastCalledWith(
-             'AUDIO_RELAY_CLOSE',
-diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
-index d0801ce4c..77fc9f41a 100644
---- a/apps/electron-backend/src/app/api/main.preload.ts
-+++ b/apps/electron-backend/src/app/api/main.preload.ts
-@@ -769,9 +769,6 @@ const electronApi: ElectronBridgeApi = {
-             referer: payload.referer,
-             origin: payload.origin,
-             ...(payload.convertVideo === true ? { convertVideo: true } : {}),
--            ...(payload.startSeconds
--                ? { startSeconds: payload.startSeconds }
--                : {}),
-             ...(payload.rewrapVideo === true ? { rewrapVideo: true } : {}),
-         }),
-     closeAudioRelay: (token: string) =>
-diff --git a/apps/electron-backend/src/app/services/audio-relay/audio-relay-ends.ts b/apps/electron-backend/src/app/services/audio-relay/audio-relay-ends.ts
-index 7bb325254..e5334dbcf 100644
---- a/apps/electron-backend/src/app/services/audio-relay/audio-relay-ends.ts
-+++ b/apps/electron-backend/src/app/services/audio-relay/audio-relay-ends.ts
-@@ -130,8 +130,7 @@ export class KeptEnds {
-         // Unless the film's tags come after it, as mkvmerge writes them: ffmpeg
-         // reads them as it opens the film, and the table only then. A film
-         // played to its end gets there too: its last 8 MB are not kept for it.
--        // Nor twice what the tail has, as the same answer goes on into it.
--        if (asked < end || this.tail.read(at).length > 0) return;
-+        if (asked < end) return;
-         this.beforeTail.add(at, chunk);
-         if (!this.beforeTail.joins(this.tail)) return;
-         this.tail = this.beforeTail;
+-        // At rest too: a live list is built when it opens.
+-        jest.advanceTimersByTime(1000);
+-        fixture.detectChanges();
+-        expect(query('host-list')).toBeNull();
+     });
+ 
+     it('reveals the edge hint while the mouse moves over the stage and hides it once idle', () => {
+@@ -886,23 +881,6 @@ describe('FullscreenChannelPanelComponent', () => {
+             expect(document.activeElement).toBe(q('fullscreen-channel-panel'));
+         });
+ 
+-        it('5-EPISODES-PLEIN-ECRAN-BATIS-AU-REPOS-F4: builds the list at rest, out of sight, before its first opening', () => {
+-            expect(q('host-body')).toBeNull();
+-            jest.advanceTimersByTime(100);
+-            noSearch.detectChanges();
+-            expect(q('host-body')?.textContent?.trim()).toBe('closed');
+-            const panel = q('fullscreen-channel-panel');
+-            expect(panel?.getAttribute('aria-hidden')).toBe('true');
+-            expect(panel?.hasAttribute('inert')).toBe(true);
+-
+-            fullscreenElement = null;
+-            document.dispatchEvent(new Event('fullscreenchange'));
+-            noSearch.detectChanges();
+-            jest.advanceTimersByTime(100);
+-            noSearch.detectChanges();
+-            expect(q('host-body')).toBeNull();
+-        });
+-
+         it('tells the host template whether the panel is open', () => {
+             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+             noSearch.detectChanges();
+diff --git a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.ts b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.ts
+index f4ec246b4..668a70381 100644
+--- a/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.ts
++++ b/libs/ui/playback/src/lib/fullscreen-channel-panel/fullscreen-channel-panel.component.ts
+@@ -20,7 +20,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
+ import { onEscapeUnderTooltip } from '@iptvnator/services';
+ import { takePhoneBack } from '@iptvnator/shared/interfaces';
+ import { TranslatePipe } from '@ngx-translate/core';
+-import { afterTheImage, OnTouchPipe } from '@iptvnator/pipes';
++import { OnTouchPipe } from '@iptvnator/pipes';
+ import { ControlsFullscreen } from '../player-controls/controls-fullscreen';
+ import { FullscreenChannelPanelState } from './fullscreen-channel-panel-state';
+ import {
+@@ -180,22 +180,6 @@ export class FullscreenChannelPanelComponent implements OnDestroy {
+             }
+             untracked(() => this.resetSession());
+         });
+-        // 5-EPISODES-PLEIN-ECRAN-BATIS-AU-REPOS-F4: a season's rows were all
+-        // built at the first press of `C` (107 ms to its image, 91 of them in
+-        // one block). Their panel is stamped at rest, still out of sight; a
+-        // live host's list waits for its opening, as before.
+-        effect((onCleanup) => {
+-            const view: Window | null = this.host.ownerDocument.defaultView;
+-            if (
+-                !view ||
+-                this.kind !== 'episodes' ||
+-                !this.active() ||
+-                this.state.mounted()
+-            ) {
+-                return;
+-            }
+-            onCleanup(afterTheImage(view, () => this.state.mounted.set(true)));
+-        });
+         // The phone app's Back closes the panel, not the full screen.
+         effect((onCleanup) => {
+             if (this.active() && this.state.open()) {
+diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
+index 5084b5077..1035aad85 100644
+--- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
++++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.html
+@@ -7,7 +7,7 @@
+             >
+                 <img
+                     class="episode-panel__season-poster"
+-                    [attr.src]="pictures() ? strip.posterUrl : null"
++                    [src]="strip.posterUrl"
+                     alt=""
+                     aria-hidden="true"
+                     loading="lazy"
+@@ -96,7 +96,7 @@
+                         <span>{{ 'PORTALS.SEASON_EMPTY' | translate }}</span>
+                     </li>
+                 } @else {
+-                    @for (item of rows(); track item.id) {
++                    @for (item of season.episodes; track item.id) {
+                         <li class="episode-panel__row">
+                             <button
+                                 type="button"
+@@ -118,11 +118,7 @@
+                                     @if (hasStill(item)) {
+                                         <img
+                                             class="episode-panel__still"
+-                                            [attr.src]="
+-                                                pictures()
+-                                                    ? item.thumbnailUrl
+-                                                    : null
+-                                            "
++                                            [src]="item.thumbnailUrl"
+                                             alt=""
+                                             loading="lazy"
+                                             (error)="onStillError(item)"
+diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
+index d7fea81ef..ec2b6e833 100644
+--- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
++++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.spec.ts
+@@ -92,7 +92,6 @@ describe('FullscreenEpisodePanelComponent', () => {
+ 
+     it('opens on the playing episode’s season and renders its rows with still, fallback numeral, marker and progress', () => {
+         fixture.componentRef.setInput('seasons', seasons(12));
+-        fixture.componentRef.setInput('open', true);
+         fixture.detectChanges();
+ 
+         expect(component.selectedSeasonKey()).toBe('1');
+@@ -295,7 +294,6 @@ describe('FullscreenEpisodePanelComponent', () => {
+                 : season
+         );
+         fixture.componentRef.setInput('seasons', withPosters);
+-        fixture.componentRef.setInput('open', true);
+         fixture.detectChanges();
+ 
+         const strip = () =>
+@@ -505,66 +503,6 @@ describe('FullscreenEpisodePanelComponent', () => {
+         expect(component.selectedSeasonKey()).toBe('2');
+     });
+ 
+-    it('5-EPISODES-PLEIN-ECRAN-BATIS-AU-REPOS-F4: builds a few rows per image while closed, all those left once opened, and keeps them', () => {
+-        jest.useFakeTimers();
+-        try {
+-            const season = (key: string): FullscreenEpisodePanelSeason => ({
+-                key,
+-                loadState: 'loaded',
+-                posterUrl: `https://img.test/season-${key}.jpg`,
+-                episodes: Array.from({ length: 40 }, (_, index) =>
+-                    item(Number(key) * 100 + index, key, index + 1, {
+-                        isPlaying: key === '1' && index === 39,
+-                        thumbnailUrl:
+-                            index === 0 ? `https://img.test/${key}.jpg` : null,
+-                    })
+-                ),
+-            });
+-            const pictures = (): (string | null)[] =>
+-                Array.from(
+-                    (fixture.nativeElement as HTMLElement).querySelectorAll(
+-                        'img'
+-                    ),
+-                    (image) => image.getAttribute('src')
+-                );
+-            fixture.componentRef.setInput('seasons', [
+-                season('1'),
+-                season('2'),
+-            ]);
+-            fixture.detectChanges();
+-            expect(rows()).toHaveLength(12);
+-            jest.advanceTimersByTime(100);
+-            fixture.detectChanges();
+-            expect(rows()).toHaveLength(24);
+-            // No picture is asked for by a panel nobody has opened.
+-            expect(pictures()).toEqual([null, null]);
+-
+-            // Opened before the end: all there at once, the playing one too.
+-            fixture.componentRef.setInput('open', true);
+-            fixture.detectChanges();
+-            expect(rows()).toHaveLength(40);
+-            expect(rows()[39].getAttribute('aria-current')).toBe('true');
+-            expect(pictures()).toEqual([
+-                'https://img.test/season-1.jpg',
+-                'https://img.test/1.jpg',
+-            ]);
+-            // So is another season picked there.
+-            pills()[1].click();
+-            fixture.detectChanges();
+-            expect(rows()).toHaveLength(40);
+-            // Closed again, nothing is taken away.
+-            fixture.componentRef.setInput('open', false);
+-            fixture.detectChanges();
+-            expect(rows()).toHaveLength(40);
+-            expect(pictures()).toEqual([
+-                'https://img.test/season-2.jpg',
+-                'https://img.test/2.jpg',
+-            ]);
+-        } finally {
+-            jest.useRealTimers();
+-        }
+-    });
+-
+     it('centers the playing row in the list when the panel opens, without touching the page', () => {
+         fixture.componentRef.setInput('seasons', seasons(12));
+         fixture.componentRef.setInput('open', false);
+diff --git a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
+index 3b2333b16..9fb8768ff 100644
+--- a/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
++++ b/libs/ui/playback/src/lib/fullscreen-episode-panel/fullscreen-episode-panel.component.ts
+@@ -1,12 +1,9 @@
+-import { DOCUMENT } from '@angular/common';
+ import {
+     ChangeDetectionStrategy,
+     Component,
+     ElementRef,
+     afterRenderEffect,
+     computed,
+-    effect,
+-    inject,
+     input,
+     linkedSignal,
+     output,
+@@ -17,16 +14,12 @@ import {
+ import { MatIconModule } from '@angular/material/icon';
+ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+ import { TranslateModule } from '@ngx-translate/core';
+-import { afterTheImage } from '@iptvnator/pipes';
+ import { SeasonTabsComponent } from '@iptvnator/ui/components';
+ import type {
+     FullscreenEpisodePanelItem,
+     FullscreenEpisodePanelSeason,
+ } from './fullscreen-episode-panel.util';
+ 
+-/** The rows one image builds while the panel is closed. */
+-const LOT = 12;
+-
+ /**
+  * Body of the fullscreen side panel during series playback: the season tabs
+  * of the detail page on top, the selected season's episodes underneath.
+@@ -42,10 +35,6 @@ const LOT = 12;
+  * The selected tab follows the playing episode's season and resets to it
+  * whenever playback moves to another season; a tab the user picks holds
+  * until then. Opening the panel scrolls the playing row into view.
+- *
+- * Closed, it builds its rows a few per image, at rest. Opened before the end,
+- * it builds all those left at once: nobody scrolls a hidden list, and one
+- * still growing under the wheel jumps.
+  */
+ @Component({
+     selector: 'app-fullscreen-episode-panel',
+@@ -117,33 +106,6 @@ export class FullscreenEpisodePanelComponent {
+     private readonly shownSeasonKey = computed(
+         () => this.selectedSeason()?.key ?? null
+     );
+-    private readonly shownEpisodes = computed(
+-        () => this.selectedSeason()?.episodes.length ?? 0
+-    );
+-    /** How many of its rows are built: a season once whole stays whole. */
+-    private readonly built = linkedSignal<
+-        { season: string | null; open: boolean },
+-        number
+-    >({
+-        source: () => ({ season: this.shownSeasonKey(), open: this.open() }),
+-        computation: ({ season, open }, previous) => {
+-            if (open) return Infinity;
+-            return previous?.source.season === season ? previous.value : LOT;
+-        },
+-    });
+-    readonly rows = computed(() => {
+-        const all = this.selectedSeason()?.episodes ?? [];
+-        const built = this.built();
+-        return built < all.length ? all.slice(0, built) : all;
+-    });
+-    /**
+-     * Its pictures are asked for from its first opening on. `lazy` alone does
+-     * not wait for it: a closed panel rests just off the screen, near enough.
+-     */
+-    readonly pictures = linkedSignal<boolean, boolean>({
+-        source: this.open,
+-        computation: (open, previous) => open || previous?.value === true,
+-    });
+     /**
+      * Seasons still loading or not asked for yet: the picker's menu shows no
+      * count for them, since their empty list is not a count.
+@@ -198,12 +160,6 @@ export class FullscreenEpisodePanelComponent {
+     );
+ 
+     constructor() {
+-        const view = inject(DOCUMENT).defaultView;
+-        effect((onCleanup) => {
+-            const built = this.built();
+-            if (!view || built >= this.shownEpisodes()) return;
+-            onCleanup(afterTheImage(view, () => this.built.set(built + LOT)));
+-        });
+         // Re-runs when the panel opens, the shown season changes, or playback
+         // moves to another episode — never on a mere progress update, which
+         // would yank a list the user is scrolling back to the playing row.
