@@ -10,8 +10,6 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MockPipe } from 'ng-mocks';
 import { GridListComponent } from './grid-list.component';
 import { GRID_WINDOW_KILL_SWITCH_KEY } from './grid-window';
-import { cpus, loadavg } from 'node:os';
-import { Worker } from 'node:worker_threads';
 
 /**
  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3 — the PC's Films and Series keep in the
@@ -67,11 +65,7 @@ const rect = (top: number, height: number) =>
     }) as DOMRect;
 
 /** Each row on the page: its height, and the cards or the spacer in it. */
-let vieux = false;
 function rowsOf(grid: Element): { height: number; nodes: Element[] }[] {
-    return vieux ? rowsOfVieux(grid) : rowsOfNeuf(grid);
-}
-function rowsOfVieux(grid: Element): { height: number; nodes: Element[] }[] {
     const rows: { height: number; nodes: Element[] }[] = [];
     const told: { at: number; height: number; nodes: Element[] }[] = [];
     let cards: Element[] = [];
@@ -85,42 +79,6 @@ function rowsOfVieux(grid: Element): { height: number; nodes: Element[] }[] {
         cards = [];
     };
     for (const child of Array.from(grid.children)) {
-        if (child.tagName === 'MAT-CARD') {
-            cards.push(child);
-            if (cards.length === layout.columns) close();
-        } else if (child.classList.contains('grid-list__spacer')) {
-            const { style } = child as HTMLElement;
-            const height = Number.parseFloat(style.height);
-            const line = Number(style.getPropertyValue('grid-row'));
-            if (line) told.push({ at: line - 1, height, nodes: [child] });
-            else {
-                close();
-                rows.push({ height, nodes: [child] });
-            }
-        }
-    }
-    close();
-    for (const { at, ...row } of told) rows.splice(at, 0, row);
-    return rows;
-}
-function rowsOfNeuf(grid: Element): { height: number; nodes: Element[] }[] {
-    const rows: { height: number; nodes: Element[] }[] = [];
-    const told: { at: number; height: number; nodes: Element[] }[] = [];
-    let cards: Element[] = [];
-    const close = () => {
-        if (!cards.length) return;
-        const long = cards.some((card) =>
-            card.getAttribute('aria-label')?.startsWith('Long')
-        );
-        const height = (long ? LONG : SHORT) - layout.shorter;
-        rows.push({ height, nodes: cards });
-        cards = [];
-    };
-    // From card to card, as the grid reads them (`gridCards`): each place asked
-    // reads every card, and `children` is a proxy in jsdom, half the time of a
-    // whole list read.
-    let child = grid.firstElementChild;
-    for (; child; child = child.nextElementSibling) {
         if (child.tagName === 'MAT-CARD') {
             cards.push(child);
             if (cards.length === layout.columns) close();
@@ -373,9 +331,7 @@ describe('GridListComponent, the rows near the screen', () => {
     });
 
     it('draws the rows near the screen only, the page as tall as with every card', async () => {
-        // Enough for rows gone on both sides of title 120: the first test pays
-        // for the file's start too, and it took 15 s on a busy machine.
-        const list = movies(160, 10_000);
+        const list = movies(300, 10_000);
         await create(list);
         TestBed.tick();
         // The lock on the cause: for its first picture, the row on screen.
@@ -401,7 +357,7 @@ describe('GridListComponent, the rows near the screen', () => {
         // The lock on the cause: never the whole list in the page.
         expect(cards().length).toBeLessThan(45);
         expect(spacers()).toBe(2);
-        expect(total()).toBe(trueTop(160) - GAP);
+        expect(total()).toBe(trueTop(300) - GAP);
         // Every title where it is with every card drawn.
         expect(topOf(120)).toBe(LINE);
         expect(topOf(124) - topOf(120)).toBe(trueTop(124) - trueTop(120));
@@ -1210,111 +1166,5 @@ describe('GridListComponent, the rows near the screen', () => {
             componentInstance.restoreScrollPosition(4000);
             FakeResizeObserver.resized();
         }).not.toThrow();
-    });
-
-    describe('sous charge', () => {
-        const fils: Worker[] = [];
-        const temps: string[] = [];
-        const heure = () => {
-            const [s, ns] = process.hrtime();
-            return s * 1000 + ns / 1e6;
-        };
-        beforeAll(() => {
-            for (let k = 0; k < 20; k++) {
-                fils.push(new Worker('for (;;) {}', { eval: true }));
-            }
-        });
-        afterAll(async () => {
-            await Promise.all(fils.map((fil) => fil.terminate()));
-        });
-        for (let tour = 0; tour < 25; tour++) {
-            it.only('tour ' + tour, async () => {
-                vieux = tour % 5 === 4;
-                Object.defineProperty(window, 'outerWidth', {
-                    configurable: true,
-                    value: 2000 + tour,
-                });
-                const debut = heure();
-                if (vieux) {
-        const list = movies(300, 100_000 + tour * 1000);
-        await create(list);
-        TestBed.tick();
-        // The lock on the cause: for its first picture, the row on screen.
-        expect(places()).toEqual([0, 1, 2, 3]);
-        // Moved before it is painted: the near rows at once.
-        host.scrollTop = VIEWPORT;
-        host.dispatchEvent(new Event('scroll'));
-        TestBed.tick();
-        expect(cards().length).toBeGreaterThan(20);
-        fixture.destroy();
-        TestBed.resetTestingModule();
-
-        await openKnown(list);
-        await painted();
-
-        // The showcase over the top of the screen: rows 0 to 3.
-        expect(places()).toEqual(Array.from({ length: 16 }, (_, i) => i));
-        expect(host.classList).toContain('grid-list--near-rows');
-        expect(host.classList).not.toContain('grid-list--windowed');
-
-        await scrollTo(OFFSET + trueTop(120) - LINE);
-
-        // The lock on the cause: never the whole list in the page.
-        expect(cards().length).toBeLessThan(45);
-        expect(spacers()).toBe(2);
-        expect(total()).toBe(trueTop(300) - GAP);
-        // Every title where it is with every card drawn.
-        expect(topOf(120)).toBe(LINE);
-        expect(topOf(124) - topOf(120)).toBe(trueTop(124) - trueTop(120));
-
-                } else {
-        // Enough for rows gone on both sides of title 120: the first test pays
-        // for the file's start too, and it took 15 s on a busy machine.
-        const list = movies(160, 100_000 + tour * 1000);
-        await create(list);
-        TestBed.tick();
-        // The lock on the cause: for its first picture, the row on screen.
-        expect(places()).toEqual([0, 1, 2, 3]);
-        // Moved before it is painted: the near rows at once.
-        host.scrollTop = VIEWPORT;
-        host.dispatchEvent(new Event('scroll'));
-        TestBed.tick();
-        expect(cards().length).toBeGreaterThan(20);
-        fixture.destroy();
-        TestBed.resetTestingModule();
-
-        await openKnown(list);
-        await painted();
-
-        // The showcase over the top of the screen: rows 0 to 3.
-        expect(places()).toEqual(Array.from({ length: 16 }, (_, i) => i));
-        expect(host.classList).toContain('grid-list--near-rows');
-        expect(host.classList).not.toContain('grid-list--windowed');
-
-        await scrollTo(OFFSET + trueTop(120) - LINE);
-
-        // The lock on the cause: never the whole list in the page.
-        expect(cards().length).toBeLessThan(45);
-        expect(spacers()).toBe(2);
-        expect(total()).toBe(trueTop(160) - GAP);
-        // Every title where it is with every card drawn.
-        expect(topOf(120)).toBe(LINE);
-        expect(topOf(124) - topOf(120)).toBe(trueTop(124) - trueTop(120));
-
-                }
-                temps.push(
-                    (vieux ? 'AVANT ' : 'neuf ') +
-                        tour +
-                        ' : ' +
-                        Math.round(heure() - debut)
-                );
-            }, 120_000);
-        }
-        it.only('RELEVE', () => {
-            expect([
-                cpus().length + ' x ' + cpus()[0].model + ', charge ' + loadavg(),
-                ...temps,
-            ]).toEqual([]);
-        });
     });
 });
