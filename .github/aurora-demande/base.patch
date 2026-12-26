@@ -1,0 +1,99 @@
+diff --git a/apps/electron-backend-e2e/src/support/local-storage-on-disk.ts b/apps/electron-backend-e2e/src/support/local-storage-on-disk.ts
+index d901ffa08..95084910d 100644
+--- a/apps/electron-backend-e2e/src/support/local-storage-on-disk.ts
++++ b/apps/electron-backend-e2e/src/support/local-storage-on-disk.ts
+@@ -5,10 +5,10 @@ import { join } from 'node:path';
+  * Waits until the profile's Local Storage files hold `text` (a random id: a
+  * table is compressed, and only what never repeats stays whole there), and
+  * fails when they never do: a kill sent before the write would lose it, and the
+- * next launch could not tell why. An app that asks for that write
+- * (`flushStorageData()`) is never told when it ends. This cannot tell who
+- * asked: Chromium also writes on its own, a second after a change
+- * (`electron-profile-bootstrap.ts`). The caller checks the app's own request.
++ * next launch could not tell why. The app asks for that write
++ * (`flushStorageData()`), but Electron never says when it ends. This cannot
++ * tell who asked: Chromium also writes on its own, 5 s after the oldest change
++ * still waiting. The caller checks the app's own request.
+  */
+ export async function waitForLocalStorageOnDisk(
+     dataDir: string,
+diff --git a/apps/electron-backend-e2e/src/xtream-selection-process-exit.e2e.ts b/apps/electron-backend-e2e/src/xtream-selection-process-exit.e2e.ts
+index 0344cdb14..bac5b0021 100644
+--- a/apps/electron-backend-e2e/src/xtream-selection-process-exit.e2e.ts
++++ b/apps/electron-backend-e2e/src/xtream-selection-process-exit.e2e.ts
+@@ -1,4 +1,3 @@
+-import { randomUUID } from 'node:crypto';
+ import {
+     addXtreamPortal,
+     closeElectronApp,
+@@ -10,7 +9,6 @@ import {
+     xtreamMockServer,
+ } from './electron-test-fixtures';
+ import { crashElectronApp } from './support/crash-electron-app';
+-import { waitForLocalStorageOnDisk } from './support/local-storage-on-disk';
+ import { enterAccountFirstSection } from './support/open-active-account';
+ import { recordCatalogRequests } from './xtream-selection.e2e-support';
+ 
+@@ -101,19 +99,6 @@ test('process exit during selective catalog save retries every committed chunk a
+                 }
+             );
+         }, id);
+-        // DEFAUT-LOCALSTORAGE-FERMETURE-F3: what the page keeps by itself is on
+-        // the disk soon after it changes, nobody asking. Left alone, Chromium
+-        // makes its third write two minutes after the launch at the soonest: one
+-        // of these three would miss the limit.
+-        let keptByThePage = '';
+-        for (let change = 0; change < 3; change++) {
+-            keptByThePage = randomUUID();
+-            await page.evaluate(
+-                (text) => localStorage.setItem('e2e-kept-when-killed', text),
+-                keptByThePage
+-            );
+-            await waitForLocalStorageOnDisk(dataDir, keptByThePage);
+-        }
+         await openSources(page);
+         const dialog = await openSourceEditor(page, title);
+         await dialog
+@@ -163,11 +148,6 @@ test('process exit during selective catalog save retries every committed chunk a
+         await crashElectronApp(app, dataDir);
+         app = await launchElectronApp(dataDir);
+         page = app.mainWindow;
+-        expect(
+-            await page.evaluate(() =>
+-                localStorage.getItem('e2e-kept-when-killed')
+-            )
+-        ).toBe(keptByThePage);
+         expect(
+             await page.evaluate(
+                 (id) => !!localStorage.getItem(`xtream-restore-${id}`),
+diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
+index 0c43f89ee..bdcdaf5d7 100644
+--- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
++++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.spec.ts
+@@ -72,11 +72,6 @@ describe('Electron profile bootstrap (Aurora)', () => {
+         const [key, userData] = mockSetPath.mock.calls[0];
+         expect(key).toBe('userData');
+         expect(userData).toMatch(/[\\/]Roaming[\\/]nouvelle-aurora$/);
+-        // DEFAUT-LOCALSTORAGE-FERMETURE-F3: and what the page keeps is written
+-        // there at once (xtream-selection-process-exit.e2e.ts kills Aurora).
+-        expect(mockAppendSwitch).toHaveBeenCalledWith(
+-            'enable-aggressive-domstorage-flushing'
+-        );
+     });
+ 
+     it('keeps an operator data dir', async () => {
+diff --git a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
+index 6a8a9022f..740e8da72 100644
+--- a/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
++++ b/apps/electron-backend/src/app/services/electron-profile-bootstrap.ts
+@@ -16,10 +16,3 @@ getElectronUserDataPath(); // E2E: creates <dir>/user-data, as before
+ app.setPath('userData', profile.userData);
+ keepSeenImages(app.commandLine, profile.userData);
+ keepCompiledCode(app.commandLine);
+-
+-// DEFAUT-LOCALSTORAGE-FERMETURE-F3: what the page keeps by itself
+-// (`localStorage`: the titles he hid, his lists, a sort…) reaches the disk a
+-// second after it changes. Left alone, Chromium waits 5 s at least, and averages
+-// no more than a write a minute since the launch: an Aurora killed lost all that
+-// waited.
+-app.commandLine.appendSwitch('enable-aggressive-domstorage-flushing');
