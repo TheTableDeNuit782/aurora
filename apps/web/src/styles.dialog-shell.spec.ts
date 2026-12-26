@@ -236,8 +236,7 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
 
     // Material keeps a closed menu 125ms and a closed list 100ms, for a fade
     // under a veil that takes the next click; a closed toast 75ms, which the
-    // next one waits out before it shows (5-MESSAGES-FERMENT-D-UN-COUP-F8), and
-    // a closed tooltip 75ms (5-BULLES-FERMENT-D-UN-COUP-F4).
+    // next one waits out before it shows (5-MESSAGES-FERMENT-D-UN-COUP-F8).
     it('takes a closed menu, list or toast away at once, as a closed dialog', () => {
         for (const [leaving, exit] of [
             [
@@ -252,10 +251,6 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
                 '.mat-snack-bar-container-animations-enabled.mat-snack-bar-container-exit',
                 '_mat-snack-bar-exit 75ms cubic-bezier(0.4, 0, 1, 1) forwards',
             ],
-            [
-                '.mat-mdc-tooltip-hide',
-                'mat-mdc-tooltip-hide 75ms cubic-bezier(0.4, 0, 1, 1) forwards',
-            ],
         ]) {
             // Renamed by the library, our rule would no longer do anything;
             // without its `forwards`, the panel would show again.
@@ -264,6 +259,15 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
                 'animation-duration: 0s; animation-delay: 0s;'
             );
         }
+        // A closed tooltip, 75ms: hidden at once instead, its animation left
+        // as it is, whose end alone has Material take the tooltip away
+        // (5-BULLES-FERMENT-D-UN-COUP-F4).
+        expect(MATERIAL).toContain(
+            '.mat-mdc-tooltip-hide {\\n  animation: mat-mdc-tooltip-hide 75ms cubic-bezier(0.4, 0, 1, 1) forwards;'
+        );
+        expect(
+            declarations(GLOBAL, '.cdk-overlay-pane .mat-mdc-tooltip-hide')
+        ).toBe('visibility: hidden;');
     });
 
     it("draws the shell's head, cross, body and footer from the tokens", () => {

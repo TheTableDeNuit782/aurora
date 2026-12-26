@@ -29,6 +29,8 @@ interface MotionEvent {
     target: string;
     /** How long the animation or transition has run. */
     seconds: number;
+    /** Whether that element is out of sight as the event fires. */
+    hidden: boolean;
 }
 
 type MotionWindow = Window & { __motionEvents?: MotionEvent[] };
@@ -59,6 +61,9 @@ async function recordMotion(page: Page): Promise<void> {
                                 : '',
                         // A transition's event has it too.
                         seconds: (event as AnimationEvent).elapsedTime,
+                        hidden:
+                            target instanceof Element &&
+                            getComputedStyle(target).visibility === 'hidden',
                     });
                 },
                 true
@@ -158,14 +163,16 @@ test.describe('Material motion without the animations module', () => {
             await expect(tooltip).not.toHaveClass(/_mat-animation-noopable/);
             await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-show');
             await expectMotion(page, 'animationend', 'mat-mdc-tooltip-show');
-            const beforeTooltipHides = await recordedCount(page);
             await page.mouse.move(640, 360);
+            await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-hide');
             await expect(tooltip).toHaveCount(0);
-            await expectLeftAtOnce(
-                page,
-                'mat-mdc-tooltip-hide',
-                beforeTooltipHides
+            // Out of sight from the start of that animation, whose end has
+            // Material take the tooltip away (styles.scss).
+            const leavings = (await motionEvents(page)).filter(
+                ({ type, name }) =>
+                    type === 'animationstart' && name === 'mat-mdc-tooltip-hide'
             );
+            expect(leavings.map(({ hidden }) => hidden)).not.toContain(false);
 
             // Menu: the categories' sort menu.
             await page

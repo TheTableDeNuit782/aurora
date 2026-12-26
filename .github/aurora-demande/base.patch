@@ -1,25 +1,42 @@
 diff --git a/apps/electron-backend-e2e/src/material-motion.e2e.ts b/apps/electron-backend-e2e/src/material-motion.e2e.ts
-index bfda6480a..b36497ebe 100644
+index 6cd9be47c..b36497ebe 100644
 --- a/apps/electron-backend-e2e/src/material-motion.e2e.ts
 +++ b/apps/electron-backend-e2e/src/material-motion.e2e.ts
-@@ -158,14 +158,9 @@ test.describe('Material motion without the animations module', () => {
-             await expect(tooltip).not.toHaveClass(/_mat-animation-noopable/);
-             await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-show');
-             await expectMotion(page, 'animationend', 'mat-mdc-tooltip-show');
--            const beforeTooltipHides = await recordedCount(page);
+@@ -29,8 +29,6 @@ interface MotionEvent {
+     target: string;
+     /** How long the animation or transition has run. */
+     seconds: number;
+-    /** Whether that element is out of sight as the event fires. */
+-    hidden: boolean;
+ }
+ 
+ type MotionWindow = Window & { __motionEvents?: MotionEvent[] };
+@@ -61,9 +59,6 @@ async function recordMotion(page: Page): Promise<void> {
+                                 : '',
+                         // A transition's event has it too.
+                         seconds: (event as AnimationEvent).elapsedTime,
+-                        hidden:
+-                            target instanceof Element &&
+-                            getComputedStyle(target).visibility === 'hidden',
+                     });
+                 },
+                 true
+@@ -166,13 +161,6 @@ test.describe('Material motion without the animations module', () => {
              await page.mouse.move(640, 360);
-+            await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-hide');
+             await expectMotion(page, 'animationstart', 'mat-mdc-tooltip-hide');
              await expect(tooltip).toHaveCount(0);
--            await expectLeftAtOnce(
--                page,
--                'mat-mdc-tooltip-hide',
--                beforeTooltipHides
+-            // Out of sight from the start of that animation, whose end has
+-            // Material take the tooltip away (styles.scss).
+-            const leavings = (await motionEvents(page)).filter(
+-                ({ type, name }) =>
+-                    type === 'animationstart' && name === 'mat-mdc-tooltip-hide'
 -            );
+-            expect(leavings.map(({ hidden }) => hidden)).not.toContain(false);
  
              // Menu: the categories' sort menu.
              await page
 diff --git a/apps/web/src/styles.dialog-shell.spec.ts b/apps/web/src/styles.dialog-shell.spec.ts
-index ad5dfd6a5..1ba0ee93f 100644
+index 2ead6b136..1ba0ee93f 100644
 --- a/apps/web/src/styles.dialog-shell.spec.ts
 +++ b/apps/web/src/styles.dialog-shell.spec.ts
 @@ -35,9 +35,7 @@ const SHELL = compiled(
@@ -33,47 +50,38 @@ index ad5dfd6a5..1ba0ee93f 100644
      .map((name) => readFileSync(resolve(LIBRARY, name), 'utf8'))
      .join('');
  
-@@ -236,8 +234,7 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
+@@ -259,15 +257,6 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
+                 'animation-duration: 0s; animation-delay: 0s;'
+             );
+         }
+-        // A closed tooltip, 75ms: hidden at once instead, its animation left
+-        // as it is, whose end alone has Material take the tooltip away
+-        // (5-BULLES-FERMENT-D-UN-COUP-F4).
+-        expect(MATERIAL).toContain(
+-            '.mat-mdc-tooltip-hide {\\n  animation: mat-mdc-tooltip-hide 75ms cubic-bezier(0.4, 0, 1, 1) forwards;'
+-        );
+-        expect(
+-            declarations(GLOBAL, '.cdk-overlay-pane .mat-mdc-tooltip-hide')
+-        ).toBe('visibility: hidden;');
+     });
  
-     // Material keeps a closed menu 125ms and a closed list 100ms, for a fade
-     // under a veil that takes the next click; a closed toast 75ms, which the
--    // next one waits out before it shows (5-MESSAGES-FERMENT-D-UN-COUP-F8), and
--    // a closed tooltip 75ms (5-BULLES-FERMENT-D-UN-COUP-F4).
-+    // next one waits out before it shows (5-MESSAGES-FERMENT-D-UN-COUP-F8).
-     it('takes a closed menu, list or toast away at once, as a closed dialog', () => {
-         for (const [leaving, exit] of [
-             [
-@@ -252,10 +249,6 @@ describe('the dialog shell drawn as the old modal in Aurora (C531)', () => {
-                 '.mat-snack-bar-container-animations-enabled.mat-snack-bar-container-exit',
-                 '_mat-snack-bar-exit 75ms cubic-bezier(0.4, 0, 1, 1) forwards',
-             ],
--            [
--                '.mat-mdc-tooltip-hide',
--                'mat-mdc-tooltip-hide 75ms cubic-bezier(0.4, 0, 1, 1) forwards',
--            ],
-         ]) {
-             // Renamed by the library, our rule would no longer do anything;
-             // without its `forwards`, the panel would show again.
+     it("draws the shell's head, cross, body and footer from the tokens", () => {
 diff --git a/apps/web/src/styles.scss b/apps/web/src/styles.scss
-index 8db74f1ae..1b1d56036 100644
+index f41bb6e4d..1b1d56036 100644
 --- a/apps/web/src/styles.scss
 +++ b/apps/web/src/styles.scss
-@@ -373,8 +373,6 @@ body.dark-theme {
- // the old app's: Material keeps a menu 125ms and a list 100ms, for a fade under
- // a see-through veil that takes the next click, and a toast 75ms, which the
- // toast that replaces it waits out, unseen (5-MESSAGES-FERMENT-D-UN-COUP-F8).
--// A tooltip fades 75ms too (5-BULLES-FERMENT-D-UN-COUP-F4); with no such wait
--// behind it, it would never leave without the end of its animation.
- // 0s, never `none`: Material takes the panel away at the end of this very
- // animation, else after 200ms; and never 1ms, which would still paint the
- // panel once more: at 0s, the next image already shows the end that Material's
-@@ -382,8 +380,7 @@ body.dark-theme {
- .cdk-overlay-pane .mat-mdc-menu-panel.mat-menu-panel-exit-animation,
- .cdk-overlay-pane .mat-select-panel-animations-enabled.mat-select-panel-exit,
- .cdk-overlay-pane
--    .mat-snack-bar-container-animations-enabled.mat-snack-bar-container-exit,
--.cdk-overlay-pane .mat-mdc-tooltip-hide {
-+    .mat-snack-bar-container-animations-enabled.mat-snack-bar-container-exit {
-     animation-duration: 0s;
+@@ -385,14 +385,6 @@ body.dark-theme {
      animation-delay: 0s;
  }
+ 
+-// A closed tooltip is out of sight at once too; Material fades it for 75ms
+-// (5-BULLES-FERMENT-D-UN-COUP-F4). Hidden, its animation left as it is: the end
+-// of that one alone has Material take a tooltip away, with no timer behind it,
+-// and at 0s one was seen to stay in the page.
+-.cdk-overlay-pane .mat-mdc-tooltip-hide {
+-    visibility: hidden;
+-}
+-
+ // UI-kit toast for every snack-bar: the floating panel's surface, hairline
+ // and shadow on a 10px panel, 13px text, the action in the accent colour
+ // without a ripple; Aurora's is the old app's (`--app-toast-*`). Toasts sit
