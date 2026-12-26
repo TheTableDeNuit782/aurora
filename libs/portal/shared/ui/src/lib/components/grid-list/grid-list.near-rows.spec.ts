@@ -10,7 +10,6 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MockPipe } from 'ng-mocks';
 import { GridListComponent } from './grid-list.component';
 import { GRID_WINDOW_KILL_SWITCH_KEY } from './grid-window';
-import { cpus, loadavg } from 'node:os';
 
 /**
  * 5-FICHE-QUITTEE-LISTE-REVIENT-F3 — the PC's Films and Series keep in the
@@ -66,7 +65,7 @@ const rect = (top: number, height: number) =>
     }) as DOMRect;
 
 /** Each row on the page: its height, and the cards or the spacer in it. */
-function rowsOfNu(grid: Element): { height: number; nodes: Element[] }[] {
+function rowsOf(grid: Element): { height: number; nodes: Element[] }[] {
     const rows: { height: number; nodes: Element[] }[] = [];
     const told: { at: number; height: number; nodes: Element[] }[] = [];
     let cards: Element[] = [];
@@ -79,7 +78,7 @@ function rowsOfNu(grid: Element): { height: number; nodes: Element[] }[] {
         rows.push({ height, nodes: cards });
         cards = [];
     };
-    for (const child of remede ? voisines(grid) : Array.from(grid.children)) {
+    for (const child of Array.from(grid.children)) {
         if (child.tagName === 'MAT-CARD') {
             cards.push(child);
             if (cards.length === layout.columns) close();
@@ -98,82 +97,6 @@ function rowsOfNu(grid: Element): { height: number; nodes: Element[] }[] {
     for (const { at, ...row } of told) rows.splice(at, 0, row);
     return rows;
 }
-
-let remede = 0;
-let debutEssai = 0;
-let jalons: string[] = [];
-const releve: string[] = [];
-const compare: string[] = [];
-const couts = new Map<string, { n: number; ms: number }>();
-// pas performance.now : un essai du fichier le remplace
-const heure = () => {
-    const [s, ns] = process.hrtime();
-    return s * 1000 + ns / 1e6;
-};
-const noter = (quoi: string, ms: number) => {
-    const c = couts.get(quoi) ?? { n: 0, ms: 0 };
-    couts.set(quoi, { n: c.n + 1, ms: c.ms + ms });
-};
-function compter<T>(quoi: string, faire: () => T): T {
-    const debut = heure();
-    try {
-        return faire();
-    } finally {
-        noter(quoi, heure() - debut);
-    }
-}
-const jalon = (quoi: string) =>
-    jalons.push(quoi + ' ' + Math.round(heure() - debutEssai));
-const parts = () =>
-    Array.from(couts)
-        .filter(([q, c]) => q === 'relues' || c.ms >= 50)
-        .map(([q, c]) => q + ' ' + c.n + 'x' + Math.round(c.ms))
-        .join(', ');
-function voisines(grid: Element): Element[] {
-    const toutes: Element[] = [];
-    let une = grid.firstElementChild;
-    for (; une; une = une.nextElementSibling) toutes.push(une);
-    return toutes;
-}
-type Rangees = ReturnType<typeof rowsOfNu>;
-const gardees = new WeakMap<
-    Element,
-    { cle: string; rangees: Rangees; change: boolean; vus: MutationObserver }
->();
-function rangeesGardees(grid: Element): Rangees {
-    const cle = layout.columns + '|' + layout.shorter;
-    let g = gardees.get(grid);
-    if (!g) {
-        const neuve = {
-            cle,
-            rangees: [] as Rangees,
-            change: true,
-            vus: new MutationObserver(() => {
-                neuve.change = true;
-            }),
-        };
-        neuve.vus.observe(grid, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['aria-label', 'style', 'class'],
-        });
-        gardees.set(grid, neuve);
-        g = neuve;
-    }
-    if (g.vus.takeRecords().length) g.change = true;
-    if (g.change || g.cle !== cle) {
-        noter('relues', 0);
-        g.rangees = rowsOfNu(grid);
-        g.cle = cle;
-        g.change = false;
-    }
-    return g.rangees;
-}
-const rowsOf = (grid: Element): Rangees =>
-    compter('rowsOf', () =>
-        remede === 3 ? rangeesGardees(grid) : rowsOfNu(grid)
-    );
 
 /** Every third row has short titles only, 4 a row; the ids start at `from`. */
 const movies = (count: number, from: number) =>
@@ -234,10 +157,8 @@ describe('GridListComponent, the rows near the screen', () => {
     };
     const render = async () => {
         for (let pass = 0; pass < 3; pass++) {
-            compter('tick', () => TestBed.tick());
-            const debut = heure();
+            TestBed.tick();
             await fixture.whenStable();
-            noter('stable', heure() - debut);
         }
     };
     /** The first picture painted: the near rows join the screen's. */
@@ -254,13 +175,9 @@ describe('GridListComponent, the rows near the screen', () => {
     };
     /** Down the whole list, a screen at a time: every row was drawn once. */
     const readAll = async () => {
-        const debut = heure();
-        let pas = 0;
         for (let top = 0; top < OFFSET + total(); top += VIEWPORT) {
             await scrollTo(top);
-            pas++;
         }
-        noter('DESCENTE de ' + pas + ' pas', heure() - debut);
     };
     /** A page made anew: every height is known, its near rows alone drawn. */
     const openKnown = async (items: object[]) => {
@@ -304,7 +221,6 @@ describe('GridListComponent, the rows near the screen', () => {
 
     /** The grid on a page just made, nothing drawn yet. */
     async function create(items: object[], near = true): Promise<void> {
-        const debut = heure();
         await TestBed.configureTestingModule({ imports: [GridListComponent] })
             .overrideComponent(GridListComponent, {
                 remove: { imports: [TranslatePipe] },
@@ -323,7 +239,6 @@ describe('GridListComponent, the rows near the screen', () => {
         installLayout();
         fixture.componentRef.setInput('nearRows', near);
         fixture.componentRef.setInput('items', items);
-        noter('CREEE', heure() - debut);
     }
     async function open(items: object[], near = true): Promise<void> {
         await create(items, near);
@@ -378,20 +293,13 @@ describe('GridListComponent, the rows near the screen', () => {
                     rowGap: `${GAP}px`,
                 } as CSSStyleDeclaration;
             }
-            if (remede >= 2 && element.tagName === 'MAT-CARD') {
-                return { scrollMarginTop: '' } as CSSStyleDeclaration;
-            }
-            return compter('style ' + element.tagName, () =>
-                realStyle(element)
-            );
+            return realStyle(element);
         });
         jest.spyOn(
             HTMLElement.prototype,
             'getBoundingClientRect'
         ).mockImplementation(function (this: HTMLElement) {
-            const grid = compter('closest', () =>
-                this.closest<HTMLElement>('.grid-list__grid')
-            );
+            const grid = this.closest<HTMLElement>('.grid-list__grid');
             if (!grid || layout.hidden) return rect(0, 0);
             let top = OFFSET - layout.lost - host.scrollTop;
             if (this === grid) {
@@ -403,9 +311,6 @@ describe('GridListComponent, the rows near the screen', () => {
             }
             return rect(0, 0);
         });
-        couts.clear();
-        jalons = [];
-        debutEssai = heure();
         jest.spyOn(
             HTMLElement.prototype,
             'offsetHeight',
@@ -413,27 +318,13 @@ describe('GridListComponent, the rows near the screen', () => {
         ).mockImplementation(function (this: HTMLElement) {
             // By their name: the selectors the grid itself asks are counted.
             if (this.tagName === 'MAT-CARD') {
-                compter('mesuree', () =>
-                    laidOut.push(
-                        document.getElementsByTagName('mat-card').length
-                    )
-                );
+                laidOut.push(document.getElementsByTagName('mat-card').length);
             }
             return this.tagName === 'MAT-CARD' && !layout.hidden ? LONG : 0;
         });
     });
 
     afterEach(() => {
-        releve.push(
-            Math.round(heure() - debutEssai) +
-                ' ms — ' +
-                (expect.getState().currentTestName ?? '')
-                    .replace('GridListComponent, the rows near the screen ', '')
-                    .slice(0, 45) +
-                ' — ' +
-                parts() +
-                (jalons.length ? ' — ' + jalons.join(', ') : '')
-        );
         localStorage.removeItem(GRID_WINDOW_KILL_SWITCH_KEY);
         globalThis.ResizeObserver = realObserver;
         jest.restoreAllMocks();
@@ -442,9 +333,7 @@ describe('GridListComponent, the rows near the screen', () => {
     it('draws the rows near the screen only, the page as tall as with every card', async () => {
         const list = movies(300, 10_000);
         await create(list);
-        jalon('créée');
         TestBed.tick();
-        jalon('1er rendu');
         // The lock on the cause: for its first picture, the row on screen.
         expect(places()).toEqual([0, 1, 2, 3]);
         // Moved before it is painted: the near rows at once.
@@ -455,11 +344,8 @@ describe('GridListComponent, the rows near the screen', () => {
         fixture.destroy();
         TestBed.resetTestingModule();
 
-        jalon('rangée');
         await openKnown(list);
-        jalon('descendue');
         await painted();
-        jalon('peinte');
 
         // The showcase over the top of the screen: rows 0 to 3.
         expect(places()).toEqual(Array.from({ length: 16 }, (_, i) => i));
@@ -1280,46 +1166,5 @@ describe('GridListComponent, the rows near the screen', () => {
             componentInstance.restoreScrollPosition(4000);
             FakeResizeObserver.resized();
         }).not.toThrow();
-    });
-
-    it('RELEVE COMPARE', async () => {
-        const sortes: [string, number, number][] = [
-            ['R0', 0, 300],
-            ['R1', 1, 300],
-            ['R2', 2, 300],
-            ['R3', 3, 300],
-            ['R0-120', 0, 120],
-        ];
-        let from = 100_000;
-        for (let tour = 0; tour < 3; tour++) {
-            for (let k = 0; k < sortes.length; k++) {
-                const [nom, quel, count] = sortes[(k + tour) % sortes.length];
-                remede = quel;
-                couts.clear();
-                const debut = heure();
-                await openKnown(movies(count, (from += 1000)));
-                const ms = Math.round(heure() - debut);
-                const vu = parts();
-                compare.push(
-                    [nom, 'tour ' + tour, ms + ' ms', vu].join(' ; ') +
-                        ' ; page ' +
-                        total() +
-                        ', ' +
-                        cards().length +
-                        ' cartes'
-                );
-                remede = 0;
-                fixture.destroy();
-                TestBed.resetTestingModule();
-            }
-        }
-    }, 600_000);
-
-    it('RELEVE', () => {
-        expect([
-            cpus().length + ' x ' + cpus()[0].model + ', charge ' + loadavg(),
-            ...compare,
-            ...releve,
-        ]).toEqual([]);
     });
 });
