@@ -1,888 +1,431 @@
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
-index 26926ef3f..090205daf 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.html
-@@ -253,12 +253,7 @@
-         }
-         <!-- 5-GUIDE-ROUVRIR-PLEIN-F5: closed, it leaves the page and stays built. -->
-         <app-epg-guide
--            *appEpgGuideKept="
--                guide.isOpen();
--                for: guide.keptFor();
--                ready: guide.built();
--                let shown
--            "
-+            *appEpgGuideKept="guide.isOpen(); for: guide.keptFor(); let shown"
-             class="epg-guide-host"
-             tabindex="-1"
-             [arrival]="guide.arrival()"
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-index fa2233d7f..83b4773b9 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.spec.ts
-@@ -438,15 +438,8 @@ describe('XtreamEpgGuideSourceService', () => {
-         liveStreams.set([one, hidden]);
-         expect(service.channels()).toEqual(rows);
-         expect(sortMode).not.toHaveBeenCalled();
--        // 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: at rest, it waits with those of now;
--        // open, it has them already.
--        const times = service.held();
--        service.holdRows();
--        expect(service.channels().map(({ id }) => id)).toEqual(['101']);
-         service.open();
-         expect(service.channels().map(({ id }) => id)).toEqual(['101']);
--        service.holdRows();
--        expect(service.held()).toBe(times + 1);
-     });
- 
-     it('refreshes the dock schedule for a playing stream outside the guide scope', async () => {
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-index 7124c69c7..86b01f8e2 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-epg-guide-source.service.ts
-@@ -197,9 +197,6 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-             rows ?? previous?.value ?? new Map<string, XtreamLiveChannelItem>(),
-     });
- 
--    /** A closed guide has other rows to wait with (`holdRows`). */
--    readonly held = signal(0);
--
-     private readonly scopedItems = computed(() => [
-         ...this.scopedRows().values(),
-     ]);
-@@ -208,7 +205,7 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-         this.scopedItems().map((item, index) => ({
-             id: String(item.xtream_id),
-             number: index + 1,
--            name: this.channelName()(item),
-+            name: this.displayChannelName(item),
-             logoUrl: item.poster_url || item.stream_icon || null,
-             epgKey: channelEpgKey(item),
-         }))
-@@ -322,6 +319,10 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-         )
-     );
- 
-+    private displayChannelName(item: XtreamLiveChannelItem): string {
-+        return this.channelName()(item);
-+    }
-+
-     bind(
-         play: NonNullable<XtreamEpgGuideSourceService['play']>,
-         canRetuneActive?: (watchLive?: boolean) => boolean,
-@@ -358,16 +359,6 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-         );
-     }
- 
--    /**
--     * The rows a closed guide waits with, those it would open on. Called at
--     * rest: at each channel opened, they would all be worked out at its click.
--     */
--    holdRows(): void {
--        if (this.session()) return;
--        this.scopedRows.set(this.liveRows());
--        this.held.update((times) => times + 1);
--    }
--
-     close(): void {
-         this.session()?.abort();
-         this.schedules.stop();
-@@ -444,7 +435,7 @@ export class XtreamEpgGuideSourceService implements EpgGuideSource {
-             hitOf: (channel, program) => ({
-                 channelId: String(channel.xtream_id),
-                 channelEpgKey: channelEpgKey(channel),
--                channelName: this.channelName()(channel),
-+                channelName: this.displayChannelName(channel),
-                 program,
-             }),
-             report,
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-index 4f09045b1..a984ae34e 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-guide-schedules.ts
-@@ -371,7 +371,8 @@ export function injectXtreamGuideSchedules(
-             window: Pick<EpgGuideWindow, 'fromMs' | 'toMs'>
-         ): EpgProgram[] | undefined {
-             const item = scopedRows().get(id);
--            if (!item || !memory.isFrom(revision().origin)) return undefined;
-+            if (!item || !session() || !memory.isFrom(revision().origin))
-+                return undefined;
-             return known(item, window);
-         },
-         open: () => memory.open(),
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.spec.ts
-index 0dd5e5ce9..280981485 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.spec.ts
-@@ -40,7 +40,7 @@ afterEach(() => {
-     delete (globalThis as { matchMedia?: unknown }).matchMedia;
- });
- 
--it('hides the header contribution and closes the guide when EPG is disabled', async () => {
-+it('hides the header contribution and closes the guide when EPG is disabled', () => {
-     jest.useFakeTimers();
-     const device = phoneThenPc();
-     const onTv = { channelId: '7', program: {} as EpgProgram };
-@@ -51,7 +51,6 @@ it('hides the header contribution and closes the guide when EPG is disabled', as
-         isLive: signal(true),
-         opensOn: signal('7|101'),
-         readAhead: jest.fn(async () => undefined),
--        holdRows: jest.fn(),
-         open: jest.fn(),
-         close: jest.fn(),
-     };
-@@ -165,50 +164,18 @@ it('hides the header contribution and closes the guide when EPG is disabled', as
-     // Closed, its rows are read ahead, once for each channel or category it
-     // would open on, after that channel's first image too.
-     expect(source.readAhead).toHaveBeenCalledTimes(1);
--    // Once they are read, and at rest: it is built with them, off the page.
--    expect(guide.built()).toBe(false);
--    await jest.advanceTimersByTimeAsync(1_000);
--    expect(guide.built()).toBe(true);
--    expect(source.holdRows).toHaveBeenCalledTimes(1);
-     source.opensOn.set('8|102');
-     TestBed.flushEffects();
--    await jest.advanceTimersByTimeAsync(1_900);
-+    jest.advanceTimersByTime(1_900);
-     expect(source.readAhead).toHaveBeenCalledTimes(1);
--    expect(source.holdRows).toHaveBeenCalledTimes(1);
--    await jest.advanceTimersByTimeAsync(1_000);
-+    jest.advanceTimersByTime(200);
-     expect(source.readAhead).toHaveBeenCalledTimes(2);
--    expect(source.holdRows).toHaveBeenCalledTimes(2);
--    // Another channel opened before they are read: nothing at its start.
--    let finish = () => undefined as void;
--    source.readAhead.mockImplementationOnce(
--        () => new Promise((done) => (finish = () => done(undefined)))
--    );
--    source.opensOn.set('8|103');
--    TestBed.flushEffects();
--    await jest.advanceTimersByTimeAsync(3_000);
--    source.opensOn.set('8|104');
--    TestBed.flushEffects();
--    finish();
--    await jest.advanceTimersByTimeAsync(1_000);
--    expect(source.holdRows).toHaveBeenCalledTimes(2);
--    await jest.advanceTimersByTimeAsync(3_000);
--    expect(source.holdRows).toHaveBeenCalledTimes(3);
--    // Opened then closed under a window of its own, it was thrown away: built
--    // again, at rest too.
--    guide.open();
--    TestBed.flushEffects();
--    guide.close();
--    TestBed.flushEffects();
--    expect(guide.built()).toBe(false);
--    await jest.advanceTimersByTimeAsync(3_000);
--    expect(guide.built()).toBe(true);
-     // Direct behind the mini player: nobody opens a guide from there.
-     source.isLive.set(false);
-     source.opensOn.set('9|102');
-     TestBed.flushEffects();
--    expect(guide.built()).toBe(false);
--    await jest.advanceTimersByTimeAsync(10_000);
--    expect(source.readAhead).toHaveBeenCalledTimes(5);
-+    jest.advanceTimersByTime(10_000);
-+    expect(source.readAhead).toHaveBeenCalledTimes(2);
-     TestBed.resetTestingModule();
-     expect(letGo()).toEqual(held.map(() => 1));
- });
-diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.ts
-index 58a1658bf..cb3a0366d 100644
---- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-guide.service.ts
-@@ -8,7 +8,6 @@ import {
-     inject,
-     Injectable,
-     Injector,
--    linkedSignal,
-     RendererFactory2,
-     Signal,
-     signal,
-@@ -82,16 +81,6 @@ export class XtreamLiveGuideService {
-             ? (this.playlistId() ?? null)
-             : null
-     );
--    /**
--     * What a closed guide opens on is read: it is built, off the page. Asked
--     * for again after each opening: closed under a window of its own, it was
--     * thrown away.
--     */
--    readonly built = linkedSignal(() => {
--        this.keptFor();
--        this.isOpen();
--        return false;
--    });
- 
-     constructor() {
-         effect((onCleanup) => {
-@@ -284,28 +273,12 @@ export class XtreamLiveGuideService {
-         });
-         // 5-GUIDE-EMISSIONS-LUES-AU-SURVOL-F5: its rows, with what this PC
-         // knows of them; none behind the mini player. One that fails is read
--        // at the opening, as before. 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: then it
--        // waits with them, built off the page.
-+        // at the opening, as before.
-         effect((onCleanup) => {
-             this.source.opensOn();
-             if (phone() || !this.keptFor() || this.isOpen()) return;
--            let isDue = true;
--            const hold = () => {
--                if (!isDue || this.destroyRef.destroyed) return;
--                this.source.holdRows();
--                this.built.set(true);
--            };
--            const cancel = whenQuiet(
--                () =>
--                    void this.source
--                        .readAhead()
--                        .catch(() => undefined)
--                        .then(() => whenIdle(hold))
--            );
--            onCleanup(() => {
--                isDue = false;
--                cancel();
--            });
-+            const read = () => this.source.readAhead().catch(() => undefined);
-+            onCleanup(whenQuiet(read));
-         });
-     }
- 
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.controller.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.controller.ts
-index f2d697719..7b58738a7 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.controller.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.controller.ts
-@@ -13,7 +13,6 @@ import type { EpgGuideFocus } from './epg-guide-keyboard.controller';
- import type { EpgGuideProgramsService } from './epg-guide-programs.service';
- import type { createEpgGuideRowActivation } from './epg-guide-row-activation';
- import type { EpgGuideSearchController } from './epg-guide-search.controller';
--import { EPG_GUIDE_SOURCE } from './epg-guide-source';
- import type { EpgGuideViewState } from './epg-guide-view-state';
- import type { EpgGuideViewportController } from './epg-guide-viewport.controller';
- 
-@@ -59,20 +58,12 @@ export function keepEpgGuide(
-             else rest(guide, parts);
-         });
-     });
--    // 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: another channel opened in Direct while
--    // it was closed. It waits there, or its next opening would draw it again.
--    const { held } = inject(EPG_GUIDE_SOURCE);
--    if (held)
--        effect(() => {
--            held();
--            untracked(() => parts.viewport.resting.redraw());
--        });
-     // The window resized (full screen and back too), the CDK measures its list
-     // again: off the page it finds nothing and goes back to the first rows.
-     inject(ViewportRuler)
-         .change(0)
-         .pipe(debounceTime(RESIZED_MS), takeUntilDestroyed())
--        .subscribe(() => parts.viewport.resting.draw());
-+        .subscribe(() => parts.viewport.drawResting());
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
+index e3dfee1d4..b92d2fc47 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
+@@ -27,6 +27,12 @@ export interface DirectNow {
+     readonly failed: (id: number) => boolean;
  }
  
- function rest(
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.directive.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.directive.ts
-index 9787d58ac..3b8bb57ea 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.directive.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.directive.ts
-@@ -21,9 +21,6 @@ interface EpgGuideKeptContext {
-  * Angular, only its elements leave the page: it goes on rendering, or its list
-  * would come back at the wrong place, and it goes with the page it was on.
-  * Kept as long as `for` keeps its value; null, or another, throws it away.
-- *
-- * 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: once `ready`, one never opened yet is built off the
-- * page too, so its first opening only puts it there.
++/** A mouse that stays this long on a channel does not only pass over it. */
++export const LIST_REST_MS = 100;
++
++/** And this near: a hand that trembles is at rest, one that crosses is not. */
++const LIST_REST_PX = 10;
++
+ const isKind = (url: string, kind: PlaybackSourceKind): boolean =>
+     resolvePlaybackUrlSourceKind(url) === kind;
+ 
+@@ -57,6 +63,11 @@ const isMousePress = (event: PointerEvent): boolean =>
+  * channel that plays by its list: two `.ts` streams at once, on an account of
+  * one place, were never measured. The one its player took by itself, its list
+  * refused, is known there alone.
++ *
++ * 5-CHAINE-LISTE-DES-LE-SURVOL-F5 (C713 A): the list alone is asked sooner
++ * still, once the mouse has rested on a channel ({@link LIST_REST_MS}), one at
++ * a time, never as it passes. Hugo's provider took 19 in a row while a channel
++ * played by its list, and cut nothing (28 Dec 2026): only then.
   */
- @Directive({ selector: '[appEpgGuideKept]' })
- export class EpgGuideKeptDirective {
-@@ -31,7 +28,6 @@ export class EpgGuideKeptDirective {
-     readonly owner = input<string | null>(null, {
-         alias: 'appEpgGuideKeptFor',
-     });
--    readonly ready = input(false, { alias: 'appEpgGuideKeptReady' });
+ export function askListAhead(direct: DirectNow): XtreamReplayAhead {
+     const lists = inject(HlsListAhead);
+@@ -85,32 +96,84 @@ export function askListAhead(direct: DirectNow): XtreamReplayAhead {
+         const url = urls.constructLiveUrl(now.playlist, id);
+         return isKind(url, PlaybackSourceKind.Hls) ? url : null;
+     };
+-    const pressed = (event: PointerEvent): void => {
+-        if (!isMousePress(event) || !(event.target instanceof Element)) return;
++    /** The channel a click there starts; 0 for none. */
++    const channelAt = ({ target }: PointerEvent): number => {
++        if (!(target instanceof Element)) return 0;
+         // The row's star, its version and its programme are buttons too; the
+         // player's « previous channel » names its own.
+-        const button = event.target.closest('button');
+-        const back = button?.matches('[data-return-to-live]');
+-        if (
+-            button &&
+-            !back &&
+-            !button.matches('.channel-content, [data-live-channel]')
+-        )
+-            return;
+-        const id = back
+-            ? untracked(direct.channel)
+-            : event.target
+-                  .closest('[data-live-channel]')
+-                  ?.getAttribute('data-live-channel');
+-        const url = id ? untracked(() => urlOf(Number(id))) : null;
++        const button = target.closest('button');
++        if (button?.matches('[data-return-to-live]'))
++            return untracked(direct.channel) ?? 0;
++        if (button && !button.matches('.channel-content, [data-live-channel]'))
++            return 0;
++        const channel = target.closest('[data-live-channel]');
++        return Number(channel?.getAttribute('data-live-channel') ?? 0);
++    };
++    /** Under the mouse, where, and the wait until it has rested there. */
++    let under = 0;
++    let x = 0;
++    let y = 0;
++    let rest: ReturnType<typeof setTimeout> | undefined;
++    const pressed = (event: PointerEvent): void => {
++        if (!isMousePress(event)) return;
++        clearTimeout(rest);
++        const id = channelAt(event);
++        const url = id ? untracked(() => urlOf(id)) : null;
+         if (url) lists.ask(url);
+     };
+-    zone.runOutsideAngular(() =>
+-        page.addEventListener('pointerdown', pressed, { passive: true })
+-    );
+-    inject(DestroyRef).onDestroy(() =>
+-        page.removeEventListener('pointerdown', pressed)
+-    );
++    /** A channel plays by its list: the only one tried with the mouse alone. */
++    const playsByItsList = (): boolean => {
++        const playback = direct.playback();
++        return (
++            !!playback?.isLive &&
++            !streams.plays &&
++            isKind(playback.streamUrl, PlaybackSourceKind.Hls)
++        );
++    };
++    const rested = (event: PointerEvent): void => {
++        // Scrolled, its row may show another channel by now: that one.
++        const id = channelAt(event);
++        const url = id && playsByItsList() ? urlOf(id) : null;
++        if (url) lists.askAtRest(url);
++    };
++    const moved = (event: PointerEvent): void => {
++        const isNear =
++            Math.hypot(event.clientX - x, event.clientY - y) <= LIST_REST_PX;
++        if (isNear && event.type === 'pointermove') return;
++        // Held down, it drags.
++        const isFree = event.pointerType === 'mouse' && event.buttons === 0;
++        const id = isFree ? channelAt(event) : 0;
++        // From a channel's logo to its name.
++        if (isNear && id === under) return;
++        under = id;
++        x = event.clientX;
++        y = event.clientY;
++        clearTimeout(rest);
++        if (id)
++            rest = setTimeout(
++                () => untracked(() => rested(event)),
++                LIST_REST_MS
++            );
++    };
++    const left = (event: PointerEvent): void => {
++        // Out of the window, not on to something else in it.
++        if (event.relatedTarget) return;
++        under = 0;
++        clearTimeout(rest);
++    };
++    zone.runOutsideAngular(() => {
++        page.addEventListener('pointerdown', pressed, { passive: true });
++        page.addEventListener('pointerover', moved, { passive: true });
++        page.addEventListener('pointermove', moved, { passive: true });
++        page.addEventListener('pointerout', left, { passive: true });
++    });
++    inject(DestroyRef).onDestroy(() => {
++        clearTimeout(rest);
++        page.removeEventListener('pointerdown', pressed);
++        page.removeEventListener('pointerover', moved);
++        page.removeEventListener('pointermove', moved);
++        page.removeEventListener('pointerout', left);
++    });
  
-     private readonly place = inject(ViewContainerRef);
-     private readonly template =
-@@ -45,8 +41,7 @@ export class EpgGuideKeptDirective {
-         effect(() => {
-             const open = this.open();
-             const owner = this.owner();
--            const ready = this.ready();
--            untracked(() => this.follow(open, owner, ready));
-+            untracked(() => this.follow(open, owner));
-         });
-     }
- 
-@@ -57,7 +52,7 @@ export class EpgGuideKeptDirective {
-         return true;
-     }
- 
--    private follow(open: boolean, owner: string | null, ready: boolean): void {
-+    private follow(open: boolean, owner: string | null): void {
-         const isSameOwner = owner !== null && owner === this.lastOwner;
-         this.lastOwner = owner;
-         if (this.isAway && !isSameOwner) this.throwAway();
-@@ -66,16 +61,7 @@ export class EpgGuideKeptDirective {
-             if (isSameOwner && !this.isUnderAnOverlay())
-                 this.putAway(this.view);
-             else this.throwAway();
--        } else if (!this.view && ready && owner !== null) this.buildAhead();
--    }
--
--    /** Never drawn: its elements leave the page in the task that makes them. */
--    private buildAhead(): void {
--        this.view = this.place.createEmbeddedView(this.template, {
--            $implicit: false,
--        });
--        this.isAway = true;
--        for (const root of this.roots()) root.remove();
-+        }
-     }
- 
-     private show(): void {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.spec.ts
-index dff62abbd..a86dbd8c1 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-kept.spec.ts
-@@ -4,7 +4,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
- import { MatDialog } from '@angular/material/dialog';
- import { By } from '@angular/platform-browser';
- import { SettingsStore } from '@iptvnator/services';
--import type { EpgProgram } from '@iptvnator/shared/interfaces';
- import { TranslateService } from '@ngx-translate/core';
- import { EpgProgrammeDialogService } from '../epg-programme-dialog.service';
- import { EpgGuideKeptDirective } from './epg-guide-kept.directive';
-@@ -33,7 +32,7 @@ const LIST_HEIGHT_PX = 510;
-     changeDetection: ChangeDetectionStrategy.OnPush,
-     template: `
-         <app-epg-guide
--            *appEpgGuideKept="open(); for: owner(); ready: ready(); let shown"
-+            *appEpgGuideKept="open(); for: owner(); let shown"
-             [shown]="shown"
-             (close)="open.set(false)"
-         />
-@@ -42,7 +41,6 @@ const LIST_HEIGHT_PX = 510;
- class DirectComponent {
-     readonly open = signal(true);
-     readonly owner = signal<string | null>('account');
--    readonly ready = signal(false);
- }
- 
- // 5-GUIDE-ROUVRIR-PLEIN-F5: opened again, the guide was built again whole, as
-@@ -51,8 +49,6 @@ describe('EpgGuideKeptDirective', () => {
-     const channels = signal<EpgGuideChannel[]>([]);
-     const activeChannelId = signal<string | null>(null);
-     const activate = jest.fn<void, Parameters<EpgGuideSource['activate']>>();
--    const known = jest.fn<EpgProgram[] | undefined, [string]>();
--    const held = signal(0);
-     const loadPrograms = jest.fn(
-         async ({ channels: asked }: { channels: readonly EpgGuideChannel[] }) =>
-             new Map(asked.map(({ id }) => [id, [nowProgram(id)]]))
-@@ -128,7 +124,6 @@ describe('EpgGuideKeptDirective', () => {
-                 .mockImplementation(measured(LIST_WIDTH_PX))
-         );
-         activate.mockReset();
--        known.mockReset();
-         loadPrograms.mockClear();
-         channels.set(
-             Array.from({ length: 100 }, (_unused, index) =>
-@@ -142,8 +137,6 @@ describe('EpgGuideKeptDirective', () => {
-             scopeId: signal('all'),
-             setScope: jest.fn(),
-             loadPrograms,
--            knownPrograms: known,
--            held,
-             loadCoverage: async () => new Set(),
-             activeChannelId,
-             livePlayback: signal(true),
-@@ -375,112 +368,6 @@ describe('EpgGuideKeptDirective', () => {
-         expect(view.isToday()).toBe(true);
-     });
- 
--    // 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: its first opening built it whole, at
--    // the click, while a channel played.
--    it('is built off the page once ready: its first opening only puts it there', async () => {
--        direct().owner.set(null);
--        await close();
--        await settle(fixture);
--        expect(guide()).toBeUndefined();
--        loadPrograms.mockClear();
--        known.mockImplementation((id) =>
--            id === 'c61' ? undefined : [nowProgram(id)]
--        );
--
--        direct().ready.set(true);
--        await pastTheImage(fixture);
--        // Nothing plays: there is no guide to open.
--        expect(guide()).toBeUndefined();
--        direct().owner.set('account');
--        await pastTheImage(fixture);
--        const built = guide();
--        const rows = rowsOf(list());
--        expect(page().querySelector('app-epg-guide')).toBeNull();
--        expect(rows[0].getAttribute('aria-rowindex')).toBe('58');
--        expect(built.statusFor('c60')).toBe('loaded');
--        // Unknown, it is asked for once the guide is there, not before.
--        expect(built.statusFor('c61')).toBe('idle');
--        expect(loadPrograms).not.toHaveBeenCalled();
--
--        reopen();
--        expect(guide()).toBe(built);
--        // The very rows built before, and none made at the click.
--        const shown = rowsOf(page());
--        expect(shown).toHaveLength(10);
--        expect(shown.every((row) => rows.includes(row))).toBe(true);
--        expect(list().scrollTop).toBe(57 * 51);
--        await pastTheImage(fixture);
--        expect(rowsDrawn(fixture)).toHaveLength(28);
--        expect(built.statusFor('c61')).toBe('loaded');
--        // Within a minute of it: one that passes since it was put there moves
--        // « now », not the guide.
--        const isOnNow = ({ view, channelColumnPx }: EpgGuideComponent) =>
--            Math.abs(
--                view.scrollLeft() -
--                    guideNowScrollLeft(
--                        LIST_WIDTH_PX,
--                        view.nowLeftPx() ?? NaN,
--                        channelColumnPx
--                    )
--            ) <=
--            view.zoom() / 60;
--        expect(isOnNow(built)).toBe(true);
--
--        // The next one is built at the size this one closed with, on now.
--        await close();
--        direct().owner.set(null);
--        await settle(fixture);
--        direct().owner.set('account');
--        await pastTheImage(fixture);
--        expect(guide()).not.toBe(built);
--        expect(rowsOf(list())).toHaveLength(10);
--        expect(guide().view.laneWidthPx()).toBe(
--            LIST_WIDTH_PX - built.channelColumnPx
--        );
--        expect(isOnNow(guide())).toBe(true);
--    });
--
--    // 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: closed, then another channel opened in
--    // Direct, it kept the rows around the one before: drawn anew at the click.
--    it('waits on the channel opened since, once its rows are there, whatever the list', async () => {
--        known.mockImplementation((id) => [nowProgram(id)]);
--        const waiting = () =>
--            rowsOf(list()).map((row) =>
--                Number(row.getAttribute('aria-rowindex'))
+     return (event, program, item) => {
+         const now = isMousePress(event) ? untracked(playing) : null;
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
+index 044c3355a..b82b3bf88 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
+@@ -3,6 +3,7 @@ import { By } from '@angular/platform-browser';
+ import { XtreamUrlService } from '@iptvnator/portal/xtream/data-access';
+ import type { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { HlsListAhead, TsAhead } from '@iptvnator/ui/playback';
++import { LIST_REST_MS } from './ask-list-ahead';
+ import { LiveStreamLayoutComponent } from './live-stream-layout.component';
+ import { setupLiveStreamLayoutNativeFixture } from './live-stream-layout-native.test-fixture';
+ import {
+@@ -90,18 +91,35 @@ describe('Direct asks « Compte plein » before the first start on an account',
+             // The player's « previous channel » names its own.
+             `<button class="previous" data-live-channel="${next.xtream_id}">`;
+         page.append(row);
+-        const asked = (
++        const tell = (
++            type: string,
+             id: number,
+-            { on = 'b', button = 0, pointerType = 'mouse' } = {}
++            {
++                on = 'b',
++                button = 0,
++                buttons = 0,
++                clientX = 0,
++                relatedTarget = null as Element | null,
++                pointerType = 'mouse',
++            } = {}
+         ) => {
+-            ask.mockClear();
+             row.dataset['liveChannel'] = String(id);
+             row.querySelector(on)?.dispatchEvent(
+                 Object.assign(
+-                    new MouseEvent('pointerdown', { bubbles: true, button }),
++                    new MouseEvent(type, {
++                        bubbles: true,
++                        button,
++                        buttons,
++                        clientX,
++                        relatedTarget,
++                    }),
+                     { pointerType }
+                 )
+             );
++        };
++        const asked = (id: number, how: Parameters<typeof tell>[2] = {}) => {
++            ask.mockClear();
++            tell('pointerdown', id, how);
+             return ask.mock.calls.flat();
+         };
+         const id = next.xtream_id;
+@@ -128,23 +146,80 @@ describe('Direct asks « Compte plein » before the first start on an account',
+         expect(asked(id)).toEqual([]);
+         xtreamStore.currentPlaylist.set(account);
+         expect(asked(id)).toEqual([list(id)]);
+-        // Never with the mouse alone (C713): at a click the page changes under
+-        // it, and the provider refuses the channel just opened once another
+-        // one's list was asked (28 Dec 2026).
++
++        // The mouse rests on it, before any press
++        // (5-CHAINE-LISTE-DES-LE-SURVOL-F5).
++        const other = id + 1;
++        const leave = () => tell('pointerover', 0, { on: '.favorite-button' });
++        const rested = (
++            channel: number,
++            how: Parameters<typeof tell>[2] = {},
++            ms = LIST_REST_MS
++        ) => {
++            leave();
++            ask.mockClear();
++            tell('pointerover', channel, how);
++            jest.advanceTimersByTime(ms);
++            return ask.mock.calls.flat();
++        };
++        const streams = TestBed.inject(TsAhead);
++        const engine = { load: () => undefined };
++        jest.useFakeTimers();
++        // What plays has no list: never tried at that provider.
++        expect(rested(id)).toEqual([]);
+         xtreamStore.constructStreamUrl.mockReturnValueOnce(list(1));
+         component.playLive(sampleChannel, true);
+-        ask.mockClear();
+-        jest.useFakeTimers();
+-        for (const type of ['pointerover', 'pointermove'])
+-            row.querySelector('b')?.dispatchEvent(
+-                Object.assign(
+-                    new MouseEvent(type, { bubbles: true, clientX: 20 }),
+-                    { pointerType: 'mouse' }
+-                )
 -            );
--        const tenFrom = (first: number) =>
--            Array.from({ length: 10 }, (_unused, index) => first + index);
--        await close();
--        loadPrograms.mockClear();
--
--        activeChannelId.set('c20');
--        await pastTheImage(fixture);
--        // Nothing is drawn with that channel's first image.
--        expect(waiting()).toEqual(tenFrom(58));
--        held.set(1);
--        await pastTheImage(fixture);
--        expect(waiting()).toEqual(tenFrom(18));
--
--        // Another category, as long.
--        channels.update((all) =>
--            [...all]
--                .reverse()
--                .map((row, index) => ({ ...row, number: index + 1 }))
--        );
--        held.set(2);
--        await pastTheImage(fixture);
--        expect(waiting()).toEqual(tenFrom(77));
--        expect(guide().statusFor('c20')).toBe('loaded');
--        expect(loadPrograms).not.toHaveBeenCalled();
--
--        const kept = rowsOf(list());
--        reopen();
--        const shown = rowsOf(page());
--        expect(shown).toHaveLength(10);
--        expect(shown.every((row, index) => row === kept[index])).toBe(true);
--        expect(list().scrollTop).toBe(76 * 51);
--    });
--
-     it('is kept for one account, and never under a menu of its own', async () => {
-         const isKept = async (
-             before: () => void,
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-known-reading.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-known-reading.ts
-index 9a73247f5..41e6beb36 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-known-reading.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-known-reading.ts
-@@ -9,10 +9,6 @@ type EpgGuideList = Pick<HTMLElement, 'clientHeight' | 'scrollTop'>;
- /** What the viewport asks for the rows drawn, and says of its list. */
- export interface EpgGuideRowPrograms {
-     ensureLoaded(channels: readonly EpgGuideChannel[]): void;
--    /** From now on, nothing is asked for: the guide is off the page. */
--    rest(): void;
--    /** The rows a closed guide waits with: nothing is asked for them. */
--    showAtRest(channels: readonly EpgGuideChannel[]): void;
-     readonly knownReading: Pick<EpgGuideKnownReading, 'moved' | 'placed'>;
- }
- 
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.spec.ts
-index f080203bd..51f08e701 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.spec.ts
-@@ -3,15 +3,12 @@ import {
-     EPG_GUIDE_DENSITY_KEY,
-     EPG_GUIDE_DOCK_COLLAPSED_KEY,
-     EPG_GUIDE_ONLY_WITH_EPG_KEY,
--    EPG_GUIDE_SIZE_KEY,
-     EPG_GUIDE_SPAN_KEY,
-     EPG_GUIDE_ZOOM_KEY,
-     persistEpgGuideDockCollapsed,
-     persistEpgGuidePreferences,
--    persistEpgGuideSize,
-     restoreEpgGuideDockCollapsed,
-     restoreEpgGuidePreferences,
--    restoreEpgGuideSize,
- } from './epg-guide-preferences';
- import {
-     EPG_GUIDE_SPAN_DEFAULT,
-@@ -97,25 +94,6 @@ describe('epg-guide-preferences', () => {
-         expect(restoreEpgGuidePreferences().span).toBe(2.5);
+-        jest.advanceTimersByTime(5_000);
+-        jest.useRealTimers();
++        expect(rested(id)).toEqual([list(id)]);
++        // Its list refused, its player took the `.ts` without a word.
++        streams.load('http://demo.example/1.ts', engine);
++        expect(rested(id)).toEqual([]);
++        streams.closes(engine);
++        // Only passing: over one, then stopped on the next, a single list.
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        tell('pointerover', other);
++        jest.advanceTimersByTime(LIST_REST_MS - 1);
++        expect(ask).not.toHaveBeenCalled();
++        // From its logo to its name, it is the same channel.
++        tell('pointerout', other, { relatedTarget: row });
++        tell('pointerover', other, { on: '.channel-content' });
++        jest.advanceTimersByTime(1);
++        expect(ask.mock.calls).toEqual([[list(other)]]);
++        // Slowly across it, the mouse never rests; its hand may tremble.
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        for (const clientX of [11, 22]) {
++            tell('pointermove', id, { clientX });
++            jest.advanceTimersByTime(LIST_REST_MS - 1);
++        }
+         expect(ask).not.toHaveBeenCalled();
++        tell('pointermove', id, { clientX: 32 });
++        jest.advanceTimersByTime(1);
++        expect(ask.mock.calls).toEqual([[list(id)]]);
++        // The list scrolled under it: the channel its row shows now.
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        row.dataset['liveChannel'] = String(other);
++        jest.advanceTimersByTime(1);
++        expect(ask.mock.calls).toEqual([[list(other)]]);
++        // Out of the window.
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        tell('pointerout', id);
++        jest.advanceTimersByTime(LIST_REST_MS);
++        expect(ask).not.toHaveBeenCalled();
++        // Gone, pressed (the press asks), held down, a finger, its star, the
++        // channel playing.
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        leave();
++        jest.advanceTimersByTime(LIST_REST_MS);
++        expect(ask).not.toHaveBeenCalled();
++        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
++        expect(asked(id)).toEqual([list(id)]);
++        jest.advanceTimersByTime(LIST_REST_MS);
++        expect(ask).toHaveBeenCalledTimes(1);
++        expect(rested(id, { buttons: 1 })).toEqual([]);
++        expect(rested(id, { pointerType: 'touch' })).toEqual([]);
++        expect(rested(id, { on: '.favorite-button' })).toEqual([]);
++        expect(rested(sampleChannel.xtream_id)).toEqual([]);
++        jest.useRealTimers();
++
+         // A past programme plays: its own channel is « back to live »
+         // (5-CHAINE-APRES-UNE-EMISSION-PASSEE-DES-L-APPUI-F5).
+         const own = sampleChannel.xtream_id;
+@@ -161,15 +236,29 @@ describe('Direct asks « Compte plein » before the first start on an account',
+         expect(asked(id)).toEqual([list(id)]);
+         expect(asked(own)).toEqual([list(own)]);
+         expect(asked(0, { on: '.back' })).toEqual([list(own)]);
++        // The mouse alone asks for nothing then: its stream is a `.ts`.
++        jest.useFakeTimers();
++        expect(rested(id)).toEqual([]);
++        expect(rested(0, { on: '.back' })).toEqual([]);
+         // A version's menu opens outside the page
+         // (5-CHAINE-VERSIONS-DES-L-APPUI-F5), as long as Direct is there.
+         document.body.append(row);
+         expect(asked(0, { on: '.previous' })).toEqual([list(id)]);
++        xtreamStore.constructStreamUrl.mockReturnValueOnce(list(1));
++        component.playLive(sampleChannel, true);
++        expect(rested(0, { on: '.previous' })).toEqual([list(id)]);
+         // It just failed: another version may start in its place.
+         knownToFail(id);
+         expect(asked(id)).toEqual([]);
++        expect(rested(id)).toEqual([]);
++        // Direct goes before the mouse has rested there, then after.
++        expect(rested(other, {}, LIST_REST_MS - 1)).toEqual([]);
+         fixture.destroy();
++        jest.advanceTimersByTime(LIST_REST_MS);
++        expect(ask).not.toHaveBeenCalled();
+         expect(asked(own)).toEqual([]);
++        expect(rested(other)).toEqual([]);
++        jest.useRealTimers();
+         row.remove();
      });
  
--    // 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5
--    it('gives its last size back to a window of the same size only', () => {
--        expect(restoreEpgGuideSize()).toBeNull();
--        persistEpgGuideSize({ lanePx: 1046, listPx: 510 });
--        expect(restoreEpgGuideSize()).toEqual({ lanePx: 1046, listPx: 510 });
--
--        const { innerWidth, innerHeight } = window;
--        for (const stored of [
--            `${innerWidth + 1} ${innerHeight} 1046 510`,
--            `${innerWidth} ${innerHeight - 1} 1046 510`,
--            `${innerWidth} ${innerHeight} 0 510`,
--            'wide',
--            '',
--        ]) {
--            localStorage.setItem(EPG_GUIDE_SIZE_KEY, stored);
--            expect(restoreEpgGuideSize()).toBeNull();
--        }
--    });
--
-     it('survives a throwing storage', () => {
-         const broken = {
-             getItem: () => {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.ts
-index 980543b8c..e858b1cbc 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-preferences.ts
-@@ -19,16 +19,6 @@ export const EPG_GUIDE_ZOOM_KEY = 'epg-guide:zoom';
- export const EPG_GUIDE_SPAN_KEY = 'epg-guide:span';
- export const EPG_GUIDE_ONLY_WITH_EPG_KEY = 'epg-guide:only-with-epg';
- export const EPG_GUIDE_DOCK_COLLAPSED_KEY = 'epg-guide:dock-collapsed';
--/**
-- * 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: « window's width, its height, lane, list ».
-- */
--export const EPG_GUIDE_SIZE_KEY = 'epg-guide:size';
--
--/** What the guide had on the page, in px. */
--export interface EpgGuideSize {
--    lanePx: number;
--    listPx: number;
--}
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
+index 35c2593fd..91f010d40 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
+@@ -216,6 +216,23 @@ describe('HlsListAhead (5-CHAINE-LISTE-DES-L-APPUI-F5)', () => {
+         expect(FakeRequest.sent[1].aborted).toBe(true);
+         click(OTHER);
+         expect(urls()).toEqual([CHANNEL, OTHER, OTHER]);
++
++        // Asked as the mouse rested there (5-CHAINE-LISTE-DES-LE-SURVOL-F5):
++        // coming back to it keeps an old list no longer.
++        ahead.askAtRest(CHANNEL);
++        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
++        ahead.askAtRest(CHANNEL);
++        expect(FakeRequest.sent[3].aborted).toBe(false);
++        jest.advanceTimersByTime(1);
++        expect(FakeRequest.sent[3].aborted).toBe(true);
++        // The button goes down just before its end: the click finds it.
++        ahead.askAtRest(CHANNEL);
++        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
++        ahead.ask(CHANNEL);
++        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
++        click(CHANNEL);
++        expect(urls().slice(3)).toEqual([CHANNEL, CHANNEL]);
++        expect(FakeRequest.sent[4].aborted).toBe(false);
+     });
  
- export interface EpgGuidePreferences {
-     density: EpgGuideDensity;
-@@ -124,32 +114,6 @@ export function persistEpgGuidePreferences(
-     );
- }
+     it('keeps waiting for a slow channel once clicked, and stops with its player', async () => {
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
+index 6b3239f6d..3cd65d67e 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
+@@ -10,7 +10,10 @@ import type {
+     PlaylistLoaderContext,
+ } from 'hls.js';
  
--/** The size it last closed with; null in a window of another size. */
--export function restoreEpgGuideSize(
--    storage: Storage = defaultStorage()
--): EpgGuideSize | null {
--    const stored = read(storage, EPG_GUIDE_SIZE_KEY) ?? '';
--    const [width, height, lanePx, listPx] = stored.split(' ').map(Number);
--    return width === window.innerWidth &&
--        height === window.innerHeight &&
--        lanePx > 0 &&
--        listPx > 0
--        ? { lanePx, listPx }
--        : null;
--}
--
--export function persistEpgGuideSize(
--    { lanePx, listPx }: EpgGuideSize,
--    storage: Storage = defaultStorage()
--): void {
--    const { innerWidth, innerHeight } = window;
--    write(
--        storage,
--        EPG_GUIDE_SIZE_KEY,
--        [innerWidth, innerHeight, lanePx, listPx].join(' ')
--    );
--}
--
- export function restoreEpgGuideDockCollapsed(
-     storage: Storage = defaultStorage()
- ): boolean {
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-programs.service.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-programs.service.ts
-index 67a575937..c1c4c2342 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-programs.service.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-programs.service.ts
-@@ -20,7 +20,6 @@ import {
-     type EpgGuideRowEntry,
-     EpgGuideRows,
-     type EpgGuideRowStatus,
--    guideChunks,
-     hasEpgKey,
- } from './epg-guide-rows';
- import {
-@@ -180,13 +179,6 @@ export class EpgGuideProgramsService {
-         this.rows.refreshExpiry();
+-/** A press that started no channel: its list is dropped, stopped on its way. */
++/**
++ * A press, or a mouse at rest, that started no channel: its list is dropped,
++ * stopped on its way.
++ */
+ export const HLS_LIST_KEPT_MS = 3_000;
+ 
+ /** What became of a list, told to whoever plays its channel. */
+@@ -62,10 +65,23 @@ export class HlsListAhead {
+         return this.players.size > 0;
      }
  
--    /** Closed, its rows are full of what the host already read, no more. */
--    showAtRest(channels: readonly EpgGuideChannel[]): void {
--        if (!this.range || !this.isResting) return;
--        this.visibleRows = new Set(channels.map(({ id }) => id));
--        this.showKnown(channels, this.range, Date.now());
--    }
--
-     /** Request programmes for rows that are idle, discarding obsolete per-stream work. */
-     ensureLoaded(channels: readonly EpgGuideChannel[]): void {
-         const range = this.range;
-@@ -213,7 +205,8 @@ export class EpgGuideProgramsService {
-         this.rows.reading(pending.map(({ id }) => id));
-         this.readKnown(pending, range);
-         const batchSize = this.source.programBatchSize ?? EPG_GUIDE_LOAD_CHUNK;
--        for (const chunk of guideChunks(pending, batchSize)) {
-+        for (let start = 0; start < pending.length; start += batchSize) {
-+            const chunk = pending.slice(start, start + batchSize);
-             const request = new AbortController();
-             this.programRequests.set(request, chunk);
-             this.loadChunk(
-@@ -384,10 +377,15 @@ export class EpgGuideProgramsService {
-         this.coverageRequest = scan;
-         this.coverageStatus.set('loading');
-         const channels = recheck ?? this.source.channels();
--        const chunks = guideChunks(
--            channels.filter(hasEpgKey),
--            EPG_GUIDE_COVERAGE_CHUNK
--        );
-+        const keyed = channels.filter(hasEpgKey);
-+        const chunks: EpgGuideChannel[][] = [];
-+        for (
-+            let start = 0;
-+            start < keyed.length;
-+            start += EPG_GUIDE_COVERAGE_CHUNK
-+        ) {
-+            chunks.push(keyed.slice(start, start + EPG_GUIDE_COVERAGE_CHUNK));
-+        }
-         Promise.all(
-             chunks.map((channels) =>
-                 this.source
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-rows.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-rows.ts
-index f0a6434e0..15c2976ee 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-rows.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-rows.ts
-@@ -22,17 +22,6 @@ export function hasEpgKey(channel: EpgGuideChannel): boolean {
-     );
- }
- 
--/** `rows` in requests of `size` at most. */
--export function guideChunks(
--    rows: readonly EpgGuideChannel[],
--    size: number
--): EpgGuideChannel[][] {
--    const chunks: EpgGuideChannel[][] = [];
--    for (let start = 0; start < rows.length; start += size)
--        chunks.push(rows.slice(start, start + size));
--    return chunks;
--}
--
- /** What the guide's rows show, and when each of them is read again. */
- export class EpgGuideRows {
-     private readonly programs = signal<
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-source.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-source.ts
-index 21a5e7d6e..a1f81be39 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-source.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-source.ts
-@@ -145,11 +145,6 @@ export interface EpgGuideSource {
-     readonly deferredCoverage?: boolean;
-     /** Source changes that don't change the channel catalogue. */
-     readonly revision?: Signal<unknown>;
--    /**
--     * Moves each time the host set `channels` and `activeChannelId` for a
--     * closed guide to wait with: it draws them then, while nobody waits.
--     */
--    readonly held?: Signal<unknown>;
-     /** Whether a copy is still available anywhere in the catalogue. */
-     isChannelVisible?(epgKey: string): boolean;
-     readonly activeChannelId: Signal<string | null>;
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
-index 646fab05a..65d5590f8 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.spec.ts
-@@ -132,12 +132,7 @@ function harness(rowCount = 100): Harness {
-         activeRow: () => 40,
-         arrivalRow: () => -1,
-         openingLeftPx: () => null,
--        programs: {
--            ensureLoaded,
--            rest: jest.fn(),
--            showAtRest: jest.fn(),
--            knownReading: { moved, placed },
--        },
-+        programs: { ensureLoaded, knownReading: { moved, placed } },
-         setScrollLeft,
-         setLaneWidth,
-         drawNearRows,
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
-index e0259e68f..e3e7a3f88 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide-viewport.controller.ts
-@@ -7,7 +7,6 @@ import { filter, Subscription, take } from 'rxjs';
- import { TimelineRenderBlock } from '../epg-timeline/epg-timeline-render.util';
- import { EpgGuideFocus } from './epg-guide-keyboard.controller';
- import { EPG_GUIDE_ROW_BUFFER } from './epg-guide-layout.util';
--import { EpgGuideResting } from './epg-guide-resting';
- import {
-     drawGuideRows,
-     guideBlockRevealScrollLeft,
-@@ -68,17 +67,15 @@ export class EpgGuideViewportController {
-     private replacing = false;
-     /** Calls off the rows due around those on screen. */
-     private nearRowsDue: (() => void) | null = null;
-+    /** Off the page (`rest`), where an element measures nothing. */
-+    private away = false;
-     /** The lane's last width. */
-     private lanePx = 0;
-+    /** The list's height when it left the page. */
-+    private size = 0;
-     /** Its first view (`follow`). */
-     private arrive: () => void = () => undefined;
-     private readonly slide = new EpgGuideSlide(() => this.host);
--    /** Off the page (`rest`, `bornAway`). */
--    readonly resting = new EpgGuideResting(
--        () => this.host,
--        () => this.openingTop(),
--        () => this.rowsWanted()
--    );
- 
-     constructor(private readonly host: EpgGuideViewportHost) {}
- 
-@@ -94,7 +91,6 @@ export class EpgGuideViewportController {
-             if (!viewport) return;
-             untracked(() => {
-                 this.watch(viewport, destroyRef);
--                if (this.resting.hold(viewport, destroyRef)) return;
-                 this.expectFirstRows(viewport.elementRef.nativeElement);
-                 const held = this.holdNearRows();
-                 this.whenRowsRendered(viewport, destroyRef, () =>
-@@ -181,28 +177,36 @@ export class EpgGuideViewportController {
-     }
- 
-     /**
--     * 5-GUIDE-OUVERT-CHAINE-JOUE-88MS-F5: built off the page, before its first
--     * opening. Nothing is asked for it.
-+     * 5-GUIDE-ROUVRIR-PLEIN-F5: the guide left the page and stays built. It
-+     * waits where it would open, with the rows on screen there and no other:
-+     * each one costs its styles and its place when it comes back. Its last
-+     * size stands, an element measures nothing off the page.
-      */
--    bornAway(): void {
--        this.host.programs.rest();
--        this.lanePx = this.resting.born();
--        this.host.setLaneWidth(this.lanePx);
--    }
--
--    /** 5-GUIDE-ROUVRIR-PLEIN-F5: the guide left the page and stays built. */
-     rest(): void {
-+        this.away = true;
-         this.pendingFocus?.unsubscribe();
-         this.pendingFocus = null;
-         this.nearRowsDue?.();
-         this.nearRowsDue = null;
-+        this.size = this.host.viewport()?.getViewportSize() ?? 0;
-         this.expectNow(this.lanePx + this.host.channelColumnPx());
--        this.resting.leave(this.lanePx);
-+        // After the render: with another list, the CDK draws from the offset
-+        // it reads, which is 0 there. Its buffers stay: changed, they would
-+        // make it read that offset too.
-+        this.host.afterRender(() => this.drawResting());
+-    /** The button is down on the channel at `url`. */
++    /**
++     * 5-CHAINE-LISTE-DES-LE-SURVOL-F5: the mouse rests on the channel at
++     * `url`. Its list is not kept longer when the mouse comes back to it: at a
++     * click, it would name pieces long gone.
++     */
++    askAtRest(url: string): void {
++        if (this.asked?.url !== url) this.ask(url);
 +    }
 +
-+    /** The rows it waits with; again once the CDK went back to the top ones. */
-+    drawResting(): void {
-+        const viewport = this.host.viewport();
-+        if (!this.away || !viewport || !this.size) return;
-+        const { range } = guideListAt(this.host, this.openingTop(), this.size);
-+        drawGuideRows(viewport, range, this.host.rowHeightPx());
++    /** The button is down on the channel at `url`: its click is coming. */
+     ask(url: string): void {
+         const [config] = this.players.values();
+-        if (!config || this.asked?.url === url) return;
++        if (!config) return;
++        if (this.asked?.url === url) {
++            this.keep();
++            return;
++        }
+         this.drop();
+         const loader = new config.loader(config);
+         const asked: ListAsked = {
+@@ -108,7 +124,7 @@ export class HlsListAhead {
+             }),
+         };
+         this.asked = asked;
+-        this.timer = setTimeout(() => this.drop(), HLS_LIST_KEPT_MS);
++        this.keep();
      }
  
-     /** Back on the page: its first view, as after a new guide's first rows. */
-     comeBack(): void {
--        this.resting.comeBack();
-+        this.away = false;
-         this.placed = false;
-         const element = this.host.viewport()?.elementRef.nativeElement;
-         if (element) {
-@@ -261,7 +265,7 @@ export class EpgGuideViewportController {
-             .pipe(takeUntilDestroyed(destroyRef))
-             .subscribe(() => {
-                 // The rows' own place: the lane is still at midnight.
--                if (this.arriving || this.resting.away) return;
-+                if (this.arriving || this.away) return;
-                 this.placed = true;
-                 this.slide.scrolled(element.scrollLeft);
-                 this.host.programs.knownReading.moved(element, () =>
-@@ -300,7 +304,7 @@ export class EpgGuideViewportController {
-             return;
-         }
-         const observer = new ResizeObserver(() => {
--            if (this.resting.away) return;
-+            if (this.away) return;
-             viewport.checkViewportSize();
-             this.reportLaneWidth(element);
-         });
-diff --git a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts
-index 52f785127..c533a00fa 100644
---- a/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts
-+++ b/libs/ui/epg/src/lib/epg-guide/epg-guide.component.ts
-@@ -213,14 +213,7 @@ export class EpgGuideComponent implements OnInit, OnDestroy {
-         setLaneWidth: (px) =>
-             this.changeZoom(() => this.view.laneWidthPx.set(px)),
-         drawNearRows: (drawn) => this.nearRows.set(drawn),
--        // The callers register from CDK and RxJS callbacks, outside any
--        // template event: zone.js used to follow those with a tick, but
--        // without it registering a render hook schedules no render, so the
--        // guide also marks itself for one.
--        afterRender: (callback) => {
--            afterNextRender(callback, { injector: this.injector });
--            this.changeDetector.markForCheck();
--        },
-+        afterRender: (callback) => this.afterNextGuideRender(callback),
-     });
- 
-     private readonly focusController = new EpgGuideFocusController({
-@@ -287,10 +280,20 @@ export class EpgGuideComponent implements OnInit, OnDestroy {
-         });
+     /** What hls.js loads a channel's lists with: the one asked, if any. */
+@@ -183,6 +199,11 @@ export class HlsListAhead {
+         return asked;
      }
+ 
++    private keep(): void {
++        clearTimeout(this.timer);
++        this.timer = setTimeout(() => this.drop(), HLS_LIST_KEPT_MS);
++    }
++
+     private drop(): void {
+         clearTimeout(this.timer);
+         this.asked?.loader.destroy();
+diff --git a/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts b/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
+index 5bbef7d33..b92c883c5 100644
+--- a/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
++++ b/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
+@@ -67,12 +67,19 @@ export class TsAhead {
+     private asked: TsAsked | null = null;
+     private timer: ReturnType<typeof setTimeout> | undefined;
  
 +    /**
-+     * Run `callback` after the next render. The callers register from CDK
-+     * and RxJS callbacks, outside any template event: zone.js used to follow
-+     * those with a tick, but without it registering a render hook schedules
-+     * no render, so the guide also marks itself for one.
++     * A `.ts` plays: a past programme, or a channel whose list was refused,
++     * which its player says to nobody.
 +     */
-+    private afterNextGuideRender(callback: () => void): void {
-+        afterNextRender(callback, { injector: this.injector });
-+        this.changeDetector.markForCheck();
++    get plays(): boolean {
++        return this.engines.size > 0;
 +    }
 +
-     /** The day it opens on, before its first render asks for programmes. */
-     ngOnInit(): void {
--        if (this.shown()) this.openingLeftPx();
--        else this.viewportController.bornAway();
-+        if (this.arrival()) this.openingLeftPx();
-     }
- 
-     ngOnDestroy(): void {
+     /** The button is down on the programme at `url`. */
+     ask(url: string): void {
+         if (!this.lists.playerThere || this.asked?.url === url) return;
+-        // Two at once, on an account of one place, were never measured; and a
+-        // channel whose list was refused plays its `.ts` without a word.
+-        if (this.engines.size) return;
++        // Two at once, on an account of one place, were never measured.
++        if (this.plays) return;
+         this.drop();
+         const cut = new AbortController();
+         const refused = (): null => {
