@@ -783,6 +783,25 @@ test.describe('@telephone la fiche au téléphone tenu debout', () => {
             await ligne.tap();
             await expect(epingle).toHaveText('Épinglée');
         });
+
+        // 4.45 : comme au PC (l'idée 118), un film donné en deux qualités ne
+        // prend qu'une place dans la Recherche, et rien ne se perd.
+        await test.step('la Recherche : le film une seule fois, ses deux copies sur sa fiche', async () => {
+            await page.goto(`${base}/search?q=orbit%20of%20atlas`);
+            const films = page
+                .getByTestId('search-phone-group-movie')
+                .locator('app-content-card');
+            await expect(films.first()).toBeVisible({ timeout: 30_000 });
+            await expect.soft(films).toHaveCount(1);
+            await toutPose(page);
+            await pictureForCase(page, 'tel-recherche-une-fois');
+            await films.first().tap();
+            await ouvrirLeMenu();
+            await ligne.tap();
+            await expect(
+                menu.locator('.sources-menu__variants-toggle').first()
+            ).toHaveText(/2 copies/);
+        });
     });
 
     test('une série : la barre posée sur l’image, ses boutons, ses saisons, ses épisodes et « ⋯ », puis une seule saison, puis une saison de 60 épisodes', async ({

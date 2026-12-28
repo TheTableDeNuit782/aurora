@@ -1,0 +1,445 @@
+diff --git a/apps/electron-backend/src/app/database/operations/search-one-per-film.ts b/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
+index d84e979ae..c1c1fe545 100644
+--- a/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
++++ b/apps/electron-backend/src/app/database/operations/search-one-per-film.ts
+@@ -1,18 +1,21 @@
+ import { sql } from 'drizzle-orm';
+ import { CONTENT_TITLE_INDEX_IS_WHOLE_SQL } from '@iptvnator/shared/database';
+-import {
+-    onePerFilm,
+-    type OnePerFilm,
+-    type SearchedCategory,
+-} from '@iptvnator/shared/interfaces';
++import { filmCopyOf } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+-import { everyRow } from './xtream-content-operation-steps';
++import { everyRow, type OnePerFilm } from './xtream-content-operation-steps';
+ 
+ /**
+  * Idea 118 (Hugo, 23 Dec 2026): a film the provider lists twice is one result
+- * of the search. The rule is `onePerFilm`, shared with the phone app; here,
+- * what it reads of the PC's database. The other copies are in the « Sources »
+- * of the film's sheet (`title-sources-own-copies.ts`).
++ * of the search. Its other copies are in the « Sources » of its sheet
++ * (`title-sources-own-copies.ts`), which reads them by the same
++ * `filmCopyOf`: nothing leaves the results that the sheet does not offer.
++ *
++ * - The first of them in the results' order stays; the one he last played,
++ *   or keeps in his favorites, goes before it: « Reprendre » is on its sheet.
++ * - One stream filed in two categories is one result, a film or a series. Two
++ *   streams of a series stay two: its sheet has no « Sources ».
++ * - A category he hid is offered by no sheet: its rows never merge.
++ * - Channels are left alone.
+  */
+ 
+ /** What the rule reads of a result. */
+@@ -92,19 +95,64 @@ export async function readOnePerFilm<T extends SearchedRow>(
+             SELECT id, name, hidden FROM categories
+             WHERE id IN ${listOf(rows.map(({ category_id }) => category_id))}
+         `)) as CategoryRow[];
+-        const byId = new Map(
+-            categories.map(
+-                ({ id, name, hidden }): [number, SearchedCategory] => [
+-                    id,
+-                    { name, hidden: !!hidden },
+-                ]
+-            )
+-        );
++        const his = await readHis(db, playlistId, rows);
+         return onePerFilm(
+-            ({ category_id }) => byId.get(category_id),
+-            await readHis(db, playlistId, rows)
++            new Map(categories.map((category) => [category.id, category])),
++            his
+         );
+     } catch {
+         return everyRow;
+     }
+ }
++
++function onePerFilm<T extends SearchedRow>(
++    categories: ReadonlyMap<number, CategoryRow>,
++    his: ReadonlyMap<T, number>
++): OnePerFilm<T> {
++    /** A row's stream, then its film: none for a row that never merges. */
++    const names = new Map<T, readonly string[]>();
++    const namesOf = (row: T): readonly string[] => {
++        let known = names.get(row);
++        if (!known) {
++            const category = categories.get(row.category_id);
++            const film =
++                row.type === 'movie' && category
++                    ? filmCopyOf(row.title, category.name)
++                    : null;
++            known =
++                row.type === 'live' || !category || category.hidden
++                    ? []
++                    : [
++                          `${row.type}:${row.xtream_id}`,
++                          ...(film ? [`film|${film.key}`] : []),
++                      ];
++            names.set(row, known);
++        }
++        return known;
++    };
++
++    return (rows, limit, beside) => {
++        const hisCopies = new Map<string, T>();
++        for (const row of rows
++            .filter((one) => his.has(one))
++            .sort((a, b) => (his.get(a) ?? 0) - (his.get(b) ?? 0))) {
++            const film = namesOf(row)[1];
++            if (film && !hisCopies.has(film)) hisCopies.set(film, row);
++        }
++
++        const seen = new Set<string>();
++        for (const row of beside) {
++            for (const name of namesOf(row)) seen.add(name);
++        }
++        const kept: T[] = [];
++        for (const row of rows) {
++            if (kept.length === limit) break;
++            const first = hisCopies.get(namesOf(row)[1]) ?? row;
++            const both = [...namesOf(row), ...namesOf(first)];
++            if (both.some((name) => seen.has(name))) continue;
++            kept.push(first);
++            for (const name of both) seen.add(name);
++        }
++        return kept;
++    };
++}
+diff --git a/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts b/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
+index 7270579d2..43c7f3178 100644
+--- a/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
++++ b/apps/electron-backend/src/app/database/operations/xtream-content-operation-steps.ts
+@@ -2,7 +2,6 @@ import { and, inArray, type Placeholder, sql } from 'drizzle-orm';
+ import * as schema from '@iptvnator/shared/database/schema';
+ import {
+     createShortTermRank,
+-    type OnePerFilm,
+     rankedByShortTerm,
+ } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+@@ -256,6 +255,16 @@ export const SEARCH_RESULT_LIMIT = 50;
+  */
+ const FRENCH_NAME_PLACES = 10;
+ 
++/**
++ * The rows without the copies of a film already among them, `limit` at most,
++ * nor of one in `beside`.
++ */
++export type OnePerFilm<T> = (
++    rows: readonly T[],
++    limit: number,
++    beside: readonly T[]
++) => readonly T[];
++
+ /** Every row, as before the rule. */
+ export const everyRow = <T>(rows: readonly T[]): readonly T[] => rows;
+ 
+diff --git a/apps/web-e2e/src/aurora-telephone-fiche.e2e.ts b/apps/web-e2e/src/aurora-telephone-fiche.e2e.ts
+index 9ef26ed8d..c7295a003 100644
+--- a/apps/web-e2e/src/aurora-telephone-fiche.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-fiche.e2e.ts
+@@ -783,25 +783,6 @@ test.describe('@telephone la fiche au téléphone tenu debout', () => {
+             await ligne.tap();
+             await expect(epingle).toHaveText('Épinglée');
+         });
+-
+-        // 4.45 : comme au PC (l'idée 118), un film donné en deux qualités ne
+-        // prend qu'une place dans la Recherche, et rien ne se perd.
+-        await test.step('la Recherche : le film une seule fois, ses deux copies sur sa fiche', async () => {
+-            await page.goto(`${base}/search?q=orbit%20of%20atlas`);
+-            const films = page
+-                .getByTestId('search-phone-group-movie')
+-                .locator('app-content-card');
+-            await expect(films.first()).toBeVisible({ timeout: 30_000 });
+-            await expect.soft(films).toHaveCount(1);
+-            await toutPose(page);
+-            await pictureForCase(page, 'tel-recherche-une-fois');
+-            await films.first().tap();
+-            await ouvrirLeMenu();
+-            await ligne.tap();
+-            await expect(
+-                menu.locator('.sources-menu__variants-toggle').first()
+-            ).toHaveText(/2 copies/);
+-        });
+     });
+ 
+     test('une série : la barre posée sur l’image, ses boutons, ses saisons, ses épisodes et « ⋯ », puis une seule saison, puis une saison de 60 épisodes', async ({
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+index 1063dd3b3..8a168a3cf 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+@@ -14,7 +14,6 @@ import {
+ } from '@iptvnator/shared/interfaces';
+ import { of } from 'rxjs';
+ import { XtreamApiService } from '../services/xtream-api.service';
+-import { XtreamHiddenTitlesService } from '../services/xtream-hidden-titles.service';
+ import { readProviderCategories } from './provider-catalog-head';
+ import {
+     forgetProviderLists,
+@@ -30,13 +29,11 @@ import {
+     fakeIndexedDb,
+     loadCatalogPage,
+ } from './pwa-catalog.spec-helpers';
+-import { normalizePwaCatalogContent } from './pwa-content-metadata';
+ import {
+     keptCategories,
+     keptTitleCountries,
+     matchKeptCatalogTitles,
+ } from './pwa-kept-title-match';
+-import { FILMS_COMPARED } from './pwa-one-per-film';
+ import {
+     PWA_CATALOG_STORE,
+     PwaXtreamDataSource,
+@@ -798,164 +795,4 @@ describe('findFilmSources, in the phone app', () => {
+         await expect(find()).resolves.toEqual([]);
+         expect(read).not.toHaveBeenCalled();
+     });
+-
+-    // 4.45: the search's answers, by the PC's rule (idea 118). `list` is what
+-    // the session holds: the rows beforeEach kept on the phone, or others.
+-    describe('the search shows a film once', () => {
+-        const DUNES = [
+-            film(1, 'FR - Dune (2021)'),
+-            film(2, 'FR - Dune (2021) 4K', '203'),
+-            film(3, 'FR - Dune (1984) 4K'),
+-            film(4, 'EN - Dune (2021)'),
+-        ];
+-        const list = (
+-            rows: readonly object[],
+-            type: 'movie' | 'series' | 'live' = 'movie'
+-        ) =>
+-            source.contentCache.set(
+-                `pl-1-${type}-content`,
+-                normalizePwaCatalogContent(rows, type)
+-            );
+-        const search = async (term: string, withoutHidden?: boolean) =>
+-            (
+-                await source.searchContent(
+-                    'pl-1',
+-                    term,
+-                    ['movie', 'series', 'live'],
+-                    withoutHidden,
+-                    true
+-                )
+-            ).map((row) => row.xtream_id);
+-
+-        const EVERY = [
+-            ...DUNES,
+-            film(5, 'Arrival (2016)'),
+-            film(6, 'Arrival (2016) 4K', '203'),
+-            film(7, 'Arrival (2016) HD', '202'),
+-        ];
+-
+-        it('and each copy it leaves out is on the sheet of the one that stays', async () => {
+-            list(EVERY);
+-            const terms: [string, number[], number[]][] = [
+-                ['dune', [1, 3, 4], [2]],
+-                ['arrival', [5, 7], [6]],
+-                // Found by its nearest name (idea 115).
+-                ['arival', [5, 7], [6]],
+-            ];
+-            for (const [term, shown, left] of terms) {
+-                expect([term, await search(term)]).toEqual([term, shown]);
+-                const offered = await Promise.all(
+-                    shown.map((currentContentId) =>
+-                        ids({
+-                            title: EVERY[currentContentId - 1].name,
+-                            currentContentId,
+-                        })
+-                    )
+-                );
+-                expect([term, ...left]).toEqual([
+-                    term,
+-                    ...left.filter((id) =>
+-                        offered.some((sheet) => sheet.includes(id))
+-                    ),
+-                ]);
+-            }
+-            // Only the app has these sheets.
+-            delete page.AuroraPhone;
+-            await expect(search('dune')).resolves.toEqual([1, 2, 3, 4]);
+-        });
+-
+-        it('one stream in two categories is one; two streams of a series, or a channel, stay', async () => {
+-            source.categoryCache.set('pl-1-series-categories', [
+-                { category_id: '1', category_name: 'FR | A', parent_id: 0 },
+-                { category_id: '2', category_name: 'FR | B', parent_id: 0 },
+-            ]);
+-            const serie = (
+-                series_id: number,
+-                name: string,
+-                category_id: string
+-            ) => ({ series_id, name, category_id });
+-            list([
+-                film(1, 'FR - Dune (2021)'),
+-                film(1, 'FR - Dune (2021)', '203'),
+-            ]);
+-            list(
+-                [
+-                    serie(1, 'FR - Dune Prophecy', '1'),
+-                    serie(1, 'FR - Dune Prophecy', '2'),
+-                    serie(2, 'FR - Dune Prophecy 4K', '1'),
+-                ],
+-                'series'
+-            );
+-            list(
+-                [film(1, 'FR - Dune TV'), film(1, 'FR - Dune TV', '203')],
+-                'live'
+-            );
+-            await expect(search('dune')).resolves.toEqual([1, 1, 2, 1, 1]);
+-        });
+-
+-        it('by the copy he played last, else his favorite', async () => {
+-            const later = () => new Promise((done) => setTimeout(done, 5));
+-            list([...DUNES, film(8, 'FR - Dune (2021) HD')]);
+-            await source.addFavorite({ type: 'movie', id: 2 }, 'pl-1');
+-            await expect(search('dune')).resolves.toEqual([2, 3, 4]);
+-            await source.savePlaybackPosition('pl-1', {
+-                contentXtreamId: 8,
+-                contentType: 'vod',
+-                positionSeconds: 60,
+-            });
+-            await expect(search('dune')).resolves.toEqual([8, 3, 4]);
+-            await later();
+-            await source.addRecentItem({ type: 'movie', id: 1 }, 'pl-1');
+-            await expect(search('dune')).resolves.toEqual([1, 3, 4]);
+-        });
+-
+-        it('but never a copy no sheet offers, nor one that would take the film away', async () => {
+-            const every = [1, 2, 3, 4];
+-            list(DUNES);
+-            // A category he hid.
+-            hide('pl-1', 203);
+-            await expect(search('dune')).resolves.toEqual(every);
+-            await expect(search('dune', true)).resolves.toEqual([1, 3, 4]);
+-            hide('pl-1');
+-            // A title he hid by hand: the page leaves it out by itself.
+-            TestBed.inject(XtreamHiddenTitlesService).hide(
+-                'vod',
+-                'fr - dune (2021)'
+-            );
+-            await expect(search('dune', true)).resolves.toEqual(every);
+-            await expect(search('dune')).resolves.toEqual([1, 3, 4]);
+-            // Categories not read yet: none says its language.
+-            const names = source.categoryCache.get('pl-1-vod-categories') ?? [];
+-            source.categoryCache.delete('pl-1-vod-categories');
+-            await expect(search('dune')).resolves.toEqual(every);
+-            // Lists this phone no longer keeps: the sheets find nothing.
+-            await forgetProviderLists(source, store, 'pl-1');
+-            source.categoryCache.set('pl-1-vod-categories', names);
+-            list(DUNES);
+-            await expect(search('dune')).resolves.toEqual(every);
+-        });
+-
+-        it('reads each title once, those of the best results, and nothing more when none is a copy', async () => {
+-            let read = 0;
+-            const rows = Array.from(
+-                { length: FILMS_COMPARED + 3 },
+-                (_, at) => ({
+-                    type: 'movie',
+-                    xtream_id: at + 1,
+-                    category_id: '201',
+-                    name: `Film ${at}`,
+-                    get title() {
+-                        read += 1;
+-                        return `FR - Film ${at} (2020)`;
+-                    },
+-                })
+-            );
+-            const opened = jest.spyOn(store, 'open');
+-            source.contentCache.set('pl-1-movie-content', rows);
+-            await expect(search('film')).resolves.toHaveLength(rows.length);
+-            await search('film');
+-            expect(read).toBe(FILMS_COMPARED);
+-            expect(opened).not.toHaveBeenCalled();
+-        });
+-    });
+ });
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+index fa337692f..42ba14701 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+@@ -137,8 +137,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+     private readonly logger = createLogger('PwaXtreamDataSource');
+     private readonly userDataStorage = inject(USER_DATA_STORAGE);
+     private readonly collectionCatalog = new PwaCollectionCatalog();
+-    /** @internal Also the search's: his films first (`pwa-one-per-film`). */
+-    readonly collectionStorage = new PwaCollectionStorage(
++    private readonly collectionStorage = new PwaCollectionStorage(
+         (playlistId, ids, catalogOnly, snapshots) =>
+             this.getCollectionItemsById(
+                 playlistId,
+@@ -787,17 +786,13 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                 )
+             );
+         }
+-        found = await this.onePerFilm(
+-            playlistId,
+-            rankTwoLetters(found, searchTerm),
+-            excludeHidden
+-        );
++        found = rankTwoLetters(found, searchTerm);
+         if (found.length > 0 || !nearly) {
+             return found as XtreamContentItem[];
+         }
+         // Idea 115, its rule loaded by the first search that finds nothing.
+         const { findNearTitles } = await import('./pwa-near-titles');
+-        const near = await findNearTitles<XtreamCachedContentItem>(
++        return (await findNearTitles<XtreamCachedContentItem>(
+             types.map((type) => ({
+                 rows:
+                     this.contentCache.get(`${playlistId}-${type}-content`) ??
+@@ -811,38 +806,9 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+                     ),
+             })),
+             searchTerm
+-        );
+-        return (await this.onePerFilm(
+-            playlistId,
+-            near,
+-            excludeHidden
+         )) as XtreamContentItem[];
+     }
+ 
+-    /**
+-     * 4.45: in the phone app, whose sheets offer « Autres sources », a film
+-     * listed twice is one result. Every copy, should the rule fail.
+-     */
+-    private async onePerFilm(
+-        playlistId: string,
+-        rows: XtreamCachedContentItem[],
+-        excludeHidden = false
+-    ): Promise<XtreamCachedContentItem[]> {
+-        if (!phoneApp()) return rows;
+-        try {
+-            const { onePhoneRowPerFilm } = await import('./pwa-one-per-film');
+-            return await onePhoneRowPerFilm(
+-                this,
+-                playlistId,
+-                rows,
+-                excludeHidden
+-            );
+-        } catch (error) {
+-            this.logger.warn('The copies found stay apart', { error });
+-            return rows;
+-        }
+-    }
+-
+     /** Folds the titles of the lists read so far, page idle (`pwa-title-search`). */
+     prepareSearch(playlistId: string): void {
+         void import('./pwa-title-search').then(
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index 404743599..5563e85eb 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -80,7 +80,6 @@ export * from './lib/catalog-title-match.interface';
+ export * from './lib/season-marker.util';
+ export * from './lib/duplicate-title-key.util';
+ export * from './lib/film-copy.util';
+-export * from './lib/search-one-per-film.util';
+ export * from './lib/search-text-fold.util';
+ export * from './lib/short-search-term.util';
+ export * from './lib/folded-text-filter.util';

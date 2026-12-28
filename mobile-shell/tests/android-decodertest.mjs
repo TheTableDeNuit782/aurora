@@ -673,25 +673,8 @@ async function shoot(name) {
     writeFileSync(join(process.env.SHOTS, name), stdout);
 }
 
-/** A phone sold with Android 17 (its maker's part is from April 2026). */
-const BORN_WITH_17 = 202604;
-/**
- * To an app made for Android 17, a phone sold with it gives a new shared memory, and the simulated one forbids that
- * memory to its own decoder (« avc: denied … tclass=memfd_file », its `mediacodec`): no film plays. The A55 was sold
- * with Android 14 and keeps the older memory, which Google leaves open there (system/sepolicy, private/compat). So that
- * simulated phone alone has its security off, while these films play.
- */
-async function lowerSecurity() {
-    const maker = Number(await adb('shell', 'getprop', 'ro.vendor.api_level'));
-    if (maker < BORN_WITH_17) return false;
-    await adb('shell', 'setenforce', '0');
-    console.log(`SEEN security ${await adb('shell', 'getenforce')}, ${maker}`);
-    return true;
-}
-
 let failed = 0;
 let port;
-let lowered = false;
 try {
     await makeFilms();
     server.listen(0, '127.0.0.1');
@@ -700,7 +683,6 @@ try {
     await adb('root');
     await wait(1500);
     await adb('wait-for-device');
-    lowered = await lowerSecurity();
     port = await adb('reverse', 'tcp:0', `tcp:${server.address().port}`);
     // Otherwise Android explains the whole screen, over the picture, the first time.
     await adb(
@@ -745,10 +727,8 @@ try {
         }
     }
 } finally {
-    if (lowered) await adb('shell', 'setenforce', '1').catch(() => undefined);
-    await adb('shell', 'am', 'force-stop', APP).catch(() => undefined);
-    if (port)
-        await adb('reverse', '--remove', `tcp:${port}`).catch(() => undefined);
+    await adb('shell', 'am', 'force-stop', APP).catch(() => {});
+    if (port) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
     server.closeAllConnections();
     server.close();
     rmSync(folder, { recursive: true, force: true });

@@ -47,22 +47,6 @@ const adb = async (...args) =>
     (
         await run(adbPath, ['-s', serial, ...args], { timeout: 20000 })
     ).stdout.trim();
-/** From Android 17, this computer is on the phone's local network, which only the trial app may ask for
- * (android/app/src/trial): the film taken out of the Wi-Fi comes from there. Ours never does. */
-const localNetwork = async (verb) =>
-    Number(await adb('shell', 'getprop', 'ro.build.version.sdk')) >= 37 &&
-    adb(
-        ...['shell', 'pm', verb, APP],
-        'android.permission.ACCESS_LOCAL_NETWORK'
-    );
-/** A phone sold with Android 17 forbids an app made for it the memory of its own decoder: see android-decodertest.mjs. */
-async function lowerSecurity() {
-    const maker = Number(await adb('shell', 'getprop', 'ro.vendor.api_level'));
-    if (maker < 202604) return false;
-    await adb('shell', 'setenforce', '0');
-    console.log(`SEEN security ${await adb('shell', 'getenforce')}, ${maker}`);
-    return true;
-}
 
 const SECONDS = 30;
 /** The one of the app's own pages: long enough for all that is done there. */
@@ -1776,7 +1760,6 @@ const forgetAccount = () =>
 
 let failed = 0;
 let phone;
-let lowered = false;
 try {
     await makeFilms();
     await makeVoices();
@@ -1786,8 +1769,6 @@ try {
     await adb('root');
     await wait(1500);
     await adb('wait-for-device');
-    lowered = await lowerSecurity();
-    await localNetwork('grant');
     port = await adb('reverse', 'tcp:0', `tcp:${server.address().port}`);
     // Android's own message over the first full screen would hide the film.
     await adb(
@@ -1852,8 +1833,6 @@ try {
     await wait(3000);
     await phone?.close();
     await adb('shell', 'am', 'force-stop', APP).catch(() => {});
-    await localNetwork('revoke').catch(() => {});
-    if (lowered) await adb('shell', 'setenforce', '1').catch(() => {});
     if (port) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
     server.closeAllConnections();
     server.close();
