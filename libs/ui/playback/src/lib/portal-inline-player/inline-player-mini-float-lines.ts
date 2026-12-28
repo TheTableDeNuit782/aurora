@@ -69,7 +69,7 @@ export class MiniFloatLines {
             },
             ratio: film,
             fit: 'contain',
-            cut: 0,
+            cut: { height: 0, width: 0 },
         });
         image.src = picture.url;
         // Without a word: one the relay no longer keeps shows nothing.

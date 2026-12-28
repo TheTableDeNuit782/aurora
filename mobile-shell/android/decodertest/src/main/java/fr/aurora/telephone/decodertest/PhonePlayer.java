@@ -67,10 +67,10 @@ final class PhonePlayer {
 
     /**
      * For the page: it is the one to say that an answer takes too long, and to ask for a film again (4.19). `keptMs`: how
-     * long the provider counts a place that was given back.
+     * long the provider counts a place that was given back. `weight` hears what it sends.
      */
-    static ExoPlayer film(Context context, long keptMs, boolean channel, MediaCodecSelector decoders) {
-        OneAsking asking = new OneAsking(context, keptMs, channel);
+    static ExoPlayer film(Context context, long keptMs, boolean channel, MediaCodecSelector decoders, FilmWeight weight) {
+        OneAsking asking = new OneAsking(context, keptMs, channel, weight);
         return create(context, asking, PATIENCE_MS, asking, asking, decoders);
     }
 
@@ -135,6 +135,7 @@ final class PhonePlayer {
         private final ConnectivityManager networks;
         private final long keptMs;
         private final boolean channel;
+        private final FilmWeight weight;
         /** The network its connection was opened on; null: there was none. */
         private volatile Network openedOn;
         /** When the provider last sent something of the film. */
@@ -142,10 +143,11 @@ final class PhonePlayer {
         /** The phone cut it, and nothing came since: each try that fails is still that cut. */
         private volatile boolean cutByPhone;
 
-        OneAsking(Context context, long keptMs, boolean channel) {
+        OneAsking(Context context, long keptMs, boolean channel, FilmWeight weight) {
             networks = context.getApplicationContext().getSystemService(ConnectivityManager.class);
             this.keptMs = keptMs;
             this.channel = channel;
+            this.weight = weight;
         }
 
         @Override
@@ -203,12 +205,14 @@ final class PhonePlayer {
 
         @Override
         public void onTransferStart(DataSource source, DataSpec asked, boolean isNetwork) {
+            weight.opened(source.getResponseHeaders());
         }
 
         @Override
         public void onBytesTransferred(DataSource source, DataSpec asked, boolean isNetwork, int bytes) {
             heardAt = SystemClock.elapsedRealtime();
             cutByPhone = false;
+            weight.came(bytes);
         }
 
         @Override

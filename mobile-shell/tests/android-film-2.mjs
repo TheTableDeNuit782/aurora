@@ -443,6 +443,8 @@ async function hears(right, what, seconds = 25) {
     assert.fail(`${what}: ${JSON.stringify(last)}`);
 }
 const plays = (seen) => seen.state === 'ready' && seen.moving;
+/** For the page to say whose fault a stutter is. */
+const weigh = (name) => statSync(join(folder, name)).size;
 const on = (tracks) => tracks.filter((one) => one.on).map((one) => one.id);
 
 async function screenshot(name) {
@@ -503,6 +505,7 @@ async function checkPlays() {
     assert.ok(seen.at >= OPENED - 0.1, place);
     assert.ok(seen.seekable && seen.heldTo > seen.at, JSON.stringify(seen));
     assert.deepEqual([seen.width, seen.height], [320, 180]);
+    assert.equal(seen.bytes, weigh('film.mkv'), 'what it weighs');
     // Its sound is read, its picture is the video chip's: nothing to say of them.
     assert.deepEqual([seen.unheard, seen.onProcessor], [null, false]);
     // Asked for in French from the start, never loaded twice for it.
@@ -678,6 +681,7 @@ async function checkWhole() {
     assert.equal(seen.seekable, false, 'the page would let it jump');
     assert.ok(seen.at < 5, `it is not where it says: ${seen.at}`);
     assert.equal(seen.duration, SECONDS);
+    assert.equal(seen.bytes, weigh('film.mkv'), 'what it weighs, whole');
     await wait(2000);
     assert.deepEqual(asked.slice(before), ['whole.mkv'], 'read twice');
     return { at: seen.at };
@@ -750,6 +754,7 @@ async function checkPieces() {
     await tell('play');
     const seen = await hears(plays, 'a film in pieces');
     assert.deepEqual([seen.sounds.length, seen.captions], [1, []]);
+    assert.equal(seen.bytes, 0, 'a piece passes for the whole');
     return { duration: seen.duration };
 }
 
@@ -1333,6 +1338,9 @@ async function checkChannel() {
     assert.ok(calls.includes('list'), 'its list was not asked for first');
     assert.deepEqual(whose(), ['android'], 'who opened it');
     assert.equal(channels.size, 1, 'the page still holds its connection');
+    const usual = weigh('channel.ts') / LONG_SECONDS;
+    const needed = heard.bytes / heard.heldTo / usual;
+    assert.ok(needed > 0.5 && needed < 2, `what it asks: ${needed}`);
     await screenshot('101 une chaîne au son Dolby, par Android.png');
 
     calls.length = 0;

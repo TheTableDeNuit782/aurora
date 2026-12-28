@@ -1,5 +1,6 @@
 import { AURORA_PLAYING_STOPPED_MS } from '@iptvnator/shared/interfaces';
 import {
+    NEEDED_BY_ANDROID,
     NO_TRACKS,
     PLAYED_BY_ANDROID,
     type PhoneVideoConfig,
@@ -111,6 +112,7 @@ export class PhoneVideo {
         };
         const { video } = config;
         PLAYED_BY_ANDROID.add(video);
+        NEEDED_BY_ANDROID.set(video, () => this.needed());
         for (const [name, descriptor] of Object.entries(this.face)) {
             Object.defineProperty(video, name, {
                 ...descriptor,
@@ -208,6 +210,7 @@ export class PhoneVideo {
         this.empty();
         const { video } = this.config;
         PLAYED_BY_ANDROID.delete(video);
+        NEEDED_BY_ANDROID.delete(video);
         video.removeEventListener('volumechange', this.tellVolume);
         video.removeEventListener('ratechange', this.tellSpeed);
         for (const name of Object.keys(this.face)) {
@@ -418,6 +421,14 @@ export class PhoneVideo {
     private duration(): number {
         const report = this.opened();
         return report ? (report.duration ?? Infinity) : NaN;
+    }
+
+    private needed(): number | null {
+        const report = this.opened();
+        // A channel has no end: what came of it, for what is held of it.
+        const seconds = this.config.stopped ? report?.heldTo : report?.duration;
+        if (!report?.bytes || !seconds) return null;
+        return (report.bytes * 8) / 1_000_000 / seconds;
     }
 
     private ended(): boolean {

@@ -1,6 +1,10 @@
 import { HtmlVideoElementSession } from '../html-video-player/html-video-element-session';
 import { forgetReadSources } from '../html-video-player/html-video-read-sources';
 import {
+    NEED_PLAYED_SECONDS,
+    neededSpeed,
+} from '../html-video-player/slow-playback-watch';
+import {
     canJumpNowhere,
     hasSeekableRange,
     mapVideoStatus,
@@ -199,6 +203,33 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         expect(secondsPlayed(video)).toBeCloseTo(6, 5);
         open(0);
         expect(secondsPlayed(video)).toBe(0);
+    });
+
+    it('says what it asks of the line, for whose fault a stutter is: a film by its weight, a channel by what came', async () => {
+        const playsOn = () =>
+            jest.advanceTimersByTime((NEED_PLAYED_SECONDS + 1) * 1000);
+        await playing({ bytes: 125_000_000 });
+        expect(neededSpeed(video)).toBeNull();
+        playsOn();
+        // 125 MB for its 100 s, wherever it is.
+        expect(neededSpeed(video)).toBe(10);
+        // Its provider does not say; nor does an app older than the page.
+        for (const bytes of [0, undefined]) {
+            report({ bytes });
+            expect(neededSpeed(video)).toBeNull();
+        }
+
+        phone.remove();
+        phone = new PhoneVideo({
+            video,
+            tell,
+            tracksChanged: () => undefined,
+            stopped: () => true,
+        });
+        await playing({ duration: null, seekable: false });
+        playsOn();
+        report({ bytes: 12_500_000, heldTo: 20 });
+        expect(neededSpeed(video)).toBe(5);
     });
 
     it('pauses and goes on at once, whatever Android wrote before', async () => {

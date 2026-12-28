@@ -64,6 +64,7 @@ public final class PhoneFilm implements Player.Listener, AnalyticsListener {
     private final List<TrackGroup> known = new ArrayList<>();
     private ExoPlayer player;
     private ChipFirst decoders;
+    private FilmWeight weight;
     private long film;
     private long order;
     /** What it holds is known: its length, its tracks. */
@@ -139,8 +140,10 @@ public final class PhoneFilm implements Player.Listener, AnalyticsListener {
         close();
         film = which;
         keptMs = said.get("kept") == null ? KEPT_MS : milliseconds(said, "kept");
+        boolean channel = Boolean.TRUE.equals(said.get("live"));
         decoders = new ChipFirst();
-        player = PhonePlayer.film(context, keptMs, Boolean.TRUE.equals(said.get("live")), decoders);
+        weight = new FilmWeight(channel);
+        player = PhonePlayer.film(context, keptMs, channel, decoders, weight);
         player.addListener(this);
         player.addAnalyticsListener(this);
         Object url = said.get("url");
@@ -346,6 +349,8 @@ public final class PhoneFilm implements Player.Listener, AnalyticsListener {
         out.put("seekable", !channel && player.isCurrentMediaItemSeekable());
         out.put("heldFrom", at / 1000.0);
         out.put("heldTo", Math.max(at, player.getBufferedPosition() + before) / 1000.0);
+        // In pieces (HLS), each answer is a piece's, and nothing says what the whole weighs.
+        out.put("bytes", player.getCurrentManifest() == null ? weight.bytes() : 0);
         shape(out);
         out.put("sounds", tracks(C.TRACK_TYPE_AUDIO));
         out.put("captions", tracks(C.TRACK_TYPE_TEXT));

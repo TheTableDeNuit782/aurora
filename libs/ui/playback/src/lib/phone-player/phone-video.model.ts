@@ -40,6 +40,15 @@ export const NO_TRACKS: PhoneVideoTracks = { sounds: [], captions: [] };
 /** The elements whose film Android plays: they show nothing themselves. */
 export const PLAYED_BY_ANDROID = new WeakSet<HTMLVideoElement>();
 
+/**
+ * What each asks of the line, in megabits a second; null: not known. Decoded
+ * out of the page's sight, it leaves the element's own counters at nothing.
+ */
+export const NEEDED_BY_ANDROID = new WeakMap<
+    HTMLVideoElement,
+    () => number | null
+>();
+
 /** What the menus ask of the film (`WebVideoPhoneControls`). */
 export interface PhoneVideoSession {
     readonly tracks: () => PhoneVideoTracks;
@@ -76,6 +85,11 @@ export interface PhoneVideoReport extends PhoneVideoTracks {
     /** What the player holds around its place, in seconds. */
     readonly heldFrom: number;
     readonly heldTo: number;
+    /**
+     * What a film weighs, all of it, or what came of a channel since it opened.
+     * 0: nobody says; an app older than the page says nothing of it.
+     */
+    readonly bytes?: number;
     /** 0: no picture. */
     readonly width: number;
     readonly height: number;
