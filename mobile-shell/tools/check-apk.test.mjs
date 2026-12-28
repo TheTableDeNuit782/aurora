@@ -337,6 +337,20 @@ test('refuses an app without a licence it owes', async () => {
     }
 });
 
+test('refuses a page whose font is missing, not its copy for older engines', async () => {
+    const font = 'assets/www/media/a.woff2';
+    const files = {
+        'assets/www/styles.css':
+            '@font-face{src:url("./media/a.woff2") format("woff2"),url("./media/a.woff") format("woff")}',
+        [font]: 'wOF2',
+    };
+    await refusedFor({ files });
+    await refusedFor(
+        { files: { ...files, [font]: null } },
+        /la police assets\/www\/media\/a\.woff2 manque/
+    );
+});
+
 test('refuses a library a phone with pages of 16 KB could not open', async () => {
     // Our sound decoder, as the build puts it in the app.
     const kept = new URL('../android/decoders/', import.meta.url);

@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import sharp from 'sharp';
@@ -342,6 +342,30 @@ function judgePages(files, apk) {
     };
 }
 
+/**
+ * Of each @font-face, the page opens the first font alone: the others are for
+ * older engines, and bundle-pwa.sh leaves them out. That one missing, the text
+ * would show in another font, and nothing would say it.
+ */
+function judgeFonts(files) {
+    const refusals = [];
+    let asked = 0;
+    for (const [path, data] of files) {
+        if (!/^assets\/www\/.+\.(?:css|html)$/.test(path)) continue;
+        const faces = data.toString('utf8').match(/@font-face\s*\{[^}]*\}/g);
+        for (const face of faces ?? []) {
+            const [, first] = /url\(["']?([^"')?#]+)/.exec(face) ?? [];
+            if (!first || /^(?:data|https?):/.test(first)) continue;
+            const font = posix.join(posix.dirname(path), first);
+            asked++;
+            if (!files.has(font)) {
+                refusals.push(`la police ${font} manque : ${path} la demande`);
+            }
+        }
+    }
+    return { refusals, facts: [`polices que la page demande : ${asked}`] };
+}
+
 const isPicture = (data) =>
     /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP)/.test(
         data.toString('latin1', 0, 12)
@@ -439,6 +463,7 @@ export async function check({ apk, manifest, rights, art, licence, gradle }) {
     const declared = judgeManifest(read, rights);
     const update = judgeUpdate(read, gradle);
     const pages = judgePages(files, apk);
+    const fonts = judgeFonts(files);
     const pictures = await judgePictures(files, art);
     const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} Mo`;
     const { maxBytes } = rights;
@@ -449,6 +474,7 @@ export async function check({ apk, manifest, rights, art, licence, gradle }) {
             `${megabytes(apk.length)} (${apk.length} octets), ${files.size} fichiers, ${maxBytes ? `${megabytes(maxBytes)} au plus` : 'plafond pas encore posé'}`,
             weigh(weights, apk.length),
             ...pages.facts,
+            ...fonts.facts,
             ...pictures.facts,
         ],
         refusals: [
@@ -457,6 +483,7 @@ export async function check({ apk, manifest, rights, art, licence, gradle }) {
             ...judgeName(files),
             ...judgeNotices(files, licence, gradle),
             ...pages.refusals,
+            ...fonts.refusals,
             ...pictures.refusals,
             ...(maxBytes && apk.length > maxBytes
                 ? [
