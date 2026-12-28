@@ -54,8 +54,21 @@ export function bufferedOf(read: Read): TimeRanges {
         : timeRanges(0, null);
 }
 
+/**
+ * Android's, or `known`: a programme watched again comes as it plays, and its
+ * server says no length (6.5). Ended, it is what really played. A channel, 0
+ * known, has no end.
+ */
+export function durationOf(read: Read, known: number): number {
+    if (!read) return NaN;
+    if (read.duration !== null) return read.duration;
+    if (!known) return Infinity;
+    return read.state === 'ended' ? read.at : Math.max(known, read.at);
+}
+
 /** [0, 0] is Chromium's own word for « nowhere » (`canJumpNowhere`). */
-export function seekableOf(read: Read): TimeRanges {
-    if (!read || read.duration === null) return timeRanges(0, null);
-    return timeRanges(0, read.seekable ? read.duration : 0);
+export function seekableOf(read: Read, known: number): TimeRanges {
+    const length = durationOf(read, known);
+    if (!read || !Number.isFinite(length)) return timeRanges(0, null);
+    return timeRanges(0, read.seekable ? length : 0);
 }

@@ -79,7 +79,8 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         phone.hear(android);
     }
 
-    const open = (at: number) => phone.open({ url: FILM, at, language: 'fr' });
+    const open = (at: number, length = 0) =>
+        phone.open({ url: FILM, at, length, language: 'fr' });
 
     /** What the page hears of its own orders comes just after them. */
     const later = () => Promise.resolve();
@@ -99,9 +100,10 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
 
     /** A film that plays, from its beginning unless told. */
     async function playing(
-        change: Partial<PhoneVideoReport> = {}
+        change: Partial<PhoneVideoReport> = {},
+        length = 0
     ): Promise<void> {
-        open(change.at ?? 0);
+        open(change.at ?? 0, length);
         void video.play();
         report({ ...READ, wanted: true, moving: true, ...change });
         await later();
@@ -321,6 +323,35 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         video.currentTime = 50;
         expect(video.currentTime).toBe(3);
         expect(told()).toEqual([]);
+    });
+
+    it('a programme watched again, that only the page knows the length of (6.5): it jumps nowhere, and ended, it is what really played', async () => {
+        await playing({ at: 3, duration: null, seekable: false }, 60);
+        expect(video.duration).toBe(60);
+        expect(canJumpNowhere(video)).toBe(true);
+        video.currentTime = 50;
+        expect(video.currentTime).toBe(3);
+        expect(told()).toEqual([]);
+
+        // It goes on past what its guide said; or its provider had less of it.
+        report({ at: 61 });
+        expect(video.duration).toBe(61);
+        report({ at: 9 });
+        expect(video.duration).toBe(60);
+        heard();
+        report({ state: 'ended', moving: false });
+        expect(video.duration).toBe(9);
+        expect(heard()).toEqual([
+            'durationchange',
+            'timeupdate',
+            'pause',
+            'ended',
+        ]);
+
+        // Android's own word, when there is one.
+        await playing({ at: 3 }, 60);
+        expect(video.duration).toBe(100);
+        expect(video.seekable.end(0)).toBe(100);
     });
 
     it('the resume point asked for again is not a jump; another place is, the rest said after it', async () => {

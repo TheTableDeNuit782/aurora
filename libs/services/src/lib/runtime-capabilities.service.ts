@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { ElectronBridgeApi } from '@iptvnator/shared/interfaces';
+import { ElectronBridgeApi, phoneApp } from '@iptvnator/shared/interfaces';
 import { pageDatabase } from './page-database';
 
 type RuntimeElectronBridge = Partial<ElectronBridgeApi>;
@@ -204,10 +204,11 @@ export class RuntimeCapabilitiesService {
     /**
      * Xtream catch-up (timeshift) from the EPG panel: watch, copy, download.
      * Hidden in the browser PWA until a manual check against a real provider
-     * shows its players play the REST MPEG-TS archive URL.
+     * shows its players play the REST MPEG-TS archive URL. The phone app has
+     * Android's player for the sound its page drops (6.5).
      */
     get supportsProviderCatchUp(): boolean {
-        return this.isElectron;
+        return this.isElectron || phoneApp()?.player === true;
     }
 
     get supportsSqlite(): boolean {

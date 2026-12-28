@@ -127,7 +127,8 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
     });
 
     function start(): void {
-        phone.start({ url: FILM, at: 0, language: 'fr' }, (session) => {
+        const film = { url: FILM, at: 0, length: 0, language: 'fr' };
+        phone.start(film, (session) => {
             // Before anything is asked of Android.
             expect(tell).not.toHaveBeenCalled();
             menus.setSource({ kind: 'phone', session });
@@ -454,6 +455,15 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             });
             expect(box().previousElementSibling).toBe(video);
             expect(written()).toEqual(lines);
+            // Over the buttons while they show: their room, held by
+            // controls-caption-lift.spec.ts, is read by the lines' sheet.
+            const sheet = document.getElementById('phone-film-lines');
+            expect(sheet?.textContent).toMatch(
+                /> \* \{\s*--lift: max\(\s*var\(--player-captions-lift, 0px\),/
+            );
+            expect(sheet?.textContent).toMatch(
+                /> div \{[^}]*translateY\(calc\(-1 \* max\(3em, var\(--lift\)\)\)\)/
+            );
             const first = box().querySelector('p');
             report({ at: 1 });
             expect(box().querySelector('p')).toBe(first);
@@ -590,7 +600,7 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
         function tune(handedOver = false): void {
             // The film before it was watched faster: a channel never is.
             video.playbackRate = 1.5;
-            const film = { url: CHANNEL, at: 0, language: 'fr' };
+            const film = { url: CHANNEL, at: 0, length: 0, language: 'fr' };
             phone.start(film, () => undefined, handedOver);
             expect(opens()).toMatchObject([
                 ['engine', 'open', { speed: 1, live: true }],
@@ -642,14 +652,22 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             ]);
         });
 
+        const PROGRAMME = [{ title: '', startSeconds: 0, endSeconds: 3600 }];
         it.each([
-            [CHANNEL, true],
-            ['http://provider.test/live/1.m3u8', false],
-        ])('%s, seen mute, is Android’s to play: %s', (url, takes) => {
+            [CHANNEL, true, Infinity, PROGRAMME],
+            ['http://provider.test/live/1.m3u8', false, NaN, PROGRAMME],
+            // Watched again (6.5): as long as its programme, or as it was before.
+            ['http://provider.test/timeshift/1.ts', true, 3600, PROGRAMME],
+            ['http://provider.test/timeshift/1.ts', true, 900, null],
+        ])('%s, seen mute, is Android’s to play: %s, %s s long', (...one) => {
+            const [url, takes, length, segments] = one;
+            live = url.includes('/live/');
             rememberSoundlessFilm(url);
             const player = {
                 channel: { url },
-                isLive: () => true,
+                isLive: () => live,
+                knownDurationSeconds: () => 900,
+                timelineSegments: () => segments,
                 audioCodec: () => null,
                 videoNalLengthSize: () => null,
                 startTime: () => 0,
@@ -665,6 +683,8 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             );
             expect(films.start(url)).toBe(takes);
             expect(opened()).toBe(takes ? 1 : 0);
+            report({ at: 2 });
+            expect(video.duration).toBe(length);
             films.destroy();
         });
 
@@ -839,7 +859,7 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             // A film has its own jumps.
             live = false;
             phone.start(
-                { url: CHANNEL, at: 0, language: 'fr' },
+                { url: CHANNEL, at: 0, length: 0, language: 'fr' },
                 () => undefined
             );
             expect(phone.toPresent()).toBeNull();
@@ -884,7 +904,7 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             phone.toPresent()?.();
             expect(opens()).toMatchObject(inEnglish);
 
-            const next = { url: CHANNEL, at: 0, language: 'fr' };
+            const next = { url: CHANNEL, at: 0, length: 0, language: 'fr' };
             phone.start(next, () => undefined);
             expect(opens()).toMatchObject([
                 ['engine', 'open', { language: 'fr' }],
@@ -896,8 +916,9 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             const forced = track(3, 'fr', { forced: true });
             const captions = [forced, track(4, 'en'), track(5, 'en')];
             const watch = (url: string) =>
-                phone.start({ url, at: 0, language: 'fr' }, (session) =>
-                    menus.setSource({ kind: 'phone', session })
+                phone.start(
+                    { url, at: 0, length: 0, language: 'fr' },
+                    (session) => menus.setSource({ kind: 'phone', session })
                 );
             /** Android has read it, as it opens: what the menus then ask. */
             const read = (lines = captions) => {

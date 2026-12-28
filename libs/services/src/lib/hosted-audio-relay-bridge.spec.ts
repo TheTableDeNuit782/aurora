@@ -7,6 +7,7 @@ import {
 import { saveBrowserSourceConnection } from './source-sync/source-browser-settings';
 import {
     invalidateSourceVerification,
+    leftSourceConnection,
     prepareSourceConnection,
 } from './source-sync/source-connection';
 
@@ -311,48 +312,14 @@ describe('hostedAudioRelayBridge (C329 a, the phone asks its server)', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    // The mobile app, 4.51: its last ask to the PC it left, until its own
-    // player has this sound (6.5).
-    it('asks the PC the phone app left for a sound only once it says who it is', async () => {
+    // The mobile app, 4.51: its own player has this sound (6.5).
+    it('asks nothing of the PC the phone app left', async () => {
         const app = globalThis as { AuroraPhone?: unknown };
         app.AuroraPhone = { tell: jest.fn() };
         try {
             await prepareSourceConnection();
-            let info = { ...instance, instanceId: 'another-pc' };
-            const fetchMock = jest.fn(
-                async (...[url]: [string, RequestInit?]) => ({
-                    ok: true,
-                    status: 200,
-                    json: async () =>
-                        url.endsWith('/v1/instance')
-                            ? info
-                            : { ok: false, reason: 'no-audio' },
-                })
-            );
-            globalThis.fetch = fetchMock as unknown as typeof fetch;
-            const asked = () => fetchMock.mock.calls.map(([url]) => url);
-            const who = `${connection.apiUrl}/v1/instance`;
-            const relay = `${connection.apiUrl}/v1/aurora/audio-relay`;
-            const bridge = hostedAudioRelayBridge();
-
-            await expect(
-                bridge?.openAudioRelay({ url: FILM })
-            ).resolves.toEqual({ ok: false, reason: 'unavailable' });
-            await expect(
-                bridge?.listAudioRelayTracks({ url: FILM })
-            ).resolves.toBeNull();
-            expect(asked()).toEqual([who, who]);
-
-            info = instance;
-            fetchMock.mockClear();
-            await expect(
-                bridge?.openAudioRelay({ url: FILM })
-            ).resolves.toEqual({ ok: false, reason: 'no-audio' });
-            expect(asked()).toEqual([who, relay]);
-            expect(fetchMock.mock.calls[1][1]).toMatchObject({
-                method: 'POST',
-                headers: { Authorization: 'Bearer 746918' },
-            });
+            expect(leftSourceConnection()).toEqual(connection);
+            expect(hostedAudioRelayBridge()).toBeNull();
         } finally {
             delete app.AuroraPhone;
         }
