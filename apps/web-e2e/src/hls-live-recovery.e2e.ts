@@ -303,10 +303,12 @@ test('@web a live channel whose playlist is refused: for a few seconds while it 
         await expect
             .poll(() => currentTime(video), { timeout: 40_000 })
             .toBeGreaterThan(held + 1);
+        // read once: both only add up; it has just played past what it held
         expect(await counters(page)).toMatchObject({
             emptied: 0,
             failurePanelSeen: false,
         });
+        // read once: loaded again, it would already be at 1x here
         expect(
             await video.evaluate((v: HTMLVideoElement) => v.playbackRate)
         ).toBe(0.75);
