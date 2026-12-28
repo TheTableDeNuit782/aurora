@@ -1,7 +1,6 @@
 import {
     NO_TRACKS,
     type PhoneVideoConfig,
-    type PhoneVideoFailure,
     type PhoneVideoFilm,
     type PhoneVideoOrder,
     type PhoneVideoReport,
@@ -53,12 +52,7 @@ export class PhoneVideo {
     private read = false;
     private paused = true;
     private seeking = false;
-    private error: PhoneVideoFailure | null = null;
-    /**
-     * A channel without a connection any more, that whoever opened it opens
-     * again: until then nothing of Android's is heard, and the page only waits.
-     */
-    private cut = false;
+    private error: PhoneVideoReport['error'] | null = null;
     private readonly clock = new PhoneVideoClock(() => this.say('timeupdate'));
     /** What the page was told of this film, for each event to leave once. */
     private readonly told = new Map<string, unknown>();
@@ -70,14 +64,7 @@ export class PhoneVideo {
 
     constructor(private readonly config: PhoneVideoConfig) {
         this.face = {
-            // As behind mpegts.js: a channel's engine says its own failures,
-            // and the session is not to read them here (`readsItself`).
-            currentSrc: {
-                get: () =>
-                    this.config.stopped && this.url
-                        ? `blob:${this.film}`
-                        : this.url,
-            },
+            currentSrc: { get: () => this.url },
             currentTime: {
                 get: () => this.clock.now(),
                 set: (seconds: number) => this.seek(seconds),
@@ -92,7 +79,6 @@ export class PhoneVideo {
             videoWidth: { get: () => this.opened()?.width ?? 0 },
             videoHeight: { get: () => this.opened()?.height ?? 0 },
             buffered: { get: () => this.buffered() },
-            played: { get: () => this.played() },
             seekable: { get: () => this.seekable() },
             play: { value: () => this.play() },
             pause: { value: () => this.pause() },
@@ -127,7 +113,6 @@ export class PhoneVideo {
             speed,
             volume: this.volume(),
             language,
-            ...(this.config.stopped && { live: true }),
         });
         this.sayLater('loadstart');
     }
@@ -136,7 +121,7 @@ export class PhoneVideo {
         // Another film's, or written before our last order was carried out.
         if (report.film !== this.film || report.order !== this.order) return;
         // A film that failed is over: only another `open` changes that.
-        if (this.error || this.cut) return;
+        if (this.error) return;
         this.report = report;
         this.clock.moveTo(
             report.at,
@@ -155,14 +140,6 @@ export class PhoneVideo {
     /** It failed with nothing shown, and not for its connection. */
     refused(): boolean {
         return !!this.error && this.error.code !== 2 && !this.told.has('shown');
-    }
-
-    /** Its connection goes now, and its picture stays, until {@link open}. */
-    letGo(): void {
-        if (!this.film || this.cut) return;
-        this.ask('close');
-        this.cut = true;
-        this.clock.moveTo(this.clock.now());
     }
 
     pick(kind: 'sound' | 'caption', id: number): void {
@@ -237,7 +214,6 @@ export class PhoneVideo {
 
     /** At its end a film is paused: Android too, or a jump back would play it. */
     private sayEnded(): void {
-        if (this.isDealtWith(null)) return;
         const played = !this.paused;
         this.paused = true;
         this.plays.splice(0).forEach(({ resolve }) => resolve());
@@ -248,22 +224,9 @@ export class PhoneVideo {
     }
 
     private fail({ error }: PhoneVideoReport): void {
-        const why = error ?? { code: 4, message: '' };
-        if (this.isDealtWith(why)) return;
-        this.error = why;
+        this.error = error ?? { code: 4, message: '' };
         this.dropPlays('NotSupportedError');
         this.say('error');
-    }
-
-    private isDealtWith(why: PhoneVideoFailure | null): boolean {
-        const { film } = this;
-        // Before it is told: what it reads of the page is a channel that waits.
-        this.cut = !!this.config.stopped;
-        const dealt = this.config.stopped?.(why) ?? false;
-        // Another one may have opened meanwhile, or none.
-        if (this.film !== film) return true;
-        this.cut = dealt;
-        return dealt;
     }
 
     private play(): Promise<void> {
@@ -345,9 +308,8 @@ export class PhoneVideo {
         this.paused = true;
         this.seeking = false;
         this.error = null;
-        this.cut = false;
         this.told.clear();
-        this.clock.restart();
+        this.clock.moveTo(0, false, Infinity);
         this.dropPlays('AbortError');
         this.say('emptied');
     }
@@ -377,13 +339,12 @@ export class PhoneVideo {
     }
 
     private ended(): boolean {
-        return this.report?.state === 'ended' && !this.seeking && !this.cut;
+        return this.report?.state === 'ended' && !this.seeking;
     }
 
     private readyState(): number {
         if (!this.opened()) return HAVE_NOTHING;
         if (this.seeking || !this.told.has('shown')) return HAVE_METADATA;
-        if (this.cut) return HAVE_CURRENT_DATA;
         const state = this.report?.state;
         return state === 'ready' || state === 'ended'
             ? HAVE_ENOUGH_DATA
@@ -401,12 +362,6 @@ export class PhoneVideo {
         return report && report.heldTo > report.heldFrom
             ? timeRanges(report.heldFrom, report.heldTo)
             : timeRanges(0, null);
-    }
-
-    /** One range, from 0: only its length is read (`secondsPlayed`). */
-    private played(): TimeRanges {
-        const seconds = this.clock.played();
-        return timeRanges(0, seconds > 0 ? seconds : null);
     }
 
     /** [0, 0] is Chromium's own word for « nowhere » (`canJumpNowhere`). */

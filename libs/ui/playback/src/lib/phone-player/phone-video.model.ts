@@ -28,8 +28,6 @@ export interface PhoneVideoSession {
     /** -1, for a subtitle: none. */
     readonly pick: (kind: 'sound' | 'caption', id: number) => void;
     readonly subscribe: (listener: () => void) => () => void;
-    /** A channel's: see `WebVideoControlsOptions.toPresent`. */
-    readonly toPresent?: () => (() => void) | null;
 }
 
 /** What Android's player is doing, all of it. */
@@ -59,8 +57,6 @@ export interface PhoneVideoReport extends PhoneVideoTracks {
     /** `failed` only: 2, its connection was cut; 3 and 4, it cannot be read. */
     readonly error?: { readonly code: 2 | 3 | 4; readonly message: string };
 }
-
-export type PhoneVideoFailure = NonNullable<PhoneVideoReport['error']>;
 
 export interface PhoneVideoFilm {
     readonly url: string;
@@ -95,12 +91,6 @@ export interface PhoneVideoConfig {
     ) => void;
     /** Other tracks, or another one played or shown. */
     readonly tracksChanged: () => void;
-    /**
-     * A channel's alone (4.24): Android stopped; null: its provider closed it.
-     * True: it opens again, or its failure is said already, and the page hears
-     * neither « error » nor « ended ».
-     */
-    readonly stopped?: (why: PhoneVideoFailure | null) => boolean;
 }
 
 /** One range, or none (`end` null), as the element gives them. */

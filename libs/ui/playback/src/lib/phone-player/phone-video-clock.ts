@@ -8,8 +8,6 @@ export class PhoneVideoClock {
     private since: number | null = null;
     private end = Infinity;
     private speed = 1;
-    /** Seconds it moved, before {@link place}. */
-    private ran = 0;
     private timer: ReturnType<typeof setInterval> | null = null;
 
     constructor(private readonly tick: () => void) {}
@@ -24,20 +22,8 @@ export class PhoneVideoClock {
         return Math.min(this.place + seconds * this.speed, this.end);
     }
 
-    /** The seconds it moved since {@link restart}. */
-    played(): number {
-        return this.ran + Math.max(0, this.now() - this.place);
-    }
-
-    /** Another film, or none: at its beginning, nothing of it played. */
-    restart(): void {
-        this.moveTo(0, false, Infinity);
-        this.ran = 0;
-    }
-
     /** `end`: never counted past it. */
     moveTo(place: number, moving = false, end = this.end): void {
-        this.ran = this.played();
         this.place = place;
         this.end = end;
         this.since = moving ? performance.now() : null;

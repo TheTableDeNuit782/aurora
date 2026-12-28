@@ -6,9 +6,8 @@ import {
     mapVideoStatus,
     WEB_VIDEO_EVENTS,
 } from '../player-controls/web-video-controls.media-helpers';
-import { secondsPlayed } from '../web-video-support/hls-fatal-recovery';
 import { PhoneVideo } from './phone-video';
-import type { PhoneVideoConfig, PhoneVideoReport } from './phone-video.model';
+import type { PhoneVideoReport } from './phone-video.model';
 
 const FILM = 'http://provider.test/movie/film.mkv';
 
@@ -20,13 +19,6 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
     let orders: Array<[string, Record<string, unknown>]>;
     let last: { film: number; order: number };
     let android: PhoneVideoReport;
-    const tell: PhoneVideoConfig['tell'] = (
-        name,
-        { film, order, ...details }
-    ) => {
-        last = { film, order };
-        orders.push([name, details]);
-    };
 
     beforeEach(() => {
         jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
@@ -38,7 +30,10 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         }
         phone = new PhoneVideo({
             video,
-            tell,
+            tell: (name, { film, order, ...details }) => {
+                last = { film, order };
+                orders.push([name, details]);
+            },
             tracksChanged: () => undefined,
         });
         android = {
@@ -161,11 +156,9 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
 
     it('counts the time itself between two reports, at the film’s speed, never past its end', async () => {
         await playing({ at: 10 });
-        expect(video.played.length).toBe(0);
         jest.advanceTimersByTime(1000);
         expect(heard()).toEqual(Array(4).fill('timeupdate'));
         expect(video.currentTime).toBeCloseTo(11, 5);
-        expect(secondsPlayed(video)).toBeCloseTo(1, 5);
 
         video.playbackRate = 2;
         jest.advanceTimersByTime(1000);
@@ -183,10 +176,6 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         video.pause();
         jest.advanceTimersByTime(5000);
         expect(video.currentTime).toBeCloseTo(51, 5);
-        // 1, 2, 2 and 1: neither its jumps nor its pause; another starts anew.
-        expect(secondsPlayed(video)).toBeCloseTo(6, 5);
-        open(0);
-        expect(secondsPlayed(video)).toBe(0);
     });
 
     it('pauses and goes on at once, whatever Android wrote before', async () => {
@@ -423,86 +412,6 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
             name: 'NotSupportedError',
         });
         expect(told()).toEqual([]);
-    });
-
-    describe('a channel, that whoever opened it opens again (4.24)', () => {
-        const CHANNEL = { duration: null, seekable: false };
-        const CUT = { code: 2, message: 'Cut' } as const;
-        let stopped: jest.Mock;
-
-        beforeEach(() => {
-            phone.remove();
-            stopped = jest.fn().mockReturnValue(true);
-            const tracksChanged = () => undefined;
-            phone = new PhoneVideo({ video, tell, tracksChanged, stopped });
-        });
-
-        it.each<[string, Partial<PhoneVideoReport>, unknown]>([
-            ['cut', { state: 'failed', error: CUT }, CUT],
-            ['closed by its provider', { state: 'ended' }, null],
-        ])(
-            '%s: the page hears nothing but its own « Lecture » and pause, until it opens again',
-            async (_how, stop, why) => {
-                await playing(CHANNEL);
-                expect(video.currentSrc).toMatch(/^blob:\d+$/);
-                jest.advanceTimersByTime(1000);
-                heard();
-                report({ ...stop, moving: false });
-                expect(stopped.mock.calls).toEqual([[why]]);
-                expect(heard()).toEqual([]);
-                expect(video.error).toBeNull();
-                expect([video.ended, video.paused]).toEqual([false, false]);
-                expect(video.readyState).toBe(2);
-                expect(secondsPlayed(video)).toBeCloseTo(1, 5);
-
-                // What is over says nothing more.
-                report({ state: 'ready', moving: true });
-                jest.advanceTimersByTime(1000);
-                expect(heard()).toEqual([]);
-                video.pause();
-                await later();
-                expect(heard()).toEqual(['timeupdate', 'pause']);
-                const played = video.play();
-                await later();
-                expect(heard()).toEqual(['play', 'waiting']);
-
-                open(0);
-                await expect(played).rejects.toMatchObject({
-                    name: 'AbortError',
-                });
-                expect(video.readyState).toBe(0);
-                heard();
-                void video.play();
-                report({ ...READ, ...CHANNEL, moving: true });
-                expect(heard()).toContain('playing');
-                expect(stopped).toHaveBeenCalledTimes(1);
-            }
-        );
-
-        it('its connection let go: Android closes it, once, and its picture stays', async () => {
-            await playing(CHANNEL);
-            phone.letGo();
-            phone.letGo();
-            expect(told()).toEqual([['close', {}]]);
-            jest.advanceTimersByTime(5000);
-            report({ moving: true });
-            expect(heard()).toEqual([]);
-            expect(video.videoWidth).toBe(1920);
-            expect(stopped).not.toHaveBeenCalled();
-        });
-
-        it('one nobody opens again fails as a film does', async () => {
-            stopped.mockReturnValue(false);
-            open(0);
-            // Asked for as the page asks for one, without a « Range ».
-            expect(told()).toContainEqual([
-                'open',
-                expect.objectContaining({ live: true }),
-            ]);
-            report({ state: 'failed', error: { code: 4, message: 'No' } });
-            expect(heard()).toContain('error');
-            expect(phone.refused()).toBe(true);
-        });
     });
 
     it('load() lets go of the film; what Android still says of it is another film’s', async () => {

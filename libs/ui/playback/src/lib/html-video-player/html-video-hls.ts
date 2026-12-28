@@ -148,14 +148,10 @@ export class HtmlVideoHls {
         this.handover.release();
     }
 
-    /**
-     * Its `.ts` may need the relay to be heard, or Android's player in the
-     * phone app (4.24); black, it shows more anyway.
-     */
+    /** Its `.ts` may need the relay to be heard; black, it shows more anyway. */
     private unheard(sound: ListedSound): void {
         const { mute, relayed, black } = sound;
-        const { liveSound, phone } = this.config;
-        const heard = !relayed || liveSound?.available || phone?.().isThere();
+        const heard = !relayed || this.config.liveSound?.available;
         if (black || (mute && heard)) this.config.playTs?.(sound);
     }
 

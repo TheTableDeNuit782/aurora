@@ -1,8 +1,4 @@
-import {
-    type PlaybackDiagnostic,
-    PlaybackSourceKind,
-    resolvePlaybackUrlSourceKind,
-} from '@iptvnator/playback/util';
+import type { PlaybackDiagnostic } from '@iptvnator/playback/util';
 import type { Channel } from '@iptvnator/shared/interfaces';
 import type { HtmlVideoMpegTsConfig } from '../html-video-player/html-video-mpegts';
 import { emitChannelNotReopened } from '../html-video-player/html-video-player-diagnostics';
@@ -29,15 +25,9 @@ function addressOf(channel: Channel | undefined): string | null {
     return channel?.url ? channel.url + (channel.epgParams ?? '') : null;
 }
 
-/** A channel its provider gives as one stream (`.ts`), not as a list. */
-function isOneStream(channel: Channel | undefined): boolean {
-    const kind = channel?.url && resolvePlaybackUrlSourceKind(channel.url);
-    return kind === PlaybackSourceKind.MpegTs;
-}
-
 /**
- * Android's player and what it takes (4.19, 4.24), as the HTML5 player has
- * it. Kept out of `html-video-player.component.ts` (its 400 lines of
+ * Android's player and the films it takes (4.19), as the HTML5 player has
+ * them. Kept out of `html-video-player.component.ts` (its 400 lines of
  * `max-lines`).
  */
 export class HtmlVideoPhoneFilms {
@@ -45,7 +35,7 @@ export class HtmlVideoPhoneFilms {
     private readonly phone: HtmlVideoPhone;
 
     constructor(
-        config: HtmlVideoMpegTsConfig,
+        config: Pick<HtmlVideoMpegTsConfig, 'video' | 'play'>,
         private readonly player: PhoneFilmsPlayer,
         private readonly languages: PlayerPreferredLanguages | null,
         /** Its tracks go to our menus, before anything is asked of Android. */
@@ -55,11 +45,7 @@ export class HtmlVideoPhoneFilms {
         this.films = new PhoneFilms({
             phone: this.phone,
             video: config.video,
-            film: () =>
-                player.isLive() && !isOneStream(player.channel)
-                    ? null
-                    : addressOf(player.channel),
-            isLive: () => player.isLive(),
+            film: () => (player.isLive() ? null : addressOf(player.channel)),
             audioCodec: () => player.audioCodec(),
             videoNalLengthSize: () => player.videoNalLengthSize(),
             startTime: () => player.startTime(),
@@ -76,8 +62,7 @@ export class HtmlVideoPhoneFilms {
         if (!this.films.takes()) return false;
         const at = this.films.startTime();
         const language = this.languages?.audio() ?? '';
-        const handedOver = this.films.changedHands();
-        this.phone.start({ url, at, language }, this.bind, handedOver);
+        this.phone.start({ url, at, language }, this.bind);
         return true;
     }
 

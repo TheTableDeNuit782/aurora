@@ -2,7 +2,6 @@ import {
     createPlaybackDiagnostic,
     createPlaybackSourceMetadata,
     InlinePlaybackPlayer,
-    type PlaybackDiagnostic,
     PlaybackDiagnosticCode,
     PlaybackDiagnosticSource,
 } from '@iptvnator/playback/util';
@@ -10,25 +9,14 @@ import {
     AUDIO_RELAY_SILENCE_SECONDS,
     HtmlVideoAudioRelay,
 } from '../html-video-player/html-video-audio-relay';
-import {
-    forgetSoundlessFilms,
-    isSoundlessFilm,
-    rememberSoundlessFilm,
-} from '../html-video-player/html-video-audio-relay-sound';
-import type { HtmlVideoMpegTsConfig } from '../html-video-player/html-video-mpegts';
+import { forgetSoundlessFilms } from '../html-video-player/html-video-audio-relay-sound';
 import {
     forgetNoPictureFilms,
     NO_PICTURE_GRACE_MS,
     NO_PICTURE_POLL_MS,
 } from '../html-video-player/html-video-no-picture';
-import { LONG_PAUSE_MS } from '../web-video-support/long-pause';
-import { SILENT_S, SILENT_SOON_S } from '../web-video-support/silent-stream';
 import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
 import { HtmlVideoPhone } from './html-video-phone';
-import {
-    HtmlVideoPhoneFilms,
-    type PhoneFilmsPlayer,
-} from './html-video-phone-films';
 import { forgetPhoneFilms, PHONE_FILMS_KEPT, PhoneFilms } from './phone-films';
 import type { PhoneVideoReport, PhoneVideoTrack } from './phone-video.model';
 import { holeIn } from './phone-video-window';
@@ -56,23 +44,8 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
     let showCaptions: boolean;
     let android: Partial<PhoneVideoReport>;
     let last: { film: number; order: number };
-    /** What the player around it is asked, a channel's alone but the first. */
-    let live: boolean;
-    let another: boolean;
-    let paused: jest.Mock;
-    let askPlace: jest.Mock;
-    let onHeld: jest.Mock;
-    let onReconnecting: jest.Mock;
-    let issues: PlaybackDiagnostic[];
-    let config: HtmlVideoMpegTsConfig;
 
     beforeEach(() => {
-        live = another = false;
-        paused = jest.fn(() => video.paused);
-        askPlace = jest.fn().mockResolvedValue('free');
-        onHeld = jest.fn();
-        onReconnecting = jest.fn();
-        issues = [];
         document.documentElement.lang = 'fr';
         tell = jest.fn();
         page.AuroraPhone = { tell, player: true };
@@ -88,18 +61,10 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
         document.body
             .appendChild(document.createElement('app-root'))
             .append(shell);
-        config = {
+        phone = new HtmlVideoPhone({
             video: () => video,
             play: () => void video.play().catch(() => undefined),
-            isLive: () => live,
-            emitPlaybackIssue: (issue) => issues.push(issue),
-            onReconnecting,
-            askPlace: () => askPlace,
-            anotherVersion: () => another,
-            paused,
-            onHeld,
-        };
-        phone = new HtmlVideoPhone(config);
+        });
         refresh = jest.fn();
         showCaptions = false;
         menus = new WebVideoSourceTracks({
@@ -376,397 +341,6 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
         phone.stop();
         expect(now()).toEqual([false, false]);
     });
-
-    // APK-MOBILE.md, 4.24: as a channel the page plays (`HtmlVideoMpegTs`).
-    describe('a channel', () => {
-        const CHANNEL = 'http://provider.test/live/1.ts';
-        const refused = (status: number) => ({
-            code: 2 as const,
-            message: `ERROR_CODE_IO_BAD_HTTP_STATUS ${status}`,
-        });
-        const CUT = {
-            code: 2 as const,
-            message: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED',
-        };
-
-        beforeEach(() => {
-            jest.useFakeTimers();
-            live = true;
-            android = { ...android, duration: null, seekable: false };
-        });
-
-        afterEach(() => {
-            forgetSoundlessFilms();
-            jest.useRealTimers();
-        });
-
-        const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
-        /** A restart due at once, and the question before it. */
-        const settle = () => wait(10);
-        const fail = (error: PhoneVideoReport['error']) =>
-            report({ state: 'failed', moving: false, error });
-        const opens = () =>
-            asked().filter((order) => (order as unknown[])[1] === 'open');
-        /** How many times Android was asked to open it, since the last time. */
-        const opened = () => opens().length;
-
-        function tune(handedOver = false): void {
-            // The film before it was watched faster: a channel never is.
-            video.playbackRate = 1.5;
-            const film = { url: CHANNEL, at: 0, language: 'fr' };
-            phone.start(film, () => undefined, handedOver);
-            expect(opens()).toMatchObject([
-                ['engine', 'open', { speed: 1, live: true }],
-            ]);
-        }
-
-        /** Its picture moves for two seconds. */
-        async function plays(): Promise<void> {
-            report({ state: 'ready', moving: true, error: undefined });
-            await wait(2_000);
-        }
-
-        it.each([
-            ['cut', () => fail(CUT)],
-            ['refused where it played', () => fail(refused(403))],
-            ['broken', () => fail({ code: 3, message: 'Decoder' })],
-            ['closed', () => report({ state: 'ended', moving: false })],
-        ])(
-            '%s, it opens again by itself, without a word to the page',
-            async (how, stop) => {
-                const heard = jest.fn();
-                video.addEventListener('error', heard);
-                video.addEventListener('ended', heard);
-                tune();
-                await plays();
-                stop();
-                await settle();
-                expect(opened()).toBe(1);
-                // A picture that broke lost no connection.
-                const asks = how === 'broken' ? 0 : 1;
-                expect(askPlace).toHaveBeenCalledTimes(asks);
-                expect(onReconnecting).toHaveBeenCalledTimes(asks);
-                await plays();
-                expect(video.paused).toBe(false);
-                expect(heard).not.toHaveBeenCalled();
-                expect(issues).toEqual([]);
-            }
-        );
-
-        it('its place taken: it opens nothing, and says so', async () => {
-            askPlace.mockResolvedValue('full');
-            tune();
-            await plays();
-            fail(refused(458));
-            await wait(600_000);
-            expect(opened()).toBe(0);
-            expect(issues).toEqual([
-                expect.objectContaining({ httpStatus: 458 }),
-            ]);
-        });
-
-        it.each([
-            [CHANNEL, true],
-            ['http://provider.test/live/1.m3u8', false],
-        ])('%s, seen mute, is Android’s to play: %s', (url, takes) => {
-            rememberSoundlessFilm(url);
-            const player = {
-                channel: { url },
-                isLive: () => true,
-                audioCodec: () => null,
-                videoNalLengthSize: () => null,
-                startTime: () => 0,
-                askPlace: () => null,
-                playbackIssue: { emit: jest.fn() },
-                playChannel: jest.fn(),
-            } as unknown as PhoneFilmsPlayer;
-            const films = new HtmlVideoPhoneFilms(
-                config,
-                player,
-                null,
-                () => undefined
-            );
-            expect(films.start(url)).toBe(takes);
-            expect(opened()).toBe(takes ? 1 : 0);
-            films.destroy();
-        });
-
-        it('refused or closed before it ever played, it is said; just handed over by the page, it is tried again', async () => {
-            tune();
-            report({ state: 'ended', moving: false });
-            await wait(60_000);
-            expect(opened()).toBe(0);
-            expect(issues.splice(0)).toEqual([
-                expect.objectContaining({ code: 'network-error' }),
-            ]);
-
-            tune();
-            fail(refused(403));
-            await wait(60_000);
-            expect(opened()).toBe(0);
-            expect(issues).toEqual([
-                expect.objectContaining({
-                    code: 'network-error',
-                    httpStatus: 403,
-                }),
-            ]);
-
-            tune(true);
-            fail(refused(403));
-            await settle();
-            expect(opened()).toBe(1);
-            await plays();
-            expect(issues).toHaveLength(1);
-        });
-
-        it.each([false, true])(
-            'one Android cannot read is the page’s to try, at once (handed over: %s)',
-            async (handedOver) => {
-                const failed = jest.fn();
-                video.addEventListener('error', failed);
-                tune(handedOver);
-                fail({ code: 4, message: 'picture video/mpeg2' });
-                expect(failed).toHaveBeenCalledTimes(1);
-                expect(phone.refused()).toBe(true);
-                await wait(60_000);
-                expect(opened()).toBe(0);
-                expect(issues).toEqual([]);
-            }
-        );
-
-        it('a picture that breaks again and again is said; minutes apart, it always comes back', async () => {
-            const breaks = async () => {
-                fail({ code: 3, message: 'Decoder' });
-                await settle();
-                return opened();
-            };
-            tune();
-            for (let i = 0; i < 5; i += 1) {
-                await plays();
-                await wait(60_000);
-                expect(await breaks()).toBe(1);
-            }
-            expect(issues).toEqual([]);
-            // Without a picture in between: three in all, then its failure.
-            expect(await breaks()).toBe(1);
-            expect(await breaks()).toBe(1);
-            expect(await breaks()).toBe(0);
-            expect(issues).toEqual([
-                expect.objectContaining({
-                    code: PlaybackDiagnosticCode.MediaDecodeError,
-                }),
-            ]);
-        });
-
-        it.each([
-            [true, SILENT_SOON_S],
-            [false, SILENT_S],
-        ])(
-            'silent from its start (another version: %s), it is closed and said after %s s',
-            async (other, seconds) => {
-                rememberSoundlessFilm(CHANNEL);
-                another = other;
-                tune();
-                await wait((seconds - 1) * 1_000);
-                expect(asked()).toEqual([]);
-                await wait(1_000);
-                expect(asked()).toEqual([['engine', 'close', {}]]);
-                expect(onHeld.mock.calls).toEqual([['silent']]);
-                await wait(120_000);
-                expect(issues).toHaveLength(1);
-                expect(JSON.stringify(issues)).toContain('ConnectingTimeout');
-                // Nothing of it ever came here: the page has the next try.
-                expect(isSoundlessFilm(CHANNEL)).toBe(false);
-            }
-        );
-
-        it('handed over by the page, then silent, it is closed as soon as one that played', async () => {
-            tune(true);
-            await wait((SILENT_SOON_S - 1) * 1_000);
-            expect(asked()).toEqual([]);
-            await wait(1_000);
-            expect(asked()).toContainEqual(['engine', 'close', {}]);
-            expect(onHeld.mock.calls).toEqual([['silent']]);
-        });
-
-        it('silent once it played, it opens again; what still comes is no silence', async () => {
-            rememberSoundlessFilm(CHANNEL);
-            tune();
-            await plays();
-            for (let heldTo = 31; heldTo < 91; heldTo += 1) {
-                report({ state: 'waiting', moving: false, heldTo });
-                await wait(1_000);
-            }
-            expect(opened()).toBe(0);
-            await wait(SILENT_SOON_S * 1_000);
-            await settle();
-            expect(onHeld.mock.calls).toEqual([['silent']]);
-            expect(askPlace).toHaveBeenCalledTimes(1);
-            expect(opened()).toBe(1);
-            expect(issues).toEqual([]);
-            expect(isSoundlessFilm(CHANNEL)).toBe(true);
-        });
-
-        it('left in pause for three minutes, or cut in pause, its connection goes; « Lecture » asks for its place and opens it again', async () => {
-            tune();
-            await plays();
-            video.pause();
-            await wait(LONG_PAUSE_MS - 1);
-            expect(asked()).toEqual([['engine', 'pause', {}]]);
-            await wait(600_000);
-            expect(asked()).toEqual([['engine', 'close', {}]]);
-            expect(onHeld).toHaveBeenCalledTimes(1);
-            expect(askPlace).not.toHaveBeenCalled();
-
-            void video.play().catch(() => undefined);
-            await settle();
-            expect(askPlace).toHaveBeenCalledTimes(1);
-            expect(opened()).toBe(1);
-
-            await plays();
-            video.pause();
-            expect(asked()).toEqual([['engine', 'pause', {}]]);
-            fail(CUT);
-            await wait(60_000);
-            expect(opened()).toBe(0);
-            expect(onHeld).toHaveBeenCalledTimes(2);
-            void video.play().catch(() => undefined);
-            await settle();
-            expect(askPlace).toHaveBeenCalledTimes(2);
-            expect(opened()).toBe(1);
-            expect(issues).toEqual([]);
-        });
-
-        it('« Revenir au direct » opens it again, at its present, and plays it', async () => {
-            tune();
-            await plays();
-            phone.toPresent()?.();
-            expect(opens()).toMatchObject([
-                ['engine', 'open', { at: 0, speed: 1, live: true }],
-            ]);
-            // The place it left still counted: a cut, never a failure.
-            fail(refused(403));
-            await settle();
-            expect(askPlace).toHaveBeenCalledTimes(1);
-            expect(opened()).toBe(1);
-
-            await plays();
-            video.pause();
-            phone.toPresent()?.();
-            await settle();
-            expect(opened()).toBe(1);
-            expect(video.paused).toBe(false);
-            expect(askPlace).toHaveBeenCalledTimes(1);
-            expect(issues).toEqual([]);
-
-            // A film has its own jumps.
-            live = false;
-            phone.start(
-                { url: CHANNEL, at: 0, language: 'fr' },
-                () => undefined
-            );
-            expect(phone.toPresent()).toBeNull();
-        });
-
-        it.each([
-            ['cut', async () => fail(CUT)],
-            ['left for long', () => wait(LONG_PAUSE_MS)],
-        ])(
-            '%s in pause, « Revenir au direct » asks for its place and opens it once',
-            async (how, leave) => {
-                tune();
-                await plays();
-                video.pause();
-                expect(asked()).toEqual([['engine', 'pause', {}]]);
-                await leave();
-                await settle();
-                expect(opened()).toBe(0);
-
-                phone.toPresent()?.();
-                await settle();
-                expect(askPlace).toHaveBeenCalledTimes(1);
-                expect(opened()).toBe(1);
-                await plays();
-                expect(opened()).toBe(0);
-            }
-        );
-
-        it('opens again with the sound picked in the menu, each time; the next one with its own', async () => {
-            const inEnglish = [['engine', 'open', { language: 'en' }]];
-            tune();
-            const sounds = [track(1, 'fr', { on: true }), track(2, 'en')];
-            report({ sounds });
-            await plays();
-            phone.pick('sound', 2);
-            phone.pick('caption', 1);
-            asked();
-            fail(CUT);
-            await settle();
-            expect(opens()).toMatchObject(inEnglish);
-            // Nothing read of it yet: no track says which one it was.
-            phone.toPresent()?.();
-            expect(opens()).toMatchObject(inEnglish);
-
-            const next = { url: CHANNEL, at: 0, language: 'fr' };
-            phone.start(next, () => undefined);
-            expect(opens()).toMatchObject([
-                ['engine', 'open', { language: 'fr' }],
-            ]);
-        });
-
-        it('opens again with the very sound and the subtitle picked in the menu; the next one without', () => {
-            const sounds = [track(1, 'fr', { on: true }), track(2, 'fr')];
-            const forced = track(3, 'fr', { forced: true });
-            const captions = [forced, track(4, 'en'), track(5, 'en')];
-            const watch = (url: string) =>
-                phone.start({ url, at: 0, language: 'fr' }, (session) =>
-                    menus.setSource({ kind: 'phone', session })
-                );
-            /** Android has read it, as it opens: what the menus then ask. */
-            const read = (lines = captions) => {
-                asked();
-                report({ state: 'ready', sounds, captions: lines });
-                return asked();
-            };
-            const theSound = ['engine', 'sound', { id: 2 }];
-            watch(CHANNEL);
-            expect(read()).toEqual([]);
-            menus.setAudioTrack(2);
-            menus.setSubtitleTrack(5);
-
-            showCaptions = true;
-            phone.toPresent()?.();
-            expect(read()).toEqual([
-                theSound,
-                ['engine', 'caption', { id: 5 }],
-            ]);
-            // Numbered anew: the first that says the same of itself.
-            phone.toPresent()?.();
-            expect(read([forced, track(7, 'en')])).toEqual([
-                theSound,
-                ['engine', 'caption', { id: 7 }],
-            ]);
-            // « None » is a choice too.
-            menus.setSubtitleTrack(-1);
-            phone.toPresent()?.();
-            expect(read()).toEqual([theSound]);
-
-            watch('http://provider.test/live/2.ts');
-            expect(read()).toEqual([['engine', 'caption', { id: 3 }]]);
-        });
-
-        it('left while a restart waits, it never opens again', async () => {
-            tune();
-            await plays();
-            fail(CUT);
-            phone.stop();
-            // The next one plays in the page, on the same element.
-            paused.mockReturnValue(false);
-            await wait(600_000);
-            expect(opened()).toBe(0);
-            expect(issues).toEqual([]);
-        });
-    });
 });
 
 describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
@@ -782,7 +356,6 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
     /** Who has the film now. */
     let by: 'page' | 'phone' | null;
     let refused: boolean;
-    let live: boolean;
     let askPlace: jest.Mock;
     let play: jest.Mock;
     let say: jest.Mock;
@@ -806,7 +379,7 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
         videoNalLengthSize = null;
         there = true;
         by = null;
-        refused = live = false;
+        refused = false;
         askPlace = jest.fn().mockResolvedValue('free');
         say = jest.fn();
         // As the player does, at each start of a film.
@@ -824,7 +397,6 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
             },
             video: () => video,
             film: () => film,
-            isLive: () => live,
             audioCodec: () => audioCodec,
             videoNalLengthSize: () => videoNalLengthSize,
             startTime: () => WANTED,
@@ -862,7 +434,7 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
         audioCodec = 'dts';
         expect(films.takes()).toBe(true);
 
-        // A channel's list; then a browser, or an app without a player.
+        // A channel; then a browser, or an app without a player.
         film = null;
         expect(films.takes()).toBe(false);
         film = FILM;
@@ -929,33 +501,16 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
         expect(say).not.toHaveBeenCalled();
     });
 
-    it('a cut is no reason to change players, nor an answer without a byte', () => {
+    it('a cut is no reason to change players', () => {
         const cut = failure(PlaybackDiagnosticCode.NetworkError);
-        const empty = { ...UNREADABLE, sourceAnsweredEmpty: true as const };
         play();
         expect(films.makesUpFor(cut)).toBe(false);
-        expect(films.makesUpFor(empty)).toBe(false);
         audioCodec = 'dts';
         play();
         expect(by).toBe('phone');
         expect(films.makesUpFor(cut)).toBe(false);
         expect(askPlace).not.toHaveBeenCalled();
         expect(play).toHaveBeenCalledTimes(2);
-    });
-
-    it('a channel is taken once it was seen mute, never for what is announced, and at its present', () => {
-        live = true;
-        audioCodec = 'dts';
-        play();
-        expect([by, films.mayTake()]).toEqual(['page', true]);
-        element = { readyState: 4, currentTime: 62 };
-        expect(films.playWhole('sound')).toBe(true);
-        expect(play).toHaveBeenLastCalledWith(0);
-        expect([by, films.mayTake()]).toEqual(['phone', false]);
-        // The page just let it go; the next time, nobody had it.
-        expect([films.startTime(), films.changedHands()]).toEqual([0, true]);
-        play();
-        expect([by, films.changedHands()]).toEqual(['phone', false]);
     });
 
     it('one Android cannot open goes back to the page, once', () => {

@@ -66,9 +66,8 @@ const UNREADABLE: readonly PlaybackDiagnosticCode[] = [
 export interface PhoneFilmsHost {
     readonly phone: Pick<HtmlVideoPhone, 'isThere' | 'plays' | 'refused'>;
     readonly video: () => HTMLVideoElement;
-    /** Its address; null for a channel given as a list: the page's. */
+    /** The film's address; null for a channel. */
     readonly film: () => string | null;
-    readonly isLive: () => boolean;
     /** Its sound and its picture, as its provider announces them. */
     readonly audioCodec: () => string | null;
     readonly videoNalLengthSize: () => number | null;
@@ -84,8 +83,7 @@ export interface PhoneFilmsHost {
 /**
  * APK-MOBILE.md, 4.19: which films Android's player takes in the phone app —
  * those the page's own player cannot read, or plays without their sound or
- * their picture. Every other film stays with the page. A channel too (4.24),
- * but only once it was seen so: what its provider announces is not read.
+ * their picture. Every other film, and every channel, stays with the page.
  *
  * A film changes hands at the second it had reached, once each way at most:
  * what one player could not do is remembered for the session.
@@ -108,32 +106,20 @@ export class PhoneFilms {
         return this.at ?? this.host.startTime();
     }
 
-    /** It changes players on the way: the other one just let it go. */
-    changedHands(): boolean {
-        return this.at !== null;
-    }
-
     /** Asked before anything loads: Android's player opens this one. */
     takes(): boolean {
         const url = this.reachable();
-        if (url === null) return false;
-        const seen =
-            unreadable.has(url) || isSoundlessFilm(url) || isNoPictureFilm(url);
-        if (seen || this.host.isLive()) return seen;
         return (
-            pictureNeedsRewrap(this.host.videoNalLengthSize()) ||
-            announcedSoundIsDropped(this.host.audioCodec(), this.host.video())
+            url !== null &&
+            (unreadable.has(url) ||
+                isSoundlessFilm(url) ||
+                isNoPictureFilm(url) ||
+                pictureNeedsRewrap(this.host.videoNalLengthSize()) ||
+                announcedSoundIsDropped(
+                    this.host.audioCodec(),
+                    this.host.video()
+                ))
         );
-    }
-
-    /** The phone app: a list played mute asks for its one stream (`takes`). */
-    isThere(): boolean {
-        return this.host.phone.isThere();
-    }
-
-    /** The page has it, and Android could: its sound is worth watching. */
-    mayTake(): boolean {
-        return this.reachable() !== null && !this.host.phone.plays();
     }
 
     /** Where the page reads one it keeps (`phoneFilmAddress`). */
@@ -163,8 +149,6 @@ export class PhoneFilms {
             this.host.play(this.place());
             return true;
         }
-        // A server that answered without a byte: no player finds more there.
-        if (issue.sourceAnsweredEmpty) return false;
         if (!UNREADABLE.includes(issue.code)) return false;
         this.askThenPlay(url, issue);
         return true;
@@ -196,12 +180,8 @@ export class PhoneFilms {
             : null;
     }
 
-    /**
-     * The second it reached; nothing read of it yet, the one it was to. A
-     * channel has none: its present.
-     */
+    /** The second it reached; nothing read of it yet, the one it was to. */
     private place(): number {
-        if (this.host.isLive()) return 0;
         const { readyState, currentTime } = this.host.video();
         return readyState > 0 ? currentTime : this.startTime();
     }
