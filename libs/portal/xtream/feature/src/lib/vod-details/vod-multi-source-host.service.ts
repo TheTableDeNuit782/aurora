@@ -158,6 +158,7 @@ export class VodMultiSourceHostService {
     readonly hasAlternatives = this.counts.hasAlternatives;
     readonly alternativeCount = this.counts.alternativeCount;
     readonly alternativePlaylistCount = this.counts.alternativePlaylistCount;
+    readonly matchKind = computed(() => this.controller.matchKind());
 
     /** Opt-in and off by default — a silent switch is never acceptable. */
     readonly autoFailoverEnabled = computed(
@@ -393,6 +394,11 @@ export class VodMultiSourceHostService {
             isCurrent: () => this.isCurrentSwitch(session, attempt),
             play: (sourceId) => this.runPlay(sourceId),
         });
+    }
+
+    /** `VOD_SOURCE_AHEAD`: a phone's browser has no way to ask a server. */
+    get canCheck(): boolean {
+        return this.probes.isAvailable;
     }
 
     /**
