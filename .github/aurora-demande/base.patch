@@ -1,583 +1,458 @@
-diff --git a/apps/web-e2e/src/xtream-series-playback.e2e.ts b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-index 3a915f0a4..670d69195 100644
---- a/apps/web-e2e/src/xtream-series-playback.e2e.ts
-+++ b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-@@ -382,74 +382,6 @@ test.describe('@xtream inline series player', () => {
-             expect(await fullscreenOwner()).not.toBeNull();
-         });
+diff --git a/libs/portal/xtream/feature/src/index.ts b/libs/portal/xtream/feature/src/index.ts
+index d7ebbfcc6..eeb8569b0 100644
+--- a/libs/portal/xtream/feature/src/index.ts
++++ b/libs/portal/xtream/feature/src/index.ts
+@@ -6,7 +6,6 @@ export * from './lib/live-stream-layout/live-stream-layout.component';
+ export {
+     barPageLoaders,
+     drawGridAhead,
+-    drawPlayerAhead,
+     keepNewTitlesReady,
+     loadBarPages,
+ } from './lib/load-bar-pages';
+diff --git a/libs/portal/xtream/feature/src/lib/grid-rehearsal.spec.ts b/libs/portal/xtream/feature/src/lib/grid-rehearsal.spec.ts
+index f748382f2..0cfe1db88 100644
+--- a/libs/portal/xtream/feature/src/lib/grid-rehearsal.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/grid-rehearsal.spec.ts
+@@ -6,30 +6,16 @@ import {
+     type Event as RouterEvent,
+ } from '@angular/router';
+ import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
+-import { DataService, SettingsStore } from '@iptvnator/services';
++import { SettingsStore } from '@iptvnator/services';
+ import { TranslateModule } from '@ngx-translate/core';
+ import type { Subject } from 'rxjs';
+ import { rehearseGrid } from './grid-rehearsal';
+-import { drawGridAhead, drawPlayerAhead } from './load-bar-pages';
+-import { rehearsePlayer } from './player-rehearsal';
++import { drawGridAhead } from './load-bar-pages';
  
--        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: a provider that refuses can
--        // send a short clip at the episode's own address. Its « 30 s of 30 s »
--        // was written over the 40 min reached, and the next episode started.
--        await test.step('keeps the place of an episode whose provider sends a short clip instead, and starts no next one', async () => {
--            /** The first episode's place on this device, written when given. */
--            const place = (left?: { at: number; of: number }) =>
--                page.evaluate((left) => {
--                    const key = 'xtream-playback-positions';
--                    const positions = JSON.parse(
--                        localStorage.getItem(key) ?? '{}'
--                    ) as Record<
--                        string,
--                        {
--                            seasonNumber: number;
--                            episodeNumber: number;
--                            positionSeconds: number;
--                            durationSeconds: number;
--                        }[]
--                    >;
--                    const row = Object.values(positions)
--                        .flat()
--                        .find(
--                            (kept) =>
--                                kept.seasonNumber === 1 &&
--                                kept.episodeNumber === 1
--                        );
--                    if (row && left) {
--                        row.positionSeconds = left.at;
--                        row.durationSeconds = left.of;
--                        localStorage.setItem(key, JSON.stringify(positions));
--                    }
--                    return row && [row.positionSeconds, row.durationSeconds];
--                }, left);
+ // 5-FILMS-1ER-CLIC-UN-BLOC-DE-120-MS-F3: the first page of titles of a session
+ // took twice the time of the next ones. It is drawn once at rest instead:
+ // nobody may see it, hear it, reach it or wait for it, and nothing of it is
+-// left. 5-FICHE-PREMIER-FILM-OUVERT-120MS-F5: so is the player, for the first
+-// film, with no film in it.
 -
--            // Reloaded once to leave the player, once to read the new place.
--            await page.reload();
--            await expect(targets.first()).toBeVisible();
--            expect(await place({ at: 2400, of: 2640 })).toEqual([2400, 2640]);
--            await page.reload();
--            await targets.first().click();
--            await expect(episode).toContainText('S01E01');
--            await waitForMetadata();
--
--            // Its last 3 s played, then the pictures an autoplay would need.
--            await video.evaluate(
--                (el) =>
--                    new Promise<void>((resolve) => {
--                        const media = el as HTMLVideoElement;
--                        media.addEventListener(
--                            'ended',
--                            () =>
--                                requestAnimationFrame(() =>
--                                    requestAnimationFrame(() => resolve())
--                                ),
--                            { once: true }
--                        );
--                        media.currentTime = Math.max(0, media.duration - 3);
--                        void media.play();
--                    })
--            );
--            await expect(episode).toContainText('S01E01');
--            await expect(video).toHaveJSProperty('ended', true);
--            expect(await place()).toEqual([2400, 2640]);
--
--            // The parts below play it from its start again.
--            await place({ at: 0, of: 30 });
--        });
--
-         await test.step('stops at the end of an episode when series autoplay is turned off', async () => {
-             await selectWebPlayer(page, 'HTML5 video player');
-             const autoplay = page.getByRole('switch', {
-diff --git a/apps/web/src/app/settings/epg-import-failures.component.html b/apps/web/src/app/settings/epg-import-failures.component.html
-index 922a3e676..6acfa55e5 100644
---- a/apps/web/src/app/settings/epg-import-failures.component.html
-+++ b/apps/web/src/app/settings/epg-import-failures.component.html
-@@ -7,9 +7,8 @@
-                 <li class="failure" data-test-id="epg-import-failure">
-                     <mat-icon class="failure__icon" svgIcon="error" />
-                     <div class="failure__text">
--                        @let source = displayUrl(item.url);
--                        <span class="failure__source" [title]="source">{{
--                            source
-+                        <span class="failure__source" [title]="item.url">{{
-+                            displayUrl(item.url)
-                         }}</span>
-                         <span
-                             class="failure__cause"
-diff --git a/apps/web/src/app/settings/epg-import-failures.component.spec.ts b/apps/web/src/app/settings/epg-import-failures.component.spec.ts
-index 93c964d82..f4c29a78e 100644
---- a/apps/web/src/app/settings/epg-import-failures.component.spec.ts
-+++ b/apps/web/src/app/settings/epg-import-failures.component.spec.ts
-@@ -89,9 +89,7 @@ describe('EpgImportFailuresComponent', () => {
-         );
-         const row = all('epg-import-failure')[0];
-         expect(row.textContent).toContain('epg.example/…/guide.xml');
--        // Nor in the bubble: a provider's guide carries the password there
--        // (DEFAUT-BULLE-MONTRE-MOT-DE-PASSE-F8).
--        expect(row.outerHTML).not.toContain('secret');
-+        expect(row.textContent).not.toContain('secret');
-         // Said to a screen reader as it comes, without a click.
-         expect(row.closest('[role="status"]')).not.toBeNull();
+-/**
+- * The page, without what the tooltips and the screen reader's voice keep on
+- * it: one empty box each, for the whole app.
+- */
+-const page = () =>
+-    Array.from(document.body.children).filter(
+-        (part) =>
+-            !part.matches(
+-                '.cdk-describedby-message-container, .cdk-live-announcer-element:empty'
+-            )
+-    );
++// left.
+ 
+ describe("Films' page drawn once before the first click", () => {
+     const cards = () =>
+@@ -37,6 +23,17 @@ describe("Films' page drawn once before the first click", () => {
+     /** Which made-up title a card shows. */
+     const titleOf = (card?: HTMLElement) =>
+         /Aurora \d+/.exec(card?.textContent ?? '')?.[0];
++    /**
++     * The page, without what the tooltips and the screen reader's voice keep
++     * on it: one empty box each, for the whole app.
++     */
++    const page = () =>
++        Array.from(document.body.children).filter(
++            (part) =>
++                !part.matches(
++                    '.cdk-describedby-message-container, .cdk-live-announcer-element:empty'
++                )
++        );
+     let made: jest.SpyInstance;
+     /** Every card made since the test began, still on the page or not. */
+     const cardsMade = () =>
+@@ -219,164 +216,3 @@ describe("Films' page drawn once before the first click", () => {
+         expect(cards()).toEqual([]);
      });
-diff --git a/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts b/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
-index d8feb32ab..cf3f9ce6b 100644
---- a/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
-+++ b/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
-@@ -208,66 +208,6 @@ describe('createInlinePlaybackPositionWriter', () => {
-             expect(save).toHaveBeenCalled();
-         });
- 
--        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: a provider that refuses can
--        // send a clip of a few seconds in the title's place.
--        it.each([
--            ['left at 40 min', { startTime: 2400 }],
--            ['stated 43 min long', { knownDurationSeconds: 2601 }],
--        ])('writes nothing of a refusal clip: a title %s', (_, known) => {
--            const { writer, save } = setup({ ...playbackWithInfo(), ...known });
--
--            expect(
--                writer.handleTimeUpdate({ currentTime: 1, duration: 20 })
--            ).toBe(false);
--            expect(writer.playsRefusalClip()).toBe(true);
--            writer.handleTimeUpdate({
--                currentTime: 20,
--                duration: 20,
--                playing: false,
--            });
--            writer.flush();
--            expect(save).not.toHaveBeenCalled();
--
--            // The title itself, at last: written as ever.
--            writer.reset();
--            expect(writer.playsRefusalClip()).toBe(false);
--            writer.handleTimeUpdate({ currentTime: 2402, duration: 2601 });
--            expect(writer.playsRefusalClip()).toBe(false);
--            expect(save).toHaveBeenCalledTimes(1);
--        });
--
--        it('keeps the place held back when a restart brings a refusal clip', () => {
--            const { writer, save } = setup(resuming(2400));
--            writer.handleTimeUpdate({ currentTime: 2400, duration: 2601 });
--            writer.handleTimeUpdate({ currentTime: 2404, duration: 2601 });
--
--            writer.handleTimeUpdate({ currentTime: 3, duration: 20 });
--            writer.flush();
--
--            expect(save).toHaveBeenCalledTimes(2);
--            expect(save).toHaveBeenLastCalledWith(
--                'playlist-1',
--                expect.objectContaining({
--                    positionSeconds: 2404,
--                    durationSeconds: 2601,
--                })
--            );
--        });
--
--        it('writes a short title, or one whose length nobody knows', () => {
--            const short = setup({
--                ...playbackWithInfo(),
--                knownDurationSeconds: 75,
--            });
--            short.writer.handleTimeUpdate({ currentTime: 5, duration: 50 });
--            const unknown = setup();
--            unknown.writer.handleTimeUpdate({ currentTime: 5, duration: 20 });
--
--            expect(short.save).toHaveBeenCalledTimes(1);
--            expect(unknown.save).toHaveBeenCalledTimes(1);
--            expect(unknown.writer.playsRefusalClip()).toBe(false);
--        });
--
-         it('keeps the latch closed across an update with no contentInfo', () => {
-             const { writer, playback } = setup(resuming(2538));
- 
-diff --git a/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts b/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
-index a380ee680..303998a02 100644
---- a/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
-+++ b/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
-@@ -1,8 +1,6 @@
- import type { Signal } from '@angular/core';
- import {
-     createPhoneAppFilmTeller,
--    isRefusalClip,
--    leastTitleSeconds,
-     type PlaybackPositionData,
-     type ResolvedPortalPlayback,
- } from '@iptvnator/shared/interfaces';
-@@ -104,11 +102,6 @@ export interface InlinePlaybackPositionWriter {
-      * both or the two disagree about where playback is.
-      */
-     handleTimeUpdate(event: InlinePlaybackTime): boolean;
--    /**
--     * Whether what plays is a provider's refusal clip, not the title
--     * (DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6): its end starts nothing.
--     */
--    playsRefusalClip(): boolean;
-     /**
-      * Writes the last believed position the throttle held back, under the key
-      * it was seen with (the playback may already be cleared). Call it before
-@@ -142,8 +135,6 @@ export function createInlinePlaybackPositionWriter(
-     const page = typeof window === 'undefined' ? null : window;
-     /** Whether the page-exit listener is on `page` right now. */
-     let hooked = false;
--    /** The last file whose length was read is a refusal clip. */
--    let refused = false;
-     const phoneFilm = createPhoneAppFilmTeller();
- 
-     /**
-@@ -213,19 +204,6 @@ export function createInlinePlaybackPositionWriter(
-                 return resumeSettled;
-             }
- 
--            // Before the latch, which a file shorter than `startTime` opens.
--            // What is held back stays: a restart after a cut can bring the
--            // clip while the place before it is not written yet.
--            if (event.duration > 0) {
--                refused = isRefusalClip(
--                    event.duration,
--                    leastTitleSeconds(playback)
--                );
--            }
--            if (refused) {
--                return false;
--            }
--
-             // A resuming engine can emit timeupdates at ~0 before it finishes
-             // seeking to startTime. Writing one would overwrite the very
-             // position being resumed from — which a source switch then
-@@ -282,8 +260,6 @@ export function createInlinePlaybackPositionWriter(
-             return true;
-         },
- 
--        playsRefusalClip: () => refused,
--
-         flush() {
-             writeHeld();
-         },
-@@ -291,7 +267,6 @@ export function createInlinePlaybackPositionWriter(
-         reset() {
-             lastSaveTime = 0;
-             resumeSettled = false;
--            refused = false;
-             hold(null);
-             lastSeen = null;
-             phoneFilm.forget();
-diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
-index 4d9324b90..e1b06139f 100644
---- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
-+++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
-@@ -804,20 +804,8 @@ describe('StalkerSeriesViewComponent', () => {
-             autoplayEnabled: false,
-         });
- 
--        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: the end of a clip sent in
--        // place of an episode left at 40 min starts nothing.
-         seriesAutoplay.set(true);
--        fixture.componentInstance.inlinePlayback.update(
--            (playback) => playback && { ...playback, startTime: 2400 }
--        );
--        fixture.detectChanges();
--        inlinePlayer.hearTime()?.({ currentTime: 20, duration: 20 });
--        inlinePlayer.playbackEnded.emit();
--        await fixture.whenStable();
-         fixture.detectChanges();
--        expect(inlinePlayer.playbackSessionKey()).toBe(firstEpisodeKey);
--
--        inlinePlayer.hearTime()?.({ currentTime: 2400, duration: 2601 });
-         inlinePlayer.playbackEnded.emit();
-         await fixture.whenStable();
-         fixture.detectChanges();
-diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
-index 2642ae172..aae25c212 100644
---- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
-+++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
-@@ -1102,8 +1102,6 @@ export class StalkerSeriesViewComponent implements OnDestroy {
-     }
- 
-     handleInlinePlaybackEnded(): void {
--        // The provider refused this episode: it is not over.
--        if (this.positionWriter.playsRefusalClip()) return;
-         const navigation = this.inlineSeriesNavigation();
-         if (!navigation?.autoplayEnabled || !navigation.canNext) {
-             return;
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-index 0bee11e9a..b59530eb5 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-@@ -625,30 +625,6 @@ describe('SerialDetailsPlaybackService autoplay setting', () => {
-             })
-         );
-     });
--
--    // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: 20 s sent in place of an episode
--    // left at 40 min were its place, « seen », and the next one started.
--    it('keeps the place and starts no next episode after a refusal clip', async () => {
--        const service = createPage();
--        await service.playEpisode(episode(1001));
--        service.handleInlineTimeUpdate({ currentTime: 2400, duration: 2601 });
--        service.closeInlinePlayer();
--        savePlaybackPosition.mockClear();
--
--        await service.playEpisode(episode(1001));
--        service.handleInlineTimeUpdate({ currentTime: 1, duration: 20 });
--        service.handleInlineTimeUpdate({ currentTime: 20, duration: 20 });
--        service.handleInlinePlaybackEnded();
--
--        expect(playingId(service)).toBe(1001);
--        expect(savePlaybackPosition).not.toHaveBeenCalled();
--        expect(service.episodePlaybackPositions().get(1001)).toEqual(
--            expect.objectContaining({
--                positionSeconds: 2400,
--                durationSeconds: 2601,
--            })
--        );
--    });
  });
- 
- // Idea 130: « Lire localement » plays the downloaded episode in this sheet's
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-index f1de6b5cf..6c6951771 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-@@ -444,10 +444,10 @@ export class SerialDetailsPlaybackService {
-         // until the player closes, up to 15 s (the throttle) behind.
-         this.positionWriter.flush();
-         const navigation = this.inlineSeriesNavigation();
--        const goesOn = navigation?.autoplayEnabled && navigation.canNext;
--        // A provider's refusal in its place ended, not the episode.
--        if (goesOn && !this.positionWriter.playsRefusalClip())
--            this.playNextEpisode();
-+        if (!navigation?.autoplayEnabled || !navigation.canNext) {
-+            return;
-+        }
-+        this.playNextEpisode();
-     }
- 
-     closeInlinePlayer(): void {
-diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
-index db033b417..b69664de3 100644
---- a/libs/shared/interfaces/src/index.ts
-+++ b/libs/shared/interfaces/src/index.ts
-@@ -148,7 +148,6 @@ export * from './lib/aurora-pc-library';
- export * from './lib/aurora-others-seen';
- export * from './lib/aurora-playing';
- export * from './lib/playback-cut';
--export * from './lib/refusal-clip';
- export * from './lib/account-stream.util';
- export * from './lib/relay-start-name';
- export * from './lib/local-film.util';
-diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-index 0bef4974f..f83401d35 100644
---- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-+++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-@@ -194,7 +194,7 @@
-                     (cdkCopyToClipboardCopied)="
-                         onCopied($event, 'PORTALS.STREAM_URL_COPIED')
-                     "
--                    [matTooltip]="'PORTALS.COPY_STREAM_URL' | translate"
-+                    [matTooltip]="playback().streamUrl"
-                     data-test-id="playback-copy-url"
-                 >
-                     <mat-icon aria-hidden="true" svgIcon="content_copy" />
-diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
-index c83bfcf74..035089319 100644
---- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
-+++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
-@@ -2,7 +2,6 @@ import { CdkCopyToClipboard } from '@angular/cdk/clipboard';
- import { readFileSync } from 'node:fs';
- import { resolve } from 'node:path';
- import { ComponentFixture, TestBed } from '@angular/core/testing';
--import { MatTooltip } from '@angular/material/tooltip';
- import { By } from '@angular/platform-browser';
- import { TranslateModule, TranslateService } from '@ngx-translate/core';
- import {
-@@ -1052,29 +1051,24 @@ describe('PlaybackDiagnosticPanelComponent', () => {
-     });
- 
-     it('always renders Copy URL, whose click is answered too, and Technical details', () => {
--        // A provider's address carries the account: user name, then password.
--        const streamUrl = 'https://tv.example/movie/user/secret/42.mkv';
--        fixture.componentRef.setInput('playback', { ...PLAYBACK, streamUrl });
-         fixture.detectChanges();
- 
--        const { injector, nativeElement: copy } = fixture.debugElement.query(
--            By.css('[data-test-id="playback-copy-url"]')
--        );
-+        const copy = fixture.nativeElement.querySelector(
-+            '[data-test-id="playback-copy-url"]'
-+        ) as HTMLButtonElement;
-         const details = fixture.nativeElement.querySelector(
-             '[data-test-id="playback-diagnostic-details"]'
-         ) as HTMLDetailsElement;
- 
-+        expect(copy).not.toBeNull();
-         expect(copy.type).toBe('button');
-         expect(copy.textContent).toContain(
-             'PLAYBACK_DIAGNOSTICS.ACTION_COPY_URL'
-         );
--        // DEFAUT-BULLE-MONTRE-MOT-DE-PASSE-F8: the bubble says what the
--        // button does; only the clipboard gets the address, whole.
--        const bubble = injector.get(MatTooltip).message;
--        expect(bubble).toBe('PORTALS.COPY_STREAM_URL');
--        const copyUrl = injector.get(CdkCopyToClipboard);
--        expect(copyUrl.text).toBe(streamUrl);
--        copyUrl.copied.emit(true);
-+        fixture.debugElement
-+            .query(By.css('[data-test-id="playback-copy-url"]'))
-+            .injector.get(CdkCopyToClipboard)
-+            .copied.emit(true);
-         fixture.detectChanges();
-         expect(fixture.nativeElement.textContent).toContain(
-             'PORTALS.STREAM_URL_COPIED'
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts b/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
-index 4ec062ed1..bf97f8e60 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
-@@ -88,13 +88,6 @@ describe('ControlsUpNext', () => {
-         at(0, 20);
-         expect(upNext.visible()).toBe(true);
-         expect(upNext.remainingSeconds()).toBe(20);
 -
--        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: not one sent in place of a
--        // longer episode, whose end starts nothing.
--        item.set({ ...next, playingTitleSeconds: 2601 });
--        expect(upNext.visible()).toBe(false);
--        at(2601 - 20, 2601);
--        expect(upNext.visible()).toBe(true);
-     });
- 
-     it('stays dismissed for this next episode and returns for the following one', () => {
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-up-next.ts b/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
-index 8138d2e21..fc6a807a4 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
-@@ -1,5 +1,4 @@
- import { Signal, computed, signal } from '@angular/core';
--import { isRefusalClip } from '@iptvnator/shared/interfaces';
- import type {
-     PlayerControlsCapabilities,
-     PlayerControlsState,
-@@ -88,11 +87,6 @@ export class ControlsUpNext {
-             !item ||
-             remaining === null ||
-             remaining > UP_NEXT_LEAD_SECONDS ||
--            // The provider's refusal, not the episode: its end starts nothing.
--            isRefusalClip(
--                this.duration() ?? 0,
--                item.playingTitleSeconds ?? 0
--            ) ||
-             item.label === this.dismissedLabel() ||
-             state.isLive ||
-             // An ended episode with autoplay off schedules no switch: a
-diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.model.ts b/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
-index c3eeccf0a..7cf9b8ff1 100644
---- a/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
-+++ b/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
-@@ -111,8 +111,6 @@ export interface PlayerUpNextItem {
-     showCountdown?: boolean;
-     /** Watch progress in percent (0–100); null when never started. */
-     progressPercent: number | null;
--    /** The least the PLAYING episode lasts, when something tells it. */
--    playingTitleSeconds?: number;
+-describe('The player drawn once before the first film', () => {
+-    const box = () => document.querySelector<HTMLElement>('[data-rehearsal]');
+-    let made: jest.SpyInstance;
+-    /** Every picture made since the test began, still on the page or not. */
+-    const videosMade = () =>
+-        made.mock.results
+-            .map(({ value }) => value as HTMLElement)
+-            .filter(
+-                (part): part is HTMLVideoElement => part.localName === 'video'
+-            );
+-    let load: jest.SpyInstance;
+-    let play: jest.SpyInstance;
+-
+-    beforeEach(() => {
+-        TestBed.configureTestingModule({
+-            imports: [TranslateModule.forRoot()],
+-            providers: [
+-                { provide: SettingsStore, useValue: {} },
+-                { provide: DataService, useValue: { sendIpcEvent: jest.fn() } },
+-            ],
+-        });
+-        made = jest.spyOn(document, 'createElement');
+-        load = jest
+-            .spyOn(HTMLMediaElement.prototype, 'load')
+-            .mockImplementation(() => undefined);
+-        play = jest
+-            .spyOn(HTMLMediaElement.prototype, 'play')
+-            .mockResolvedValue(undefined);
+-    });
+-
+-    afterEach(() => {
+-        jest.restoreAllMocks();
+-        document.documentElement.classList.remove('tv-shell');
+-        document
+-            .querySelector('app-web-player-view, app-html-video-player')
+-            ?.remove();
+-    });
+-
+-    it('draws it with its controls, out of sight and of reach, with no film, and leaves nothing', async () => {
+-        const before = page();
+-        const app = TestBed.inject(ApplicationRef);
+-        const views = app.viewCount;
+-        // Kept here and checked after: whatever throws in a step is dropped.
+-        const steps: {
+-            box: HTMLElement | null;
+-            onThePage: boolean;
+-            controls: boolean;
+-            keyTaken: boolean;
+-        }[] = [];
+-
+-        await rehearsePlayer(TestBed.inject(Injector), async () => {
+-            const key = new KeyboardEvent('keydown', {
+-                key: ' ',
+-                code: 'Space',
+-                bubbles: true,
+-                cancelable: true,
+-            });
+-            document.body.dispatchEvent(key);
+-            steps.push({
+-                box: box(),
+-                onThePage: box()?.parentElement === document.body,
+-                controls: !!box()?.querySelector('app-player-controls'),
+-                keyTaken: key.defaultPrevented,
+-            });
+-        });
+-
+-        expect(steps.map(({ box, controls }) => [!!box, controls])).toEqual([
+-            [false, false],
+-            [true, false],
+-            [true, true],
+-        ]);
+-        for (const { box, onThePage } of steps.slice(1)) {
+-            expect(onThePage).toBe(true);
+-            expect(box?.inert).toBe(true);
+-            expect(box?.getAttribute('aria-hidden')).toBe('true');
+-            expect(box?.style.visibility).toBe('hidden');
+-            expect(box?.style.position).toBe('fixed');
+-            // No player of his: nothing that looks for one finds it.
+-            expect(
+-                box?.matches('app-web-player-view, app-html-video-player')
+-            ).toBe(false);
+-        }
+-        // His keys stay his.
+-        expect(steps.map(({ keyTaken }) => keyTaken)).toEqual([
+-            false,
+-            false,
+-            false,
+-        ]);
+-        // No film is asked of anyone.
+-        expect(videosMade().length).toBeGreaterThan(0);
+-        for (const video of videosMade()) {
+-            expect(video.getAttribute('src')).toBeNull();
+-            expect(video.querySelector('source')).toBeNull();
+-        }
+-        expect(load).not.toHaveBeenCalled();
+-        expect(play).not.toHaveBeenCalled();
+-        expect(page()).toEqual(before);
+-        expect(app.viewCount).toBe(views);
+-    });
+-
+-    it.each(['app-web-player-view', 'app-html-video-player'])(
+-        'stops as soon as his own player is there (%s)',
+-        async (part) => {
+-            let moments = 0;
+-            await rehearsePlayer(TestBed.inject(Injector), async () => {
+-                moments += 1;
+-                if (moments === 2) {
+-                    document.body.append(document.createElement(part));
+-                }
+-            });
+-
+-            expect(moments).toBe(2);
+-            expect(box()).toBeNull();
+-        }
+-    );
+-
+-    it('leaves the page as soon as he clicks, before what he asked for', async () => {
+-        const clicks = TestBed.inject(Router).events as Subject<RouterEvent>;
+-        const there: boolean[] = [];
+-        await rehearsePlayer(TestBed.inject(Injector), async () => {
+-            there.push(!!box());
+-            if (there.length === 2) {
+-                clicks.next(new NavigationStart(1, '/workspace'));
+-                there.push(!!box());
+-            }
+-        });
+-
+-        expect(there).toEqual([false, true, false]);
+-    });
+-
+-    it.each([2, 3])(
+-        'drops whatever goes wrong at moment %i, its box taken away',
+-        async (last) => {
+-            const before = page();
+-            let moments = 0;
+-            const failing = rehearsePlayer(
+-                TestBed.inject(Injector),
+-                async () => {
+-                    moments += 1;
+-                    if (moments === last) throw new Error('no idle moment');
+-                }
+-            );
+-
+-            await expect(failing).resolves.toBeUndefined();
+-            expect(page()).toEqual(before);
+-        }
+-    );
+-
+-    it('is asked for at rest on the PC and the phone, never on the TV', async () => {
+-        const now = () => Promise.resolve();
+-        document.documentElement.classList.add('tv-shell');
+-        await drawPlayerAhead(TestBed.inject(Injector), now);
+-        expect(videosMade()).toEqual([]);
+-
+-        document.documentElement.classList.remove('tv-shell');
+-        await drawPlayerAhead(TestBed.inject(Injector), now);
+-        expect(videosMade().length).toBeGreaterThan(0);
+-        expect(box()).toBeNull();
+-    });
+-});
+diff --git a/libs/portal/xtream/feature/src/lib/load-bar-pages.ts b/libs/portal/xtream/feature/src/lib/load-bar-pages.ts
+index 231cc195b..79ad55543 100644
+--- a/libs/portal/xtream/feature/src/lib/load-bar-pages.ts
++++ b/libs/portal/xtream/feature/src/lib/load-bar-pages.ts
+@@ -91,20 +91,6 @@ export async function drawGridAhead(injector: Injector): Promise<void> {
+     }
  }
  
+-/** Then the player, once too (`player-rehearsal.ts`); never on the TV. */
+-export async function drawPlayerAhead(
+-    injector: Injector,
+-    idle: () => Promise<void> = nextIdle
+-): Promise<void> {
+-    if (document.documentElement.classList.contains('tv-shell')) return;
+-    try {
+-        const { rehearsePlayer } = await import('./player-rehearsal');
+-        await rehearsePlayer(injector, idle);
+-    } catch {
+-        // The click draws it as before.
+-    }
+-}
+-
+ /** « Nouveautés » opens on titles read ahead, the pages' code once there. */
+ export function keepNewTitlesReady(injector: Injector): void {
+     injector.get(NewTitlesKept).follow(nextIdle);
+diff --git a/libs/ui/playback/src/index.ts b/libs/ui/playback/src/index.ts
+index 2c1d17feb..473eb7ecf 100644
+--- a/libs/ui/playback/src/index.ts
++++ b/libs/ui/playback/src/index.ts
+@@ -17,7 +17,6 @@ export * from './lib/seen-picture/observe-seen-picture';
+ export * from './lib/video-player/sidebar/sidebar.component';
+ export * from './lib/vod-details/vod-details.component';
+ export * from './lib/web-player-view/electron-stream-headers.service';
+-export { provideWebPlayerSharedControls } from './lib/web-player-view/web-player-shared-controls';
+ export * from './lib/web-player-view/web-player-view.component';
+ export * from './lib/web-player-view/downloads-just-ended.service';
+ export * from './lib/web-player-view/playing-anywhere.service';
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
+index 05fd908e4..60ca5e050 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-ahead.ts
+@@ -26,13 +26,6 @@ import {
+ /** Titles looked at to find five with a wide image: past them, the click's. */
+ const LOOKED_AT = 12;
+ 
+-/** A film or a channel is there; the player drawn ahead (`player-rehearsal.ts`) is none. */
+-export function playerOnThePage(page: Document): boolean {
+-    return Array.from(page.querySelectorAll('video')).some(
+-        (video) => !video.closest('[data-rehearsal]')
+-    );
+-}
+-
  /**
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
-index 7c998e53f..fb984f739 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
-@@ -139,15 +139,6 @@ describe('PortalInlinePlayerComponent up next rail', () => {
-             showCountdown: true,
-         });
- 
--        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: with what is known of the
--        // playing one’s length, to tell a refusal clip from it.
--        fixture.componentRef.setInput('playback', {
--            ...seriesPlayback,
--            startTime: 2400,
--        });
--        fixture.detectChanges();
--        expect(component.playerUpNext()?.playingTitleSeconds).toBe(2400);
--
-         // The last episode of the list has nothing after it.
-         fixture.componentRef.setInput('upNextEpisodes', [
-             { ...upNextItems[1], isPlaying: true },
-diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
-index 48781eec3..6102657f0 100644
---- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
-+++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
-@@ -21,7 +21,6 @@ import { MatIconModule } from '@angular/material/icon';
- import { MatTooltipModule } from '@angular/material/tooltip';
- import { TranslateModule } from '@ngx-translate/core';
- import {
--    leastTitleSeconds,
-     PlaybackPositionData,
-     PlayerContentInfo,
-     ResolvedPortalPlayback,
-@@ -317,9 +316,7 @@ export class PortalInlinePlayerComponent {
-             return null;
+  * Films' and Series' showcase made ready before their tab is clicked
+  * (5-FILMS-VITRINE-PRETE-AVANT-LE-CLIC-F8). Asked for by the click, its five
+@@ -86,7 +79,7 @@ export class CatalogHeroAhead {
+             if (!url) continue;
+             places += 1;
+             // What plays needs the line more than a page not opened yet.
+-            if (resting() && !playerOnThePage(this.document)) {
++            if (resting() && !this.document.querySelector('video')) {
+                 await this.load(contentType, url);
+             }
          }
-         const navigation = this.seriesNavigation();
--        const playingTitleSeconds = leastTitleSeconds(this.playback());
-         return {
--            ...(playingTitleSeconds > 0 ? { playingTitleSeconds } : {}),
-             label: next.label,
-             title: next.name,
-             thumbnailUrl: next.thumbnailUrl,
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
-index 905aa33f1..e25af10b4 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
-@@ -57,34 +57,6 @@ describe('owned web-player activity', () => {
-             expect.objectContaining({ positionSeconds: 2 })
-         );
+diff --git a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+index 579e71890..84bec901f 100644
+--- a/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/catalog-hero/catalog-hero-sources.spec.ts
+@@ -770,19 +770,6 @@ describe('CatalogHeroSources', () => {
+             }
+             expect(extras).toHaveBeenCalledTimes(2 + CATALOG_HERO_TITLES);
+             expect(loaded.size).toBe(0);
+-
+-            // The player drawn ahead (`player-rehearsal.ts`) plays nothing:
+-            // an image left out for it would be the click's to load.
+-            const box = document.createElement('div');
+-            box.dataset['rehearsal'] = '';
+-            box.append(player);
+-            document.body.append(box);
+-            try {
+-                await hero.prepare('p1', 'series', () => true);
+-            } finally {
+-                box.remove();
+-            }
+-            expect(loaded.size).toBe(CATALOG_HERO_TITLES);
+         });
      });
--    // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: neither the place nor « seen ».
--    it('shares nothing of a refusal clip sent in the title’s place, its end included', () => {
--        jest.spyOn(Date, 'now').mockReturnValue(10000);
--        const { events, activity } = harness();
--        const media = { ...playback('refused'), knownDurationSeconds: 2601 };
--        activity.begin(media);
--        activity.record(media, { currentTime: 2400, duration: 2601 });
--        activity.record(media, { currentTime: 2404, duration: 2601 });
--
--        // Started again after a cut: the player still hears the clip.
--        expect(activity.record(media, { currentTime: 1, duration: 20 })).toBe(
--            true
--        );
--        activity.record(media, {
--            currentTime: 20,
--            duration: 20,
--            playing: false,
--        });
--        activity.finish();
--
--        expect(events.checkpoint).toHaveBeenCalledTimes(2);
--        expect(events.checkpoint).toHaveBeenLastCalledWith(
--            expect.objectContaining({
--                positionSeconds: 2404,
--                durationSeconds: 2601,
--            })
--        );
--    });
-     it('flushes the last short-video position even between periodic checkpoints', () => {
-         jest.spyOn(Date, 'now').mockReturnValue(10000);
-         const { events, activity } = harness();
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts b/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
-index e606aed03..593bffc84 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
-@@ -1,9 +1,7 @@
- import type { PlaybackActivityEvents } from '@iptvnator/services/activity-events';
--import {
--    isRefusalClip,
--    leastTitleSeconds,
--    type PlaybackPositionData,
--    type ResolvedPortalPlayback,
-+import type {
-+    PlaybackPositionData,
-+    ResolvedPortalPlayback,
- } from '@iptvnator/shared/interfaces';
- import type { PlayerTimeUpdate } from '../playback-history/player-time-update';
  
-@@ -39,12 +37,6 @@ export class WebPlayerActivity {
-     ): boolean {
-         const info = playback?.contentInfo;
-         if (!info?.activitySessionId || !this.activity?.active()) return true;
--        // A provider's refusal is not the title: nothing of it is shared, nor
--        // its end, and the page still hears it, to tell it apart too.
--        if (isRefusalClip(event.duration, leastTitleSeconds(playback))) {
--            this.latest = undefined;
--            return true;
--        }
-         if (!this.resumeSettled) {
-             const start = playback?.startTime ?? 0;
-             const reachable = !(event.duration > 0) || start < event.duration;
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
+index f678d62cc..35b18274a 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.spec.ts
+@@ -299,21 +299,5 @@ describe('Films, Séries and Direct read ahead from the home page', () => {
+                 player.remove();
+             }
+         });
+-
+-        it('never waits for the player drawn ahead, which plays nothing', async () => {
+-            const box = document.createElement('div');
+-            box.dataset['rehearsal'] = '';
+-            box.append(document.createElement('video'));
+-            document.body.append(box);
+-            try {
+-                click();
+-                arrive();
+-                jest.advanceTimersByTime(1000);
+-                await rest();
+-                expect(readAhead.mock.calls).toEqual(ALL_THREE);
+-            } finally {
+-                box.remove();
+-            }
+-        });
+     });
+ });
+diff --git a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
+index f03659c75..0446a4435 100644
+--- a/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
++++ b/libs/workspace/dashboard/feature/src/lib/rails/dashboard-catalog-ahead.ts
+@@ -20,10 +20,7 @@ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+ import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
+ import { contentLanguageRevision } from '@iptvnator/services';
+ import { AURORA_ICON_NAMES } from '@iptvnator/ui/icons';
+-import {
+-    CatalogHeroAhead,
+-    playerOnThePage,
+-} from '../catalog-hero/catalog-hero-ahead';
++import { CatalogHeroAhead } from '../catalog-hero/catalog-hero-ahead';
+ import { XTREAM_CATALOG_CHANGED_EVENT } from './dashboard-recently-added-reload';
+ 
+ type IdleScheduler = (run: () => void, options: { timeout: number }) => number;
+@@ -159,7 +156,7 @@ export class CatalogAhead {
+         this.navigating.set(false);
+         const settle = (): void => this.settled.set(true);
+         this.settling = setTimeout(() => {
+-            if (playerOnThePage(document)) {
++            if (document.querySelector('video')) {
+                 this.settling = setTimeout(settle, PLAYER_MS);
+             } else {
+                 settle();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+index 5a2f618f2..95dca00c7 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.spec.ts
+@@ -297,9 +297,8 @@ describe('warmPlayerChunk', () => {
+     // 5-PAGES-CODE-AU-REPOS-F3 (Hugo, 22 Dec 2026: « chaque temps de réponse
+     // de l'application est réduit »): Films, the Settings and the Downloads
+     // read their code from the disk once clicked.
+-    // Then their grid, drawn once (5-FILMS-1ER-CLIC-UN-BLOC-DE-120-MS-F3), the
+-    // player, once too (5-FICHE-PREMIER-FILM-OUVERT-120MS-F5), and the titles
+-    // of « Nouveautés » (5-NOUVEAUTES-PRETES-AVANT-LE-CLIC-F7).
++    // Then their grid, drawn once (5-FILMS-1ER-CLIC-UN-BLOC-DE-120-MS-F3), and
++    // the titles of « Nouveautés » (5-NOUVEAUTES-PRETES-AVANT-LE-CLIC-F7).
+     it('loads the code of the bar’s pages after the first screen, by their routes', async () => {
+         const events = new Subject<unknown>();
+         const scheduled: Array<() => void> = [];
+@@ -307,7 +306,6 @@ describe('warmPlayerChunk', () => {
+         const loaders = [async () => class {}];
+         let loaded: () => void = () => undefined;
+         let drawn: () => void = () => undefined;
+-        let played: () => void = () => undefined;
+         const xtream = {
+             barPageLoaders: jest.fn(() => loaders),
+             loadBarPages: jest.fn(
+@@ -316,9 +314,6 @@ describe('warmPlayerChunk', () => {
+             drawGridAhead: jest.fn(
+                 (_: Injector) => new Promise<void>((done) => (drawn = done))
+             ),
+-            drawPlayerAhead: jest.fn(
+-                (_: Injector) => new Promise<void>((done) => (played = done))
+-            ),
+             keepNewTitlesReady: jest.fn(),
+         };
+         const injector = {} as Injector;
+@@ -343,14 +338,9 @@ describe('warmPlayerChunk', () => {
+         loaded();
+         await new Promise((resolve) => setTimeout(resolve, 0));
+         expect(xtream.drawGridAhead.mock.calls).toEqual([[injector]]);
+-        expect(xtream.drawPlayerAhead).not.toHaveBeenCalled();
+-
+-        drawn();
+-        await new Promise((resolve) => setTimeout(resolve, 0));
+-        expect(xtream.drawPlayerAhead.mock.calls).toEqual([[injector]]);
+         expect(xtream.keepNewTitlesReady).not.toHaveBeenCalled();
+ 
+-        played();
++        drawn();
+         await new Promise((resolve) => setTimeout(resolve, 0));
+         expect(xtream.keepNewTitlesReady).toHaveBeenCalledTimes(1);
+         expect(xtream.keepNewTitlesReady.mock.calls[0]).toEqual([injector]);
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+index c0fb41edd..59f95c026 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+@@ -146,8 +146,7 @@ type XtreamFeature = typeof import('@iptvnator/portal/xtream/feature');
+  * Then the code of the bar's other pages, which the first click on each read
+  * from the disk (5-PAGES-CODE-AU-REPOS-F3): `loadBarPages`, itself loaded
+  * then, takes them one by one. Then their grid, drawn once (`drawGridAhead`),
+- * the player, once too (`drawPlayerAhead`), and the titles of « Nouveautés »
+- * (`keepNewTitlesReady`).
++ * and the titles of « Nouveautés » (`keepNewTitlesReady`).
+  */
+ export function warmBarPages(
+     router: Pick<Router, 'config' | 'events' | 'navigated'>,
+@@ -157,7 +156,6 @@ export function warmBarPages(
+             XtreamFeature,
+             | 'barPageLoaders'
+             | 'drawGridAhead'
+-            | 'drawPlayerAhead'
+             | 'keepNewTitlesReady'
+             | 'loadBarPages'
+         >
+@@ -168,13 +166,11 @@ export function warmBarPages(
+         const {
+             barPageLoaders,
+             drawGridAhead,
+-            drawPlayerAhead,
+             keepNewTitlesReady,
+             loadBarPages,
+         } = await feature();
+         await loadBarPages(barPageLoaders(router.config));
+         await drawGridAhead(injector);
+-        await drawPlayerAhead(injector);
+         keepNewTitlesReady(injector);
+     };
+     // An undefined `schedule` takes warmPlayerChunk's own (idle, 1 s after).
