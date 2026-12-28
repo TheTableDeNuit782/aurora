@@ -13,6 +13,7 @@ import android.webkit.WebSettings;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.util.TimestampAdjuster;
 import androidx.media3.common.util.UnstableApi;
@@ -36,7 +37,9 @@ import androidx.media3.extractor.Extractor;
 import androidx.media3.extractor.ExtractorsFactory;
 import androidx.media3.extractor.mkv.MatroskaExtractor;
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
+import androidx.media3.extractor.ts.AdtsReader;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.extractor.ts.MpegAudioReader;
 import androidx.media3.extractor.ts.PesReader;
 import androidx.media3.extractor.ts.TsExtractor;
 import androidx.media3.extractor.ts.TsPayloadReader;
@@ -235,7 +238,7 @@ final class PhonePlayer {
         }
     }
 
-    /** Every container Media3 opens, Matroska by our extractor, and the pictures of a .ts channel by our reader. */
+    /** Every container Media3 opens, Matroska by our extractor, the pictures and the sound of a .ts channel by our readers. */
     private static final class Containers implements ExtractorsFactory {
         private final DefaultExtractorsFactory media3 = new DefaultExtractorsFactory();
 
@@ -272,7 +275,7 @@ final class PhonePlayer {
             return false;
         }
 
-        /** As DefaultExtractorsFactory makes it, but for the pictures. */
+        /** As DefaultExtractorsFactory makes it, but for the pictures and the sound. */
         private static Extractor channel() {
             return new TsExtractor(TsExtractor.MODE_SINGLE_PMT, /* extractorFlags= */ 0, new DefaultSubtitleParserFactory(),
                 new TimestampAdjuster(0), new Channel(), TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES);
@@ -289,8 +292,19 @@ final class PhonePlayer {
 
         @Override
         public TsPayloadReader createPayloadReader(int streamType, TsPayloadReader.EsInfo esInfo) {
-            return streamType == TsExtractor.TS_STREAM_TYPE_H264 ? new PesReader(new ChannelPictures())
-                : media3.createPayloadReader(streamType, esInfo);
+            switch (streamType) {
+                case TsExtractor.TS_STREAM_TYPE_H264:
+                    return new PesReader(new ChannelPictures());
+                case TsExtractor.TS_STREAM_TYPE_AAC_ADTS:
+                    return new PesReader(ChannelSound.aac(() -> new AdtsReader(
+                        /* exposeId3= */ false, esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T)));
+                case TsExtractor.TS_STREAM_TYPE_MPA:
+                case TsExtractor.TS_STREAM_TYPE_MPA_LSF:
+                    return new PesReader(ChannelSound.mpeg(() -> new MpegAudioReader(
+                        esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T)));
+                default:
+                    return media3.createPayloadReader(streamType, esInfo);
+            }
         }
     }
 }

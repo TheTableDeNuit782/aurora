@@ -1,11 +1,12 @@
 /** Films played by Android under the page (FilmPlayer.java, PhoneFilm.java; the page's half: phone-video.ts), on a
  * simulated phone: what the page is told, the picture seen through it, a jump, the sounds and the subtitles, a film
  * the phone cannot read, a film cut that nobody asks for again, one left while its provider is silent, a sound nobody
- * reads, a film in pieces, the phone that leaves its Wi-Fi, the app hidden, then for long. Then from its own page in
- * the app: the big player, a call, the full screen, its subtitles and its picture format, the small player, Android's
- * small window, and the page that draws nothing once its buttons are gone. Last, a channel whose sound no page plays:
- * given to Android, it comes back by itself once cut, or out of a tunnel (4.24), and the programme on air is watched
- * again from its start (6.5), on a phone once linked to a PC, which is asked for nothing (4.51). Takes up to 660 s.
+ * reads, one that goes from mono to stereo, a film in pieces, the phone that leaves its Wi-Fi, the app hidden, then for
+ * long. Then from its own page in the app: the big player, a call, the full screen, its subtitles and its picture
+ * format, the small player, Android's small window, and the page that draws nothing once its buttons are gone. Last, a
+ * channel whose sound no page plays: given to Android, it comes back by itself once cut, or out of a tunnel (4.24), and
+ * the programme on air is watched again from its start (6.5), on a phone once linked to a PC, which is asked for
+ * nothing (4.51). Takes up to 660 s.
  * In between, the light of its picture on a phone saving its battery.
  * Requires the installed app, a phone that gives root (a google_apis image) and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-film.mjs emulator-5554
@@ -245,6 +246,35 @@ async function makeFilms() {
     ]);
 }
 
+/** Mono, stereo, then mono again, each for as long: an advert between two programmes. Its pieces follow each other as one. */
+const VOICES = { aac: 'aac', mp3: 'libmp3lame' };
+const EACH = 5;
+async function makeVoices() {
+    for (const [name, codec] of Object.entries(VOICES)) {
+        const parts = [];
+        for (const [i, voices] of [1, 2, 1].entries()) {
+            const part = join(folder, `${name}-${i}.ts`);
+            await run(ffmpeg, [
+                ...[...quiet, ...picture, ...tone(440), ...h264],
+                ...['-c:a', codec, '-ac', `${voices}`, '-t', `${EACH}`],
+                ...['-output_ts_offset', `${i * EACH}`, '-f', 'mpegts', part],
+            ]);
+            parts.push(readFileSync(part));
+        }
+        const whole = Buffer.concat(parts);
+        // Each packet of 188 bytes is counted, by its kind: the count goes on from a piece to the next.
+        const counts = new Map();
+        for (let at = 0; at < whole.length; at += 188) {
+            const kind = whole.readUInt16BE(at + 1) & 0x1fff;
+            const carries = (whole[at + 3] >> 4) & 1;
+            const count = (counts.get(kind) ?? -1) + carries;
+            counts.set(kind, count);
+            whole[at + 3] = (whole[at + 3] & 0xf0) | (count & 15);
+        }
+        writeFileSync(join(folder, `${name}.ts`), whole);
+    }
+}
+
 /** As a provider does: six seconds at once, then as it plays. Never the same again: a channel's time only goes on. */
 function sendChannel(req, res) {
     if (tunnel) {
@@ -392,7 +422,7 @@ function answer(action) {
  * never answers; `whole.mkv` is the same film, sent from its start whatever is asked.
  */
 const SERVED =
-    /^((film|long|tenbits|old|squeezed|whole|cut|mute)\.mkv|pieces\d*\.(ts|m3u8))$/;
+    /^((film|long|tenbits|old|squeezed|whole|cut|mute)\.mkv|(aac|mp3)\.ts|pieces\d*\.(ts|m3u8))$/;
 const KINDS = {
     ...{ mkv: 'video/x-matroska', ts: 'video/mp2t' },
     m3u8: 'application/vnd.apple.mpegurl',
@@ -884,6 +914,65 @@ async function checkUnheard() {
     const told = [seen.unheard, seen.onProcessor, seen.sounds];
     assert.deepEqual(told, ['MP2', true, []]);
     return { unheard: seen.unheard };
+}
+
+/**
+ * What the phone plays right now, in decibels, as Android notes it every 50 ms; -99: silence, which closes its line, or
+ * nothing for two seconds.
+ */
+async function loudness() {
+    const { stdout } = await run(
+        adbPath,
+        [
+            ...['-s', serial, 'shell'],
+            "date '+%m-%d %H:%M:%S'; dumpsys media.audio_flinger",
+        ],
+        { timeout: 20000, maxBuffer: 64 * 1024 * 1024 }
+    );
+    const lines = stdout.split(/\r?\n/);
+    const when = (clock) => Date.parse(`2000-${clock.replace(' ', 'T')}Z`);
+    const now = when(lines[0].trim());
+    const heard = [-99];
+    for (const [i, line] of lines.entries()) {
+        if (!line.includes('Signal power history (resolution: 50.0 ms)'))
+            continue;
+        const row = /^\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+):(.*)$/;
+        let last;
+        for (let at = i + 1; row.test(lines[at] ?? ''); at++)
+            last = row.exec(lines[at]);
+        if (!last || /\] sum\([^[]*$/.test(last[2])) continue;
+        const levels = last[2].match(/-?\d+\.\d/g) ?? [];
+        if (now - when(last[1]) - levels.length * 50 < 2000)
+            heard.push(Number(levels.at(-1)));
+    }
+    return Math.max(...heard);
+}
+
+/** The sound goes from mono to stereo, and back: it is heard all along, and nothing is asked for again. */
+async function checkVoices() {
+    const seen = {};
+    for (const name of Object.keys(VOICES)) {
+        await start(`${name}.ts`);
+        await tell('play');
+        const levels = [];
+        let requests;
+        for (const from of [0, EACH, 2 * EACH]) {
+            const inside = ({ at }) => at > from + 1.5 && at < from + EACH;
+            await hears(
+                (one) => plays(one) && inside(one),
+                `${name}, ${from} s`
+            );
+            requests ??= asked.length;
+            levels.push(await loudness());
+        }
+        const told = `${name}, mono, stereo, mono: ${levels}`;
+        assert.ok(levels[0] > -80, `${told}: the phone itself is mute`);
+        for (const level of levels)
+            assert.ok(level > levels[0] - 10, `${told}: its sound is lost`);
+        assert.equal(asked.length, requests, `${name}: asked for again`);
+        seen[name] = levels;
+    }
+    return seen;
 }
 
 /** In pieces (HLS), a film that says nothing of its subtitles: the one Media3 makes up is not listed. */
@@ -1662,6 +1751,7 @@ let failed = 0;
 let phone;
 try {
     await makeFilms();
+    await makeVoices();
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     // Root restarts adb on the phone, which forgets every `reverse`.
@@ -1693,6 +1783,7 @@ try {
         ['a film cut by its provider', checkCut],
         ['a film left before its provider answers', checkLeft],
         ['a sound nobody reads, a picture on the processor', checkUnheard],
+        ['a sound from mono to stereo, and back', checkVoices],
         ['a film in pieces, its subtitle made up', checkPieces],
         ['the phone leaves its Wi-Fi', checkNetwork],
         ['the video chip breaks', checkChip],
