@@ -48,9 +48,7 @@ import { createLogger } from '@iptvnator/portal/shared/util';
 import {
     injectLiveSectionTitlesShown,
     isLiveSectionTitle,
-    SEARCH_EXCLUDE_HIDDEN_KEY,
     SearchFilters,
-    tickedTypes,
     withoutTitlesHiddenByHand,
 } from '@iptvnator/portal/xtream/data-access';
 import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
@@ -162,6 +160,9 @@ export class SearchResultsComponent implements AfterViewInit {
     /** Search filters from store */
     readonly filters = this.xtreamStore.searchFilters;
 
+    private static readonly EXCLUDE_HIDDEN_STORAGE_KEY =
+        'xtream-search-exclude-hidden';
+
     /** A term shorter than this searches nothing: « M6 » does (idea 117). */
     readonly minSearchLength = GLOBAL_SEARCH_MIN_LENGTH;
     /**
@@ -183,7 +184,9 @@ export class SearchResultsComponent implements AfterViewInit {
      * database, and the titles hidden by hand (`shownSearchResults`).
      */
     readonly excludeHidden = signal(
-        localStorage.getItem(SEARCH_EXCLUDE_HIDDEN_KEY) === 'true'
+        localStorage.getItem(
+            SearchResultsComponent.EXCLUDE_HIDDEN_STORAGE_KEY
+        ) === 'true'
     );
 
     readonly filterConfig = [
@@ -385,10 +388,13 @@ export class SearchResultsComponent implements AfterViewInit {
         () => this.xtreamStore.isSearching() || this.waitsForCatalog()
     );
 
+    /** The search running is the one the titles on screen already answer. */
+    private readonly completesAnswer = signal(false);
     /** The last answer stays on screen while the next one is read. */
     private readonly heldAnswer = injectHeldAnswer(
         this.xtreamStore,
-        this.waitsForCatalog
+        this.waitsForCatalog,
+        this.completesAnswer
     );
     /** The term the screen answers (`searchTerm` is the one asked). */
     readonly shownTerm = this.heldAnswer.term;
@@ -577,7 +583,7 @@ export class SearchResultsComponent implements AfterViewInit {
                     ) {
                         this.xtreamStore.forgetSearchAnswer();
                     }
-                    this.executeSearch();
+                    this.executeSearch(this.isAnswered(term));
                 } else if (termChanged) {
                     this.clearResultsOnly();
                 }
@@ -727,11 +733,27 @@ export class SearchResultsComponent implements AfterViewInit {
         this.xtreamStore.setSelectedContentType('vod');
     }
 
-    executeSearch() {
+    /** The titles on screen answer this very term, and none is searched. */
+    private isAnswered(term: string): boolean {
+        return (
+            !this.xtreamStore.isSearching() &&
+            this.xtreamStore.searchResultsTerm() === term &&
+            this.shownSearchResults().length > 0
+        );
+    }
+
+    executeSearch(completesAnswer = false) {
+        this.completesAnswer.set(completesAnswer);
+        const filters = this.filters();
+        const types = Object.entries(filters)
+            .filter(([, enabled]) => enabled)
+            .map(([type]) => type);
+        const excludeHidden = this.excludeHidden();
+
         this.xtreamStore.searchContent({
             term: this.searchTerm(),
-            types: tickedTypes(this.filters()),
-            excludeHidden: this.excludeHidden(),
+            types,
+            excludeHidden,
             // The very title may still be on its way with the catalog.
             nearly: this.isCatalogReady(),
         });
@@ -825,7 +847,10 @@ export class SearchResultsComponent implements AfterViewInit {
 
     toggleExcludeHidden(value: boolean) {
         this.excludeHidden.set(value);
-        localStorage.setItem(SEARCH_EXCLUDE_HIDDEN_KEY, String(value));
+        localStorage.setItem(
+            SearchResultsComponent.EXCLUDE_HIDDEN_STORAGE_KEY,
+            String(value)
+        );
         if (this.searchTerm().length >= this.minSearchLength) {
             this.executeSearch();
         }
