@@ -356,10 +356,21 @@ describe('WorkspaceShellFacade', () => {
         facade.currentUrl.set('/workspace/dashboard');
         router.navigate.mockClear();
 
+        jest.useFakeTimers();
+        try {
+            // Home has no account's page open: the one Enter would open.
+            facade.onSearchInput('Matrix');
+            jest.advanceTimersByTime(150);
+        } finally {
+            jest.useRealTimers();
+        }
+        expect(xtreamStore.searchAhead.mock.calls).toEqual([
+            ['pl-1', 'Matrix'],
+        ]);
+
         facade.onSearchEnter('Matrix');
 
         expect(xtreamStore.setSearchTerm).toHaveBeenCalledWith('Matrix');
-        expect(xtreamStore.searchAhead).toHaveBeenCalledWith('pl-1', 'Matrix');
         expect(router.navigate).toHaveBeenCalledWith(
             ['/workspace', 'xtreams', 'pl-1', 'search'],
             {

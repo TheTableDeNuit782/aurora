@@ -154,11 +154,8 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
         expect(applySearchQuery).not.toHaveBeenCalled();
         expect(searchQuery()).toBe('matrix');
         expect(service.barQuery()).toBe('');
-        // Asked before the page is even on its way.
-        expect(searchAhead.mock.calls).toEqual([['pl-1', 'dune']]);
-        expect(searchAhead.mock.invocationCallOrder[0]).toBeLessThan(
-            navigate.mock.invocationCallOrder[0]
-        );
+        // Too late to ask ahead: the page being built asks (measured).
+        expect(searchAhead).not.toHaveBeenCalled();
     });
 
     // 5-RECHERCHE-PREMIERE-FOIS-LENTE-F3: the answer is there at Enter.
@@ -177,12 +174,26 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
             jest.advanceTimersByTime(1000);
             expect(searchAhead).toHaveBeenCalledTimes(1);
 
-            // Enter asks at once: the pause under way asks nothing more.
+            // Enter leaves it to the page: the pause under way asks nothing.
             service.onSearchInput('dune 2');
             service.onSearchEnter('dune 2');
             jest.advanceTimersByTime(1000);
+            expect(searchAhead).toHaveBeenCalledTimes(1);
+
+            // The account Enter would open; Stalker's and lists: never.
+            for (const path of [
+                '/workspace/downloads',
+                '/workspace/stalker/pl-1/itv',
+                '/workspace/stalker/pl-1/vod',
+                '/workspace/stalker/st-1/actor/976',
+                '/workspace/playlists/pl-1/all',
+            ]) {
+                goTo(path);
+                service.onSearchInput('alien');
+                jest.advanceTimersByTime(1000);
+            }
             expect(searchAhead.mock.calls.slice(1)).toEqual([
-                ['pl-1', 'dune 2'],
+                ['pl-9', 'alien'],
             ]);
         } finally {
             jest.useRealTimers();
@@ -223,8 +234,6 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
 
         service.onSearchInput('dune');
         expect(syncInput).toHaveBeenCalledWith('dune');
-        service.onSearchEnter('dune');
-        expect(searchAhead).not.toHaveBeenCalled();
     });
 
     /*
@@ -281,7 +290,6 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
                 ['/workspace', 'xtreams', 'pl-9', 'search'],
                 { queryParams: { q: 'dune', depuis: from } }
             );
-            expect(searchAhead.mock.calls).toEqual([['pl-9', 'dune']]);
             expect(applySearchQuery).not.toHaveBeenCalled();
             expect(searchQuery()).toBe('matrix');
         }
@@ -365,7 +373,6 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
             );
             // The Xtream store's term is the Xtream search's alone.
             expect(setSearchTerm).toHaveBeenCalledTimes(xtreamTerms);
-            expect(searchAhead).toHaveBeenCalledTimes(xtreamTerms);
         }
     );
 

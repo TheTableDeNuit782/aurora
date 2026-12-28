@@ -1,7 +1,7 @@
 // THROWAWAY (window 1, 28 Dec 2026), never on master. The search page asked the
-// database once built; now the bar asks it at Enter, or once the typing pauses.
+// database once built; now the bar asks it once the typing pauses.
 // The same app, the same machine, three ways in turn: as before (the bar asks
-// nothing), Enter at once, Enter 300 ms after the last letter (as the PC's own
+// nothing), Enter with the answer on its way, Enter 300 ms after the last letter (as the PC's own
 // probe does). The mock's catalogue is small: its database is made to answer in
 // 30 ms or so, as Hugo's does (question at 32 to 34 ms, answer at 62 to 69).
 import type {
@@ -28,7 +28,7 @@ const LENTEUR = 30;
 const CHAMP = '#workspace-shell-search-input';
 const PAGE = 'app-search-layout';
 const CARTE = `${PAGE} .results-container app-content-card .content-card`;
-const FACONS = ['comme avant', 'aussitôt', 'après 300 ms'] as const;
+const FACONS = ['comme avant', 'en route', 'après 300 ms'] as const;
 type Facon = (typeof FACONS)[number];
 /** No graphics card at GitHub's: Windows' software one, behind ANGLE. */
 const CARD = [
@@ -260,7 +260,7 @@ export async function jouer(
                 const vu = await chercher(
                     page,
                     mot,
-                    facon === 'aussitôt' ? 0 : 300
+                    facon === 'en route' ? 155 : 300
                 );
                 const demandes = await demandesDe(app.electronApp);
                 const [une] = demandes;
