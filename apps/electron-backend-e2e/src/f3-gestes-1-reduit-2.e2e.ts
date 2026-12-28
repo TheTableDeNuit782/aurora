@@ -24,6 +24,10 @@ import {
     expect,
     goToDashboard,
     launchElectronApp,
+    openSettings,
+    openSettingsSection,
+    saveSettings,
+    setSwitch,
     test,
     workspaceRoot,
 } from './electron-test-fixtures';
@@ -501,6 +505,18 @@ test(`@electron @aurora « gestes » ${SUITE}, la même app deux fois et ${BEFOR
             }, playlistId);
             note(`importé ${JSON.stringify(counts)}`);
             expect(counts.favoris).toBe(6);
+            // « fiches-m3u » is only on its page once TMDB is on. Without a
+            // key, and the app ships none, nothing is asked (TmdbRuntimeService).
+            if (SUITE === '2') {
+                await openSettings(page);
+                await openSettingsSection(page, 'tmdb');
+                await setSwitch(
+                    page.getByTestId('tmdb-enabled').getByRole('switch'),
+                    true
+                );
+                await saveSettings(page);
+                note('TMDB allumé, sans clé');
+            }
             await goToDashboard(page);
             await expect(
                 page.locator('.rails-page img').first()
