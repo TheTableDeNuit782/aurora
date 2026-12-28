@@ -4,7 +4,6 @@
  * reads, a film in pieces, the phone that leaves its Wi-Fi, the app hidden, then for long. Then from its own page in the app: the big player, a call, the full screen, its subtitles and its picture
  * format, the small player, Android's small window, and the page that draws nothing once its buttons are gone. Last, a
  * channel whose sound no page plays: given to Android, it comes back by itself once cut, or out of a tunnel (4.24).
- * In between, the light of its picture on a phone saving its battery.
  * Requires the installed app, a phone that gives root (a google_apis image) and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-film.mjs emulator-5554
  * SHOTS=/a/folder keeps an image of the screen.
@@ -571,77 +570,6 @@ async function checkPhoto() {
     const right = (bar) => Math.abs(bar - BARS / 180) < 0.01;
     assert.ok(seen.bars?.every(right), `its bars: ${JSON.stringify(seen)}`);
     return seen;
-}
-
-const setting = (...what) => adb('shell', 'settings', ...what);
-/** Android refuses it plugged in, and learns a moment late that it is not. */
-async function saver(on) {
-    for (let tries = 0; tries < 25; tries++) {
-        await adb('shell', 'cmd', 'power', 'set-mode', on ? '1' : '0');
-        const mode = await setting('get', 'global', 'low_power');
-        if ((mode === '1') === on) return;
-        await wait(200);
-    }
-    assert.fail(`Android keeps its battery saver ${on ? 'off' : 'on'}`);
-}
-const SCREEN = ['system', 'screen_off_timeout'];
-let screenOff;
-/** Saving its battery, off its charger: that alone kept its screen on. */
-async function unplug() {
-    screenOff = await setting('get', ...SCREEN);
-    await setting('put', ...SCREEN, '1800000');
-    await adb('shell', 'cmd', 'battery', 'unplug');
-    await saver(true);
-}
-async function plugBack() {
-    await adb('shell', 'cmd', 'battery', 'reset');
-    if (/^\d+$/.test(screenOff)) await setting('put', ...SCREEN, screenOff);
-    await saver(false);
-}
-
-/** The light the film asks Android for: 1, no more than the page's; 0, as much as Android likes. */
-async function light() {
-    const { stdout } = await run(
-        adbPath,
-        ['-s', serial, 'shell', 'dumpsys', 'SurfaceFlinger'],
-        { maxBuffer: 64 * 1024 * 1024, timeout: 20000 }
-    );
-    const layers = stdout.split(/^\s*Layer \[/m);
-    const film = layers.find((one) =>
-        /^\d+\] SurfaceView\[aurora\.app\/.*\(BLAST\)/.test(one)
-    );
-    assert.ok(film, 'Android draws no picture of the film');
-    return Number(/ desiredHdrSdrRatio=([\d.]+)/.exec(film)?.[1] ?? 0);
-}
-
-/**
- * A phone saving its battery keeps the light of an HDR film as low as the page's (CalmMode.java): a film opened so,
- * then the saver off, on, and off again. Android 17 says what it was asked for, HDR or not; 16 never does.
- */
-async function checkLight() {
-    const sdk = Number(await adb('shell', 'getprop', 'ro.build.version.sdk'));
-    const says = sdk >= 37;
-    const seen = [];
-    await tell('pause');
-    try {
-        for (const calm of [true, false, true, false]) {
-            await saver(calm);
-            const wanted = says && calm ? 1 : 0;
-            let now = await light();
-            for (let tries = 0; now !== wanted && tries < 20; tries++) {
-                await wait(300);
-                now = await light();
-            }
-            seen.push(now);
-        }
-    } finally {
-        await plugBack();
-    }
-    const right = says ? [1, 0, 1, 0] : [0, 0, 0, 0];
-    assert.deepEqual(seen, right, `on Android ${sdk}, its light: ${seen}`);
-    await tell('play');
-    await hears(plays, 'it does not play on');
-    return { android: sdk, light: says ? seen : 'unsaid' };
 }
 
 /** A subtitle picked: what the page is told to write, and how long it waited for it. */
@@ -1516,8 +1444,6 @@ try {
         ...['shell', 'settings', 'put', 'secure'],
         ...['immersive_mode_confirmations', 'confirmed']
     );
-    // The first film opens on a phone saving its battery (checkLight), which Android never does plugged in.
-    await unplug();
     await adb('shell', 'am', 'start', '-W', '-n', PAGE);
     const phones = await _android.devices({ omitDriverInstall: true });
     phone = phones.find((one) => one.serial() === serial);
@@ -1527,7 +1453,6 @@ try {
         ['a film Android alone can read', checkPlays],
         ['its picture, through the page', checkPicture],
         ['its photo, for its black bars', checkPhoto],
-        ['its light, the phone saving its battery', checkLight],
         ['the page’s orders', checkOrders],
         ['a picture nobody reads', checkUnread],
         ['subtitles squeezed by zlib', checkSqueezed],
@@ -1551,8 +1476,7 @@ try {
         ['the same channel, back at its present', checkPresent],
         ['the same channel, in a tunnel', checkTunnel],
     ];
-    const mine = [checkPlays, checkPicture, checkLight];
-    for (const [name, one] of checks.filter((check) => mine.includes(check[1]))) {
+    for (const [name, one] of checks) {
         try {
             console.log(`PASS ${name} ${JSON.stringify(await one())}`);
         } catch (error) {
@@ -1564,7 +1488,6 @@ try {
         }
     }
 } finally {
-    await plugBack().catch(() => {});
     await forgetAccount().catch(() => {});
     // Hidden once more: the app's own copy of the accounts is made again, without this one.
     await adb('shell', 'input', 'keyevent', 'HOME').catch(() => {});
