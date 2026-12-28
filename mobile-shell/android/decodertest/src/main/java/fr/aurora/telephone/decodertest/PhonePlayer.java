@@ -82,7 +82,6 @@ final class PhonePlayer {
         // or its patience ends, and the account may allow a single one.
         String page = WebSettings.getDefaultUserAgent(context);
         DataSource.Factory http = () -> new RefusedWhenRead(new HttpEngineDataSource.Factory(engine(context), Runnable::run)
-            .setUserAgent(page)
             .setConnectionTimeoutMs(patienceMs)
             .setResetTimeoutOnRedirects(true)
             .setReadTimeoutMs(patienceMs)

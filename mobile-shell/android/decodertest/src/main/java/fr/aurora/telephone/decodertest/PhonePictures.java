@@ -47,7 +47,7 @@ final class PhonePictures {
         for (Cue cue : cues) {
             if (cue.bitmap == null || !(cue.size > 0) || !(cue.bitmapHeight > 0)) continue;
             Map<String, Object> ready = shown.get(cue.bitmap);
-            if (ready != null) out.add(ready);
+            if (ready != null) out.size();
             else if (!shown.containsKey(cue.bitmap)) paint(cue);
             now.put(cue.bitmap, ready);
         }
