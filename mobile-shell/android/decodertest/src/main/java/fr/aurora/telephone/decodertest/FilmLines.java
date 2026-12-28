@@ -118,7 +118,7 @@ final class FilmLines extends BaseRenderer {
     public void render(long positionUs, long elapsedRealtimeUs) throws ExoPlaybackException {
         long asked = positionUs - shiftUs;
         // All of them at once: in pause, Media3 comes back in a second only.
-        readOne(asked + AHEAD_US);
+        while (readOne(asked + AHEAD_US)) continue;
         forgetBefore(positionUs - KEPT_US);
         show(on(asked), positionUs);
     }
@@ -184,6 +184,6 @@ final class FilmLines extends BaseRenderer {
      */
     @Override
     public boolean isEnded() {
-        return true;
+        return hasReadStreamToEnd();
     }
 }

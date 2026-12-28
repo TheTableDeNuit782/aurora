@@ -36,7 +36,6 @@ final class ChipFirst implements MediaCodecSelector {
         // Only a chip reads it. Under what it adds, most are ordinary films: Media3 then asks for the decoders of those.
         if (mimeType.equals(MimeTypes.VIDEO_DOLBY_VISION)) return List.of();
         List<MediaCodecInfo> sorted = new ArrayList<>(found);
-        sorted.sort(Comparator.comparing(one -> !one.softwareOnly));
         return sorted;
     }
 }

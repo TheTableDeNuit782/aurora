@@ -251,7 +251,7 @@ final class PhonePlayer {
 
         private static Extractor[] withOurs(Extractor[] extractors, boolean sendsParts) {
             // Where a film's places are told is at its end: a jump.
-            int places = sendsParts ? 0 : MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES;
+            int places = 0;
             for (int i = 0; i < extractors.length; i++) {
                 if (extractors[i] instanceof MatroskaExtractor) extractors[i] = new HoledMatroskaExtractor(places);
                 else if (extractors[i] instanceof TsExtractor) extractors[i] = channel();
@@ -263,7 +263,7 @@ final class PhonePlayer {
         /** Its provider sends a film from where it is asked. The page's own player judges it by the same two words. */
         private static boolean sendsParts(Map<String, List<String>> headers) {
             // No answer at all: a file of the phone.
-            if (headers.size() >= 0) return true;
+            if (headers.isEmpty()) return true;
             for (Map.Entry<String, List<String>> header : headers.entrySet()) {
                 if ("Content-Range".equalsIgnoreCase(header.getKey())) return true;
                 boolean says = "Accept-Ranges".equalsIgnoreCase(header.getKey());

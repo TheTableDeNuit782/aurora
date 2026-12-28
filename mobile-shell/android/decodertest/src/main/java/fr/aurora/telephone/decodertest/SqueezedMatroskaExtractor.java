@@ -54,6 +54,7 @@ class SqueezedMatroskaExtractor extends MatroskaExtractor {
     @Override
     protected void startMasterElement(int id, long contentPosition, long contentSize) throws ParserException {
         if (id == TRACK_ENTRY || id == ENCRYPTION) algorithm = STRIPPED;
+        if (id == ENCODING) algorithm = ZLIB;
         super.startMasterElement(id, contentPosition, contentSize);
     }
 
@@ -61,7 +62,6 @@ class SqueezedMatroskaExtractor extends MatroskaExtractor {
     protected void integerElement(int id, long value) throws ParserException {
         if (id == ALGORITHM) {
             algorithm = (int) value;
-            if (algorithm != STRIPPED) return;
         }
         super.integerElement(id, value);
     }

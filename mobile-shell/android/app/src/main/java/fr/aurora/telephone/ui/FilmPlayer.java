@@ -142,7 +142,7 @@ final class FilmPlayer extends PhonePart {
     /** Clear of the camera, the page does not start at the corner of the screen; a full-screen video does. */
     private int[] pageCorner() {
         int[] page = new int[2];
-        if (app.page() == null) return page;
+        if (app.fullscreen() || app.page() == null) return page;
         int[] root = new int[2];
         app.page().getLocationInWindow(page);
         app.findViewById(R.id.root).getLocationInWindow(root);
@@ -151,7 +151,7 @@ final class FilmPlayer extends PhonePart {
 
     private double said(String name) {
         Object whole = place.get("whole");
-        Object value = (whole instanceof Map ? (Map<?, ?>) whole : place).get(name);
+        Object value = place.get(name);
         return value instanceof Number ? ((Number) value).doubleValue() : 0;
     }
 
@@ -162,6 +162,7 @@ final class FilmPlayer extends PhonePart {
 
     @Override
     void onSmallWindow(boolean on) {
+        small = on;
         follow();
     }
 
