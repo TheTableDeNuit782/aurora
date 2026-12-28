@@ -168,10 +168,7 @@ const XTREAM: Etape[] = [
     { defile: 'accueil-remonter', ligne: 13, vers: 'haut' },
 ];
 
-/**
- * Le Direct d'un portail Stalker : au téléphone, ses catégories sont une page, comme celles d'un compte Xtream (05f8819613, 19 déc. 2026) ;
- * plus de tiroir, donc ni ✕ ni voile à toucher : le ‹ la ferme.
- */
+/** Le vrai tiroir, avec son ✕ et son voile : une liste M3U ou un portail Stalker (un compte Xtream a la page des catégories). */
 const TIROIR: Etape[] = [
     {
         geste: 'tiroir-ouvrir',
@@ -181,9 +178,17 @@ const TIROIR: Etape[] = [
         panneau: COLONNE,
     },
     {
-        geste: 'tiroir-fermer',
+        geste: 'tiroir-fermer-croix',
         ligne: 12,
-        sur: T('context-category-page-back'),
+        sur: T('context-drawer-close'),
+        parti: OUVERTE,
+        panneau: COLONNE,
+    },
+    { va: T('context-drawer-toggle'), jusqua: CATEGORIES_LUES },
+    {
+        geste: 'tiroir-fermer-voile',
+        ligne: 12,
+        sur: T('context-drawer-backdrop'),
         parti: OUVERTE,
         panneau: COLONNE,
     },
@@ -482,11 +487,7 @@ async function unGeste(page: Page, e: Geste): Promise<Resultat> {
     }, e) as Promise<Resultat>;
 }
 
-/**
- * Un vrai doigt (CDP) : quatre glissés de 600 px en 250 ms, au milieu de la page, entre la barre du haut et celle du bas ; huit pour
- * remonter. Point par point : `Input.synthesizeScrollGesture` ne fait rien descendre sur GitHub. Le doigt s'arrête avant de se lever : la
- * page ne court pas sur sa lancée.
- */
+/** Un vrai doigt (CDP) : quatre glissés de 600 px, au milieu de la page, entre la barre du haut et celle du bas ; huit pour remonter. */
 async function unDefilement(
     page: Page,
     vers: 'bas' | 'haut'
@@ -502,23 +503,18 @@ async function unDefilement(
         haut
     );
     if (refus) return { erreur: refus };
-    const cdp = await liaison(page);
-    const doigt = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
-        cdp.send('Input.dispatchTouchEvent', {
-            type,
-            touchPoints: y === undefined ? [] : [{ x: DEBOUT.width / 2, y }],
-        });
-    const [debut, pas] = haut ? [140, 40] : [740, -40];
-    for (let glisse = 0; glisse < (haut ? 8 : 4); glisse++) {
-        await doigt('touchStart', debut);
-        for (let n = 1; n <= 15; n++) {
-            await pause(16);
-            await doigt('touchMove', debut + n * pas);
-        }
-        await pause(80);
-        await doigt('touchEnd');
-        await pause(60);
-    }
+    await (
+        await liaison(page)
+    ).send('Input.synthesizeScrollGesture', {
+        x: DEBOUT.width / 2,
+        y: haut ? 140 : 740,
+        yDistance: haut ? 600 : -600,
+        speed: 2400,
+        preventFling: true,
+        gestureSourceType: 'touch',
+        repeatCount: haut ? 7 : 3,
+        repeatDelayMs: 60,
+    });
     await pause(500);
     return page.evaluate(() =>
         (
