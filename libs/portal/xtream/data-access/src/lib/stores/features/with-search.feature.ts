@@ -9,6 +9,7 @@ import {
 import {
     onContentLanguageChange,
     RuntimeCapabilitiesService,
+    waitForNextFrame,
 } from '@iptvnator/services';
 import { GLOBAL_SEARCH_MIN_LENGTH } from '@iptvnator/shared/interfaces';
 import {
@@ -217,6 +218,12 @@ export function withSearch() {
 
                     try {
                         let results = early && (await early.answer);
+                        // Read as the page finishes being built: its titles
+                        // in that same image made it 7 to 12 ms longer. They
+                        // get the next one (measured, 28 Dec 2026).
+                        if (results && answers(results, nearly)) {
+                            await waitForNextFrame();
+                        }
                         if (early && requestVersion !== searchRequestVersion) {
                             return [];
                         }

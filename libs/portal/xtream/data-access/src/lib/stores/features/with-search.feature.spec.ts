@@ -329,11 +329,20 @@ describe('withSearch results and errors', () => {
         it('waits for the answer on its way, without a second question', async () => {
             const answer = createDeferred<unknown[]>();
             searchContent.mockReturnValueOnce(answer.promise);
+            const images: FrameRequestCallback[] = [];
+            jest.spyOn(window, 'requestAnimationFrame').mockImplementation(
+                (draw) => images.push(draw)
+            );
             store.searchAhead('playlist-1', 'matrix');
 
             const search = store.searchContent(QUESTION);
             expect(store.isSearching()).toBe(true);
             answer.resolve([{ xtream_id: 5 }]);
+            await answered();
+            // Not in the image that finishes the page: in the next one.
+            expect(store.isSearching()).toBe(true);
+            expect(images).toHaveLength(1);
+            images[0](0);
             await search;
 
             expect(store.searchResults()).toEqual([{ xtream_id: 5 }]);
