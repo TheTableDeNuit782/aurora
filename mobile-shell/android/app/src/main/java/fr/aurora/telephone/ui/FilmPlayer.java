@@ -2,7 +2,6 @@ package fr.aurora.telephone.ui;
 
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.os.Build;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,7 +33,6 @@ final class FilmPlayer extends PhonePart {
     private Map<?, ?> place;
     private boolean small;
     private boolean hidden;
-    private boolean calm;
 
     FilmPlayer(MainActivity app) {
         super(app);
@@ -155,18 +153,6 @@ final class FilmPlayer extends PhonePart {
         Object whole = place.get("whole");
         Object value = (whole instanceof Map ? (Map<?, ?>) whole : place).get(name);
         return value instanceof Number ? ((Number) value).doubleValue() : 0;
-    }
-
-    @Override
-    void onCalm(boolean on) {
-        calm |= on;
-        spareLight();
-    }
-
-    /** An HDR film lights the whole screen up: on a calm phone, no more than the page does. 0: as Android likes. */
-    private void spareLight() {
-        if (picture == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return;
-        picture.setDesiredHdrHeadroom(calm ? 1 : 0);
     }
 
     @Override
