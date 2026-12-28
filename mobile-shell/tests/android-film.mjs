@@ -1378,9 +1378,9 @@ async function underClock({ file, box, from }) {
 }
 
 /**
- * The page writes its subtitles over Android's picture: a line, that the buttons push up; those of a loaded file; one
- * that is a picture, where the disc puts it. And, lying down, its button makes the film fill the screen: its edges cut,
- * its shape kept.
+ * The page writes its subtitles over Android's picture: a line; those of a loaded file; one that is a picture, where the
+ * disc puts it. And, lying down, its button makes the film fill the screen: its edges cut, its shape kept. That the
+ * buttons push the lines up is held by jest (html-video-phone.spec.ts): a slow phone hid them before the look (C620).
  */
 async function checkLines() {
     await pickSubtitle(1);
@@ -1407,10 +1407,7 @@ async function checkLines() {
     assert.ok(beside <= 50, `it is not whole, lying down: ${beside}`);
     await press(format);
     await sees((one) => one.format === 'cover', 'it does not fill');
-    const rises = ({ buttons, words: [line] }) =>
-        buttons && line && lying.words[0].y - line.y >= 20;
-    const up = await sees(rises, 'its line over the buttons', 20, written);
-    const risen = lying.words[0].y - up.words[0].y;
+    await goesOn('the film, filled');
     const full = await bare('97c le film d’Android couché, rempli.png', {
         x: 0,
         y: 0,
@@ -1464,7 +1461,7 @@ async function checkLines() {
     await pickSubtitle(0);
     const nothing = ({ said, pictures }) => !said.length && !pictures.length;
     await sees(nothing, 'no subtitle any more', 20, written);
-    return { words, risen, beside, filled, lit, photo };
+    return { words, beside, filled, lit, photo };
 }
 
 async function checkMini() {

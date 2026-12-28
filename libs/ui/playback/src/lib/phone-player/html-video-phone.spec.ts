@@ -455,6 +455,15 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             });
             expect(box().previousElementSibling).toBe(video);
             expect(written()).toEqual(lines);
+            // Over the buttons while they show: their room, held by
+            // controls-caption-lift.spec.ts, is read by the lines' sheet.
+            const sheet = document.getElementById('phone-film-lines');
+            expect(sheet?.textContent).toMatch(
+                /> \* \{\s*--lift: max\(\s*var\(--player-captions-lift, 0px\),/
+            );
+            expect(sheet?.textContent).toMatch(
+                /> div \{[^}]*translateY\(calc\(-1 \* max\(3em, var\(--lift\)\)\)\)/
+            );
             const first = box().querySelector('p');
             report({ at: 1 });
             expect(box().querySelector('p')).toBe(first);
