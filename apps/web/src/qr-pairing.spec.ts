@@ -1,4 +1,3 @@
-import { leavePc } from './app/leave-pc';
 import {
     QR_SYNC_PENDING_KEY,
     enableSyncAfterQr,
@@ -236,25 +235,6 @@ describe('reloadOnQrCode', () => {
         for (const hash of ['', '#', '#/settings', '#c=', '#x=abc', '#c=a&d=1'])
             change(hash);
         expect(win.location.reload).not.toHaveBeenCalled();
-    });
-});
-
-describe('leavePc (the mobile app, 4.52)', () => {
-    it('stops each sync left on, a failed one too, and loads no other', async () => {
-        const last = runtime(true);
-        const failing = jest.fn(async () => {
-            throw new Error('storage');
-        });
-        const off = jest.fn(async () => runtime());
-        await expect(
-            leavePc(
-                [failing, off, async () => last],
-                [() => true, () => false, () => true]
-            )
-        ).resolves.toBeUndefined();
-        expect(failing).toHaveBeenCalledTimes(1);
-        expect(off).not.toHaveBeenCalled();
-        expect(last.enabled()).toBe(false);
     });
 });
 

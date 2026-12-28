@@ -61,6 +61,7 @@ class MockXtreamStore {
     readonly serialStreams = signal<unknown[]>([{ id: 3 }]);
 
     setSearchTerm = jest.fn((term: string) => this.searchTerm.set(term));
+    searchAhead = jest.fn();
     setCategorySearchTerm = jest.fn((term: string) =>
         this.categorySearchTerm.set(term)
     );
@@ -358,6 +359,7 @@ describe('WorkspaceShellFacade', () => {
         facade.onSearchEnter('Matrix');
 
         expect(xtreamStore.setSearchTerm).toHaveBeenCalledWith('Matrix');
+        expect(xtreamStore.searchAhead).toHaveBeenCalledWith('pl-1', 'Matrix');
         expect(router.navigate).toHaveBeenCalledWith(
             ['/workspace', 'xtreams', 'pl-1', 'search'],
             {

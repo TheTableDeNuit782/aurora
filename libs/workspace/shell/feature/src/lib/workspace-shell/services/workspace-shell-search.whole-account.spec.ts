@@ -24,6 +24,7 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
     let service: WorkspaceShellSearchService;
     let navigate: jest.Mock;
     let setSearchTerm: jest.Mock;
+    let searchAhead: jest.Mock;
     let syncInput: jest.Mock;
     let applySearchQuery: jest.Mock;
     const url = signal('/workspace/xtreams/pl-1/vod');
@@ -50,6 +51,7 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
     beforeEach(() => {
         navigate = jest.fn();
         setSearchTerm = jest.fn();
+        searchAhead = jest.fn();
         syncInput = jest.fn();
         applySearchQuery = jest.fn();
         searchQuery.set('');
@@ -65,6 +67,7 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
                     provide: XtreamStore,
                     useValue: {
                         setSearchTerm,
+                        searchAhead,
                     },
                 },
                 {
@@ -151,6 +154,39 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
         expect(applySearchQuery).not.toHaveBeenCalled();
         expect(searchQuery()).toBe('matrix');
         expect(service.barQuery()).toBe('');
+        // Asked before the page is even on its way.
+        expect(searchAhead.mock.calls).toEqual([['pl-1', 'dune']]);
+        expect(searchAhead.mock.invocationCallOrder[0]).toBeLessThan(
+            navigate.mock.invocationCallOrder[0]
+        );
+    });
+
+    // 5-RECHERCHE-PREMIERE-FOIS-LENTE-F3: the answer is there at Enter.
+    it('asks the account’s database once the typing pauses, from three letters, never at each one', () => {
+        jest.useFakeTimers();
+        try {
+            for (const typed of ['du', 'dun', 'dune']) {
+                service.onSearchInput(typed);
+                jest.advanceTimersByTime(100);
+            }
+            expect(searchAhead).not.toHaveBeenCalled();
+            jest.advanceTimersByTime(50);
+            expect(searchAhead.mock.calls).toEqual([['pl-1', 'dune']]);
+
+            service.onSearchInput('du');
+            jest.advanceTimersByTime(1000);
+            expect(searchAhead).toHaveBeenCalledTimes(1);
+
+            // Enter asks at once: the pause under way asks nothing more.
+            service.onSearchInput('dune 2');
+            service.onSearchEnter('dune 2');
+            jest.advanceTimersByTime(1000);
+            expect(searchAhead.mock.calls.slice(1)).toEqual([
+                ['pl-1', 'dune 2'],
+            ]);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('starts the bar empty on another page or category', () => {
@@ -187,6 +223,8 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
 
         service.onSearchInput('dune');
         expect(syncInput).toHaveBeenCalledWith('dune');
+        service.onSearchEnter('dune');
+        expect(searchAhead).not.toHaveBeenCalled();
     });
 
     /*
@@ -243,6 +281,7 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
                 ['/workspace', 'xtreams', 'pl-9', 'search'],
                 { queryParams: { q: 'dune', depuis: from } }
             );
+            expect(searchAhead.mock.calls).toEqual([['pl-9', 'dune']]);
             expect(applySearchQuery).not.toHaveBeenCalled();
             expect(searchQuery()).toBe('matrix');
         }
@@ -326,6 +365,7 @@ describe('WorkspaceShellSearchService — the bar searches the whole account', (
             );
             // The Xtream store's term is the Xtream search's alone.
             expect(setSearchTerm).toHaveBeenCalledTimes(xtreamTerms);
+            expect(searchAhead).toHaveBeenCalledTimes(xtreamTerms);
         }
     );
 
