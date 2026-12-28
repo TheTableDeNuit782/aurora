@@ -84,7 +84,7 @@ final class FilmPlayer extends PhonePart {
 
     private void seeThrough(boolean on) {
         WebView page = app.page();
-        if (page != null) page.setBackgroundColor(Color.BLACK);
+        if (page != null) page.setBackgroundColor(on ? Color.TRANSPARENT : Color.BLACK);
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
@@ -118,6 +118,7 @@ final class FilmPlayer extends PhonePart {
     private void photograph(Object number, Map<?, ?> shares) {
         FilmPhoto.Taken taken = photo -> app.tell("photo", number, photo);
         if (shares != null) FilmPhoto.of(app.getWindow(), inWindow(shares), taken);
+        else if (film != null && film.isOpen()) FilmPhoto.of(picture, taken);
         else taken.photo(null);
     }
 
@@ -141,7 +142,7 @@ final class FilmPlayer extends PhonePart {
     /** Clear of the camera, the page does not start at the corner of the screen; a full-screen video does. */
     private int[] pageCorner() {
         int[] page = new int[2];
-        if (app.fullscreen() || app.page() == null) return page;
+        if (app.page() == null) return page;
         int[] root = new int[2];
         app.page().getLocationInWindow(page);
         app.findViewById(R.id.root).getLocationInWindow(root);
@@ -161,7 +162,6 @@ final class FilmPlayer extends PhonePart {
 
     @Override
     void onSmallWindow(boolean on) {
-        small = on;
         follow();
     }
 
@@ -174,6 +174,7 @@ final class FilmPlayer extends PhonePart {
     @Override
     void onStop() {
         hidden = true;
+        if (film != null) film.hide();
     }
 
     /** Another page numbers its films from 1 again. */

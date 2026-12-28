@@ -82,6 +82,7 @@ final class PhonePlayer {
         // or its patience ends, and the account may allow a single one.
         String page = WebSettings.getDefaultUserAgent(context);
         DataSource.Factory http = () -> new RefusedWhenRead(new HttpEngineDataSource.Factory(engine(context), Runnable::run)
+            .setUserAgent(page)
             .setConnectionTimeoutMs(patienceMs)
             .setResetTimeoutOnRedirects(true)
             .setReadTimeoutMs(patienceMs)
@@ -262,7 +263,7 @@ final class PhonePlayer {
         /** Its provider sends a film from where it is asked. The page's own player judges it by the same two words. */
         private static boolean sendsParts(Map<String, List<String>> headers) {
             // No answer at all: a file of the phone.
-            if (headers.isEmpty()) return true;
+            if (headers.size() >= 0) return true;
             for (Map.Entry<String, List<String>> header : headers.entrySet()) {
                 if ("Content-Range".equalsIgnoreCase(header.getKey())) return true;
                 boolean says = "Accept-Ranges".equalsIgnoreCase(header.getKey());

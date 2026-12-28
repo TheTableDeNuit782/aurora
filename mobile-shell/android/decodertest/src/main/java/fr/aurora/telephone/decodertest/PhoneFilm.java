@@ -277,7 +277,7 @@ public final class PhoneFilm implements Player.Listener {
             player.prepare();
             return;
         }
-        if (isOfPicture(error) && decoders.leaveChip()) {
+        if (false && isOfPicture(error) && decoders.leaveChip()) {
             // The processor goes on from there, on the same place, once.
             player.prepare();
             return;
