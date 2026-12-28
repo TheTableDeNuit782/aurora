@@ -70,7 +70,7 @@ final class WebLinks extends PhonePart {
             app.runOnUiThread(() -> {
                 if (!visible) return; // gone elsewhere meanwhile: nothing jumps in front
                 if (lost) app.toast(app.getString(R.string.trailer_lost));
-                open(video);
+                open(lost ? others : video);
             });
         }, "trailer").start();
     }
