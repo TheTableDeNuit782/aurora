@@ -1,5 +1,19 @@
-import { ErrorDetails, ErrorTypes } from 'hls.js';
+import {
+    ErrorDetails,
+    ErrorTypes,
+    type FragmentLoaderContext,
+    type HlsConfig,
+} from 'hls.js';
 import { LONG_PAUSE_MS } from '../web-video-support/long-pause';
+import {
+    AAC,
+    DVB_EAC3,
+    EAC3,
+    H264,
+    LATM,
+    piece,
+    type TableStream,
+} from './html-video-list-sound.spec-fixtures';
 import {
     MockHls,
     TEST_CHANNEL,
@@ -334,6 +348,81 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
             expect(ask).toHaveBeenCalledTimes(1);
         });
 
+        // DEFAUT-CHAINE-LOURDE-PAUSE-IMAGE-FIGEE: `hls-live-recovery.e2e.ts`
+        // holds what the real browser does of it.
+        it('its memory full, jumps over what the list dropped at its last picture, and only then', () => {
+            const { component, hls, video } = playedLive();
+            let place = 0;
+            let held: [number, number][] = [];
+            Object.defineProperties(video, {
+                currentTime: {
+                    configurable: true,
+                    get: () => place,
+                    set: (to: number) => (place = to),
+                },
+                buffered: {
+                    configurable: true,
+                    get: () => ({
+                        length: held.length,
+                        start: (i: number) => held[i][0],
+                        end: (i: number) => held[i][1],
+                    }),
+                },
+            });
+            const playsAt = (at: number): number => {
+                place = at;
+                video.dispatchEvent(new Event('timeupdate'));
+                return place;
+            };
+            const hole: typeof held = [
+                [0, 60],
+                [200, 230],
+            ];
+
+            hls.latestLevelDetails = { fragmentStart: 190 };
+            held = hole;
+            expect(playsAt(59.5)).toBe(59.5);
+            expect(playsAt(59.8)).toBe(200);
+            // The sound alone went on.
+            expect(playsAt(62)).toBe(200);
+
+            // Nothing behind the hole yet: as soon as it comes.
+            held = [[0, 60]];
+            expect(playsAt(60)).toBe(60);
+            held = hole;
+            hls.emit(MockHls.Events.FRAG_BUFFERED);
+            expect(place).toBe(200);
+
+            // Two pieces that hardly miss each other: the browser goes on.
+            held = [
+                [0, 60],
+                [60.1, 90],
+            ];
+            expect(playsAt(59.8)).toBe(59.8);
+
+            // What follows is still in the list: hls.js loads it.
+            held = hole;
+            hls.latestLevelDetails = { fragmentStart: 50 };
+            expect(playsAt(59.8)).toBe(59.8);
+
+            // Nor in a pause, nor while he goes somewhere, nor once he left.
+            hls.latestLevelDetails = { fragmentStart: 190 };
+            setPaused(video, true);
+            expect(playsAt(59.8)).toBe(59.8);
+            setPaused(video, false);
+            Object.defineProperty(video, 'seeking', {
+                configurable: true,
+                value: true,
+                writable: true,
+            });
+            expect(playsAt(59.8)).toBe(59.8);
+            Object.assign(video, { seeking: false });
+            component.playChannel(TEST_CHANNEL);
+            expect(playsAt(59.8)).toBe(59.8);
+            hls.emit(MockHls.Events.FRAG_BUFFERED);
+            expect(place).toBe(59.8);
+        });
+
         it('leaves a film as it was: loaded again, never played', async () => {
             const { letGo, video, play, cut, hls } = playedLive(false);
             setPaused(video, true);
@@ -645,6 +734,87 @@ describe('HtmlVideoPlayerComponent HLS recovery', () => {
             wait(1);
             expect(issues).toHaveLength(1);
             expect(hls.stopLoad).not.toHaveBeenCalled();
+        });
+    });
+
+    // DEFAUT-CHAINE-SON-AC3-PAR-LA-LISTE-F7: hls.js leaves Dolby out.
+    describe('a channel whose first piece names its sound', () => {
+        const bridge = Object.getOwnPropertyDescriptor(window, 'electron');
+
+        afterEach(() => {
+            if (bridge) Object.defineProperty(window, 'electron', bridge);
+            else Reflect.deleteProperty(window, 'electron');
+        });
+
+        function plays(relay = true) {
+            Object.defineProperty(window, 'electron', {
+                configurable: true,
+                value: relay
+                    ? {
+                          setUserAgent: jest.fn().mockResolvedValue(true),
+                          openAudioRelay: jest.fn(),
+                          closeAudioRelay: jest.fn(),
+                      }
+                    : undefined,
+            });
+            const played = playLive();
+            const playTs = jest.fn();
+            played.fixture.componentRef.setInput('playTs', playTs);
+            return { ...played, playTs };
+        }
+
+        /** Its first bytes come to hls.js, by the loader it was given. */
+        function comes(hls: MockHls, sound: TableStream): void {
+            const { fLoader: Pieces } = hls.config as HlsConfig;
+            const load = jest.fn();
+            const inner = function () {
+                return { load };
+            };
+            if (!Pieces) throw new Error('Expected a loader of its pieces');
+            const context = { frag: { type: 'main' } } as FragmentLoaderContext;
+            const onProgress = jest.fn();
+            const callbacks = { onProgress } as never;
+            new Pieces({ loader: inner } as unknown as HlsConfig).load(
+                context,
+                {} as never,
+                callbacks
+            );
+            const { buffer } = piece(H264, sound);
+            load.mock.lastCall?.[2].onProgress({}, context, buffer, null);
+            expect(onProgress).toHaveBeenCalledTimes(1);
+        }
+
+        it.each([
+            ['a European E-AC-3', DVB_EAC3, true, true],
+            ['a European E-AC-3', DVB_EAC3, false, false],
+            // Black by its list: its TS shows its picture at least.
+            ['E-AC-3', EAC3, false, true],
+            // mpegts.js plays it: no relay needed.
+            ['LATM', LATM, false, true],
+            ['AAC', AAC, true, false],
+        ])(
+            '%s asks for its TS (a relay here: %#)',
+            (_, sound, relay, asked) => {
+                const { hls, playTs } = plays(relay);
+                comes(hls, sound);
+                expect(playTs).toHaveBeenCalledTimes(asked ? 1 : 0);
+            }
+        );
+
+        it('never of a channel he left, nor of a film', () => {
+            const { component, fixture, hls, playTs } = plays();
+            component.playChannel({
+                ...TEST_CHANNEL,
+                url: 'https://example.test/live/other.m3u8',
+            });
+            comes(hls, DVB_EAC3);
+            expect(playTs).not.toHaveBeenCalled();
+
+            fixture.componentRef.setInput('isLive', false);
+            fixture.detectChanges();
+            component.playChannel(TEST_CHANNEL);
+            const film = hlsInstances[hlsInstances.length - 1];
+            expect(film.config).not.toHaveProperty('fLoader');
         });
     });
 

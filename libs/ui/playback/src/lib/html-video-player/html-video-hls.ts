@@ -10,11 +10,15 @@ import {
     showFirstPieceAsItComes,
 } from '../web-video-support/hls-live-first-piece';
 import type { HlsListAhead } from '../web-video-support/hls-list-ahead';
-import { HLS_LIVE_HELD } from '../web-video-support/hls-live-held';
+import {
+    HLS_LIVE_HELD,
+    jumpWhatTheListDropped,
+} from '../web-video-support/hls-live-held';
 import type { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
 import { LongPause } from '../web-video-support/long-pause';
 import { PausedCut } from '../web-video-support/paused-cut';
 import { hlsReceived, SilentStream } from '../web-video-support/silent-stream';
+import { firstPieceTold, type ListedSound } from './html-video-list-sound';
 import type { HtmlVideoMpegTsConfig } from './html-video-mpegts';
 import {
     emitFatalHlsPlaybackError,
@@ -51,6 +55,7 @@ export class HtmlVideoHls {
     private recovery: HlsFatalRecovery | null = null;
     private longPause: LongPause | null = null;
     private silence: SilentStream | null = null;
+    private stopJumping: (() => void) | null = null;
 
     /**
      * What both live engines ask of the player is the same; `handover` hands
@@ -61,7 +66,9 @@ export class HtmlVideoHls {
         private readonly config: HtmlVideoMpegTsConfig,
         private readonly handover: HlsWorkerHandover,
         private readonly ahead: HlsListAhead
-    ) {}
+    ) {
+        ahead.opens(this, Hls.DefaultConfig);
+    }
 
     /**
      * Plays `url`, the engine before it stopped; `beforeLoad` runs between
@@ -69,16 +76,18 @@ export class HtmlVideoHls {
      */
     start(url: string, beforeLoad: (hls: Hls) => void): void {
         const isLive = this.config.isLive();
-        const hls = this.handover.start(
+        const hls: Hls = this.handover.start(
             isLive
                 ? {
                       ...HLS_LIVE_HELD,
                       ...HLS_LIVE_FIRST_PIECE,
                       pLoader: this.ahead.loader(),
+                      fLoader: firstPieceTold((sound) => {
+                          if (this.player === hls) this.unheard(sound);
+                      }),
                   }
                 : {}
         );
-        if (isLive) this.ahead.plays(this, Hls.DefaultConfig);
         this.player = hls;
         this.recovery = new HlsFatalRecovery(hls, {
             url,
@@ -104,7 +113,10 @@ export class HtmlVideoHls {
             this.handleError(url, data);
         });
         hls.attachMedia(this.config.video());
-        if (isLive) showFirstPieceAsItComes(hls, this.config.video());
+        if (isLive) {
+            showFirstPieceAsItComes(hls, this.config.video());
+            this.stopJumping = jumpWhatTheListDropped(hls, this.config.video());
+        }
         beforeLoad(hls);
         hls.loadSource(url);
         this.config.play();
@@ -114,19 +126,33 @@ export class HtmlVideoHls {
     stop(): void {
         this.silence?.stop();
         this.silence = null;
+        this.stopJumping?.();
+        this.stopJumping = null;
         this.longPause?.stop();
         this.longPause = null;
         this.recovery?.dispose();
         this.recovery = null;
-        this.ahead.stopped(this);
         const hls = this.player;
         this.player = null;
         if (hls) this.handover.leave(hls);
     }
 
+    /** The player itself goes. */
+    destroy(): void {
+        this.stop();
+        this.ahead.closes(this);
+    }
+
     /** Something else than a channel plays: the worker ends too. */
     release(): void {
         this.handover.release();
+    }
+
+    /** Its `.ts` may need the relay to be heard; black, it shows more anyway. */
+    private unheard(sound: ListedSound): void {
+        const { mute, relayed, black } = sound;
+        const heard = !relayed || this.config.liveSound?.available;
+        if (black || (mute && heard)) this.config.playTs?.(sound);
     }
 
     /** Silent, hls.js stops as at a fatal error: one that played reloads. */
