@@ -2,9 +2,9 @@
 import { test } from './electron-test-fixtures';
 import { jouer } from './f1-recherche.support';
 
-test('@electron @xtream the first search of a launch, its drawings made at rest (1)', async ({
+test('@electron @xtream the first search of a launch, five ways to wait (4)', async ({
     dataDir,
     request,
 }) => {
-    await jouer(dataDir, request, 0);
+    await jouer(dataDir, request, 3);
 });

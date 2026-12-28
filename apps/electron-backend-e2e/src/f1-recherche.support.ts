@@ -34,8 +34,24 @@ const TOURS = 4;
 const CHAMP = '#workspace-shell-search-input';
 const PAGE = 'app-search-layout';
 const CARTE = `${PAGE} .results-container app-content-card .content-card`;
-const FACONS = ['tout droit', 'après le tour', 'un à un'] as const;
+const FACONS = [
+    'telle quelle',
+    'sans rond',
+    'couche',
+    'sans rond ni ombre',
+    'sans rond, dessins au repos',
+] as const;
 type Facon = (typeof FACONS)[number];
+const SANS_ROND = 'app-search-layout .loading-state{visibility:hidden!important}';
+const SANS_OMBRE = 'app-search-layout .header{box-shadow:none!important}';
+/** What each way adds to the app's own rules, and nothing else. */
+const FEUILLES: Readonly<Record<Facon, string>> = {
+    'telle quelle': '',
+    'sans rond': SANS_ROND,
+    couche: 'app-search-layout mat-spinner{will-change:transform!important}',
+    'sans rond ni ombre': SANS_ROND + SANS_OMBRE,
+    'sans rond, dessins au repos': SANS_ROND,
+};
 
 /** Copied at the first picture that has them: they do not stay. */
 const SUR_LE_VIF: Readonly<Record<string, string>> = {
@@ -51,15 +67,7 @@ const AU_CALME: Readonly<Record<string, string>> = {
     'la page, ses résultats': PAGE,
 };
 /** From the smallest to the whole page: what a small one gives is its own. */
-const ORDRE = [
-    'une case vide',
-    'une case cochée',
-    'le rond d’attente',
-    'l’en-tête',
-    'une carte',
-    'la page, sa 1re image',
-    'la page, ses résultats',
-];
+const ORDRE = ['l’en-tête', 'une carte'];
 
 interface Morceau {
     readonly html: string;
@@ -196,7 +204,10 @@ const poserLeCopieur = (page: Page) =>
                         n.setAttribute(a.name, a.value);
             if (e instanceof HTMLImageElement)
                 n.setAttribute('src', e.currentSrc);
-            n.setAttribute('style', style(getComputedStyle(e), balise, dessin));
+            n.setAttribute(
+                'style',
+                style(getComputedStyle(e), balise, dessin)
+            );
             const autour = (quel: '::before' | '::after') => {
                 if (dessin) return;
                 const s = getComputedStyle(e, quel);
@@ -243,6 +254,8 @@ interface Recherche {
     /** « Entrée », on the wall clock. */
     readonly depart: number;
     readonly resultat: number | null;
+    /** What the way did to the wheel, read at its first picture. */
+    readonly rond: string;
     readonly images: readonly number[];
 }
 
@@ -274,9 +287,19 @@ async function chercher(
                 const t0 = performance.now();
                 const images: number[] = [];
                 let resultat: number | null = null;
+                let rond = 'jamais là';
                 const tour = () => {
                     const t = performance.now() - t0;
                     images.push(t);
+                    if (rond === 'jamais là') {
+                        const attente = document.querySelector(
+                            'app-search-layout mat-spinner'
+                        );
+                        if (attente) {
+                            const s = getComputedStyle(attente);
+                            rond = `${s.visibility}, ${s.willChange}, là à ${t.toFixed(0)}`;
+                        }
+                    }
                     for (const [nom, cible] of Object.entries(aCopier)) {
                         if (ici.__f1vif[nom]) continue;
                         const un = ici.__f1copie(cible);
@@ -288,6 +311,7 @@ async function chercher(
                             depart: performance.timeOrigin + t0,
                             images,
                             resultat,
+                            rond,
                         });
                     else requestAnimationFrame(tour);
                 };
@@ -305,6 +329,36 @@ async function chercher(
             }),
         [CHAMP, CARTE, vif] as const
     );
+}
+
+/** The way's own rules, on top of the app's: a sheet, which no policy stops. */
+const habiller = (page: Page, css: string) =>
+    page.evaluate((regles) => {
+        const feuille = new CSSStyleSheet();
+        feuille.replaceSync(regles);
+        document.adoptedStyleSheets = [
+            ...document.adoptedStyleSheets,
+            feuille,
+        ];
+    }, css);
+
+/** Two pictures of the same page: how many pixels differ, and by how much. */
+async function comparer(un: Buffer, deux: Buffer): Promise<string> {
+    const [a, b] = await Promise.all(
+        [un, deux].map((image) =>
+            sharp(image).removeAlpha().raw().toBuffer()
+        )
+    );
+    let points = 0;
+    let pire = 0;
+    for (let n = 0; n < a.length; n += 3) {
+        let ecart = 0;
+        for (let c = n; c < n + 3; c++)
+            ecart = Math.max(ecart, Math.abs(a[c] - b[c]));
+        if (ecart) points++;
+        pire = Math.max(pire, ecart);
+    }
+    return `${points} points changés, de ${pire} sur 255 au plus`;
 }
 
 /** Five screens and back, 1.5 s each, as the PC's probe does before it. */
@@ -452,7 +506,10 @@ export async function jouer(
 ): Promise<void> {
     test.setTimeout(19 * 60_000);
     const depuis = Date.now();
-    const calme = machine === 1;
+    const calme = machine % 2 === 1;
+    /** Machines 1 and 2 as the PC's probe does; 3 and 4 as he does. */
+    const tourAvant = machine < 2;
+    let ombre = 'pas comparée';
     await resetMockServers(request, ['xtream']);
     const mot = await unMot(request);
     const premiere = await launchElectronApp(dataDir, { args: CARD });
@@ -493,13 +550,18 @@ export async function jouer(
         // The copy must look as the page does, or it proves nothing.
         await page.mouse.move(1, 1);
         await page.screenshot({ path: test.info().outputPath('vraie.png') });
+        // The header's shadow, black at 2 %: does anyone see it go?
+        const avec = await page.screenshot();
+        const temoin = await comparer(avec, await page.screenshot());
+        await habiller(page, SANS_OMBRE);
+        await pause(300);
+        const sans = await comparer(avec, await page.screenshot());
+        ombre = `${sans} ; deux images sans rien changer : ${temoin}`;
         const entiere = morceaux.get('la page, ses résultats');
         if (!entiere) throw new Error('the Search page was not copied');
         await peindre(page, entiere, false, true);
         await page.screenshot({ path: test.info().outputPath('copie.png') });
-        await page.evaluate(() =>
-            document.getElementById('f1-boite')?.remove()
-        );
+        await page.evaluate(() => document.getElementById('f1-boite')?.remove());
         const vive = morceaux.get('la page, sa 1re image');
         if (vive) {
             await peindre(page, vive, false, true);
@@ -536,6 +598,7 @@ export async function jouer(
             const app = await lancer(dossier);
             const page = app.mainWindow;
             try {
+                await habiller(page, FEUILLES[nom]);
                 const vus = new Set<string>();
                 const lire = () => {
                     const dessins = neufs(dossier, vus).filter(
@@ -549,18 +612,18 @@ export async function jouer(
                     `== ${nom}, tour ${tour + 1}`,
                     `l'Accueil au repos : ${lire().length} programmes`
                 );
-                if (nom !== 'tout droit') {
+                if (tourAvant) {
                     await faireLeTour(page);
                     lignes.push(`le tour : ${lire().length} programmes`);
                 }
-                if (nom === 'un à un')
+                if (nom === 'sans rond, dessins au repos')
                     for (const quoi of ORDRE) {
                         const un = morceaux.get(quoi);
                         if (!un) {
                             if (tour === 0) lignes.push(`${quoi} : PAS VU`);
                             continue;
                         }
-                        for (const traits of [false, true]) {
+                        for (const traits of [false]) {
                             const pire = await peindre(page, un, traits);
                             await pause(300);
                             const dit = `${quoi}${traits ? ', à côté des six tracés' : ''}`;
@@ -584,17 +647,19 @@ export async function jouer(
                     chercher(page, mot)
                 );
                 await pause(500);
-                const { depart, images: vues, resultat } = rendu;
+                const { depart, images: vues, resultat, rond } = rendu;
                 const faits = lire();
                 for (const { cle, quand } of faits) {
                     const d = demandes.get(cle) ?? {
-                        'tout droit': 0,
-                        'après le tour': 0,
-                        'un à un': 0,
+                        'telle quelle': 0,
+                        'sans rond': 0,
+                        couche: 0,
+                        'sans rond ni ombre': 0,
+                        'sans rond, dessins au repos': 0,
                     };
                     d[nom]++;
                     demandes.set(cle, d);
-                    if (nom === 'après le tour')
+                    if (nom === 'telle quelle')
                         heures.set(cle, [
                             ...(heures.get(cle) ?? []),
                             (quand - depart).toFixed(0),
@@ -615,14 +680,12 @@ export async function jouer(
                     faits.filter(({ quand }) => quand - depart <= jusque).length
                 );
                 lignes.push(
-                    `la recherche : 1er résultat ${resultat?.toFixed(0) ?? 'JAMAIS'} ms ; ${
-                        faits
-                            .map(
-                                ({ cle, quand, texte }) =>
-                                    `${court(cle)}${peintre(texte)} à ${(quand - depart).toFixed(0)}`
-                            )
-                            .join(', ') || 'aucun programme'
-                    } ; ${dit}`
+                    `la recherche : 1er résultat ${resultat?.toFixed(0) ?? 'JAMAIS'} ms ; le rond : ${rond} ; ${faits
+                        .map(
+                            ({ cle, quand, texte }) =>
+                                `${court(cle)}${peintre(texte)} à ${(quand - depart).toFixed(0)}`
+                        )
+                        .join(', ') || 'aucun programme'} ; ${dit}`
                 );
                 expect(vus.size, 'ANGLE wrote its programs').toBeGreaterThan(5);
             } finally {
@@ -633,19 +696,20 @@ export async function jouer(
         plusLong = Math.max(plusLong, Date.now() - debutDuTour);
     }
 
-    const poids = (cle: string) => demandes.get(cle)?.['après le tour'] ?? 0;
+    const poids = (cle: string) => demandes.get(cle)?.['telle quelle'] ?? 0;
     const cles = [...demandes.keys()].sort((a, b) => poids(b) - poids(a));
     const resume = [
-        `LA PREMIÈRE RECHERCHE, ${calme ? 'SANS' : 'AVEC'} ANIMATIONS, l'app relancée à chaque façon ; ${tours} tours sur ${TOURS}, ${Math.round(plusLong / 1000)} s le plus long ; le mot « ${mot} »`,
+        `LA PREMIÈRE RECHERCHE, ${calme ? 'SANS' : 'AVEC'} ANIMATIONS, ${tourAvant ? 'APRÈS LE TOUR' : 'TOUT DROIT DEPUIS L’ACCUEIL'}, l'app relancée à chaque façon ; ${tours} tours sur ${TOURS}, ${Math.round(plusLong / 1000)} s le plus long ; le mot « ${mot} »`,
         `copiés : ${ORDRE.map((un) => `${un}${morceaux.has(un) ? '' : ' (PAS VU)'}`).join(', ')}`,
-        'CHAQUE PROGRAMME QUE LA RECHERCHE DEMANDE, en tours : tout droit / après le tour / un à un ; son heure après « Entrée » (après le tour) ; le dessin qui le sort au repos :',
+        `l'ombre de l'en-tête ôtée : ${ombre}`,
+        'CHAQUE PROGRAMME QUE LA RECHERCHE DEMANDE, en tours : telle quelle / sans rond / couche / sans rond ni ombre / sans rond, dessins au repos ; son heure après « Entrée » (telle quelle) ; le dessin qui le sort au repos :',
         ...cles.map((cle) => {
             const d = demandes.get(cle);
             const texte = textes.get(cle)?.texte ?? '';
             const d2 = [...(sortis.get(cle) ?? [])]
                 .map(([quoi, n]) => `${quoi} ${n}`)
                 .join(' + ');
-            return `${court(cle)}${peintre(texte)} : ${d?.['tout droit']} / ${d?.['après le tour']} / ${d?.['un à un']} ; ${(heures.get(cle) ?? []).join(', ') || '—'} ; ${d2 || 'AUCUN DESSIN'}`;
+            return `${court(cle)}${peintre(texte)} : ${FACONS.map((f) => d?.[f] ?? 0).join(' / ')} ; ${(heures.get(cle) ?? []).join(', ') || '—'} ; ${d2 || 'AUCUN DESSIN'}`;
         }),
         'LES TEMPS (ms de cette machine), au milieu :',
         ...[...temps].map(
