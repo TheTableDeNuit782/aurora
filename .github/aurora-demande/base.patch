@@ -1,615 +1,583 @@
 diff --git a/apps/web-e2e/src/xtream-series-playback.e2e.ts b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-index 670d69195..ab00040a2 100644
+index 3a915f0a4..670d69195 100644
 --- a/apps/web-e2e/src/xtream-series-playback.e2e.ts
 +++ b/apps/web-e2e/src/xtream-series-playback.e2e.ts
-@@ -83,16 +83,6 @@ test.describe('@xtream inline series player', () => {
-         await rewriteSeriesEpisodesToMp4(page);
-         // The HTML5 engine, the one inline player (C318 c), chosen first.
-         await selectWebPlayer(page, 'HTML5 video player');
--        // An episode is opened from its first byte; its other parts are asked
--        // for as it plays.
--        const opened: string[] = [];
--        page.on('request', (sent) => {
--            if (
--                sent.url().startsWith(`${MOCK_SERVER}/series/`) &&
--                sent.headers()['range'] === 'bytes=0-'
--            )
--                opened.push(sent.url());
+@@ -382,74 +382,6 @@ test.describe('@xtream inline series player', () => {
+             expect(await fullscreenOwner()).not.toBeNull();
+         });
+ 
+-        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: a provider that refuses can
+-        // send a short clip at the episode's own address. Its « 30 s of 30 s »
+-        // was written over the 40 min reached, and the next episode started.
+-        await test.step('keeps the place of an episode whose provider sends a short clip instead, and starts no next one', async () => {
+-            /** The first episode's place on this device, written when given. */
+-            const place = (left?: { at: number; of: number }) =>
+-                page.evaluate((left) => {
+-                    const key = 'xtream-playback-positions';
+-                    const positions = JSON.parse(
+-                        localStorage.getItem(key) ?? '{}'
+-                    ) as Record<
+-                        string,
+-                        {
+-                            seasonNumber: number;
+-                            episodeNumber: number;
+-                            positionSeconds: number;
+-                            durationSeconds: number;
+-                        }[]
+-                    >;
+-                    const row = Object.values(positions)
+-                        .flat()
+-                        .find(
+-                            (kept) =>
+-                                kept.seasonNumber === 1 &&
+-                                kept.episodeNumber === 1
+-                        );
+-                    if (row && left) {
+-                        row.positionSeconds = left.at;
+-                        row.durationSeconds = left.of;
+-                        localStorage.setItem(key, JSON.stringify(positions));
+-                    }
+-                    return row && [row.positionSeconds, row.durationSeconds];
+-                }, left);
+-
+-            // Reloaded once to leave the player, once to read the new place.
+-            await page.reload();
+-            await expect(targets.first()).toBeVisible();
+-            expect(await place({ at: 2400, of: 2640 })).toEqual([2400, 2640]);
+-            await page.reload();
+-            await targets.first().click();
+-            await expect(episode).toContainText('S01E01');
+-            await waitForMetadata();
+-
+-            // Its last 3 s played, then the pictures an autoplay would need.
+-            await video.evaluate(
+-                (el) =>
+-                    new Promise<void>((resolve) => {
+-                        const media = el as HTMLVideoElement;
+-                        media.addEventListener(
+-                            'ended',
+-                            () =>
+-                                requestAnimationFrame(() =>
+-                                    requestAnimationFrame(() => resolve())
+-                                ),
+-                            { once: true }
+-                        );
+-                        media.currentTime = Math.max(0, media.duration - 3);
+-                        void media.play();
+-                    })
+-            );
+-            await expect(episode).toContainText('S01E01');
+-            await expect(video).toHaveJSProperty('ended', true);
+-            expect(await place()).toEqual([2400, 2640]);
+-
+-            // The parts below play it from its start again.
+-            await place({ at: 0, of: 30 });
 -        });
-         const { playerView, video } = await playFirstSeriesEpisode(
-             page,
-             request,
-@@ -119,11 +109,6 @@ test.describe('@xtream inline series player', () => {
-                     video.evaluate((el) => (el as HTMLVideoElement).readyState)
-                 )
-                 .toBeGreaterThanOrEqual(1);
--        // 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: asked for in the
--        // click, then taken by the player drawn after it: opened once, or an
--        // account with one place would refuse the second.
--        await waitForMetadata();
--        expect(opened).toHaveLength(1);
-         // Each part below starts the first episode again, from its start: an
-         // episode resumes where it was left, and the 30 s clip reaching its end
-         // would start the next one in the middle of a part.
+-
+         await test.step('stops at the end of an episode when series autoplay is turned off', async () => {
+             await selectWebPlayer(page, 'HTML5 video player');
+             const autoplay = page.getByRole('switch', {
+diff --git a/apps/web/src/app/settings/epg-import-failures.component.html b/apps/web/src/app/settings/epg-import-failures.component.html
+index 922a3e676..6acfa55e5 100644
+--- a/apps/web/src/app/settings/epg-import-failures.component.html
++++ b/apps/web/src/app/settings/epg-import-failures.component.html
+@@ -7,9 +7,8 @@
+                 <li class="failure" data-test-id="epg-import-failure">
+                     <mat-icon class="failure__icon" svgIcon="error" />
+                     <div class="failure__text">
+-                        @let source = displayUrl(item.url);
+-                        <span class="failure__source" [title]="source">{{
+-                            source
++                        <span class="failure__source" [title]="item.url">{{
++                            displayUrl(item.url)
+                         }}</span>
+                         <span
+                             class="failure__cause"
+diff --git a/apps/web/src/app/settings/epg-import-failures.component.spec.ts b/apps/web/src/app/settings/epg-import-failures.component.spec.ts
+index 93c964d82..f4c29a78e 100644
+--- a/apps/web/src/app/settings/epg-import-failures.component.spec.ts
++++ b/apps/web/src/app/settings/epg-import-failures.component.spec.ts
+@@ -89,9 +89,7 @@ describe('EpgImportFailuresComponent', () => {
+         );
+         const row = all('epg-import-failure')[0];
+         expect(row.textContent).toContain('epg.example/…/guide.xml');
+-        // Nor in the bubble: a provider's guide carries the password there
+-        // (DEFAUT-BULLE-MONTRE-MOT-DE-PASSE-F8).
+-        expect(row.outerHTML).not.toContain('secret');
++        expect(row.textContent).not.toContain('secret');
+         // Said to a screen reader as it comes, without a click.
+         expect(row.closest('[role="status"]')).not.toBeNull();
+     });
+diff --git a/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts b/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
+index d8feb32ab..cf3f9ce6b 100644
+--- a/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
++++ b/libs/portal/shared/util/src/lib/inline-playback-position-writer.spec.ts
+@@ -208,66 +208,6 @@ describe('createInlinePlaybackPositionWriter', () => {
+             expect(save).toHaveBeenCalled();
+         });
+ 
+-        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: a provider that refuses can
+-        // send a clip of a few seconds in the title's place.
+-        it.each([
+-            ['left at 40 min', { startTime: 2400 }],
+-            ['stated 43 min long', { knownDurationSeconds: 2601 }],
+-        ])('writes nothing of a refusal clip: a title %s', (_, known) => {
+-            const { writer, save } = setup({ ...playbackWithInfo(), ...known });
+-
+-            expect(
+-                writer.handleTimeUpdate({ currentTime: 1, duration: 20 })
+-            ).toBe(false);
+-            expect(writer.playsRefusalClip()).toBe(true);
+-            writer.handleTimeUpdate({
+-                currentTime: 20,
+-                duration: 20,
+-                playing: false,
+-            });
+-            writer.flush();
+-            expect(save).not.toHaveBeenCalled();
+-
+-            // The title itself, at last: written as ever.
+-            writer.reset();
+-            expect(writer.playsRefusalClip()).toBe(false);
+-            writer.handleTimeUpdate({ currentTime: 2402, duration: 2601 });
+-            expect(writer.playsRefusalClip()).toBe(false);
+-            expect(save).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it('keeps the place held back when a restart brings a refusal clip', () => {
+-            const { writer, save } = setup(resuming(2400));
+-            writer.handleTimeUpdate({ currentTime: 2400, duration: 2601 });
+-            writer.handleTimeUpdate({ currentTime: 2404, duration: 2601 });
+-
+-            writer.handleTimeUpdate({ currentTime: 3, duration: 20 });
+-            writer.flush();
+-
+-            expect(save).toHaveBeenCalledTimes(2);
+-            expect(save).toHaveBeenLastCalledWith(
+-                'playlist-1',
+-                expect.objectContaining({
+-                    positionSeconds: 2404,
+-                    durationSeconds: 2601,
+-                })
+-            );
+-        });
+-
+-        it('writes a short title, or one whose length nobody knows', () => {
+-            const short = setup({
+-                ...playbackWithInfo(),
+-                knownDurationSeconds: 75,
+-            });
+-            short.writer.handleTimeUpdate({ currentTime: 5, duration: 50 });
+-            const unknown = setup();
+-            unknown.writer.handleTimeUpdate({ currentTime: 5, duration: 20 });
+-
+-            expect(short.save).toHaveBeenCalledTimes(1);
+-            expect(unknown.save).toHaveBeenCalledTimes(1);
+-            expect(unknown.writer.playsRefusalClip()).toBe(false);
+-        });
+-
+         it('keeps the latch closed across an update with no contentInfo', () => {
+             const { writer, playback } = setup(resuming(2538));
+ 
+diff --git a/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts b/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
+index a380ee680..303998a02 100644
+--- a/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
++++ b/libs/portal/shared/util/src/lib/inline-playback-position-writer.ts
+@@ -1,8 +1,6 @@
+ import type { Signal } from '@angular/core';
+ import {
+     createPhoneAppFilmTeller,
+-    isRefusalClip,
+-    leastTitleSeconds,
+     type PlaybackPositionData,
+     type ResolvedPortalPlayback,
+ } from '@iptvnator/shared/interfaces';
+@@ -104,11 +102,6 @@ export interface InlinePlaybackPositionWriter {
+      * both or the two disagree about where playback is.
+      */
+     handleTimeUpdate(event: InlinePlaybackTime): boolean;
+-    /**
+-     * Whether what plays is a provider's refusal clip, not the title
+-     * (DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6): its end starts nothing.
+-     */
+-    playsRefusalClip(): boolean;
+     /**
+      * Writes the last believed position the throttle held back, under the key
+      * it was seen with (the playback may already be cleared). Call it before
+@@ -142,8 +135,6 @@ export function createInlinePlaybackPositionWriter(
+     const page = typeof window === 'undefined' ? null : window;
+     /** Whether the page-exit listener is on `page` right now. */
+     let hooked = false;
+-    /** The last file whose length was read is a refusal clip. */
+-    let refused = false;
+     const phoneFilm = createPhoneAppFilmTeller();
+ 
+     /**
+@@ -213,19 +204,6 @@ export function createInlinePlaybackPositionWriter(
+                 return resumeSettled;
+             }
+ 
+-            // Before the latch, which a file shorter than `startTime` opens.
+-            // What is held back stays: a restart after a cut can bring the
+-            // clip while the place before it is not written yet.
+-            if (event.duration > 0) {
+-                refused = isRefusalClip(
+-                    event.duration,
+-                    leastTitleSeconds(playback)
+-                );
+-            }
+-            if (refused) {
+-                return false;
+-            }
+-
+             // A resuming engine can emit timeupdates at ~0 before it finishes
+             // seeking to startTime. Writing one would overwrite the very
+             // position being resumed from — which a source switch then
+@@ -282,8 +260,6 @@ export function createInlinePlaybackPositionWriter(
+             return true;
+         },
+ 
+-        playsRefusalClip: () => refused,
+-
+         flush() {
+             writeHeld();
+         },
+@@ -291,7 +267,6 @@ export function createInlinePlaybackPositionWriter(
+         reset() {
+             lastSaveTime = 0;
+             resumeSettled = false;
+-            refused = false;
+             hold(null);
+             lastSeen = null;
+             phoneFilm.forget();
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
+index 4d9324b90..e1b06139f 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.spec.ts
+@@ -804,20 +804,8 @@ describe('StalkerSeriesViewComponent', () => {
+             autoplayEnabled: false,
+         });
+ 
+-        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: the end of a clip sent in
+-        // place of an episode left at 40 min starts nothing.
+         seriesAutoplay.set(true);
+-        fixture.componentInstance.inlinePlayback.update(
+-            (playback) => playback && { ...playback, startTime: 2400 }
+-        );
+-        fixture.detectChanges();
+-        inlinePlayer.hearTime()?.({ currentTime: 20, duration: 20 });
+-        inlinePlayer.playbackEnded.emit();
+-        await fixture.whenStable();
+         fixture.detectChanges();
+-        expect(inlinePlayer.playbackSessionKey()).toBe(firstEpisodeKey);
+-
+-        inlinePlayer.hearTime()?.({ currentTime: 2400, duration: 2601 });
+         inlinePlayer.playbackEnded.emit();
+         await fixture.whenStable();
+         fixture.detectChanges();
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
+index 2642ae172..aae25c212 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.component.ts
+@@ -1102,8 +1102,6 @@ export class StalkerSeriesViewComponent implements OnDestroy {
+     }
+ 
+     handleInlinePlaybackEnded(): void {
+-        // The provider refused this episode: it is not over.
+-        if (this.positionWriter.playsRefusalClip()) return;
+         const navigation = this.inlineSeriesNavigation();
+         if (!navigation?.autoplayEnabled || !navigation.canNext) {
+             return;
 diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-index b59530eb5..5d925c898 100644
+index 0bee11e9a..b59530eb5 100644
 --- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
 +++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
-@@ -24,7 +24,6 @@ import type {
-     ResolvedPortalPlayback,
-     XtreamSerieEpisode,
- } from '@iptvnator/shared/interfaces';
--import { FilmAhead } from '@iptvnator/ui/playback';
- import { AccountFullCheckService } from '../account-full/account-full-check.service';
- import {
-     SerialDetailsPlaybackService,
-@@ -66,8 +65,6 @@ const getDownloadedFilePath = jest.fn();
- const openDownloadHere = jest.fn();
- /** Idea 131: the row of an episode, whatever its download is at. */
- const getDownloadByContent = jest.fn();
--/** The film asked in the click, before its player is drawn (`FilmAhead`). */
--const askFilm = jest.fn();
- /** The TV (C228 d): off, as in the web page, unless a test turns it on. */
- const tvCast = { available: false, sendToTv: jest.fn() };
- 
-@@ -130,10 +127,6 @@ function createPage(
-             },
-             { provide: PlaybackHistoryGate, useValue: { defer: jest.fn() } },
-             { provide: AccountFullCheckService, useValue: { beforeStart } },
--            {
--                provide: FilmAhead,
--                useValue: { prepare: jest.fn(), ask: askFilm },
--            },
-             { provide: XTREAM_SERIES_RESUME_TARGET, useValue: signal(null) },
-             {
-                 provide: SerialDetailsSeasonWatchService,
-@@ -231,27 +224,17 @@ describe('episode start on a full account', () => {
-         await started;
-         expect(service.inlinePlayback()).toBeNull();
-         expect(defer).not.toHaveBeenCalled();
--        // Nor is its film asked for, before the answer or after.
--        expect(askFilm).not.toHaveBeenCalled();
+@@ -625,30 +625,6 @@ describe('SerialDetailsPlaybackService autoplay setting', () => {
+             })
+         );
      });
- 
-     it('starts the episode once on « Lancer quand même », without asking again', async () => {
-         const answer = sheet();
-         const service = createPage();
--        const drawnThen: unknown[] = [];
--        askFilm.mockImplementation(() =>
--            drawnThen.push(service.inlinePlayback())
+-
+-    // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: 20 s sent in place of an episode
+-    // left at 40 min were its place, « seen », and the next one started.
+-    it('keeps the place and starts no next episode after a refusal clip', async () => {
+-        const service = createPage();
+-        await service.playEpisode(episode(1001));
+-        service.handleInlineTimeUpdate({ currentTime: 2400, duration: 2601 });
+-        service.closeInlinePlayer();
+-        savePlaybackPosition.mockClear();
+-
+-        await service.playEpisode(episode(1001));
+-        service.handleInlineTimeUpdate({ currentTime: 1, duration: 20 });
+-        service.handleInlineTimeUpdate({ currentTime: 20, duration: 20 });
+-        service.handleInlinePlaybackEnded();
+-
+-        expect(playingId(service)).toBe(1001);
+-        expect(savePlaybackPosition).not.toHaveBeenCalled();
+-        expect(service.episodePlaybackPositions().get(1001)).toEqual(
+-            expect.objectContaining({
+-                positionSeconds: 2400,
+-                durationSeconds: 2601,
+-            })
 -        );
-         const started = service.playEpisode(episode(1001));
-         answer(true);
-         await started;
-         expect(service.inlinePlayback()?.contentInfo).toEqual(
-             expect.objectContaining({ contentXtreamId: 1001 })
-         );
--        // 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: its film is asked
--        // for once, before the player that takes it is drawn.
--        expect(drawnThen).toEqual([null]);
--        expect(askFilm).toHaveBeenCalledWith(service.inlinePlayback());
-         expect(TestBed.inject(PlaybackHistoryGate).defer).toHaveBeenCalledTimes(
-             1
-         );
+-    });
+ });
+ 
+ // Idea 130: « Lire localement » plays the downloaded episode in this sheet's
 diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-index 6c6951771..9f2820a8d 100644
+index f1de6b5cf..6c6951771 100644
 --- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
 +++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
-@@ -39,7 +39,6 @@ import {
- import {
-     getSeriesEpisodeMetadata,
-     getSeriesPlaybackNavigation,
--    injectFilmAhead,
-     inlineSeriesEpisodeState,
-     type SeriesPlaybackEpisodeState,
- } from '@iptvnator/ui/playback';
-@@ -107,7 +106,6 @@ export class SerialDetailsPlaybackService {
-      */
-     readonly externalPlayback = inject(PORTAL_EXTERNAL_PLAYBACK);
-     private readonly recordRecentItem = injectXtreamRecentHistory();
--    private readonly filmAhead = injectFilmAhead();
-     private readonly resumeTarget = inject(XTREAM_SERIES_RESUME_TARGET);
-     /**
-      * « ▶ Lire » on an actor's sheet (A2b), read once on arrival — from the
-@@ -272,7 +270,9 @@ export class SerialDetailsPlaybackService {
-                 })
-             ) ?? null;
- 
--        inject(DestroyRef).onDestroy(() => unsubscribePositionUpdates?.());
-+        inject(DestroyRef).onDestroy(() => {
-+            unsubscribePositionUpdates?.();
-+        });
-     }
- 
-     /** Connects the service to the owning component's reactive state. */
-@@ -519,8 +519,6 @@ export class SerialDetailsPlaybackService {
-         // The episode being replaced keeps where it was left.
+@@ -444,10 +444,10 @@ export class SerialDetailsPlaybackService {
+         // until the player closes, up to 15 s (the throttle) behind.
          this.positionWriter.flush();
-         this.positionWriter.reset();
--        // Before the player is drawn, which takes it on its way.
--        this.filmAhead.ask(playback);
-         this.inlinePlaybackSessionEpisodeState.set(episodeState);
-         this.inlinePlayback.set(playback);
+         const navigation = this.inlineSeriesNavigation();
+-        const goesOn = navigation?.autoplayEnabled && navigation.canNext;
+-        // A provider's refusal in its place ended, not the episode.
+-        if (goesOn && !this.positionWriter.playsRefusalClip())
+-            this.playNextEpisode();
++        if (!navigation?.autoplayEnabled || !navigation.canNext) {
++            return;
++        }
++        this.playNextEpisode();
      }
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-index 5661b0309..53d17d205 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.harness.ts
-@@ -22,7 +22,7 @@ import {
-     VideoPlayer,
- } from '@iptvnator/shared/interfaces';
- import { SeasonContainerComponent } from '@iptvnator/ui/components';
--import { FilmAhead, PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
-+import { PortalInlinePlayerComponent } from '@iptvnator/ui/playback';
- import { BehaviorSubject, EMPTY, of } from 'rxjs';
- import { SerialDetailsComponent } from './serial-details.component';
- import { XTREAM_SERIES_RESUME_TARGET } from './serial-details-resume-target.token';
-@@ -190,11 +190,6 @@ export async function configureSerialDetailsTestBed(
-             ...extraProviders,
-             provideAccountFullHeld(),
-             provideSheetCountriesNotRead(),
--            // No film is asked ahead: jsdom loads none.
--            {
--                provide: FilmAhead,
--                useValue: { prepare: jest.fn(), ask: jest.fn() },
--            },
-             {
-                 provide: ActivatedRoute,
-                 useValue: {
-diff --git a/libs/ui/playback/src/index.ts b/libs/ui/playback/src/index.ts
-index 473eb7ecf..be8e26aa2 100644
---- a/libs/ui/playback/src/index.ts
-+++ b/libs/ui/playback/src/index.ts
-@@ -22,6 +22,5 @@ export * from './lib/web-player-view/downloads-just-ended.service';
- export * from './lib/web-player-view/playing-anywhere.service';
- export * from './lib/web-player-view/playing-streams.service';
- export * from './lib/web-player-view/seen-this-evening.service';
--export { FilmAhead, injectFilmAhead } from './lib/web-video-support/film-ahead';
- export * from './lib/web-video-support/hls-list-ahead';
- export { TsAhead } from './lib/web-video-support/ts-ahead';
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-element-session.ts b/libs/ui/playback/src/lib/html-video-player/html-video-element-session.ts
-index f43bb8859..271213183 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-element-session.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-element-session.ts
-@@ -338,10 +338,7 @@ export class HtmlVideoElementSession {
-             rememberReadSource(this.sourceUrl());
-         }
-         const startTime = this.config.getStartTime();
--        const past = this.config.video.currentTime - startTime;
--        // Asked in the click, the film is there already, or plays from there
--        // (`FilmAhead`): the same jump again would load that second twice.
--        if (startTime > 0 && (past < -0.01 || past > 1)) {
-+        if (startTime > 0) {
-             this.config.video.currentTime = startTime;
-         }
-     };
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.html b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.html
-index 155ef44e6..dd9725506 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.html
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.html
-@@ -7,13 +7,13 @@
-          binding would fail where the DOM lacks it (jsdom, old engines). -->
-     <div class="html-video-player-picture">
-         <video
--            #ownVideo
-+            #videoPlayer
-             id="video-player"
-             autoplay
-             [controls]="!sharedControls"
-             [attr.disableremoteplayback]="sharedControls ? '' : null"
-         ></video>
--        <app-subtitle-picture [video]="videoPlayer.nativeElement" />
-+        <app-subtitle-picture [video]="videoPlayer" />
-     </div>
  
-     @if (sharedControls) {
-@@ -38,7 +38,7 @@
-     }
-     @if (channel) {
-         <app-slow-playback-notice
--            [video]="videoPlayer.nativeElement"
-+            [video]="videoPlayer"
-             [address]="channel.url"
-             [quiet]="reconnecting() || !interactionEnabled()"
-         />
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
-index a6eea93ad..28a637525 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.spec.ts
-@@ -8,7 +8,7 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+     closeInlinePlayer(): void {
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index db033b417..b69664de3 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -148,7 +148,6 @@ export * from './lib/aurora-pc-library';
+ export * from './lib/aurora-others-seen';
+ export * from './lib/aurora-playing';
+ export * from './lib/playback-cut';
+-export * from './lib/refusal-clip';
+ export * from './lib/account-stream.util';
+ export * from './lib/relay-start-name';
+ export * from './lib/local-film.util';
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
+index 0bef4974f..f83401d35 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
+@@ -194,7 +194,7 @@
+                     (cdkCopyToClipboardCopied)="
+                         onCopied($event, 'PORTALS.STREAM_URL_COPIED')
+                     "
+-                    [matTooltip]="'PORTALS.COPY_STREAM_URL' | translate"
++                    [matTooltip]="playback().streamUrl"
+                     data-test-id="playback-copy-url"
+                 >
+                     <mat-icon aria-hidden="true" svgIcon="content_copy" />
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+index c83bfcf74..035089319 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+@@ -2,7 +2,6 @@ import { CdkCopyToClipboard } from '@angular/cdk/clipboard';
+ import { readFileSync } from 'node:fs';
+ import { resolve } from 'node:path';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+-import { MatTooltip } from '@angular/material/tooltip';
  import { By } from '@angular/platform-browser';
- import { TranslateModule } from '@ngx-translate/core';
- import { PlaybackDiagnosticCode } from '@iptvnator/playback/util';
--import { DataService, DownloadsService } from '@iptvnator/services';
-+import { DataService } from '@iptvnator/services';
- import { verifySourceInstance } from '@iptvnator/services/source-sync/authorization';
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
  import {
-     CONNECTION_KEY,
-@@ -28,8 +28,6 @@ import {
-     WebVideoControlsAdapter,
- } from '../player-controls';
- import { SeriesPlaybackNavigationControlsComponent } from '../portal-inline-player/series-playback-navigation-controls.component';
--import { PlayingStreamsService } from '../web-player-view/playing-streams.service';
--import { FilmAhead } from '../web-video-support/film-ahead';
- import { HtmlVideoPlayerComponent } from './html-video-player.component';
- import { SlowPlaybackNoticeComponent } from './slow-playback-notice.component';
- 
-@@ -77,18 +75,6 @@ describe('HtmlVideoPlayerComponent', () => {
-             providers: [
-                 { provide: DataService, useValue: dataServiceMock },
-                 { provide: WEB_PLAYER_SHARED_CONTROLS, useValue: false },
--                // What a film asked in the click looks at (`FilmAhead`).
--                {
--                    provide: PlayingStreamsService,
--                    useValue: {
--                        playingUrls: () => [],
--                        begin: () => () => undefined,
--                    },
--                },
--                {
--                    provide: DownloadsService,
--                    useValue: { downloads: () => [] },
--                },
-             ],
-         }).compileComponents();
-     }));
-@@ -944,78 +930,6 @@ describe('HtmlVideoPlayerComponent', () => {
-         expect(loaded).toStrictEqual([url, undefined]);
+@@ -1052,29 +1051,24 @@ describe('PlaybackDiagnosticPanelComponent', () => {
      });
  
--    // 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: the film is on its way
--    // before this player is drawn, and nothing of the player may miss it.
--    it('plays the film asked in the click in its own element: asked once, at its second, let go once closed', async () => {
--        const url = 'https://stream.example/series/s01e04.mp4';
--        const elements: HTMLMediaElement[] = [];
--        const loaded: (string | undefined)[] = [];
--        /** The element played, and the second it was at. */
--        const played: [HTMLMediaElement, number][] = [];
--        const jumps: number[] = [];
--        jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(
--            function (this: HTMLMediaElement) {
--                elements.push(this);
--                loaded.push(this.querySelector('source')?.src);
--            }
+     it('always renders Copy URL, whose click is answered too, and Technical details', () => {
+-        // A provider's address carries the account: user name, then password.
+-        const streamUrl = 'https://tv.example/movie/user/secret/42.mkv';
+-        fixture.componentRef.setInput('playback', { ...PLAYBACK, streamUrl });
+         fixture.detectChanges();
+ 
+-        const { injector, nativeElement: copy } = fixture.debugElement.query(
+-            By.css('[data-test-id="playback-copy-url"]')
 -        );
--        jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(
--            async function (this: HTMLMediaElement) {
--                played.push([this, this.currentTime]);
--            }
--        );
--        Object.defineProperty(window, 'electron', {
--            configurable: true,
--            value: { setUserAgent: jest.fn().mockResolvedValue(true) },
--        });
--        const ahead = TestBed.inject(FilmAhead);
--        ahead.prepare();
--        await new Promise((answered) => setTimeout(answered));
--
--        ahead.ask({ streamUrl: url, title: 'Episode 4', startTime: 1601 });
--        expect(loaded).toEqual([url]);
--        const [asked] = elements;
--        Object.defineProperty(asked, 'currentTime', {
--            get: () => jumps[jumps.length - 1] ?? 0,
--            set: (second: number) => void jumps.push(second),
--        });
--        // Said while the page was still being drawn.
--        asked.dispatchEvent(new Event('loadedmetadata'));
--        const again = jest.fn();
--        asked.addEventListener('loadedmetadata', again);
--
--        const opened = TestBed.createComponent(HtmlVideoPlayerComponent);
--        opened.componentRef.setInput('isLive', false);
--        opened.componentRef.setInput('startTime', () => 1601);
--        opened.componentRef.setInput('channel', { ...TEST_CHANNEL, url });
--        opened.detectChanges();
--
--        const page: HTMLElement = opened.nativeElement;
--        expect(page.querySelectorAll('video')).toHaveLength(1);
--        expect(page.querySelector('video')).toBe(asked);
--        expect(opened.componentInstance.videoPlayer.nativeElement).toBe(asked);
--        const notice = opened.debugElement.query(
--            By.directive(SlowPlaybackNoticeComponent)
--        ).componentInstance as SlowPlaybackNoticeComponent;
--        expect(notice.video()).toBe(asked);
--        // Neither emptied nor asked again: one request.
--        expect(loaded).toEqual([url]);
--        expect(asked.querySelector('source')?.src).toBe(url);
--        // Never a moment of its start.
--        expect(played).toHaveLength(1);
--        expect(played[0][0]).toBe(asked);
--        expect(played[0][1]).toBe(1601);
--
--        // Heard again by the player, which finds it there: one jump.
--        await Promise.resolve();
--        expect(again).toHaveBeenCalledTimes(1);
--        expect(jumps).toEqual([1601]);
--
--        opened.destroy();
--        expect(loaded).toStrictEqual([url, undefined]);
--        expect(elements[1]).toBe(asked);
--    });
--
-     // 3R-FILM-PETITE-FENETRE-REPART-PAS-SEUL-F1: emptied, that window would
-     // close before the next video is in it.
-     it('leaves its picture to the small window held for the next video', () => {
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-index 758760c7b..c93a46c85 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.ts
-@@ -41,13 +41,13 @@ import { SeriesPlaybackNavigationControlsComponent } from '../portal-inline-play
- import type { SeriesPlaybackNavigation } from '../portal-inline-player/series-playback-navigation';
- import { ShakaVideoSession } from '../shaka-engine/shaka-video-session';
- import { exitOwnedFullscreen } from '../web-video-support/exit-owned-fullscreen.util';
--import { FilmAhead } from '../web-video-support/film-ahead';
- import { HlsListAhead } from '../web-video-support/hls-list-ahead';
- import { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
- import type { AskPlaceBeforeRestart } from '../web-video-support/place-before-restart';
- import {
-     clearNativeVideoSources,
-     resolveNativeSourceMimeType,
-+    setNativeVideoSource,
- } from '../web-video-support/web-video-native-source.util';
- import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
- import { attachHtmlVideoLegacyShortcuts } from './html-video-legacy-shortcuts';
-@@ -59,8 +59,10 @@ import {
-     HtmlVideoAudioRelay,
-     readAudioRelayBridge,
- } from './html-video-audio-relay';
-+import { PLAYER_TITLE_SOURCE } from '../player-controls/controls-title-memory';
-+import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
- import { isTouchPhone } from '../player-controls/touch-phone';
--import { injectTitleWantedSound } from './html-video-wanted-sound';
-+import { titleWantedSound } from './html-video-wanted-sound';
- import { HtmlVideoElementSession } from './html-video-element-session';
- import { noPictureNotice } from './html-video-no-picture';
- import { HtmlVideoHls } from './html-video-hls';
-@@ -154,9 +156,12 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     readonly sharedControls = inject(WEB_PLAYER_SHARED_CONTROLS);
-     readonly controlsAdapter = inject(WebVideoControlsAdapter);
-     /** C423 B: the title that plays, and the settings' languages. */
--    private readonly wantedSound = injectTitleWantedSound();
--    /** 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: asked in the click. */
--    private readonly filmAhead = inject(FilmAhead);
-+    private readonly titleSource = inject(PLAYER_TITLE_SOURCE, {
-+        optional: true,
-+    });
-+    private readonly preferredLanguages = inject(PLAYER_PREFERRED_LANGUAGES, {
-+        optional: true,
-+    });
-     /** 3R-SAUT-BLOQUE-RELAIS-F4: is the film's server there, its relay failed. */
-     private readonly probes = inject(StreamProbeService);
-     private readonly seriesNavigationSignal =
-@@ -165,8 +170,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-     /** Video player DOM element */
-     readonly playerRoot = viewChild<ElementRef<HTMLElement>>('playerRoot');
++        const copy = fixture.nativeElement.querySelector(
++            '[data-test-id="playback-copy-url"]'
++        ) as HTMLButtonElement;
+         const details = fixture.nativeElement.querySelector(
+             '[data-test-id="playback-diagnostic-details"]'
+         ) as HTMLDetailsElement;
  
--    /** The template's own, or the one its film was asked in (`FilmAhead`). */
--    @ViewChild('ownVideo', { static: true })
-+    @ViewChild('videoPlayer', { static: true })
-     videoPlayer!: ElementRef<HTMLVideoElement>;
- 
-     /** What hls.js and mpegts.js ask of this player. */
-@@ -281,16 +285,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         if (changes['seriesNavigation']) {
-             this.seriesNavigationSignal.set(this.seriesNavigation);
-         }
--        const next: Channel | undefined = changes['channel']?.currentValue;
--        if (next) {
--            // Before the session and the sound relay, which keep the element.
--            if (changes['channel'].firstChange)
--                this.videoPlayer = this.filmAhead.take(
--                    next.url + (next.epgParams ?? ''),
--                    this.videoPlayer,
--                    this.sharedControls
--                );
--            this.playChannel(next);
-+        if (changes['channel'] && changes['channel'].currentValue) {
-+            this.playChannel(changes['channel'].currentValue);
-         }
-         if (changes['placeAwaited'])
-             this.getVideoSession().placeAwaited(this.placeAwaited());
-@@ -381,11 +377,12 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-                 this.bindControlsSource({ kind: 'native' });
-                 // C329 a: a sound announced as dropped goes to the relay first.
-                 if (relay.openBeforeLoad()) return;
--                this.filmAhead.load(
-+                setNativeVideoSource(
-                     this.videoPlayer.nativeElement,
-                     url,
-                     mimeType
-                 );
-+                this.videoPlayer.nativeElement.load();
-                 this.handlePlayOperation();
-             }
-         }
-@@ -399,7 +396,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-         this.mpegTs.stop();
-         this.hls.stop();
-         this.shakaSession?.stop();
--        this.filmAhead.clear(this.videoPlayer.nativeElement);
-+        clearNativeVideoSources(this.videoPlayer.nativeElement);
-     }
- 
-     private bindControlsSource(source: HtmlVideoControlsSource): void {
-@@ -506,7 +503,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
-             onPictureFailed: () =>
-                 this.emitPlaybackIssue(noPictureNotice(this.channel?.url)),
-             // C423 B: on the phone, the film starts in its wanted language.
--            wantedSound: this.wantedSound,
-+            wantedSound: () =>
-+                titleWantedSound(this.titleSource, this.preferredLanguages),
-             // 3R-SAUT-BLOQUE-RELAIS-F4: « Ton fournisseur ne répond pas ».
-             ...relaySourceReach(this.probes, (issue) =>
-                 this.emitPlaybackIssue(issue)
-diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-wanted-sound.ts b/libs/ui/playback/src/lib/html-video-player/html-video-wanted-sound.ts
-index 97ae0c6dd..d55e59c99 100644
---- a/libs/ui/playback/src/lib/html-video-player/html-video-wanted-sound.ts
-+++ b/libs/ui/playback/src/lib/html-video-player/html-video-wanted-sound.ts
-@@ -1,8 +1,6 @@
--import { inject } from '@angular/core';
- import type { AudioRelayAudioTrack } from '@iptvnator/shared/interfaces';
- import {
-     localTitleMemoryStore,
--    PLAYER_TITLE_SOURCE,
-     type PlayerTitleSource,
-     type TitleMemoryStore,
-     titleMemoryKeys,
-@@ -11,7 +9,6 @@ import { trackByLabel } from '../player-controls/track-by-label';
- import type { PlayerTrack } from '../player-controls/player-controls.model';
- import {
-     findPreferredAudioTrack,
--    PLAYER_PREFERRED_LANGUAGES,
-     type PlayerPreferredLanguages,
- } from '../player-controls/preferred-language';
- import {
-@@ -93,10 +90,3 @@ export function titleWantedSound(
-     if (label === undefined && !language) return null;
-     return { ...(label === undefined ? {} : { label }), language };
- }
++        expect(copy).not.toBeNull();
+         expect(copy.type).toBe('button');
+         expect(copy.textContent).toContain(
+             'PLAYBACK_DIAGNOSTICS.ACTION_COPY_URL'
+         );
+-        // DEFAUT-BULLE-MONTRE-MOT-DE-PASSE-F8: the bubble says what the
+-        // button does; only the clipboard gets the address, whole.
+-        const bubble = injector.get(MatTooltip).message;
+-        expect(bubble).toBe('PORTALS.COPY_STREAM_URL');
+-        const copyUrl = injector.get(CdkCopyToClipboard);
+-        expect(copyUrl.text).toBe(streamUrl);
+-        copyUrl.copied.emit(true);
++        fixture.debugElement
++            .query(By.css('[data-test-id="playback-copy-url"]'))
++            .injector.get(CdkCopyToClipboard)
++            .copied.emit(true);
+         fixture.detectChanges();
+         expect(fixture.nativeElement.textContent).toContain(
+             'PORTALS.STREAM_URL_COPIED'
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts b/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
+index 4ec062ed1..bf97f8e60 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-up-next.spec.ts
+@@ -88,13 +88,6 @@ describe('ControlsUpNext', () => {
+         at(0, 20);
+         expect(upNext.visible()).toBe(true);
+         expect(upNext.remainingSeconds()).toBe(20);
 -
--/** {@link titleWantedSound} of the player that injects it, asked each time. */
--export function injectTitleWantedSound(): () => WantedSound | null {
--    const title = inject(PLAYER_TITLE_SOURCE, { optional: true });
--    const preferred = inject(PLAYER_PREFERRED_LANGUAGES, { optional: true });
--    return () => titleWantedSound(title, preferred);
--}
-diff --git a/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.spec.ts b/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.spec.ts
-index 70e1d7c0d..9a637eab8 100644
---- a/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.spec.ts
-@@ -83,8 +83,6 @@ describe('ElectronStreamHeadersService', () => {
-         delete (window as unknown as { electron?: unknown }).electron;
- 
-         expect(service.apply(GATED_PLAYBACK, PLAYER)).toBeNull();
--        service.prepare();
--        expect(service.needsNothing(GATED_PLAYBACK)).toBe(true);
-         expect(setUserAgent).not.toHaveBeenCalled();
+-        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: not one sent in place of a
+-        // longer episode, whose end starts nothing.
+-        item.set({ ...next, playingTitleSeconds: 2601 });
+-        expect(upNext.visible()).toBe(false);
+-        at(2601 - 20, 2601);
+-        expect(upNext.visible()).toBe(true);
      });
  
-@@ -104,37 +102,6 @@ describe('ElectronStreamHeadersService', () => {
-         expect(service.apply(plain, PLAYER)).toBeNull();
-     });
- 
--    // 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: the film asked in the
--    // click cannot wait for that first answer.
--    it('waits for nothing at the first playback either, once prepared', async () => {
--        const plain = { streamUrl: STREAM_URL, title: 'Plain Film' };
--        expect(service.needsNothing(plain)).toBe(false);
--        service.prepare();
--        service.prepare();
--        // No scope of its own, the global override (M3U) left alone.
--        expect(setUserAgent.mock.calls).toEqual([[undefined, undefined, '']]);
--        expect(service.needsNothing(plain)).toBe(false);
--        await new Promise((answered) => setTimeout(answered));
--        expect(service.needsNothing(plain)).toBe(true);
--        expect(service.needsNothing(GATED_PLAYBACK)).toBe(false);
--        expect(service.apply(plain, PLAYER)).toBeNull();
--
--        // A playback that sets its headers says what the slot holds.
--        void service.apply(GATED_PLAYBACK, PLAYER);
--        service.prepare();
--        expect(setUserAgent).toHaveBeenCalledTimes(3);
--        expect(service.needsNothing(plain)).toBe(false);
--    });
--
--    it('leaves the last word to a playback that came while it was prepared', async () => {
--        service.prepare();
--        const gated = service.apply(GATED_PLAYBACK, PLAYER);
--        await expect(gated).resolves.toBe(true);
--        expect(
--            service.needsNothing({ streamUrl: STREAM_URL, title: 'Plain Film' })
--        ).toBe(false);
--    });
--
-     it.each(['User-Agent', 'Referer', 'Origin', 'Cookie', 'Authorization'])(
-         'waits for its %s alone',
-         (name) => {
-diff --git a/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.ts b/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.ts
-index 652259c70..aeb374501 100644
---- a/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/electron-stream-headers.service.ts
-@@ -15,18 +15,6 @@ function getHeaderValue(
-     return matchingKey ? headers[matchingKey] : undefined;
+     it('stays dismissed for this next episode and returns for the following one', () => {
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-up-next.ts b/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
+index 8138d2e21..fc6a807a4 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-up-next.ts
+@@ -1,5 +1,4 @@
+ import { Signal, computed, signal } from '@angular/core';
+-import { isRefusalClip } from '@iptvnator/shared/interfaces';
+ import type {
+     PlayerControlsCapabilities,
+     PlayerControlsState,
+@@ -88,11 +87,6 @@ export class ControlsUpNext {
+             !item ||
+             remaining === null ||
+             remaining > UP_NEXT_LEAD_SECONDS ||
+-            // The provider's refusal, not the episode: its end starts nothing.
+-            isRefusalClip(
+-                this.duration() ?? 0,
+-                item.playingTitleSeconds ?? 0
+-            ) ||
+             item.label === this.dismissedLabel() ||
+             state.isLive ||
+             // An ended episode with autoplay off schedules no switch: a
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.model.ts b/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
+index c3eeccf0a..7cf9b8ff1 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.model.ts
+@@ -111,8 +111,6 @@ export interface PlayerUpNextItem {
+     showCountdown?: boolean;
+     /** Watch progress in percent (0–100); null when never started. */
+     progressPercent: number | null;
+-    /** The least the PLAYING episode lasts, when something tells it. */
+-    playingTitleSeconds?: number;
  }
  
--/** The headers a playback asks for: each its own field, else the map's. */
--function requestHeaders(playback: ResolvedPortalPlayback) {
--    const { headers } = playback;
--    return {
--        userAgent: playback.userAgent ?? getHeaderValue(headers, 'User-Agent'),
--        referer: playback.referer ?? getHeaderValue(headers, 'Referer'),
--        origin: playback.origin ?? getHeaderValue(headers, 'Origin'),
--        cookie: getHeaderValue(headers, 'Cookie'),
--        authorization: getHeaderValue(headers, 'Authorization'),
--    };
--}
--
  /**
-  * Single owner of the scoped Electron request-header override for built-in
-  * playback. There is exactly one scoped override slot in the main process, so
-@@ -80,11 +68,24 @@ export class ElectronStreamHeadersService {
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
+index 7c998e53f..fb984f739 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player-up-next.spec.ts
+@@ -139,15 +139,6 @@ describe('PortalInlinePlayerComponent up next rail', () => {
+             showCountdown: true,
+         });
+ 
+-        // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: with what is known of the
+-        // playing one’s length, to tell a refusal clip from it.
+-        fixture.componentRef.setInput('playback', {
+-            ...seriesPlayback,
+-            startTime: 2400,
+-        });
+-        fixture.detectChanges();
+-        expect(component.playerUpNext()?.playingTitleSeconds).toBe(2400);
+-
+         // The last episode of the list has nothing after it.
+         fixture.componentRef.setInput('upNextEpisodes', [
+             { ...upNextItems[1], isPlaying: true },
+diff --git a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
+index 48781eec3..6102657f0 100644
+--- a/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
++++ b/libs/ui/playback/src/lib/portal-inline-player/portal-inline-player.component.ts
+@@ -21,7 +21,6 @@ import { MatIconModule } from '@angular/material/icon';
+ import { MatTooltipModule } from '@angular/material/tooltip';
+ import { TranslateModule } from '@ngx-translate/core';
+ import {
+-    leastTitleSeconds,
+     PlaybackPositionData,
+     PlayerContentInfo,
+     ResolvedPortalPlayback,
+@@ -317,9 +316,7 @@ export class PortalInlinePlayerComponent {
+             return null;
          }
- 
-         const sequence = ++this.syncSequence;
--        const headers = requestHeaders(playback);
--        const { userAgent, referer, origin, cookie, authorization } = headers;
-+        const userAgent =
-+            playback.userAgent ??
-+            getHeaderValue(playback.headers, 'User-Agent');
-+        const referer =
-+            playback.referer ?? getHeaderValue(playback.headers, 'Referer');
-+        const origin =
-+            playback.origin ?? getHeaderValue(playback.headers, 'Origin');
-+        const cookie = getHeaderValue(playback.headers, 'Cookie');
-+        const authorization = getHeaderValue(playback.headers, 'Authorization');
- 
-         const wasEmpty = this.slotIsEmpty;
--        this.slotIsEmpty = !Object.values(headers).some(Boolean);
-+        this.slotIsEmpty = ![
-+            userAgent,
-+            referer,
-+            origin,
-+            cookie,
-+            authorization,
-+        ].some(Boolean);
-         this.currentOwner = owner;
-         this.currentScopeUrl = playback.streamUrl;
-         const configured = window.electron
-@@ -106,37 +107,6 @@ export class ElectronStreamHeadersService {
-         return wasEmpty && this.slotIsEmpty ? null : configured;
-     }
- 
--    /**
--     * Before the first playback of the session, for a page that asks for its
--     * film ahead (`FilmAhead`): the slot is emptied, as `clear()` does it, and
--     * known to be. A playback that came meanwhile says itself what it holds.
--     */
--    prepare(): void {
--        if (
--            typeof window.electron?.setUserAgent !== 'function' ||
--            this.syncSequence > 0
--        ) {
--            return;
--        }
+         const navigation = this.seriesNavigation();
+-        const playingTitleSeconds = leastTitleSeconds(this.playback());
+         return {
+-            ...(playingTitleSeconds > 0 ? { playingTitleSeconds } : {}),
+             label: next.label,
+             title: next.name,
+             thumbnailUrl: next.thumbnailUrl,
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
+index 905aa33f1..e25af10b4 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-activity.spec.ts
+@@ -57,34 +57,6 @@ describe('owned web-player activity', () => {
+             expect.objectContaining({ positionSeconds: 2 })
+         );
+     });
+-    // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: neither the place nor « seen ».
+-    it('shares nothing of a refusal clip sent in the title’s place, its end included', () => {
+-        jest.spyOn(Date, 'now').mockReturnValue(10000);
+-        const { events, activity } = harness();
+-        const media = { ...playback('refused'), knownDurationSeconds: 2601 };
+-        activity.begin(media);
+-        activity.record(media, { currentTime: 2400, duration: 2601 });
+-        activity.record(media, { currentTime: 2404, duration: 2601 });
 -
--        const sequence = ++this.syncSequence;
--        void window.electron
--            .setUserAgent(undefined, undefined, '')
--            .then(() => {
--                if (sequence === this.syncSequence) this.slotIsEmpty = true;
--            })
--            .catch(() => undefined);
--    }
--
--    /** No header to set for `playback`, none to take away: what `apply()` answers null to. */
--    needsNothing(playback: ResolvedPortalPlayback): boolean {
--        if (typeof window.electron?.setUserAgent !== 'function') return true;
--        return (
--            this.slotIsEmpty &&
--            !Object.values(requestHeaders(playback)).some(Boolean)
+-        // Started again after a cut: the player still hears the clip.
+-        expect(activity.record(media, { currentTime: 1, duration: 20 })).toBe(
+-            true
 -        );
--    }
+-        activity.record(media, {
+-            currentTime: 20,
+-            duration: 20,
+-            playing: false,
+-        });
+-        activity.finish();
 -
-     /**
-      * Clears the scoped override — portal credentials must not outlive the
-      * playback session that needed them. No-ops when another player has taken
+-        expect(events.checkpoint).toHaveBeenCalledTimes(2);
+-        expect(events.checkpoint).toHaveBeenLastCalledWith(
+-            expect.objectContaining({
+-                positionSeconds: 2404,
+-                durationSeconds: 2601,
+-            })
+-        );
+-    });
+     it('flushes the last short-video position even between periodic checkpoints', () => {
+         jest.spyOn(Date, 'now').mockReturnValue(10000);
+         const { events, activity } = harness();
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts b/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
+index e606aed03..593bffc84 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-activity.ts
+@@ -1,9 +1,7 @@
+ import type { PlaybackActivityEvents } from '@iptvnator/services/activity-events';
+-import {
+-    isRefusalClip,
+-    leastTitleSeconds,
+-    type PlaybackPositionData,
+-    type ResolvedPortalPlayback,
++import type {
++    PlaybackPositionData,
++    ResolvedPortalPlayback,
+ } from '@iptvnator/shared/interfaces';
+ import type { PlayerTimeUpdate } from '../playback-history/player-time-update';
+ 
+@@ -39,12 +37,6 @@ export class WebPlayerActivity {
+     ): boolean {
+         const info = playback?.contentInfo;
+         if (!info?.activitySessionId || !this.activity?.active()) return true;
+-        // A provider's refusal is not the title: nothing of it is shared, nor
+-        // its end, and the page still hears it, to tell it apart too.
+-        if (isRefusalClip(event.duration, leastTitleSeconds(playback))) {
+-            this.latest = undefined;
+-            return true;
+-        }
+         if (!this.resumeSettled) {
+             const start = playback?.startTime ?? 0;
+             const reachable = !(event.duration > 0) || start < event.duration;

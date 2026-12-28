@@ -444,10 +444,10 @@ export class SerialDetailsPlaybackService {
         // until the player closes, up to 15 s (the throttle) behind.
         this.positionWriter.flush();
         const navigation = this.inlineSeriesNavigation();
-        if (!navigation?.autoplayEnabled || !navigation.canNext) {
-            return;
-        }
-        this.playNextEpisode();
+        const goesOn = navigation?.autoplayEnabled && navigation.canNext;
+        // A provider's refusal in its place ended, not the episode.
+        if (goesOn && !this.positionWriter.playsRefusalClip())
+            this.playNextEpisode();
     }
 
     closeInlinePlayer(): void {

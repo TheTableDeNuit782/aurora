@@ -625,6 +625,30 @@ describe('SerialDetailsPlaybackService autoplay setting', () => {
             })
         );
     });
+
+    // DEFAUT-VIDEO-DE-REFUS-PLACE-PERDUE-F6: 20 s sent in place of an episode
+    // left at 40 min were its place, « seen », and the next one started.
+    it('keeps the place and starts no next episode after a refusal clip', async () => {
+        const service = createPage();
+        await service.playEpisode(episode(1001));
+        service.handleInlineTimeUpdate({ currentTime: 2400, duration: 2601 });
+        service.closeInlinePlayer();
+        savePlaybackPosition.mockClear();
+
+        await service.playEpisode(episode(1001));
+        service.handleInlineTimeUpdate({ currentTime: 1, duration: 20 });
+        service.handleInlineTimeUpdate({ currentTime: 20, duration: 20 });
+        service.handleInlinePlaybackEnded();
+
+        expect(playingId(service)).toBe(1001);
+        expect(savePlaybackPosition).not.toHaveBeenCalled();
+        expect(service.episodePlaybackPositions().get(1001)).toEqual(
+            expect.objectContaining({
+                positionSeconds: 2400,
+                durationSeconds: 2601,
+            })
+        );
+    });
 });
 
 // Idea 130: « Lire localement » plays the downloaded episode in this sheet's

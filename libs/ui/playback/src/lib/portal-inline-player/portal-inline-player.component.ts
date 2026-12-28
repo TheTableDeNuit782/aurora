@@ -21,6 +21,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslateModule } from '@ngx-translate/core';
 import {
+    leastTitleSeconds,
     PlaybackPositionData,
     PlayerContentInfo,
     ResolvedPortalPlayback,
@@ -316,7 +317,9 @@ export class PortalInlinePlayerComponent {
             return null;
         }
         const navigation = this.seriesNavigation();
+        const playingTitleSeconds = leastTitleSeconds(this.playback());
         return {
+            ...(playingTitleSeconds > 0 ? { playingTitleSeconds } : {}),
             label: next.label,
             title: next.name,
             thumbnailUrl: next.thumbnailUrl,
