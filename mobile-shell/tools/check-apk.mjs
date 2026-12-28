@@ -209,6 +209,9 @@ function judgeUpdate(manifest, gradle) {
         ([, one]) => one
     );
     return {
+        trial:
+            address !== undefined &&
+            address === /^def trialAddress = '(.+)'$/m.exec(gradle)?.[1],
         facts: [`cherche une version plus neuve : ${address ?? 'nulle part'}`],
         refusals: known.includes(address)
             ? []
@@ -460,8 +463,14 @@ export async function check({ apk, manifest, rights, art, licence, gradle }) {
     const weights = new Map();
     const files = readZip(apk, weights);
     const read = readManifest(manifest);
-    const declared = judgeManifest(read, rights);
     const update = judgeUpdate(read, gradle);
+    const declared = judgeManifest(read, {
+        ...rights,
+        permissions: {
+            ...rights.permissions,
+            ...(update.trial && rights.trialPermissions),
+        },
+    });
     const pages = judgePages(files, apk);
     const fonts = judgeFonts(files);
     const pictures = await judgePictures(files, art);
