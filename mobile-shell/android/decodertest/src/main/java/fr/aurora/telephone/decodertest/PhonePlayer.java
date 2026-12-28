@@ -51,8 +51,9 @@ final class PhonePlayer {
     }
 
     /** For the page: it is the one to say that an answer takes too long, and to ask for a film again (4.19). */
-    static ExoPlayer film(Context context) {
-        return create(context, new OneAsking(), PATIENCE_MS, PhonePlayer::byItsRange);
+    static ExoPlayer film(Context context, boolean channel) {
+        // A channel has no bytes to count from: it is asked for as the page's own player asks for one (4.24).
+        return create(context, new OneAsking(), PATIENCE_MS, channel ? asked -> asked : PhonePlayer::byItsRange);
     }
 
     private static ExoPlayer create(

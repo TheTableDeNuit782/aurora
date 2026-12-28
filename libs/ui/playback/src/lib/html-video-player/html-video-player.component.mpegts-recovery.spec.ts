@@ -212,6 +212,7 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
         const badGateway = { code: 502, msg: 'Bad Gateway' };
         const settle = () => jest.advanceTimersByTimeAsync(1);
         const last = () => mpegTsInstances[mpegTsInstances.length - 1];
+        const page = globalThis as { AuroraPhone?: unknown };
         /** European broadcasts, the language first: no media info is told. */
         const PRIVATE: Readonly<Record<string, readonly number[]>> = {
             'a DVB ac-3': [0x0a, 4, 0x66, 0x72, 0x65, 0, 0x6a, 1, 0],
@@ -293,7 +294,10 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
             return { ...played, relay, video };
         }
 
-        afterEach(() => forgetSoundlessFilms());
+        afterEach(() => {
+            forgetSoundlessFilms();
+            delete page.AuroraPhone;
+        });
 
         it.each([
             ['ac-3', 0.6, 0, true],
@@ -516,6 +520,59 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
             expect(issues).toEqual([]);
         });
 
+        // APK-MOBILE.md, 4.24: no relay there, but Android's own player.
+        it.each(['ac-3', 'a DVB ac-3'])(
+            'is read by Android’s player in the phone app (%s), its connection over; the next time, at once',
+            async (codec) => {
+                const tell = jest.fn();
+                page.AuroraPhone = { tell, player: true };
+                const phone = () => {
+                    const played = playLive();
+                    // The only box Android's picture shows through (4.19).
+                    played.fixture.nativeElement.classList.add(
+                        'player-shell--phone'
+                    );
+                    played.component.playChannel(LIVE_TS);
+                    return { ...played, engine: mpegTsInstances[1] };
+                };
+                const { component, engine, issues } = await opens(
+                    null,
+                    { codec },
+                    phone
+                );
+                const opened = () =>
+                    tell.mock.calls
+                        .map(([, order, film], call) => ({ order, film, call }))
+                        .filter(({ order }) => order === 'open');
+                expect(opened()).toHaveLength(1);
+                expect(opened()[0].film).toMatchObject({
+                    url: LIVE_TS.url,
+                    at: 0,
+                });
+                expect(engine.destroy.mock.invocationCallOrder[0]).toBeLessThan(
+                    tell.mock.invocationCallOrder[opened()[0].call]
+                );
+
+                component.playChannel(LIVE_TS);
+                await settle();
+                expect(opened()).toHaveLength(2);
+                expect(addresses()).toEqual([LIVE_TS.url, LIVE_TS.url]);
+                expect(issues).toEqual([]);
+
+                // Android never showed it: back in the page, the place it
+                // just gave back is refused. A cut, not the panel.
+                component.playChannel(LIVE_TS, 0);
+                await settle();
+                expect(opened()).toHaveLength(3);
+                forgetSoundlessFilms();
+                component.playChannel(LIVE_TS, 0);
+                last().emit('error', 'NetworkError', status, { code: 403 });
+                await jest.advanceTimersByTimeAsync(5_000);
+                expect(addresses()).toHaveLength(4);
+                expect(issues).toEqual([]);
+            }
+        );
+
         // DEFAUT-REPLAY-SON-AC3-F7: no channel, a file. The films' relay
         // reads it, from its second and with its length.
         describe('a programme watched again', () => {
@@ -525,11 +582,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
             };
             const OPENED = { ok: true, token: 'tok', url: RELAY };
             const START = 40;
-            const page = globalThis as { AuroraPhone?: unknown };
-
-            afterEach(() => {
-                delete page.AuroraPhone;
-            });
 
             async function replays(
                 answer: object | null = OPENED,

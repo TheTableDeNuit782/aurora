@@ -114,7 +114,7 @@ public final class PhoneFilm implements Player.Listener {
     private void open(long which, Map<?, ?> said) {
         close();
         film = which;
-        player = PhonePlayer.film(context);
+        player = PhonePlayer.film(context, Boolean.TRUE.equals(said.get("live")));
         player.addListener(this);
         Object url = said.get("url");
         Uri uri = Uri.parse(url instanceof String ? (String) url : "");

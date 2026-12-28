@@ -5,6 +5,7 @@ import {
 import { phoneFilmAddress } from '@iptvnator/shared/interfaces';
 import {
     announcedSoundIsDropped,
+    forgetSoundlessFilm,
     isSoundlessFilm,
     rememberSoundlessFilm,
 } from '../html-video-player/html-video-audio-relay-sound';
@@ -66,8 +67,9 @@ const UNREADABLE: readonly PlaybackDiagnosticCode[] = [
 export interface PhoneFilmsHost {
     readonly phone: Pick<HtmlVideoPhone, 'isThere' | 'plays' | 'refused'>;
     readonly video: () => HTMLVideoElement;
-    /** The film's address; null for a channel. */
+    /** Its address; null for a channel given as a list: the page's. */
     readonly film: () => string | null;
+    readonly isLive: () => boolean;
     /** Its sound and its picture, as its provider announces them. */
     readonly audioCodec: () => string | null;
     readonly videoNalLengthSize: () => number | null;
@@ -83,7 +85,8 @@ export interface PhoneFilmsHost {
 /**
  * APK-MOBILE.md, 4.19: which films Android's player takes in the phone app —
  * those the page's own player cannot read, or plays without their sound or
- * their picture. Every other film, and every channel, stays with the page.
+ * their picture. Every other film stays with the page. A channel too (4.24),
+ * but only once it was seen so: what its provider announces is not read.
  *
  * A film changes hands at the second it had reached, once each way at most:
  * what one player could not do is remembered for the session.
@@ -91,6 +94,8 @@ export interface PhoneFilmsHost {
 export class PhoneFilms {
     /** Where the film changed hands; null: it starts where it is wanted. */
     private at: number | null = null;
+    /** Android never showed it: the page keeps it, until it is chosen again. */
+    private kept = false;
     private question: PlaceBeforeRestart | null = null;
 
     constructor(private readonly host: PhoneFilmsHost) {}
@@ -99,6 +104,7 @@ export class PhoneFilms {
     opens(at: number | null = null): void {
         this.question?.drop();
         this.question = null;
+        if (at === null) this.kept = false;
         this.at = at;
     }
 
@@ -106,20 +112,32 @@ export class PhoneFilms {
         return this.at ?? this.host.startTime();
     }
 
+    /** It changes players on the way: the other one just let it go. */
+    changedHands(): boolean {
+        return this.at !== null;
+    }
+
     /** Asked before anything loads: Android's player opens this one. */
     takes(): boolean {
         const url = this.reachable();
+        if (url === null) return false;
+        const seen =
+            unreadable.has(url) || isSoundlessFilm(url) || isNoPictureFilm(url);
+        if (seen || this.host.isLive()) return seen;
         return (
-            url !== null &&
-            (unreadable.has(url) ||
-                isSoundlessFilm(url) ||
-                isNoPictureFilm(url) ||
-                pictureNeedsRewrap(this.host.videoNalLengthSize()) ||
-                announcedSoundIsDropped(
-                    this.host.audioCodec(),
-                    this.host.video()
-                ))
+            pictureNeedsRewrap(this.host.videoNalLengthSize()) ||
+            announcedSoundIsDropped(this.host.audioCodec(), this.host.video())
         );
+    }
+
+    /** The phone app: a list played mute asks for its one stream (`takes`). */
+    isThere(): boolean {
+        return this.host.phone.isThere();
+    }
+
+    /** The page has it, and Android could: its sound is worth watching. */
+    mayTake(): boolean {
+        return this.reachable() !== null && !this.host.phone.plays();
     }
 
     /** Where the page reads one it keeps (`phoneFilmAddress`). */
@@ -137,6 +155,20 @@ export class PhoneFilms {
         return true;
     }
 
+    /**
+     * Android's player never showed a picture of a channel the page did: the
+     * page has it again. False: the page cannot read it.
+     */
+    takesBack(): boolean {
+        const url = this.host.film();
+        if (url === null || unreadable.has(url)) return false;
+        this.kept = true;
+        // Chosen again, its picture comes from the page, at once.
+        forgetSoundlessFilm(url);
+        this.host.play(this.place());
+        return true;
+    }
+
     /** True: the other player is tried, and there is nothing to say yet. */
     makesUpFor(issue: PlaybackDiagnostic): boolean {
         const url = this.reachable();
@@ -149,6 +181,8 @@ export class PhoneFilms {
             this.host.play(this.place());
             return true;
         }
+        // A server that answered without a byte: no player finds more there.
+        if (issue.sourceAnsweredEmpty) return false;
         if (!UNREADABLE.includes(issue.code)) return false;
         this.askThenPlay(url, issue);
         return true;
@@ -175,13 +209,16 @@ export class PhoneFilms {
     /** The film's address, where Android's player may still take it. */
     private reachable(): string | null {
         const url = this.host.film();
-        return url && !refused.has(url) && this.host.phone.isThere()
-            ? url
-            : null;
+        if (!url || this.kept || refused.has(url)) return null;
+        return this.host.phone.isThere() ? url : null;
     }
 
-    /** The second it reached; nothing read of it yet, the one it was to. */
+    /**
+     * The second it reached; nothing read of it yet, the one it was to. A
+     * channel has none: its present.
+     */
     private place(): number {
+        if (this.host.isLive()) return 0;
         const { readyState, currentTime } = this.host.video();
         return readyState > 0 ? currentTime : this.startTime();
     }

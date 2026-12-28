@@ -177,9 +177,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
         onAnsweredEmpty: () => this.getVideoSession().sayFailure(),
         liveSound: liveSoundOf(() => this.channel),
         playTs: (sound) => this.playTs()?.(sound),
-        // Android's player first, as for any film the page plays mute (4.19).
-        relayFile: (url) =>
-            this.phone.films.playWhole('sound') || this.fileSound.relay(url),
+        phone: () => this.phone.films,
+        relayFile: (url) => this.fileSound.relay(url),
     };
     /** hls.js, back after a fatal error (H26-5-1). */
     private readonly hls = new HtmlVideoHls(

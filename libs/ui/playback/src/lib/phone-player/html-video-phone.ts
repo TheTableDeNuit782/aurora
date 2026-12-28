@@ -1,8 +1,10 @@
 import { phoneApp } from '@iptvnator/shared/interfaces';
 import type { HtmlVideoMpegTsConfig } from '../html-video-player/html-video-mpegts';
+import { PhoneLiveRecovery } from './phone-live-recovery';
 import { PhoneVideo } from './phone-video';
 import {
     NO_TRACKS,
+    type PhoneVideoFailure,
     type PhoneVideoFilm,
     type PhoneVideoReport,
     type PhoneVideoSession,
@@ -13,16 +15,18 @@ import { PhoneVideoWindow } from './phone-video-window';
 /**
  * The HTML5 player's engine in the phone app: Android's own player (4.19),
  * which reads what Chromium cannot (DTS, TrueHD, AC-3), under the page's
- * `<video>` ({@link PhoneVideo}). One film at a time, as Android has it.
+ * `<video>` ({@link PhoneVideo}). One film at a time, as Android has it; a
+ * channel comes back by itself ({@link PhoneLiveRecovery}).
  */
 export class HtmlVideoPhone implements PhoneVideoSession {
     private film: PhoneVideo | null = null;
+    private live: PhoneLiveRecovery | null = null;
+    /** Its first sound's, then the one picked: a channel opens again with it. */
+    private language = '';
     private readonly listeners = new Set<() => void>();
     private readonly view: PhoneVideoWindow;
 
-    constructor(
-        private readonly config: Pick<HtmlVideoMpegTsConfig, 'video' | 'play'>
-    ) {
+    constructor(private readonly config: HtmlVideoMpegTsConfig) {
         this.view = new PhoneVideoWindow(config.video);
     }
 
@@ -34,18 +38,31 @@ export class HtmlVideoPhone implements PhoneVideoSession {
         return phoneApp()?.player === true && this.view.canOpen();
     }
 
-    /** `beforeLoad` runs before anything is asked of Android. */
+    /** « Revenir au direct » on a channel; null: nothing here, or a film. */
+    toPresent(): (() => void) | null {
+        const { live } = this;
+        return live && (() => live.toPresent());
+    }
+
+    /**
+     * `beforeLoad` runs before anything is asked of Android. `handedOver`: the
+     * page had it until now ({@link PhoneLiveRecovery.start}).
+     */
     start(
         film: PhoneVideoFilm,
-        beforeLoad: (session: PhoneVideoSession) => void
+        beforeLoad: (session: PhoneVideoSession) => void,
+        handedOver = false
     ): void {
         this.stop();
+        const stopped = (why: PhoneVideoFailure | null) =>
+            this.live?.stopped(why) ?? false;
         const playing = new PhoneVideo({
             video: this.config.video(),
             tell: (order, details) =>
                 phoneApp()?.tell('engine', order, details),
             tracksChanged: () =>
                 this.listeners.forEach((listener) => listener()),
+            ...(this.config.isLive() ? { stopped } : {}),
         });
         this.film = playing;
         window.addEventListener('aurora:app', this.onApp);
@@ -54,14 +71,25 @@ export class HtmlVideoPhone implements PhoneVideoSession {
             this.view.setAlone(true);
             this.view.open();
         }
+        this.language = film.language;
         beforeLoad(this);
-        playing.open(film);
-        this.config.play();
+        const open = () => {
+            playing.open({ ...film, language: this.language });
+            this.config.play();
+        };
+        if (!this.config.isLive()) return open();
+        this.live = new PhoneLiveRecovery(this.config, film.url, {
+            open,
+            letGo: () => playing.letGo(),
+        });
+        this.live.start(handedOver);
     }
 
     /** The element is a plain one again. */
     stop(): void {
         window.removeEventListener('aurora:app', this.onApp);
+        this.live?.stop();
+        this.live = null;
         const film = this.film;
         this.film = null;
         film?.remove();
@@ -83,6 +111,11 @@ export class HtmlVideoPhone implements PhoneVideoSession {
     }
 
     pick(kind: 'sound' | 'caption', id: number): void {
+        if (kind === 'sound') {
+            const { sounds } = this.tracks();
+            const picked = sounds.find((sound) => sound.id === id);
+            this.language = picked?.language ?? this.language;
+        }
         this.film?.pick(kind, id);
     }
 
