@@ -471,13 +471,22 @@ const TOUT = [
         },
     ]),
 ];
-/** Les gestes voulus, et les seuls « aller » suivis d'un geste gardé. */
+/** Les gestes voulus, chacun avec tous les « aller » qui le préparent : deux de suite (Films tout en haut, puis Séries) se gardent tous les deux. */
 function garder(suite, motif) {
     if (!motif) return suite.filter((e) => !e.glisse);
-    const voulus = suite.filter(
-        (e) => !e.geste || new RegExp(motif).test(e.geste)
-    );
-    return voulus.filter((e, i) => e.geste || voulus[i + 1]?.geste);
+    const voulu = new RegExp(motif);
+    const voulus = [];
+    let allers = [];
+    let avant;
+    for (const e of suite) {
+        if (!e.geste) allers = avant?.geste ? [e] : [...allers, e];
+        else if (voulu.test(e.geste)) {
+            voulus.push(...allers, e);
+            allers = [];
+        }
+        avant = e;
+    }
+    return voulus;
 }
 const SUITE = garder(TOUT, process.env.GESTES);
 const GESTES = SUITE.filter((e) => e.geste);

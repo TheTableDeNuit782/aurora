@@ -188,7 +188,7 @@ export class WebPlayerViewComponent implements OnDestroy {
     private readonly zapBurst = zapBurst();
     /** {@link channel}, without its address while he walks past it. */
     protected readonly tunedChannel = this.zapBurst.channelOf(this.channel);
-    /** The player on screen: a type alone here, it still loads later. */
+    /** The player on screen, drawn with this view: see its template. */
     private readonly player = viewChild<HtmlVideoPlayerComponent>('player');
 
     /**
