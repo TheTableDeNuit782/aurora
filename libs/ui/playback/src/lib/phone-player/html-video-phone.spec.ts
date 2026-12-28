@@ -625,6 +625,7 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
 
             await plays();
             video.pause();
+            expect(asked()).toEqual([['engine', 'pause', {}]]);
             fail(CUT);
             await wait(60_000);
             expect(opened()).toBe(0);
@@ -641,6 +642,8 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
             await plays();
             fail(CUT);
             phone.stop();
+            // The next one plays in the page, on the same element.
+            paused.mockReturnValue(false);
             await wait(600_000);
             expect(opened()).toBe(0);
             expect(issues).toEqual([]);

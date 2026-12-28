@@ -457,6 +457,7 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
 
                 // What is over says nothing more.
                 report({ state: 'ready', moving: true });
+                jest.advanceTimersByTime(1000);
                 expect(heard()).toEqual([]);
                 video.pause();
                 await later();

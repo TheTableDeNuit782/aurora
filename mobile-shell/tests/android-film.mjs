@@ -115,12 +115,21 @@ function sendChannel(req, res) {
     const { pathname } = new URL(req.url, 'http://provider.test');
     const bytes = readFileSync(join(folder, 'channel.ts'));
     const piece = 188 * Math.ceil(bytes.length / 188 / LONG_SECONDS / 2);
-    const head = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
+    const head = {
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+    };
     if (pathname.endsWith('.m3u8')) {
         calls.push('list');
-        res.writeHead(200, { ...head, 'Content-Type': 'application/vnd.apple.mpegurl' });
-        const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:0'];
-        return res.end([...lines, '#EXTINF:6.0,', 'piece.ts', ''].join('\n'));
+        res.writeHead(200, {
+            ...head,
+            'Content-Type': 'application/vnd.apple.mpegurl',
+        });
+        const lines = [
+            ...['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6'],
+            ...['#EXT-X-MEDIA-SEQUENCE:0', '#EXTINF:6.0,', 'piece.ts', ''],
+        ];
+        return res.end(lines.join('\n'));
     }
     if (pathname.endsWith('/piece.ts')) {
         res.writeHead(200, { ...head, 'Content-Type': 'video/mp2t' });
@@ -811,7 +820,10 @@ async function checkChannel() {
         .click({ timeout: 60000 });
     await sees(({ how }) => how === 'big', 'the channel, by Android', 30);
     await goesOn('the channel');
-    const heard = await hears((one) => on(one.sounds).length === 1, 'its sound');
+    const heard = await hears(
+        (one) => on(one.sounds).length === 1,
+        'its sound'
+    );
     assert.ok(calls.includes('list'), 'its list was not asked for first');
     assert.deepEqual(whose(), ['android'], 'who opened it');
     assert.equal(channels.size, 1, 'the page still holds its connection');
