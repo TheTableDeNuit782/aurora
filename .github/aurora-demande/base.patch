@@ -1,0 +1,503 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-player-media-keys.e2e.ts b/apps/electron-backend-e2e/src/aurora-player-media-keys.e2e.ts
+index 095e154fe..ef2321c31 100644
+--- a/apps/electron-backend-e2e/src/aurora-player-media-keys.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-player-media-keys.e2e.ts
+@@ -11,7 +11,6 @@ import {
+ } from './electron-test-fixtures';
+ import { closeDesktopMini } from './playable-stream-fixture';
+ import { readVisibleSidebarCategories } from './sidebar-categories.e2e-support';
+-import { streamsAsked } from './support/streams-asked';
+ import {
+     configureLiveFormat,
+     expectLiveFormatPlaying,
+@@ -65,24 +64,6 @@ const pressKey = (page: Page, action: MediaKey) =>
+         handler({ action: key } as MediaSessionActionDetails);
+     }, action);
+ 
+-/** A burst, 120 ms apart as a finger goes: the presses a handler took. */
+-const pressQuickly = (page: Page, action: MediaKey, presses: number) =>
+-    page.evaluate(
+-        async ([key, count]) => {
+-            let taken = 0;
+-            for (let press = 0; press < count; press++) {
+-                const handler = (window as KeyWindow).__auroraMediaKeys?.[key];
+-                if (typeof handler === 'function') {
+-                    handler({ action: key } as MediaSessionActionDetails);
+-                    taken++;
+-                }
+-                await new Promise((resolve) => setTimeout(resolve, 120));
+-            }
+-            return taken;
+-        },
+-        [action, presses] as const
+-    );
+-
+ const overlayTitle = (page: Page) =>
+     page.evaluate(() => navigator.mediaSession.metadata?.title ?? null);
+ 
+@@ -201,23 +182,6 @@ test.describe('Aurora: the keyboard media keys drive the player (idea 38)', () =
+             // (`MiniPlayerService.leavePage`).
+             await expect.poll(() => streamOf(video)).not.toBe(before);
+             await expectLiveFormatPlaying(page, 'html5');
+-
+-            await test.step('five quick « suivant » ask the provider for the first channel and the last, for none between', async () => {
+-                const asked = () => streamsAsked(request, 'cadres');
+-                const already = await asked();
+-                // In the order they were first played, above.
+-                const [tf1, , disney] = [...new Set(already)];
+-                expect(await pressQuickly(page, 'nexttrack', 5)).toBe(5);
+-                await expect(playingTitle(page)).toHaveText('FR - TF1 FHD');
+-                await expect
+-                    .poll(async () => (await asked()).slice(already.length))
+-                    .toEqual([disney, tf1]);
+-                await expectLiveFormatPlaying(page, 'html5');
+-                expect((await asked()).slice(already.length)).toEqual([
+-                    disney,
+-                    tf1,
+-                ]);
+-            });
+             await openSettings(page);
+             await expect(
+                 page.locator('[data-testid="mini-desktop"]')
+@@ -226,7 +190,7 @@ test.describe('Aurora: the keyboard media keys drive the player (idea 38)', () =
+             await expect
+                 .poll(() => heldKeys(page))
+                 .toEqual(['nexttrack', 'pause', 'play', 'previoustrack']);
+-            await expect.poll(() => overlayTitle(page)).toBe('FR - TF1 FHD');
++            await expect.poll(() => overlayTitle(page)).toBe('FR - FRANCE 2');
+ 
+             // Part B left with the embedded mpv (C318 c): it drew outside the
+             // page, so the desktop took the keys from the system while it
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+index 89c85e4cd..1bd9975b6 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.component.ts
+@@ -1958,11 +1958,9 @@ export class LiveStreamLayoutComponent
+      * replay (the keys
+      * keep their 15 s there, as in films and series), with fewer than two
+      * channels, or none playing in the list: the key then does what it did.
+-     * `quick`: ⌫ goes back to the channel he watched, not to one walked past.
+      */
+-    zapChannel(direction: PlayerChannelZapDirection, quick = false): boolean {
++    zapChannel(direction: PlayerChannelZapDirection): boolean {
+         if (!this.canZap()) return false;
+-        this.channelRecall.zapping(quick);
+         return this.handleRemoteChannelChange(
+             direction === 'next' ? 'down' : 'up'
+         );
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
+index cce581d78..11c76de8d 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.remote-playback.spec.ts
+@@ -10,7 +10,6 @@ import {
+     StubWebPlayerViewComponent,
+ } from './live-stream-layout-stubs.spec-data';
+ import { XtreamEpgGuideSourceService } from './xtream-epg-guide-source.service';
+-import { XtreamLiveChannelRecall } from './xtream-live-channel-recall';
+ 
+ describe('Xtream live playback in the app', () => {
+     const {
+@@ -174,20 +173,6 @@ describe('Xtream live playback in the app', () => {
+             expect(tuned()).toBe(102);
+         });
+ 
+-        // DEFAUT-CHAINE-SUIVANTE-EN-RAFALE-F6.
+-        it('pressed in a row, leaves ⌫ the channel he watched', () => {
+-            const { fixture, component } = playingInList(5);
+-            const recall = fixture.debugElement.injector.get(
+-                XtreamLiveChannelRecall
+-            );
+-
+-            component.zapChannel('next', false);
+-            component.zapChannel('next', true);
+-            component.zapChannel('next', true);
+-            expect(tuned()).toBe(104);
+-            expect(recall.previousId()).toBe(101);
+-        });
+-
+         it('tunes nothing, and retries nothing, with a single channel', () => {
+             const { fixture, component } = playingInList(1);
+             const player = fixture.debugElement.query(
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
+index 5e4a9a87b..b681ac88b 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.spec.ts
+@@ -150,45 +150,6 @@ describe('XtreamLiveChannelRecall — Direct’s « previous channel »', () =>
+         expect(recall.previousName()).toBe('Channel 22');
+     });
+ 
+-    // DEFAUT-CHAINE-SUIVANTE-EN-RAFALE-F6: ⌫ gave back the last but one he
+-    // walked past, a channel nobody had watched.
+-    describe('« suivant » pressed in a row', () => {
+-        const press = (quick: boolean, tuned: number) => {
+-            recall.zapping(quick);
+-            recall.record(channel(tuned));
+-        };
+-
+-        beforeEach(() => {
+-            recall.record(channel(1));
+-            recall.record(channel(2));
+-        });
+-
+-        it('keeps the way back to the channel he watched', () => {
+-            press(false, 3);
+-            press(true, 4);
+-            press(true, 5);
+-            expect(recall.previousName()).toBe('Channel 2');
+-
+-            // Pressed slowly, each one was watched.
+-            press(false, 6);
+-            expect(recall.previousName()).toBe('Channel 5');
+-        });
+-
+-        it('round to the channel he watched, keeps the one before it', () => {
+-            press(false, 3);
+-            press(true, 2);
+-            expect(recall.previousName()).toBe('Channel 1');
+-            press(true, 3);
+-            expect(recall.previousName()).toBe('Channel 2');
+-        });
+-
+-        it('loses nothing while the first start still waits for a place', () => {
+-            recall.zapping(false);
+-            press(true, 4);
+-            expect(recall.previousName()).toBe('Channel 2');
+-        });
+-    });
+-
+     it('follows the account Direct shows', () => {
+         recall.record(channel(1));
+         recall.record(channel(2));
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
+index 1216e822c..dc77392db 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/xtream-live-channel-recall.ts
+@@ -57,13 +57,6 @@ export class LiveChannelMemory {
+         );
+         this.lists.set(next);
+     }
+-
+-    /** The latest channel was only walked past: as if never tuned. */
+-    forgetLatest(account: string): void {
+-        const next = new Map(this.lists());
+-        next.set(account, this.channels(account).slice(0, -1));
+-        this.lists.set(next);
+-    }
+ }
+ 
+ /**
+@@ -80,8 +73,6 @@ export class XtreamLiveChannelRecall implements PlayerChannelRecallHost {
+     private readonly memory = inject(LiveChannelMemory);
+     private readonly store = inject(XtreamStore);
+     private tune: ((channel: XtreamLiveChannelItem) => void) | null = null;
+-    /** The channel playing as he began to press ({@link zapping}). */
+-    private watched: number | undefined;
+     private readonly account = computed(
+         () => this.store.currentPlaylist()?.id ?? null
+     );
+@@ -119,20 +110,6 @@ export class XtreamLiveChannelRecall implements PlayerChannelRecallHost {
+         this.memory.record(account, channel, versions);
+     }
+ 
+-    /**
+-     * « Suivant » or « précédent », before it tunes. Pressed in a row
+-     * (`quick`), it leaves a channel nobody watched: ⌫ still goes back to the
+-     * one he was on at the first press.
+-     */
+-    zapping(quick: boolean): void {
+-        const account = this.account();
+-        if (!account) return;
+-        const list = this.memory.channels(account);
+-        const latest = list[list.length - 1]?.xtream_id;
+-        if (!quick) this.watched = latest;
+-        else if (latest !== this.watched) this.memory.forgetLatest(account);
+-    }
+-
+     readonly goBack = (): void => {
+         const channel = this.previous();
+         if (channel) this.tune?.(channel);
+diff --git a/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts b/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
+index 1bb6069e1..0e19fe83b 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-channel-zap.ts
+@@ -22,11 +22,8 @@ export interface PlayerChannelZapHost {
+      * channel playing in it, or a single one — or on a replay, which keeps
+      * its 15 s as a film does: nothing is tuned then, and the key does what
+      * it did before.
+-     *
+-     * `quick`: right after another press. The channel it leaves was only
+-     * walked past, never watched (`WebPlayerZapBurst`).
+      */
+-    zapChannel(direction: PlayerChannelZapDirection, quick?: boolean): boolean;
++    zapChannel(direction: PlayerChannelZapDirection): boolean;
+     /**
+      * Whether `zapChannel('next')` has a channel to tune: the little window
+      * over Windows draws its button only then (idea 2). Signals only, read at
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-cut-returns.ts b/libs/ui/playback/src/lib/web-player-view/web-player-cut-returns.ts
+index c11aa5cfd..069b5abbb 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-cut-returns.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-cut-returns.ts
+@@ -6,7 +6,6 @@ import {
+     type Signal,
+ } from '@angular/core';
+ import type { PlaybackDiagnostic } from '@iptvnator/playback/util';
+-import { ASK_PLACE_AFTER_CUT, NOTE_PLAYBACK_CUT } from '@iptvnator/services';
+ import {
+     FILM_RESTED,
+     type FilmRested,
+@@ -54,18 +53,10 @@ export interface WebPlayerCutReturns {
+     cancel(): void;
+ }
+ 
+-/** Called where the view is built: it injects, and holds an `effect`. */
++/** Called where the view is built: it holds an `effect`. */
+ export function createWebPlayerCutReturns(
+-    given: Omit<
+-        WebPlayerCutRestartDeps & WebPlayerLiveReturnDeps,
+-        'ask' | 'note'
+-    >
++    deps: WebPlayerCutRestartDeps & WebPlayerLiveReturnDeps
+ ): WebPlayerCutReturns {
+-    const deps = {
+-        ...given,
+-        ask: inject(ASK_PLACE_AFTER_CUT),
+-        note: inject(NOTE_PLAYBACK_CUT),
+-    };
+     let paused = false;
+     const hushed = () => paused;
+     const film = new WebPlayerCutRestart(deps, hushed);
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-cut.spec-helpers.ts b/libs/ui/playback/src/lib/web-player-view/web-player-cut.spec-helpers.ts
+index 3bbaea118..42549d345 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-cut.spec-helpers.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-cut.spec-helpers.ts
+@@ -25,10 +25,6 @@ import {
+     type FilmRested,
+ } from '../html-video-player/html-video-rest';
+ import { FILM_WANTED, type FilmWanted } from '../player-controls/film-wanted';
+-import {
+-    PLAYER_CHANNEL_ZAP,
+-    type PlayerChannelZapDirection,
+-} from '../player-controls/player-channel-zap';
+ import { PlaybackDiagnosticPanelComponent } from '../playback-diagnostic-panel/playback-diagnostic-panel.component';
+ import { ElectronStreamHeadersService } from './electron-stream-headers.service';
+ import { WebPlayerReconnectingComponent } from './web-player-reconnecting.component';
+@@ -68,8 +64,6 @@ export function cutFilmView() {
+     const forgetsAppPaused = jest.fn();
+     /** The films the page says asleep to the PC. */
+     const filmsRested = jest.fn();
+-    /** The page's list: whether a press of « suivant » tuned a channel. */
+-    const zaps = jest.fn<boolean, [PlayerChannelZapDirection, boolean?]>();
+     const ask = jest.fn(() =>
+         place instanceof Error ? Promise.reject(place) : Promise.resolve(place)
+     );
+@@ -85,7 +79,6 @@ export function cutFilmView() {
+         failures.length = 0;
+         notes.length = 0;
+         ask.mockClear();
+-        zaps.mockReset().mockReturnValue(false);
+         forgetsAppPaused.mockClear();
+         filmsRested.mockClear();
+         page.electron = {
+@@ -105,10 +98,6 @@ export function cutFilmView() {
+             imports: [WebPlayerViewComponent, TranslateModule.forRoot()],
+             providers: [
+                 { provide: ASK_PLACE_AFTER_CUT, useValue: ask },
+-                {
+-                    provide: PLAYER_CHANNEL_ZAP,
+-                    useValue: { zapChannel: zaps },
+-                },
+                 {
+                     provide: NOTE_PLAYBACK_CUT,
+                     useValue: (cut: PlaybackCut) => notes.push(cut),
+@@ -196,7 +185,6 @@ export function cutFilmView() {
+         stopButton,
+         wants,
+         words,
+-        zaps,
+     };
+ 
+     /** What the engine asks before each of its own tries. */
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+index 53183cc79..76ee71c0b 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
+@@ -1,7 +1,7 @@
+ @for (application of renderedApplications(); track application.token) {
+     @if (application.binding; as binding) {
+         @defer (on immediate) {
+-            @if (tunedChannel(); as channel) {
++            @if (channel(); as channel) {
+                 <app-html-video-player
+                     #player
+                     [channel]="$any(channel)"
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
+index 5902943ef..d799bba4b 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
+@@ -4,7 +4,6 @@ import {
+     type PlaybackDiagnostic,
+ } from '@iptvnator/playback/util';
+ import type { PlaceAfterCut } from '@iptvnator/services';
+-import { PLAYER_CHANNEL_ZAP } from '../player-controls';
+ import { PlayingStreamsService } from './playing-streams.service';
+ import { cutFilmView, issue } from './web-player-cut.spec-helpers';
+ import type { WebPlayerViewComponent } from './web-player-view.component';
+@@ -38,74 +37,6 @@ describe('WebPlayerViewComponent: a channel cut while it plays', () => {
+         plays(5);
+     });
+ 
+-    // DEFAUT-CHAINE-SUIVANTE-EN-RAFALE-F6: five presses opened five streams.
+-    describe('« suivant » pressed in a row', () => {
+-        const address = (channel: number) =>
+-            `https://example.com/live/u/p/${channel}.ts`;
+-        const given = () => (player().channel() as { url: string }).url;
+-        let places: PlayingStreamsService;
+-        /** One press as the controls make it: what the player is given. */
+-        const press = async () => {
+-            const { injector } = fixture.debugElement;
+-            expect(injector.get(PLAYER_CHANNEL_ZAP).zapChannel('next')).toBe(
+-                true
+-            );
+-            await after(0);
+-            return given();
+-        };
+-
+-        beforeEach(() => {
+-            places = TestBed.inject(PlayingStreamsService);
+-            let channel = 7;
+-            view.zaps.mockImplementation(() => {
+-                show(address(++channel), true);
+-                return true;
+-            });
+-        });
+-
+-        it('opens the first channel at once, then the last alone, 350 ms after the last press', async () => {
+-            const opened: string[] = [];
+-            const read: string[][] = [];
+-            for (let presses = 0; presses < 5; presses++) {
+-                await after(presses && 120);
+-                opened.push(await press());
+-                read.push(places.playingUrls());
+-            }
+-            expect(opened).toEqual([address(8), '', '', '', '']);
+-            // Those walked past never held a place: the first one's is ours.
+-            expect(read).toEqual(Array(5).fill([address(8)]));
+-            // The page knows the channels it leaves were not watched.
+-            expect(view.zaps.mock.calls.map(([, quick]) => quick)).toEqual([
+-                false,
+-                true,
+-                true,
+-                true,
+-                true,
+-            ]);
+-
+-            await after(349);
+-            expect(given()).toBe('');
+-            await after(1);
+-            expect(given()).toBe(address(12));
+-            expect(places.playingUrls()).toEqual([address(12)]);
+-        });
+-
+-        it('never makes a press alone wait, nor the next one 350 ms later', async () => {
+-            expect(await press()).toBe(address(8));
+-            await after(350);
+-            expect(await press()).toBe(address(9));
+-            await after(350);
+-            expect(await press()).toBe(address(10));
+-        });
+-
+-        it('counts no press the page did not take: the keys do something else then', async () => {
+-            const zap = fixture.debugElement.injector.get(PLAYER_CHANNEL_ZAP);
+-            view.zaps.mockReturnValueOnce(false);
+-            expect(zap.zapChannel('next')).toBe(false);
+-            expect(await press()).toBe(address(8));
+-        });
+-    });
+-
+     // IDEE-46: a channel down longer than its engine tries.
+     describe('a channel its engine gave up on', () => {
+         it('is asked for every thirty seconds, and comes back however late', async () => {
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.spec.ts
+index 33cc386f6..573b22bec 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.spec.ts
+@@ -22,7 +22,6 @@ import {
+     PlaybackDiagnosticSource,
+ } from '@iptvnator/playback/util';
+ import { PlaybackDiagnosticPanelComponent } from '../playback-diagnostic-panel/playback-diagnostic-panel.component';
+-import { PLAYER_CHANNEL_ZAP } from '../player-controls/player-channel-zap';
+ import {
+     getDiagnosticCodecHint,
+     getDiagnosticDescriptionKey as resolveDiagnosticDescriptionKey,
+@@ -98,12 +97,6 @@ describe('WebPlayerViewComponent', () => {
+         fixture.destroy();
+     });
+ 
+-    it('gives its controls no list of channels when the page has none', () => {
+-        expect(
+-            fixture.debugElement.injector.get(PLAYER_CHANNEL_ZAP)
+-        ).toBeNull();
+-    });
+-
+     it('anchors overlay UI to the player view host', () => {
+         fixture.detectChanges();
+ 
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+index ac3e46864..a3056e374 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.ts
+@@ -26,7 +26,9 @@ import {
+     type PlaybackDiagnosticCode,
+ } from '@iptvnator/playback/util';
+ import {
++    ASK_PLACE_AFTER_CUT,
+     NetworkStatusService,
++    NOTE_PLAYBACK_CUT,
+     RuntimeCapabilitiesService,
+     SettingsStore,
+ } from '@iptvnator/services';
+@@ -78,7 +80,6 @@ import { isPlaybackExternallyTransferable } from './web-player-recovery-policy';
+ import { provideWebPlayerSharedControls } from './web-player-shared-controls';
+ import { provideWebPlayerSoundsHeard } from './web-player-sounds-heard';
+ import { providePlayerTitleMemory } from './web-player-title-memory';
+-import { provideWebPlayerZapBurst, zapBurst } from './web-player-zap-burst';
+ 
+ @Component({
+     selector: 'app-web-player-view',
+@@ -102,8 +103,6 @@ import { provideWebPlayerZapBurst, zapBurst } from './web-player-zap-burst';
+         provideWebPlayerResumeOffer(() => WebPlayerViewComponent),
+         // A French sound heard ranges the title in French.
+         provideWebPlayerSoundsHeard(() => WebPlayerViewComponent),
+-        // « Suivant » pressed in a row opens the last channel, not each one.
+-        provideWebPlayerZapBurst(),
+     ],
+     changeDetection: ChangeDetectionStrategy.OnPush,
+     encapsulation: ViewEncapsulation.None,
+@@ -185,9 +184,6 @@ export class WebPlayerViewComponent implements OnDestroy {
+      * subtree, which used to be the fullscreen exit on every episode switch.
+      */
+     readonly channel = signal<Channel | undefined>(undefined);
+-    private readonly zapBurst = zapBurst();
+-    /** {@link channel}, without its address while he walks past it. */
+-    protected readonly tunedChannel = this.zapBurst.channelOf(this.channel);
+     /** The player on screen: a type alone here, it still loads later. */
+     private readonly player = viewChild<HtmlVideoPlayerComponent>('player');
+ 
+@@ -243,6 +239,8 @@ export class WebPlayerViewComponent implements OnDestroy {
+         offline: () => !this.network.check(),
+         stream: this.resolvedPlayback,
+         notedUrl: this.streamUrl,
++        ask: inject(ASK_PLACE_AFTER_CUT),
++        note: inject(NOTE_PLAYBACK_CUT),
+         places: this.places,
+         restart: () => {
+             this.recovery.syncSession();
+@@ -342,7 +340,7 @@ export class WebPlayerViewComponent implements OnDestroy {
+     constructor() {
+         // « Compte plein »: the account check knows what this view reads.
+         this.noteAnswer = notePlayingStream(
+-            this.zapBurst.readUrl(this.streamUrl),
++            this.streamUrl,
+             this.playbackDiagnostic,
+             this.hasStartedPlayback
+         );
