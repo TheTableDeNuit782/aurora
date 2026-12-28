@@ -210,7 +210,7 @@ export class PhoneFilms {
         const at = this.place();
         this.question?.drop();
         this.question = new PlaceBeforeRestart(
-            wasRead(issue) ? async () => 'free' : this.host.askPlace()
+            this.host.askPlace()
         );
         this.question.before({
             restart: () => {
