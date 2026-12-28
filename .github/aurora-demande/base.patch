@@ -1,486 +1,417 @@
-diff --git a/apps/electron-backend/src/app/workers/epg-database.spec.ts b/apps/electron-backend/src/app/workers/epg-database.spec.ts
-index 07f50d432..481930c03 100644
---- a/apps/electron-backend/src/app/workers/epg-database.spec.ts
-+++ b/apps/electron-backend/src/app/workers/epg-database.spec.ts
-@@ -47,10 +47,8 @@ function createEpgDatabaseMock(
-         const get = jest.fn(() =>
-             options.probeFindsRow ? { 1: 1 } : undefined
-         );
--        // The programmes of the source to remove: two, then none is left.
--        const all = jest.fn().mockReturnValueOnce([4, 7]).mockReturnValue([]);
-         statements.set(normalized, run);
--        return { run, get, pluck: () => ({ all }) };
-+        return { run, get };
-     });
-     const transaction = jest.fn((callback: (rows: unknown[]) => void) => {
-         return (rows: unknown[]) => callback(rows);
-@@ -287,7 +285,7 @@ describe('EpgDatabaseSourceClearOperation', () => {
-             normalizeSql(sql)
-         );
-         const deleteProgramsSql =
--            'DELETE FROM epg_programs WHERE id IN (SELECT value FROM json_each(?))';
-+            'DELETE FROM epg_programs WHERE id IN ( SELECT id FROM epg_programs WHERE source_url = ? LIMIT 500 )';
-         const deleteOrphanChannelsSql = normalizeSql(`
-             DELETE FROM epg_channels
-             WHERE source_url = ?
-@@ -307,9 +305,9 @@ describe('EpgDatabaseSourceClearOperation', () => {
-         expect(preparedSql).not.toContain(
-             'DELETE FROM epg_channels WHERE source_url = ?'
-         );
--        expect(statements.get(deleteProgramsSql)?.mock.calls).toEqual([
--            ['[4,7]'],
--        ]);
-+        expect(statements.get(deleteProgramsSql)).toHaveBeenCalledWith(
-+            sourceUrl
-+        );
-         expect(statements.get(deleteOrphanChannelsSql)).toHaveBeenCalledWith(
-             sourceUrl
-         );
-diff --git a/apps/electron-backend/src/app/workers/epg-import-staging.ts b/apps/electron-backend/src/app/workers/epg-import-staging.ts
-index 907fc8f4d..3257a2ffb 100644
---- a/apps/electron-backend/src/app/workers/epg-import-staging.ts
-+++ b/apps/electron-backend/src/app/workers/epg-import-staging.ts
-@@ -1,8 +1,5 @@
- import type BetterSqlite3 from 'better-sqlite3';
--import {
--    hasProgrammesOfOtherSources,
--    inShortTransactions,
--} from './epg-programme-removal';
-+import { inShortTransactions } from './epg-programme-removal';
- import type { ParsedChannel, ParsedProgram } from './epg-streaming-parser';
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
+index b92d2fc47..e3dfee1d4 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
+@@ -27,12 +27,6 @@ export interface DirectNow {
+     readonly failed: (id: number) => boolean;
+ }
  
- type StagedChannel = { sequence: number; payload: string };
-@@ -273,18 +270,12 @@ export class EpgImportStaging {
-         this.expectedRows = live - gone + added;
+-/** A mouse that stays this long on a channel does not only pass over it. */
+-export const LIST_REST_MS = 100;
+-
+-/** And this near: a hand that trembles is at rest, one that crosses is not. */
+-const LIST_REST_PX = 10;
+-
+ const isKind = (url: string, kind: PlaybackSourceKind): boolean =>
+     resolvePlaybackUrlSourceKind(url) === kind;
+ 
+@@ -63,11 +57,6 @@ const isMousePress = (event: PointerEvent): boolean =>
+  * channel that plays by its list: two `.ts` streams at once, on an account of
+  * one place, were never measured. The one its player took by itself, its list
+  * refused, is known there alone.
+- *
+- * 5-CHAINE-LISTE-DES-LE-SURVOL-F5 (C713 A): the list alone is asked sooner
+- * still, once the mouse has rested on a channel ({@link LIST_REST_MS}), one at
+- * a time, never as it passes. Hugo's provider took 19 in a row while a channel
+- * played by its list, and cut nothing (28 Dec 2026): only then.
+  */
+ export function askListAhead(direct: DirectNow): XtreamReplayAhead {
+     const lists = inject(HlsListAhead);
+@@ -96,84 +85,32 @@ export function askListAhead(direct: DirectNow): XtreamReplayAhead {
+         const url = urls.constructLiveUrl(now.playlist, id);
+         return isKind(url, PlaybackSourceKind.Hls) ? url : null;
+     };
+-    /** The channel a click there starts; 0 for none. */
+-    const channelAt = ({ target }: PointerEvent): number => {
+-        if (!(target instanceof Element)) return 0;
++    const pressed = (event: PointerEvent): void => {
++        if (!isMousePress(event) || !(event.target instanceof Element)) return;
+         // The row's star, its version and its programme are buttons too; the
+         // player's « previous channel » names its own.
+-        const button = target.closest('button');
+-        if (button?.matches('[data-return-to-live]'))
+-            return untracked(direct.channel) ?? 0;
+-        if (button && !button.matches('.channel-content, [data-live-channel]'))
+-            return 0;
+-        const channel = target.closest('[data-live-channel]');
+-        return Number(channel?.getAttribute('data-live-channel') ?? 0);
+-    };
+-    /** Under the mouse, where, and the wait until it has rested there. */
+-    let under = 0;
+-    let x = 0;
+-    let y = 0;
+-    let rest: ReturnType<typeof setTimeout> | undefined;
+-    const pressed = (event: PointerEvent): void => {
+-        if (!isMousePress(event)) return;
+-        clearTimeout(rest);
+-        const id = channelAt(event);
+-        const url = id ? untracked(() => urlOf(id)) : null;
++        const button = event.target.closest('button');
++        const back = button?.matches('[data-return-to-live]');
++        if (
++            button &&
++            !back &&
++            !button.matches('.channel-content, [data-live-channel]')
++        )
++            return;
++        const id = back
++            ? untracked(direct.channel)
++            : event.target
++                  .closest('[data-live-channel]')
++                  ?.getAttribute('data-live-channel');
++        const url = id ? untracked(() => urlOf(Number(id))) : null;
+         if (url) lists.ask(url);
+     };
+-    /** A channel plays by its list: the only one tried with the mouse alone. */
+-    const playsByItsList = (): boolean => {
+-        const playback = direct.playback();
+-        return (
+-            !!playback?.isLive &&
+-            !streams.plays &&
+-            isKind(playback.streamUrl, PlaybackSourceKind.Hls)
+-        );
+-    };
+-    const rested = (event: PointerEvent): void => {
+-        // Scrolled, its row may show another channel by now: that one.
+-        const id = channelAt(event);
+-        const url = id && playsByItsList() ? urlOf(id) : null;
+-        if (url) lists.askAtRest(url);
+-    };
+-    const moved = (event: PointerEvent): void => {
+-        const isNear =
+-            Math.hypot(event.clientX - x, event.clientY - y) <= LIST_REST_PX;
+-        if (isNear && event.type === 'pointermove') return;
+-        // Held down, it drags.
+-        const isFree = event.pointerType === 'mouse' && event.buttons === 0;
+-        const id = isFree ? channelAt(event) : 0;
+-        // From a channel's logo to its name.
+-        if (isNear && id === under) return;
+-        under = id;
+-        x = event.clientX;
+-        y = event.clientY;
+-        clearTimeout(rest);
+-        if (id)
+-            rest = setTimeout(
+-                () => untracked(() => rested(event)),
+-                LIST_REST_MS
+-            );
+-    };
+-    const left = (event: PointerEvent): void => {
+-        // Out of the window, not on to something else in it.
+-        if (event.relatedTarget) return;
+-        under = 0;
+-        clearTimeout(rest);
+-    };
+-    zone.runOutsideAngular(() => {
+-        page.addEventListener('pointerdown', pressed, { passive: true });
+-        page.addEventListener('pointerover', moved, { passive: true });
+-        page.addEventListener('pointermove', moved, { passive: true });
+-        page.addEventListener('pointerout', left, { passive: true });
+-    });
+-    inject(DestroyRef).onDestroy(() => {
+-        clearTimeout(rest);
+-        page.removeEventListener('pointerdown', pressed);
+-        page.removeEventListener('pointerover', moved);
+-        page.removeEventListener('pointermove', moved);
+-        page.removeEventListener('pointerout', left);
+-    });
++    zone.runOutsideAngular(() =>
++        page.addEventListener('pointerdown', pressed, { passive: true })
++    );
++    inject(DestroyRef).onDestroy(() =>
++        page.removeEventListener('pointerdown', pressed)
++    );
+ 
+     return (event, program, item) => {
+         const now = isMousePress(event) ? untracked(playing) : null;
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
+index b82b3bf88..02dd23d96 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-stream-layout.account-full.spec.ts
+@@ -3,7 +3,6 @@ import { By } from '@angular/platform-browser';
+ import { XtreamUrlService } from '@iptvnator/portal/xtream/data-access';
+ import type { EpgProgram } from '@iptvnator/shared/interfaces';
+ import { HlsListAhead, TsAhead } from '@iptvnator/ui/playback';
+-import { LIST_REST_MS } from './ask-list-ahead';
+ import { LiveStreamLayoutComponent } from './live-stream-layout.component';
+ import { setupLiveStreamLayoutNativeFixture } from './live-stream-layout-native.test-fixture';
+ import {
+@@ -91,35 +90,18 @@ describe('Direct asks « Compte plein » before the first start on an account',
+             // The player's « previous channel » names its own.
+             `<button class="previous" data-live-channel="${next.xtream_id}">`;
+         page.append(row);
+-        const tell = (
+-            type: string,
++        const asked = (
+             id: number,
+-            {
+-                on = 'b',
+-                button = 0,
+-                buttons = 0,
+-                clientX = 0,
+-                relatedTarget = null as Element | null,
+-                pointerType = 'mouse',
+-            } = {}
++            { on = 'b', button = 0, pointerType = 'mouse' } = {}
+         ) => {
++            ask.mockClear();
+             row.dataset['liveChannel'] = String(id);
+             row.querySelector(on)?.dispatchEvent(
+                 Object.assign(
+-                    new MouseEvent(type, {
+-                        bubbles: true,
+-                        button,
+-                        buttons,
+-                        clientX,
+-                        relatedTarget,
+-                    }),
++                    new MouseEvent('pointerdown', { bubbles: true, button }),
+                     { pointerType }
+                 )
+             );
+-        };
+-        const asked = (id: number, how: Parameters<typeof tell>[2] = {}) => {
+-            ask.mockClear();
+-            tell('pointerdown', id, how);
+             return ask.mock.calls.flat();
+         };
+         const id = next.xtream_id;
+@@ -146,80 +128,6 @@ describe('Direct asks « Compte plein » before the first start on an account',
+         expect(asked(id)).toEqual([]);
+         xtreamStore.currentPlaylist.set(account);
+         expect(asked(id)).toEqual([list(id)]);
+-
+-        // The mouse rests on it, before any press
+-        // (5-CHAINE-LISTE-DES-LE-SURVOL-F5).
+-        const other = id + 1;
+-        const leave = () => tell('pointerover', 0, { on: '.favorite-button' });
+-        const rested = (
+-            channel: number,
+-            how: Parameters<typeof tell>[2] = {},
+-            ms = LIST_REST_MS
+-        ) => {
+-            leave();
+-            ask.mockClear();
+-            tell('pointerover', channel, how);
+-            jest.advanceTimersByTime(ms);
+-            return ask.mock.calls.flat();
+-        };
+-        const streams = TestBed.inject(TsAhead);
+-        const engine = { load: () => undefined };
+-        jest.useFakeTimers();
+-        // What plays has no list: never tried at that provider.
+-        expect(rested(id)).toEqual([]);
+-        xtreamStore.constructStreamUrl.mockReturnValueOnce(list(1));
+-        component.playLive(sampleChannel, true);
+-        expect(rested(id)).toEqual([list(id)]);
+-        // Its list refused, its player took the `.ts` without a word.
+-        streams.load('http://demo.example/1.ts', engine);
+-        expect(rested(id)).toEqual([]);
+-        streams.closes(engine);
+-        // Only passing: over one, then stopped on the next, a single list.
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        tell('pointerover', other);
+-        jest.advanceTimersByTime(LIST_REST_MS - 1);
+-        expect(ask).not.toHaveBeenCalled();
+-        // From its logo to its name, it is the same channel.
+-        tell('pointerout', other, { relatedTarget: row });
+-        tell('pointerover', other, { on: '.channel-content' });
+-        jest.advanceTimersByTime(1);
+-        expect(ask.mock.calls).toEqual([[list(other)]]);
+-        // Slowly across it, the mouse never rests; its hand may tremble.
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        for (const clientX of [11, 22]) {
+-            tell('pointermove', id, { clientX });
+-            jest.advanceTimersByTime(LIST_REST_MS - 1);
+-        }
+-        expect(ask).not.toHaveBeenCalled();
+-        tell('pointermove', id, { clientX: 32 });
+-        jest.advanceTimersByTime(1);
+-        expect(ask.mock.calls).toEqual([[list(id)]]);
+-        // The list scrolled under it: the channel its row shows now.
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        row.dataset['liveChannel'] = String(other);
+-        jest.advanceTimersByTime(1);
+-        expect(ask.mock.calls).toEqual([[list(other)]]);
+-        // Out of the window.
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        tell('pointerout', id);
+-        jest.advanceTimersByTime(LIST_REST_MS);
+-        expect(ask).not.toHaveBeenCalled();
+-        // Gone, pressed (the press asks), held down, a finger, its star, the
+-        // channel playing.
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        leave();
+-        jest.advanceTimersByTime(LIST_REST_MS);
+-        expect(ask).not.toHaveBeenCalled();
+-        expect(rested(id, {}, LIST_REST_MS - 1)).toEqual([]);
+-        expect(asked(id)).toEqual([list(id)]);
+-        jest.advanceTimersByTime(LIST_REST_MS);
+-        expect(ask).toHaveBeenCalledTimes(1);
+-        expect(rested(id, { buttons: 1 })).toEqual([]);
+-        expect(rested(id, { pointerType: 'touch' })).toEqual([]);
+-        expect(rested(id, { on: '.favorite-button' })).toEqual([]);
+-        expect(rested(sampleChannel.xtream_id)).toEqual([]);
+-        jest.useRealTimers();
+-
+         // A past programme plays: its own channel is « back to live »
+         // (5-CHAINE-APRES-UNE-EMISSION-PASSEE-DES-L-APPUI-F5).
+         const own = sampleChannel.xtream_id;
+@@ -236,29 +144,15 @@ describe('Direct asks « Compte plein » before the first start on an account',
+         expect(asked(id)).toEqual([list(id)]);
+         expect(asked(own)).toEqual([list(own)]);
+         expect(asked(0, { on: '.back' })).toEqual([list(own)]);
+-        // The mouse alone asks for nothing then: its stream is a `.ts`.
+-        jest.useFakeTimers();
+-        expect(rested(id)).toEqual([]);
+-        expect(rested(0, { on: '.back' })).toEqual([]);
+         // A version's menu opens outside the page
+         // (5-CHAINE-VERSIONS-DES-L-APPUI-F5), as long as Direct is there.
+         document.body.append(row);
+         expect(asked(0, { on: '.previous' })).toEqual([list(id)]);
+-        xtreamStore.constructStreamUrl.mockReturnValueOnce(list(1));
+-        component.playLive(sampleChannel, true);
+-        expect(rested(0, { on: '.previous' })).toEqual([list(id)]);
+         // It just failed: another version may start in its place.
+         knownToFail(id);
+         expect(asked(id)).toEqual([]);
+-        expect(rested(id)).toEqual([]);
+-        // Direct goes before the mouse has rested there, then after.
+-        expect(rested(other, {}, LIST_REST_MS - 1)).toEqual([]);
+         fixture.destroy();
+-        jest.advanceTimersByTime(LIST_REST_MS);
+-        expect(ask).not.toHaveBeenCalled();
+         expect(asked(own)).toEqual([]);
+-        expect(rested(other)).toEqual([]);
+-        jest.useRealTimers();
+         row.remove();
+     });
+ 
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
+index 91f010d40..35c2593fd 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.spec.ts
+@@ -216,23 +216,6 @@ describe('HlsListAhead (5-CHAINE-LISTE-DES-L-APPUI-F5)', () => {
+         expect(FakeRequest.sent[1].aborted).toBe(true);
+         click(OTHER);
+         expect(urls()).toEqual([CHANNEL, OTHER, OTHER]);
+-
+-        // Asked as the mouse rested there (5-CHAINE-LISTE-DES-LE-SURVOL-F5):
+-        // coming back to it keeps an old list no longer.
+-        ahead.askAtRest(CHANNEL);
+-        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
+-        ahead.askAtRest(CHANNEL);
+-        expect(FakeRequest.sent[3].aborted).toBe(false);
+-        jest.advanceTimersByTime(1);
+-        expect(FakeRequest.sent[3].aborted).toBe(true);
+-        // The button goes down just before its end: the click finds it.
+-        ahead.askAtRest(CHANNEL);
+-        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
+-        ahead.ask(CHANNEL);
+-        jest.advanceTimersByTime(HLS_LIST_KEPT_MS - 1);
+-        click(CHANNEL);
+-        expect(urls().slice(3)).toEqual([CHANNEL, CHANNEL]);
+-        expect(FakeRequest.sent[4].aborted).toBe(false);
+     });
+ 
+     it('keeps waiting for a slow channel once clicked, and stops with its player', async () => {
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
+index 3cd65d67e..6b3239f6d 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-list-ahead.ts
+@@ -10,10 +10,7 @@ import type {
+     PlaylistLoaderContext,
+ } from 'hls.js';
+ 
+-/**
+- * A press, or a mouse at rest, that started no channel: its list is dropped,
+- * stopped on its way.
+- */
++/** A press that started no channel: its list is dropped, stopped on its way. */
+ export const HLS_LIST_KEPT_MS = 3_000;
+ 
+ /** What became of a list, told to whoever plays its channel. */
+@@ -65,23 +62,10 @@ export class HlsListAhead {
+         return this.players.size > 0;
      }
  
 -    /**
--     * Alone in the guide, the source has every programme: SQLite counts a
--     * whole table by the pages of its smallest index, no row read.
+-     * 5-CHAINE-LISTE-DES-LE-SURVOL-F5: the mouse rests on the channel at
+-     * `url`. Its list is not kept longer when the mouse comes back to it: at a
+-     * click, it would name pieces long gone.
 -     */
-     private countLiveProgrammes(): number {
--        const { db, sourceUrl } = this;
--        const count = 'SELECT count(*) AS live FROM epg_programs';
--        const { live } = (
--            hasProgrammesOfOtherSources(db, sourceUrl)
--                ? db.prepare(`${count} WHERE source_url = ?`).get(sourceUrl)
--                : db.prepare(count).get()
--        ) as { live: number };
-+        const { live } = this.db
-+            .prepare(
-+                'SELECT count(*) AS live FROM epg_programs WHERE source_url = ?'
-+            )
-+            .get(this.sourceUrl) as { live: number };
-         return live;
+-    askAtRest(url: string): void {
+-        if (this.asked?.url !== url) this.ask(url);
+-    }
+-
+-    /** The button is down on the channel at `url`: its click is coming. */
++    /** The button is down on the channel at `url`. */
+     ask(url: string): void {
+         const [config] = this.players.values();
+-        if (!config) return;
+-        if (this.asked?.url === url) {
+-            this.keep();
+-            return;
+-        }
++        if (!config || this.asked?.url === url) return;
+         this.drop();
+         const loader = new config.loader(config);
+         const asked: ListAsked = {
+@@ -124,7 +108,7 @@ export class HlsListAhead {
+             }),
+         };
+         this.asked = asked;
+-        this.keep();
++        this.timer = setTimeout(() => this.drop(), HLS_LIST_KEPT_MS);
      }
  
-diff --git a/apps/electron-backend/src/app/workers/epg-programme-removal.ts b/apps/electron-backend/src/app/workers/epg-programme-removal.ts
-index 8f292be37..51cd46829 100644
---- a/apps/electron-backend/src/app/workers/epg-programme-removal.ts
-+++ b/apps/electron-backend/src/app/workers/epg-programme-removal.ts
-@@ -71,58 +71,34 @@ export function removeEveryProgramme(db: BetterSqlite3.Database): void {
-     if (trigger) db.exec(trigger.sql);
- }
- 
--/**
-- * Before it, after it or without a source: three looks into the index of the
-- * sources. `source_url IS NOT ?` walked every programme of a guide with one
-- * source, the write lock held (5-BASE-INDEX-EN-DOUBLE-F6).
-- */
- export function hasProgrammesOfOtherSources(
-     db: BetterSqlite3.Database,
-     sourceUrl: string
- ): boolean {
--    const some = (where: string) =>
--        `EXISTS (SELECT 1 FROM epg_programs WHERE source_url ${where})`;
-     return (
-         db
-             .prepare(
--                `SELECT 1 WHERE ${some('< @sourceUrl')} OR ${some('> @sourceUrl')} OR ${some('IS NULL')}`
-+                'SELECT 1 FROM epg_programs WHERE source_url IS NOT ? LIMIT 1'
-             )
--            .get({ sourceUrl }) !== undefined
-+            .get(sourceUrl) !== undefined
-     );
- }
- 
- /**
-  * One source among others: row by row, in short transactions. Cut short, the
-  * next start finds what is left and goes on (`reconcileEpgSources`).
-- *
-- * The ids first, read outside any lock, and in their order: the search index
-- * writes itself to the disk each time an id comes below the last one, and the
-- * index of the sources gives them by channel. 24 s instead of 35 for the
-- * 569,000 programmes of Hugo's guide (5-BASE-INDEX-EN-DOUBLE-F6). `+id`: the
-- * bare one lets SQLite read the whole table to spare the sort. Read again
-- * once done, for the programmes an import published meanwhile.
-  */
- export function removeProgrammesOfSource(
-     db: BetterSqlite3.Database,
-     sourceUrl: string
- ): void {
--    const programmes = db
--        .prepare(
--            'SELECT id FROM epg_programs WHERE source_url = ? ORDER BY +id'
-+    const remove = db.prepare(`
-+        DELETE FROM epg_programs WHERE id IN (
-+            SELECT id FROM epg_programs WHERE source_url = ? LIMIT ${ROWS_PER_DELETE}
-         )
--        .pluck();
--    const remove = db.prepare(
--        'DELETE FROM epg_programs WHERE id IN (SELECT value FROM json_each(?))'
-+    `);
-+    inShortTransactions(
-+        db,
-+        () => remove.run(sourceUrl).changes === ROWS_PER_DELETE
-     );
--    for (;;) {
--        const ids = programmes.all(sourceUrl) as number[];
--        if (ids.length === 0) return;
--        let next = 0;
--        inShortTransactions(db, () => {
--            const end = next + ROWS_PER_DELETE;
--            remove.run(JSON.stringify(ids.slice(next, end)));
--            next = end;
--            return next < ids.length;
--        });
--    }
- }
-diff --git a/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts b/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
-index 0603d8259..99b61bb36 100644
---- a/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
-+++ b/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
-@@ -407,39 +407,10 @@ describe('a guide that leaves the base to the other writers', () => {
-         });
-     });
- 
--    it('keeps the programmes without a source, asked without walking the guide', () => {
-+    it('drops one source among others in short transactions, a pause between two', () => {
-         const result = runDatabaseScenario(`${prelude}
--            for (const sql of __databaseConnectionTestHooks.indexMigrationStatements)
--                if (/ ON epg_/.test(sql)) sqlite.exec(sql);
--            publish([programme('Mine')]);
--            sqlite.exec("INSERT INTO epg_programs (channel_id, start, stop, title) VALUES ('shared', '2099-01-02', '2099-01-03', 'Before the sources')");
--            const prepare = sqlite.prepare.bind(sqlite);
--            let asked = [];
--            sqlite.prepare = (sql) => {
--                if (sql.startsWith('SELECT 1 WHERE'))
--                    asked = prepare('EXPLAIN QUERY PLAN ' + sql).all({ sourceUrl: 'A' }).map(step => step.detail).filter(step => step.includes('epg_programs'));
--                return prepare(sql);
--            };
--            clear.run('A');
--            process.stdout.write(JSON.stringify({ asked: asked.map(step => step.split(' ')[0]), left: rows().map(row => row.title) }));
--        `);
--        expect(result).toEqual({
--            asked: ['SEARCH', 'SEARCH', 'SEARCH'],
--            left: ['Before the sources'],
--        });
--    });
--
--    it('drops one source among others in short transactions, a pause between two, its ids in order', () => {
--        const result = runDatabaseScenario(`${prelude}
--            for (const sql of __databaseConnectionTestHooks.indexMigrationStatements)
--                if (/ ON epg_/.test(sql)) sqlite.exec(sql);
-             importSource('B');
-             publish(Array.from({ length: 1200 }, (_, index) => programme('Row ' + index)));
--            // The index of the sources gives them by date: the other way round.
--            sqlite.exec("UPDATE epg_programs SET start = '2099-01-01 ' || (9999 - id) WHERE source_url = 'A'");
--            const gone = [];
--            sqlite.function('note_gone', (id) => void gone.push(id));
--            sqlite.exec('CREATE TEMP TRIGGER gone AFTER DELETE ON epg_programs BEGIN SELECT note_gone(old.id); END');
-             let clock = 0;
-             performance.now = () => (clock += 1000);
-             const pauses = [];
-@@ -449,15 +420,13 @@ describe('a guide that leaves the base to the other writers', () => {
-             };
-             clear.run('A');
-             sound();
--            const inOrder = gone.length === 1200 && gone.every((id, index) => index === 0 || id > gone[index - 1]);
--            process.stdout.write(JSON.stringify({ pauses, inOrder, left: rows().map(row => row.title), source: channel().source_url }));
-+            process.stdout.write(JSON.stringify({ pauses, left: rows().map(row => row.title), source: channel().source_url }));
-         `);
-         expect(result).toEqual({
-             pauses: [
-                 { open: false, long: true, left: 701 },
-                 { open: false, long: true, left: 201 },
-             ],
--            inOrder: true,
-             left: ['B'],
-             source: 'B',
-         });
-diff --git a/libs/shared/database/src/lib/connection-migrations.spec.ts b/libs/shared/database/src/lib/connection-migrations.spec.ts
-index a0095f3e8..404bc717c 100644
---- a/libs/shared/database/src/lib/connection-migrations.spec.ts
-+++ b/libs/shared/database/src/lib/connection-migrations.spec.ts
-@@ -212,33 +212,6 @@ describe('runMigrations error tolerance', () => {
-             columnMigrationStatements.length + indexMigrationStatements.length
-         );
-     });
--
--    it('drops an index another one covers only once that one is there (C717)', () => {
--        const { exec, sqlite } = createSqliteMock([
--            completedMigrationStateRule,
--            foldedIndexRule,
--            foldedTitlesRule,
--            narrowedUpdateTriggerRule,
--            narrowedEpgUpdateTriggerRule,
--            [
--                "type = 'index' AND name = ?",
--                {
--                    get: (name) =>
--                        name === 'idx_epg_programs_time_range'
--                            ? { 1: 1 }
--                            : undefined,
--                },
--            ],
--        ]);
--
--        runMigrations(sqlite);
--
--        expect(
--            exec.mock.calls
--                .map(([statement]) => compactSql(statement))
--                .filter((statement) => statement.startsWith('DROP INDEX'))
--        ).toEqual(['DROP INDEX IF EXISTS idx_epg_programs_channel']);
--    });
- });
- 
- describe('TMDB search lookup cache cleanup', () => {
-diff --git a/libs/shared/database/src/lib/connection.spec.ts b/libs/shared/database/src/lib/connection.spec.ts
-index 9a1bbc710..284505274 100644
---- a/libs/shared/database/src/lib/connection.spec.ts
-+++ b/libs/shared/database/src/lib/connection.spec.ts
-@@ -332,6 +332,7 @@ describe('database schema statements', () => {
-                 'CREATE UNIQUE INDEX IF NOT EXISTS categories_playlist_type_xtream_unique ON categories(playlist_id, type, xtream_id)',
-                 'CREATE UNIQUE INDEX IF NOT EXISTS content_category_type_xtream_unique ON content(category_id, type, xtream_id)',
-                 'CREATE INDEX IF NOT EXISTS favorites_playlist_position_idx ON favorites(playlist_id, position, added_at DESC)',
-+                'CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)',
-                 'CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)',
-             ])
-         );
-@@ -340,6 +341,9 @@ describe('database schema statements', () => {
-     it('creates indexes for migrated EPG program columns only after column migrations run', () => {
-         const createSchemaSql = createTableStatements.map(compactSql);
- 
-+        expect(createSchemaSql).not.toContain(
-+            'CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)'
-+        );
-         expect(createSchemaSql).not.toContain(
-             'CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)'
-         );
-diff --git a/libs/shared/database/src/lib/connection.ts b/libs/shared/database/src/lib/connection.ts
-index fb3a2ccf1..c569920bc 100644
---- a/libs/shared/database/src/lib/connection.ts
-+++ b/libs/shared/database/src/lib/connection.ts
-@@ -285,9 +285,8 @@ const CREATE_TABLE_STATEMENTS = [
-   )`,
-     favoritesTableSql(),
-     FAVORITES_RECEIPT_CLEANUP_TRIGGER,
--    // Its rows come in the order of their ids: `ORDER BY id` on one type sorts
--    // nothing, which `idx_content_type_added` cannot give (C717).
-     `CREATE INDEX IF NOT EXISTS idx_content_type ON content(type)`,
-+    `CREATE INDEX IF NOT EXISTS idx_content_category ON content(category_id)`,
-     `CREATE INDEX IF NOT EXISTS idx_categories_playlist ON categories(playlist_id)`,
-     `CREATE INDEX IF NOT EXISTS idx_content_title ON content(title)`,
-     `CREATE INDEX IF NOT EXISTS idx_content_xtream ON content(xtream_id)`,
-@@ -359,6 +358,7 @@ const CREATE_TABLE_STATEMENTS = [
-     // EPG indexes
-     `CREATE INDEX IF NOT EXISTS idx_epg_channels_source ON epg_channels(source_url)`,
-     `CREATE INDEX IF NOT EXISTS idx_epg_channels_name ON epg_channels(display_name)`,
-+    `CREATE INDEX IF NOT EXISTS idx_epg_programs_channel ON epg_programs(channel_id)`,
-     `CREATE INDEX IF NOT EXISTS idx_epg_programs_start ON epg_programs(start)`,
-     `CREATE INDEX IF NOT EXISTS idx_epg_programs_stop ON epg_programs(stop)`,
-     `CREATE INDEX IF NOT EXISTS idx_epg_programs_time_range ON epg_programs(channel_id, start, stop)`,
-@@ -518,31 +518,10 @@ const INDEX_MIGRATION_STATEMENTS = [
-     // v1.6.0 -> v1.7.0: Query global favorites in stable display order
-     `CREATE INDEX IF NOT EXISTS favorites_playlist_position_idx ON favorites(playlist_id, position, added_at DESC)`,
-     // v1.7.1 -> v1.7.2: Query playlist-scoped EPG by source URL and channel/time
-+    `CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)`,
-     `CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)`,
- ];
- 
--/**
-- * 5-BASE-INDEX-EN-DOUBLE-F6 (C717, Hugo, 27 Dec 2026): three indexes whose
-- * columns another one starts with. SQLite reads through the wider one as well,
-- * and each of the three was written again with every row: on a copy of Hugo's
-- * base, a refreshed guide is published in 14.9 s without them, 17.7 with
-- * (27 Dec 2026).
-- */
--const COVERED_INDEXES: ReadonlyArray<{ name: string; coveredBy: string }> = [
--    {
--        name: 'idx_epg_programs_channel',
--        coveredBy: 'idx_epg_programs_time_range',
--    },
--    {
--        name: 'idx_epg_programs_source',
--        coveredBy: 'idx_epg_programs_source_time_range',
--    },
--    {
--        name: 'idx_content_category',
--        coveredBy: 'content_category_type_xtream_unique',
--    },
--];
--
- export const __databaseConnectionTestHooks = {
-     createTables,
-     createTableStatements: CREATE_TABLE_STATEMENTS,
-@@ -1163,24 +1142,6 @@ function runMigrationStatements(
+     /** What hls.js loads a channel's lists with: the one asked, if any. */
+@@ -199,11 +183,6 @@ export class HlsListAhead {
+         return asked;
      }
- }
  
--/**
-- * Drops the indexes another one covers (`COVERED_INDEXES`), after the steps
-- * that make those: one whose cover could not be made stays, or deleting a
-- * category or a channel would walk its whole child table. That failed step
-- * keeps the base unmarked, so the next start comes back here.
-- */
--function dropCoveredIndexes(sqliteDb: Database.Database): void {
--    const index = sqliteDb.prepare(
--        `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`
--    );
--    runMigrationStatements(
--        sqliteDb,
--        COVERED_INDEXES.filter(({ coveredBy }) => index.get(coveredBy)).map(
--            ({ name }) => `DROP INDEX IF EXISTS ${name}`
--        )
--    );
--}
--
- /**
-  * Pre-release installs created tmdb_metadata with a CHECK that only
-  * allowed 'movie'/'tv'; person rows need 'person'. The table is a pure
-@@ -1468,8 +1429,6 @@ function runMigrations(sqliteDb: Database.Database): void {
-     deduplicateXtreamCache(sqliteDb);
-     normalizeXtreamContentAddedEpochs(sqliteDb);
-     runMigrationStatements(sqliteDb, INDEX_MIGRATION_STATEMENTS);
--    // Before the backfill below, which would write them once more.
--    dropCoveredIndexes(sqliteDb);
-     backfillEpgProgramSourceUrls(sqliteDb);
-     // The listening's older rows moved into its table (3R-ECOUTE-TOUT):
-     // before the backup's outbox, whose first marks then see them. A failure
-diff --git a/libs/shared/database/src/lib/schema-generation.ts b/libs/shared/database/src/lib/schema-generation.ts
-index 40daca95b..41069e451 100644
---- a/libs/shared/database/src/lib/schema-generation.ts
-+++ b/libs/shared/database/src/lib/schema-generation.ts
-@@ -22,7 +22,7 @@ import type Database from 'better-sqlite3';
-  * never newer. The tests follow SCHEMA_GENERATION (a newer base is
-  * SCHEMA_GENERATION + 1): a raise is this constant and its line, nothing else.
-  */
--export const SCHEMA_GENERATION = 8;
-+export const SCHEMA_GENERATION = 7;
- 
- /**
-  * The schema of each generation, as `schemaFingerprint`
-@@ -47,8 +47,6 @@ export const SCHEMA_FINGERPRINTS: Readonly<Record<number, string>> = {
-     // 5-FILM-SON-RETENU-APRES-FERMETURE-F5: the sound the relay read in a
-     // film, with its resume point.
-     7: 'f03f435a7f62c621af8914444b405ba6aaa31674e43e427ec7ae2d166fe2c460',
--    // 5-BASE-INDEX-EN-DOUBLE-F6: three indexes another one covers are gone.
--    8: 'f982988b2f17d7478df943d7d1e717442fac7f0f672355c11bcea2e867b84219',
- };
- 
- /** 4-24 d: a copy taken before an update that this version can take back. */
-diff --git a/libs/shared/database/src/lib/schema.ts b/libs/shared/database/src/lib/schema.ts
-index dd8dc4761..8841c2767 100644
---- a/libs/shared/database/src/lib/schema.ts
-+++ b/libs/shared/database/src/lib/schema.ts
-@@ -126,6 +126,7 @@ export const content = sqliteTable(
-     },
-     (table) => ({
-         typeIdx: index('idx_content_type').on(table.type),
-+        categoryIdx: index('idx_content_category').on(table.categoryId),
-         titleIdx: index('idx_content_title').on(table.title),
-         xtreamIdx: index('idx_content_xtream').on(table.xtreamId),
-         epgChannelIdx: index('idx_content_epg_channel').on(table.epgChannelId),
-@@ -267,6 +268,8 @@ export const epgPrograms = sqliteTable(
-         sourceUrl: text('source_url'),
-     },
-     (table) => ({
-+        channelIdx: index('idx_epg_programs_channel').on(table.channelId),
-+        sourceIdx: index('idx_epg_programs_source').on(table.sourceUrl),
-         startIdx: index('idx_epg_programs_start').on(table.start),
-         stopIdx: index('idx_epg_programs_stop').on(table.stop),
-         timeRangeIdx: index('idx_epg_programs_time_range').on(
-diff --git a/libs/shared/database/src/lib/testing/connection-upgrade.ts b/libs/shared/database/src/lib/testing/connection-upgrade.ts
-index a5f513f68..9755d05f4 100644
---- a/libs/shared/database/src/lib/testing/connection-upgrade.ts
-+++ b/libs/shared/database/src/lib/testing/connection-upgrade.ts
-@@ -151,62 +151,6 @@ function epgIndex(sqlite: Database.Database) {
-         .get();
- }
- 
--/** The indexes another one covers, gone since C717, and a read of each. */
--const COVERED_INDEXES = [
--    ['idx_epg_programs_channel', 'epg_programs', 'channel_id'],
--    ['idx_epg_programs_source', 'epg_programs', 'source_url'],
--    ['idx_content_category', 'content', 'category_id'],
--] as const;
--
--/** Those an Aurora of before made in the base, where its tables allow them. */
--function makeCoveredIndexes(sqlite: Database.Database) {
--    for (const [name, table, column] of COVERED_INDEXES) {
--        const columns = sqlite.pragma(`table_info(${table})`) as {
--            name: string;
--        }[];
--        if (columns.some((item) => item.name === column))
--            sqlite.exec(
--                `CREATE INDEX IF NOT EXISTS ${name} ON ${table}(${column})`
--            );
+-    private keep(): void {
+-        clearTimeout(this.timer);
+-        this.timer = setTimeout(() => this.drop(), HLS_LIST_KEPT_MS);
 -    }
--}
 -
--/** Gone, and what read through them still searches an index. */
--function verifyCoveredIndexesGone(sqlite: Database.Database) {
--    for (const [name, table, column] of COVERED_INDEXES) {
--        const plan = sqlite
--            .prepare(
--                `EXPLAIN QUERY PLAN SELECT id FROM ${table} WHERE ${column} = ?`
--            )
--            .all('x') as { detail: string }[];
--        assert.match(
--            plan.map(({ detail }) => detail).join('\n'),
--            new RegExp(`^SEARCH ${table} USING .*INDEX (?!${name} )`),
--            name
--        );
--        assert.equal(
--            sqlite
--                .prepare('SELECT 1 FROM sqlite_master WHERE name = ?')
--                .get(name),
--            undefined,
--            `${name} is covered by another index`
--        );
+     private drop(): void {
+         clearTimeout(this.timer);
+         this.asked?.loader.destroy();
+diff --git a/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts b/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
+index a3d20dec2..cc3ea24bd 100644
+--- a/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
++++ b/libs/ui/playback/src/lib/web-video-support/ts-ahead.ts
+@@ -40,19 +40,12 @@ export class TsAhead {
+     private asked: TsAsked | null = null;
+     private timer: ReturnType<typeof setTimeout> | undefined;
+ 
+-    /**
+-     * A `.ts` plays: a past programme, or a channel whose list was refused,
+-     * which its player says to nobody.
+-     */
+-    get plays(): boolean {
+-        return this.engines.size > 0;
 -    }
--    // Kept, though `idx_content_type_added` starts with its column: without it
--    // the channels are sorted at each read, 30 → 38 ms for 21,850 of them.
--    assert.doesNotMatch(
--        JSON.stringify(
--            sqlite
--                .prepare(
--                    "EXPLAIN QUERY PLAN SELECT * FROM content WHERE type = 'live' ORDER BY id"
--                )
--                .all()
--        ),
--        /TEMP B-TREE/,
--        'idx_content_type gives the order of the ids'
--    );
--}
 -
- function foreignKeyViolations(sqlite: Database.Database) {
-     // Rebuilding a table can reorder its FK definitions without changing the
-     // affected row or parent, so compare identities rather than FK ordinals.
-@@ -276,7 +220,6 @@ async function main() {
-     legacy.pragma('foreign_keys = ON');
-     if (fixture !== 'fresh') legacy.exec(readFileSync(fixture, 'utf8'));
-     seed(legacy);
--    makeCoveredIndexes(legacy);
-     if (process.argv[3] === 'orphans') {
-         legacy.pragma('foreign_keys = OFF');
-         legacy.exec(`INSERT INTO favorites (id, content_id, playlist_id, added_at)
-@@ -302,7 +245,6 @@ async function main() {
-             const sqlite = new Database(databasePath);
-             try {
-                 verifyCurrentSchema(sqlite);
--                verifyCoveredIndexesGone(sqlite);
-                 const policy = sqlite
-                     .prepare(
-                         "SELECT auto_import_epg AS value FROM playlists WHERE id = 'saved'"
+     /** The button is down on the programme at `url`. */
+     ask(url: string): void {
+         if (!this.lists.playerThere || this.asked?.url === url) return;
+-        // Two at once, on an account of one place, were never measured.
+-        if (this.plays) return;
++        // Two at once, on an account of one place, were never measured; and a
++        // channel whose list was refused plays its `.ts` without a word.
++        if (this.engines.size) return;
+         this.drop();
+         const cut = new AbortController();
+         const refused = (): null => {
