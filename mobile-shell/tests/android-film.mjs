@@ -1254,14 +1254,11 @@ async function checkLines() {
     });
     const beside = await underClock(lying);
     assert.ok(beside <= 50, `it is not whole, lying down: ${beside}`);
+    await press(format);
+    await sees((one) => one.format === 'cover', 'it does not fill');
     const rises = ({ buttons, words: [line] }) =>
         buttons && line && lying.words[0].y - line.y >= 20;
-    // Watched from the press on: its buttons stay 2.5 s, and a slow phone may take as long to fill.
-    const [up] = await Promise.all([
-        sees(rises, 'its line over the buttons', 20, written),
-        press(format),
-    ]);
-    await sees((one) => one.format === 'cover', 'it does not fill');
+    const up = await sees(rises, 'its line over the buttons', 20, written);
     const risen = lying.words[0].y - up.words[0].y;
     const full = await bare('97c le film d’Android couché, rempli.png', {
         x: 0,
@@ -1589,8 +1586,7 @@ try {
         ['the same channel, back at its present', checkPresent],
         ['the same channel, in a tunnel', checkTunnel],
     ];
-    const mine = [checkFiche, checkLines];
-    for (const [name, one] of checks.filter((check) => mine.includes(check[1]))) {
+    for (const [name, one] of checks) {
         try {
             console.log(`PASS ${name} ${JSON.stringify(await one())}`);
         } catch (error) {
