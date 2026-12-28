@@ -25,12 +25,12 @@ import {
 // 5-FICHE-REPRENDRE-UNE-SERIE-283MS-ANIMATIONS-F6)
 
 /** Chaque réponse du film attend, en ms : 0, le banc de l'exe ; 150, un fournisseur. */
-const LOIN = 150;
+const LOIN = 0;
 const SECONDES = 90;
 /** Où chaque épisode est laissé, et la seconde d'une image de la reprise. */
 const LAISSE = 45;
 const REPRISE = 20;
-const TOURS = 10;
+const TOURS = 8;
 const SAISONS = 3;
 
 interface Serie {
@@ -58,11 +58,11 @@ interface Cote {
     style?: string;
 }
 const AU_MENU: Cote[] = [
-    { dit: 'menu, 20 épisodes', serie: COURTE },
-    { dit: 'menu, 300 épisodes', serie: LONGUE },
-    { dit: 'menu, 300, lots suspendus', serie: LONGUE, lots: true },
-    { dit: 'menu, 300, laissé au 150e', serie: LOINTAINE },
-    { dit: 'menu, 300, au 150e, suspendus', serie: LOINTAINE, lots: true },
+    { dit: '20 épisodes', serie: COURTE },
+    { dit: '300, avant', serie: LONGUE, lots: true },
+    { dit: '300, après', serie: LONGUE },
+    { dit: '300, au 150e, avant', serie: LOINTAINE, lots: true },
+    { dit: '300, au 150e, après', serie: LOINTAINE },
 ];
 const FONDU = 'opacity 250ms cubic-bezier(0.2, 0.7, 0.3, 1) -16ms';
 const SANS_REPLI = `
@@ -384,12 +384,8 @@ function lancer([sur, lecteur, episode, dit, lots]: [
         document.querySelectorAll<HTMLButtonElement>(sur)
     ).find((e) => e.getBoundingClientRect().width > 0);
     if (!bouton || bouton.disabled) throw new Error(`inerte : ${sur}`);
-    const page = globalThis as { __f4lots?: Promise<void> };
-    delete page.__f4lots;
-    if (lots)
-        page.__f4lots = new Promise<void>((r) => {
-            g.lacher = r;
-        });
+    const page = globalThis as { __f4avant?: boolean };
+    page.__f4avant = lots;
     g.marques = {};
     g.longues = [];
     const images: number[] = [];
@@ -401,7 +397,7 @@ function lancer([sur, lecteur, episode, dit, lots]: [
             g.debut = 0;
             g.lacher();
             g.lacher = () => undefined;
-            delete page.__f4lots;
+            delete page.__f4avant;
         };
         const image = () => {
             const t = performance.now() - g.debut;
@@ -637,7 +633,7 @@ test('@electron @aurora reprendre un épisode, au menu et depuis sa fiche (la 4,
         }
         await closeElectronApp(depart);
 
-        for (const [n, mode] of ['fiche', 'fiche'].entries()) {
+        for (const [n, mode] of ['menu', 'menu'].entries()) {
             const profil = join(copies, String(n));
             cpSync(dataDir, profil, { recursive: true });
             const app = await launchElectronApp(profil);
@@ -664,7 +660,10 @@ test('@electron @aurora reprendre un épisode, au menu et depuis sa fiche (la 4,
                 details.push(
                     `${n}${compte ? '' : ' (pas compté)'} ${cote.dit} : ${image.toFixed(0)} ; ${froid ? 'froid' : 'AUTRE'} ${serveur.demandes.map(({ des }) => (des / 1e6).toFixed(1)).join(' ')}`
                 );
-                if (compte) garder(`${cote.dit}|froid`, froid ? 1 : 0);
+                if (compte) {
+                    garder(`${cote.dit}|froid`, froid ? 1 : 0);
+                    garder(`${cote.dit}|lignes 900 ms après l'image`, r.lignes[1]);
+                }
                 if (compte) {
                     for (const [nom, ms] of Object.entries(r.marques))
                         garder(`${cote.dit}|${nom}`, ms);
@@ -741,6 +740,8 @@ test('@electron @aurora reprendre un épisode, au menu et depuis sa fiche (la 4,
             'vidéo : loadedmetadata',
             'vidéo : seeked',
             'page : son image la plus longue, avant',
+            "lignes bâties à l'image",
+            "lignes 900 ms après l'image",
         ].filter((x) => noms.includes(x))) {
             mesures.push(`--- ${nom}`);
             for (const cle of cles) {
