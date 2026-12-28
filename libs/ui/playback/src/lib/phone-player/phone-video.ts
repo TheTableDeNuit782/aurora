@@ -43,8 +43,6 @@ export class PhoneVideo {
     private film = 0;
     private order = 0;
     private url = '';
-    /** Its length as the page knows it (`PhoneVideoFilm.length`). */
-    private known = 0;
     private report: PhoneVideoReport | null = null;
     /** Its length and its picture are known (`loadedmetadata`). */
     private read = false;
@@ -99,9 +97,7 @@ export class PhoneVideo {
             videoHeight: { get: () => this.opened()?.height ?? 0 },
             buffered: { get: () => fromReport.bufferedOf(this.opened()) },
             played: { get: () => this.played() },
-            seekable: {
-                get: () => fromReport.seekableOf(this.opened(), this.known),
-            },
+            seekable: { get: () => fromReport.seekableOf(this.opened()) },
             play: { value: () => this.play() },
             pause: { value: () => this.pause() },
             // Its source taken away, as `clearNativeVideoSources` does.
@@ -126,11 +122,10 @@ export class PhoneVideo {
     }
 
     /** Not playing yet: `play()` follows, as after any `load()`. */
-    open({ url, at, length, language }: PhoneVideoFilm): void {
+    open({ url, at, language }: PhoneVideoFilm): void {
         this.empty();
         this.film = films += 1;
         this.url = url;
-        this.known = length;
         const speed = this.config.video.playbackRate;
         this.clock.changeSpeed(speed);
         this.clock.moveTo(Math.max(0, at));
@@ -226,11 +221,10 @@ export class PhoneVideo {
      * the report that answers it.
      */
     private sayWhatChanged(report: PhoneVideoReport): void {
-        const { state, wanted, moving, width, height } = report;
+        const { state, wanted, moving, duration, width, height } = report;
         const ready = state === 'ready' || state === 'ended';
         this.read = true;
-        const length = this.duration();
-        if (this.isNew('duration', length) && !this.say('durationchange')) {
+        if (this.isNew('duration', duration) && !this.say('durationchange')) {
             return;
         }
         if (
@@ -424,7 +418,8 @@ export class PhoneVideo {
     }
 
     private duration(): number {
-        return fromReport.durationOf(this.opened(), this.known);
+        const report = this.opened();
+        return report ? (report.duration ?? Infinity) : NaN;
     }
 
     private ended(): boolean {

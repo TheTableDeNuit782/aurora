@@ -116,8 +116,6 @@ export interface PhoneVideoFilm {
     readonly url: string;
     /** Seconds: opened there at once, never at 0 and then moved. */
     readonly at: number;
-    /** Seconds, as the page knows it, for when its server says none; 0: no. */
-    readonly length: number;
     /**
      * The sound to start with (ISO 639-1), '' for the film's first: asked for
      * once it plays, another sound may load the film again.
