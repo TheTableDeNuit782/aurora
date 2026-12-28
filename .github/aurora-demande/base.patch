@@ -1,0 +1,870 @@
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 90276b20e..32e937459 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -966,32 +966,6 @@
+             "DESCRIPTION": "It answers without sending any picture or sound: another player would get nothing more. You can try again later.",
+             "RETRY_HINT": "Try again later: it sends nothing for now"
+         },
+-        "REFUSAL": {
+-            "EXPIRED": {
+-                "TITLE": "Subscription over",
+-                "HEADLINE": "Your subscription has come to its end",
+-                "DESCRIPTION": "Your provider answers, but this account is past its date: it will send nothing more until your subscription is renewed.",
+-                "RETRY_HINT": "Try again once your subscription is renewed"
+-            },
+-            "CLOSED": {
+-                "TITLE": "Account refused",
+-                "HEADLINE": "Your provider no longer accepts this account",
+-                "DESCRIPTION": "It answers, but says this account is closed, or its password has changed. Check this account in the app, or ask your provider.",
+-                "RETRY_HINT": "Try again once your account is accepted again"
+-            },
+-            "FULL": {
+-                "TITLE": "Account full",
+-                "HEADLINE": "No free place on your account for now",
+-                "DESCRIPTION": "Your provider refuses this playback: somebody is already watching elsewhere with this account. Wait for the other playback to stop, then try again.",
+-                "RETRY_HINT": "Try again once the other playback has stopped"
+-            },
+-            "NETWORK": {
+-                "TITLE": "Your provider refuses this network",
+-                "HEADLINE": "It worked on Wi-Fi, not on this network",
+-                "DESCRIPTION": "Your subscription is in order and a place is free: it is this network your provider refuses, not you. Go back to your usual Wi-Fi to watch.",
+-                "RETRY_HINT": "Try again on your usual Wi-Fi"
+-            }
+-        },
+         "PC_SILENT": {
+             "TITLE": "Your PC stopped answering",
+             "HEADLINE": "Your PC no longer sends what you are watching",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 39ae1c59a..d8a400ba1 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -966,32 +966,6 @@
+             "DESCRIPTION": "Il répond sans envoyer ni image ni son : un autre lecteur ne recevrait rien de plus. Tu peux réessayer plus tard.",
+             "RETRY_HINT": "Réessaie plus tard : il n’envoie rien pour l’instant"
+         },
+-        "REFUSAL": {
+-            "EXPIRED": {
+-                "TITLE": "Abonnement fini",
+-                "HEADLINE": "Ton abonnement est arrivé à sa fin",
+-                "DESCRIPTION": "Ton fournisseur répond, mais la date de ce compte est passée : il n’enverra plus rien tant que ton abonnement n’est pas renouvelé.",
+-                "RETRY_HINT": "Réessaie une fois ton abonnement renouvelé"
+-            },
+-            "CLOSED": {
+-                "TITLE": "Compte refusé",
+-                "HEADLINE": "Ton fournisseur n’accepte plus ce compte",
+-                "DESCRIPTION": "Il répond, mais il dit que ce compte est fermé, ou que son mot de passe a changé. Regarde ce compte dans l’app, ou demande à ton fournisseur.",
+-                "RETRY_HINT": "Réessaie une fois ton compte accepté de nouveau"
+-            },
+-            "FULL": {
+-                "TITLE": "Compte plein",
+-                "HEADLINE": "Plus de place libre sur ton compte pour l’instant",
+-                "DESCRIPTION": "Ton fournisseur refuse cette lecture : quelqu’un regarde déjà ailleurs avec ce compte. Attends que l’autre lecture s’arrête, puis réessaie.",
+-                "RETRY_HINT": "Réessaie une fois l’autre lecture arrêtée"
+-            },
+-            "NETWORK": {
+-                "TITLE": "Ton fournisseur refuse ce réseau",
+-                "HEADLINE": "Ça marchait en Wi-Fi, pas sur ce réseau",
+-                "DESCRIPTION": "Ton abonnement est en règle et une place est libre : c’est ce réseau que ton fournisseur refuse, pas toi. Repasse sur ton Wi-Fi habituel pour regarder.",
+-                "RETRY_HINT": "Réessaie une fois sur ton Wi-Fi habituel"
+-            }
+-        },
+         "PC_SILENT": {
+             "TITLE": "Ton PC ne répond plus",
+             "HEADLINE": "Ton PC n’envoie plus ce que tu regardes",
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+index c89f4852f..b389ab9ab 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.spec.ts
+@@ -167,34 +167,6 @@ describe('AccountFullCheckService (compte plein)', () => {
+         );
+     });
+ 
+-    it('after a refusal, tells whether somebody else fills the account (4.29)', async () => {
+-        const playlist = { ...ACCOUNT, id: ACCOUNT._id };
+-        const other = setup(FULL);
+-        await expect(other.service.afterRefusal(playlist)).resolves.toEqual({
+-            userInfo: FULL,
+-            full: true,
+-        });
+-        expect(other.open).not.toHaveBeenCalled();
+-
+-        // The film he just closed, which the provider still counts: his own.
+-        TestBed.resetTestingModule();
+-        const own = setup(FULL);
+-        own.streams.begin(MY_FILM)();
+-        await expect(own.service.afterRefusal(playlist)).resolves.toEqual({
+-            userInfo: FULL,
+-            full: false,
+-        });
+-
+-        // The film that just failed, its player still open: his own too.
+-        TestBed.resetTestingModule();
+-        const failed = setup(FULL);
+-        failed.streams.begin(MY_FILM);
+-        await expect(failed.service.afterRefusal(playlist)).resolves.toEqual({
+-            userInfo: FULL,
+-            full: false,
+-        });
+-    });
+-
+     it('asks nothing while a player of this app reads from the account', async () => {
+         const { service, streams, getAccountInfo, open } = setup(FULL);
+         expect(service.holds(ACCOUNT)).toBe(false);
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
+index fc0f8bb33..5d7389202 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-full-check.service.ts
+@@ -246,25 +246,6 @@ export class AccountFullCheckService {
+         return true;
+     }
+ 
+-    /**
+-     * 4.29: the provider refused a title: what its account says, read once
+-     * more, which takes no place. `full`: somebody else fills it — what is
+-     * his taken out, the film that just failed included: its player is still
+-     * open. Never {@link read}, made for before a start: it would note him as
+-     * somebody else for the evening. His PC is asked only when it looks full.
+-     */
+-    async afterRefusal(playlist: AccountFullPlaylist) {
+-        const account = { ...playlist, _id: playlist.id };
+-        const userInfo = await readAccountUserInfo(this.api, account);
+-        const full = () =>
+-            xtreamConnectionState(userInfo, {
+-                ...NOTHING_HELD,
+-                recentlyReleased: this.others.his(account).length,
+-            })?.full === true;
+-        if (full()) await this.anywhere.refreshElsewhereStops();
+-        return { userInfo, full: full() };
+-    }
+-
+     /**
+      * The account read once: the sheet when someone else holds the place, or
+      * the start. A read that does not answer starts, as before. A start its
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+index 118ce1446..ab12b0f63 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
+@@ -88,7 +88,7 @@ export class AccountOthersService {
+      * place he took back meanwhile (« Lancer quand même ») goes with the
+      * doubt: when they come back they cut his film, and are seen again.
+      */
+-    his(account: StreamAccount): string[] {
++    private his(account: StreamAccount): string[] {
+         const nowMs = Date.now();
+         return [
+             ...this.streams.placesHeld(),
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
+index bd8888ba3..518a26a50 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.spec.ts
+@@ -4,13 +4,8 @@ import {
+     XtreamApiService,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+-import {
+-    DownloadsService,
+-    NetworkStatusService,
+-    StreamRefusalService,
+-} from '@iptvnator/services';
++import { DownloadsService, NetworkStatusService } from '@iptvnator/services';
+ import { PlayingStreamsService } from '@iptvnator/ui/playback';
+-import { AccountFullCheckService } from '../account-full/account-full-check.service';
+ import {
+     LIVE_FAILED_ANSWER_MS,
+     LIVE_SESSION_KEPT_MS,
+@@ -41,11 +36,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+     const answeredAt = new Map<string, number>();
+     const silentAt = new Map<string, number>();
+     const offlineSince = signal<number | null>(null);
+-    // 4.29: its account in order, with a free place.
+-    const afterRefusal = jest.fn(async () => ({
+-        userInfo: { auth: 1, status: 'Active' },
+-        full: false,
+-    }));
+     const getAccountInfo = jest.fn(async () => {
+         if (userInfo instanceof Error) throw userInfo;
+         return { user_info: userInfo };
+@@ -56,7 +46,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+             { provide: XtreamApiService, useValue: { getAccountInfo } },
+             { provide: DownloadsService, useValue: { downloads: () => [] } },
+             { provide: NetworkStatusService, useValue: { offlineSince } },
+-            { provide: AccountFullCheckService, useValue: { afterRefusal } },
+             {
+                 provide: PlayingStreamsService,
+                 useValue: {
+@@ -84,7 +73,6 @@ function setup(userInfo: unknown = { active_cons: '0', max_connections: '1' }) {
+         silentAt,
+         offlineSince,
+         getAccountInfo,
+-        afterRefusal,
+     };
+ }
+ 
+@@ -158,47 +146,6 @@ describe('What Direct remembers of the channels he started', () => {
+         expect(starts.accountInUse()).toBeNull();
+     });
+ 
+-    it('says when its provider refuses 4G, at the second channel seen on Wi-Fi, and asks nothing elsewhere (4.29)', async () => {
+-        const app = globalThis as { AuroraPhone?: unknown };
+-        const goOn = (network: '4G' | 'Wi-Fi') => {
+-            app.AuroraPhone = {
+-                tell: jest.fn(),
+-                network: { state: 'internet', counted: network === '4G' },
+-            };
+-        };
+-        try {
+-            const { starts, refused, afterRefusal } = setup();
+-            const refusals = TestBed.inject(StreamRefusalService);
+-            /** Its provider refuses this channel: the reason the player says. */
+-            const refuse = async (id: number) => {
+-                const url = `http://panel.test/live/u/p/${id}.ts`;
+-                refused.set(url, 404);
+-                starts.stopped(ACCOUNT, { xtream_id: id }, url);
+-                await flush();
+-                return refusals.reasonOf(url);
+-            };
+-            goOn('Wi-Fi');
+-            starts.playing(ACCOUNT, CHANNEL);
+-            starts.playing(ACCOUNT, { xtream_id: 8 });
+-            expect(await refuse(7)).toBeNull();
+-            expect(afterRefusal).not.toHaveBeenCalled();
+-
+-            goOn('4G');
+-            // Never seen here: an event's channel, while its event is not on.
+-            expect(await refuse(5)).toBeNull();
+-            expect(await refuse(7)).toBeNull();
+-            expect(await refuse(8)).toBe('network');
+-            expect(starts.failed(8)).toBe(true);
+-
+-            // One plays there: each is refused for itself.
+-            starts.playing(ACCOUNT, { xtream_id: 9 });
+-            expect(await refuse(7)).toBeNull();
+-            expect(await refuse(8)).toBeNull();
+-        } finally {
+-            delete app.AuroraPhone;
+-        }
+-    });
+-
+     it.each([404, 410])(
+         'a %i is the channel’s own: known to fail, no account read',
+         async (status) => {
+diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
+index f9c444659..faa027adf 100644
+--- a/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
++++ b/libs/portal/xtream/feature/src/lib/live-stream-layout/live-session-failures.ts
+@@ -1,15 +1,10 @@
+-import { Injectable, Injector, inject, signal } from '@angular/core';
++import { Injectable, inject, signal } from '@angular/core';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+-import {
+-    NetworkStatusService,
+-    StreamProbeService,
+-    StreamRefusalService,
+-} from '@iptvnator/services';
++import { NetworkStatusService, StreamProbeService } from '@iptvnator/services';
+ import {
+     missesConnection,
+     PlayingStreamsService,
+ } from '@iptvnator/ui/playback';
+-import { askRefusalReason, isRefusal } from '../xtream-refusal-reason';
+ import {
+     injectLiveRefusalCheck,
+     REFUSED_STREAM_HTTP_STATUS,
+@@ -80,8 +75,6 @@ export function injectLiveSessionFailures() {
+     const streams = inject(PlayingStreamsService);
+     const network = inject(NetworkStatusService);
+     const probes = inject(StreamProbeService);
+-    const refusals = inject(StreamRefusalService);
+-    const injector = inject(Injector);
+     // C179 (Hugo, 29 Nov 2026 at 02:27): the address refused while somebody
+     // else is on the account, for the player's message; null once one plays.
+     const accountInUse = signal<string | null>(null);
+@@ -97,29 +90,6 @@ export function injectLiveSessionFailures() {
+         missesConnection(streamUrl, network.offlineSince(), probes);
+     const justNow = (at: number | undefined): boolean =>
+         at !== undefined && Date.now() - at < LIVE_FAILED_ANSWER_MS;
+-    const titleOf = (channel: PlayedChannel) => `live:${channel.xtream_id}`;
+-    /**
+-     * 4.29: on a network paid by the gigabyte, the provider may refuse them
+-     * all: its account is asked, and the player says it. Anywhere else, a
+-     * channel refused is the channel's own, and nothing is read.
+-     */
+-    const tellWhy = async (
+-        channel: PlayedChannel,
+-        streamUrl: string,
+-        status: number | null | undefined
+-    ): Promise<void> => {
+-        const account = store.currentPlaylist();
+-        if (!account || !refusals.onCountedNetwork()) return;
+-        const reason = await askRefusalReason(
+-            injector,
+-            account,
+-            titleOf(channel),
+-            status
+-        );
+-        // He went to another channel meanwhile: its own words stay.
+-        if (streams.refusalStatus(streamUrl) !== undefined)
+-            refusals.tell(streamUrl, reason);
+-    };
+     return {
+         /** It failed on its own account less than 30 min ago. */
+         failed: (channelId: number): boolean => lastOf(channelId) === false,
+@@ -142,9 +112,6 @@ export function injectLiveSessionFailures() {
+             streamUrl: string
+         ): void {
+             const status = streams.refusalStatus(streamUrl);
+-            refusals.tell(streamUrl, null);
+-            if (isRefusal(status) && status !== REFUSED_STREAM_HTTP_STATUS)
+-                void tellWhy(channel, streamUrl, status);
+             if (status === 404 || status === 410)
+                 return starts.note(account.id, channel.xtream_id, false);
+             if (status !== null && status !== REFUSED_STREAM_HTTP_STATUS)
+@@ -181,7 +148,6 @@ export function injectLiveSessionFailures() {
+             channel: PlayedChannel
+         ): void {
+             accountInUse.set(null);
+-            refusals.played(account.id, titleOf(channel));
+             starts.note(account.id, channel.xtream_id, true);
+         },
+     };
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
+index d9feb34de..ad2db9259 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
+@@ -1,12 +1,11 @@
+ import { Injector, runInInjectionContext, signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+-import { StreamProbeService, StreamRefusalService } from '@iptvnator/services';
++import { StreamProbeService } from '@iptvnator/services';
+ import type {
+     ResolvedPortalPlayback,
+     VodSourceProbeResult,
+ } from '@iptvnator/shared/interfaces';
+-import { AccountFullCheckService } from './account-full/account-full-check.service';
+ import {
+     failedTitleAddress,
+     injectTitleFailureCheck,
+@@ -54,17 +53,6 @@ const BYTES: VodSourceProbeResult = {
+     emptyBody: false,
+ };
+ 
+-/** What its account answers, once asked (`afterRefusal`). */
+-interface Said {
+-    readonly userInfo: unknown;
+-    readonly full: boolean;
+-}
+-const MUTE: Said = { userInfo: null, full: false };
+-
+-const flush = async () => {
+-    for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+-};
+-
+ describe('The address a failed playback names', () => {
+     it('is the film’s or the episode’s on the account shown', () => {
+         expect(failedTitleAddress(film(), 'p1')).toBe(FILM);
+@@ -123,9 +111,6 @@ describe('A page tells the provider’s silence after a failure, and asks nothin
+             origin: 'http://origin.test',
+         });
+         const answers: Promise<VodSourceProbeResult>[] = [];
+-        const afterRefusal = jest.fn((): Promise<Said> =>
+-            Promise.resolve(MUTE)
+-        );
+         const probeOnDemand = jest.fn(
+             () =>
+                 answers.shift() ??
+@@ -135,10 +120,6 @@ describe('A page tells the provider’s silence after a failure, and asks nothin
+             providers: [
+                 { provide: XtreamStore, useValue: { currentPlaylist } },
+                 { provide: StreamProbeService, useValue: { probeOnDemand } },
+-                {
+-                    provide: AccountFullCheckService,
+-                    useValue: { afterRefusal },
+-                },
+             ],
+         });
+         const page = runInInjectionContext(TestBed.inject(Injector), () =>
+@@ -147,7 +128,8 @@ describe('A page tells the provider’s silence after a failure, and asks nothin
+         const failed = async (answer?: VodSourceProbeResult) => {
+             if (answer) answers.push(Promise.resolve(answer));
+             page.failed();
+-            await flush();
++            await Promise.resolve();
++            await Promise.resolve();
+         };
+         return {
+             page,
+@@ -156,7 +138,6 @@ describe('A page tells the provider’s silence after a failure, and asks nothin
+             currentPlaylist,
+             answers,
+             failed,
+-            afterRefusal,
+         };
+     }
+ 
+@@ -284,154 +265,4 @@ describe('A page tells the provider’s silence after a failure, and asks nothin
+         page.playing({ currentTime: 0.25 });
+         expect(page.providerSilent()).toBe(false);
+     });
+-
+-    // The mobile app, 4.29: a refusal that stays is explained by its account,
+-    // one read that takes no place, in the place of « Rien reçu ».
+-    describe('a refusal, and what its account says of it (4.29)', () => {
+-        const ACTIVE = { auth: 1, status: 'Active', exp_date: null };
+-        const app = globalThis as { AuroraPhone?: unknown };
+-        /** The phone app, on 4G (paid by the gigabyte) or on Wi-Fi. */
+-        const goOn = (network: '4G' | 'Wi-Fi', state = 'internet') => {
+-            app.AuroraPhone = {
+-                tell: jest.fn(),
+-                network: { state, counted: network === '4G' },
+-            };
+-        };
+-        const title = (id: number) =>
+-            film(
+-                { streamUrl: `http://panel.test/movie/u/p/${id}.mkv` },
+-                { contentXtreamId: id }
+-            );
+-
+-        /** The app as it opens, its account in order and with a free place. */
+-        function openApp() {
+-            TestBed.resetTestingModule();
+-            const opened = setup(null);
+-            const { page, playback, failed, afterRefusal } = opened;
+-            afterRefusal.mockResolvedValue({ userInfo: ACTIVE, full: false });
+-            const refusals = TestBed.inject(StreamRefusalService);
+-            const said = (id: number) =>
+-                refusals.reasonOf(title(id).streamUrl) ??
+-                (page.providerSilent() ? 'silent' : null);
+-            return {
+-                ...opened,
+-                said,
+-                play(id: number): void {
+-                    playback.set(title(id));
+-                    page.playing({ currentTime: 0 });
+-                    page.playing({ currentTime: 0.25 });
+-                },
+-                async refuse(id: number, httpStatus = 404) {
+-                    playback.set(title(id));
+-                    await failed({ status: 'fail', httpStatus });
+-                    return said(id);
+-                },
+-            };
+-        }
+-
+-        afterEach(() => delete app.AuroraPhone);
+-
+-        it.each([
+-            ['expired', { ...ACTIVE, status: 'Expired' }, true],
+-            ['closed', { ...ACTIVE, status: 'Banned' }, false],
+-        ])(
+-            '%s: said of a 404 and of a 407, until a title plays',
+-            async (reason, userInfo, full) => {
+-                const { afterRefusal, refuse, play, said } = openApp();
+-                afterRefusal.mockResolvedValue({ userInfo, full });
+-                expect(await refuse(7)).toBe(reason);
+-                expect(await refuse(8, 407)).toBe(reason);
+-                expect(afterRefusal).toHaveBeenCalledTimes(2);
+-                play(8);
+-                expect(said(8)).toBeNull();
+-            }
+-        );
+-
+-        it('says of a 407 that somebody fills the account, never of a 404, the title’s own', async () => {
+-            const { afterRefusal, refuse } = openApp();
+-            afterRefusal.mockResolvedValue({ userInfo: ACTIVE, full: true });
+-            expect(await refuse(7, 407)).toBe('full');
+-            expect(await refuse(8)).toBe('silent');
+-        });
+-
+-        it('leaves « Rien reçu » when the account explains nothing, and asks nothing of a server error', async () => {
+-            const { afterRefusal, refuse } = openApp();
+-            expect(await refuse(7)).toBe('silent');
+-            afterRefusal.mockResolvedValue(MUTE);
+-            expect(await refuse(8)).toBe('silent');
+-            afterRefusal.mockRejectedValue(new Error('nobody to ask'));
+-            expect(await refuse(9)).toBe('silent');
+-            afterRefusal.mockClear();
+-            // Nor of what is no refusal: too slow, a wrong range, too often.
+-            for (const status of [408, 416, 429, 503])
+-                expect(await refuse(10, status)).toBeNull();
+-            expect(afterRefusal).not.toHaveBeenCalled();
+-        });
+-
+-        it('blames 4G alone, once it reaches the Internet, until a title plays there', async () => {
+-            const { refuse, play } = openApp();
+-            const both = async () => [await refuse(7), await refuse(8)];
+-            goOn('Wi-Fi');
+-            play(7);
+-            expect(await both()).toEqual(['silent', 'silent']);
+-            goOn('4G', 'unproven');
+-            expect(await both()).toEqual(['silent', 'silent']);
+-            goOn('4G');
+-            // Not at the first, even one that played on Wi-Fi: it may be dead.
+-            expect(await both()).toEqual(['silent', 'network']);
+-            play(9);
+-            expect(await both()).toEqual(['silent', 'silent']);
+-        });
+-
+-        it('never blames 4G while his own last film is still counted, nor for a 407', async () => {
+-            const { afterRefusal, refuse, play } = openApp();
+-            goOn('Wi-Fi');
+-            play(7);
+-            goOn('4G');
+-            const held = { ...ACTIVE, active_cons: '1', max_connections: '1' };
+-            afterRefusal.mockResolvedValue({ userInfo: held, full: false });
+-            expect(await refuse(7)).toBe('silent');
+-            expect(await refuse(8)).toBe('silent');
+-            afterRefusal.mockResolvedValue({ userInfo: ACTIVE, full: false });
+-            expect(await refuse(5, 407)).toBeNull();
+-            expect(await refuse(6, 407)).toBeNull();
+-        });
+-
+-        it('blames 4G at the second title it refuses, never at the first', async () => {
+-            goOn('4G');
+-            const never = openApp();
+-            // Nothing of this account ever played here on Wi-Fi.
+-            expect(await never.refuse(5)).toBe('silent');
+-            expect(await never.refuse(6)).toBe('silent');
+-
+-            goOn('Wi-Fi');
+-            openApp().play(9);
+-            goOn('4G');
+-            const { refuse, play } = openApp();
+-            expect(await refuse(7)).toBe('silent');
+-            // « Réessayer » asks for the same one.
+-            expect(await refuse(7)).toBe('silent');
+-            // Back home, a film plays: that refusal is another day's.
+-            goOn('Wi-Fi');
+-            play(9);
+-            goOn('4G');
+-            expect(await refuse(8)).toBe('silent');
+-            expect(await refuse(7)).toBe('network');
+-            // Neither the address nor its password is kept.
+-            expect(JSON.stringify({ ...localStorage })).not.toContain('panel');
+-        });
+-
+-        it('says nothing when the account answers after « Réessayer » played', async () => {
+-            const { afterRefusal, refuse, play, said } = openApp();
+-            let answer: (account: Said) => void = () => undefined;
+-            afterRefusal.mockReturnValue(
+-                new Promise((resolve) => (answer = resolve))
+-            );
+-            expect(await refuse(7, 407)).toBeNull();
+-            play(7);
+-            answer({ userInfo: ACTIVE, full: true });
+-            await flush();
+-            expect(said(7)).toBeNull();
+-        });
+-    });
+ });
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+index fb8043235..0ca5c125c 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+@@ -1,11 +1,10 @@
+-import { computed, inject, Injector, signal, untracked } from '@angular/core';
++import { computed, inject, signal, untracked } from '@angular/core';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+-import { StreamProbeService, StreamRefusalService } from '@iptvnator/services';
++import { StreamProbeService } from '@iptvnator/services';
+ import type {
+     ResolvedPortalPlayback,
+     VodSourceProbeResult,
+ } from '@iptvnator/shared/interfaces';
+-import { askRefusalReason, isRefusal } from './xtream-refusal-reason';
+ 
+ /**
+  * The address of the film or the episode a playback plays on the account
+@@ -38,12 +37,6 @@ export function providerSendsNothing(
+         : null;
+ }
+ 
+-/** A title by its kind and its number: its address holds the password. */
+-const titleOf = (playback: ResolvedPortalPlayback | null | undefined) => {
+-    const info = playback?.contentInfo;
+-    return `${info?.contentType}:${info?.contentXtreamId}`;
+-};
+-
+ /**
+  * A film's or a series' page, once its playback failed before its first
+  * picture: its provider is asked for the first bytes, once, so the player
+@@ -54,9 +47,6 @@ const titleOf = (playback: ResolvedPortalPlayback | null | undefined) => {
+  * before a failure (Hugo, 18 Dec 2026 at 23:19: « c'est chiant si ça fouille
+  * en arrière-plan »).
+  *
+- * A refusal (a 4xx) has its account asked first ({@link askRefusalReason}):
+- * a single message shows, the true one, never « Rien reçu » replaced 2 s later.
+- *
+  * A failure after frames of the same playback is the network's or the
+  * engine's, never the provider's silence: nothing is asked. Frames came once
+  * the time moved between two reports of the same playback — a first report is
+@@ -67,8 +57,6 @@ export function injectTitleFailureCheck(
+ ) {
+     const store = inject(XtreamStore);
+     const probes = inject(StreamProbeService);
+-    const refusals = inject(StreamRefusalService);
+-    const injector = inject(Injector);
+     const address = computed(() =>
+         failedTitleAddress(playback(), store.currentPlaylist()?.id)
+     );
+@@ -108,20 +96,10 @@ export function injectTitleFailureCheck(
+                     },
+                     { detectEmptyBody: true }
+                 )
+-                .then(async (answer) => {
+-                    const reason = isRefusal(answer.httpStatus)
+-                        ? await askRefusalReason(
+-                              injector,
+-                              account,
+-                              titleOf(failing),
+-                              answer.httpStatus
+-                          )
+-                        : null;
++                .then((answer) => {
+                     // « Réessayer » played it meanwhile: the answer is old.
+                     if (played && played === untracked(playback)) return;
+-                    // Another title failed since: its own reason stays.
+-                    if (untracked(address) === url) refusals.tell(url, reason);
+-                    if (reason === null) heard(url, answer);
++                    heard(url, answer);
+                 });
+         },
+         playing(time: { readonly currentTime: number }): void {
+@@ -134,7 +112,6 @@ export function injectTitleFailureCheck(
+             if (time.currentTime === started.at) return;
+             played = now;
+             silent.set(null);
+-            refusals.played(now?.contentInfo?.playlistId ?? '', titleOf(now));
+         },
+     };
+ }
+diff --git a/libs/services/src/index.ts b/libs/services/src/index.ts
+index 5b2f28c57..fc250a4bb 100644
+--- a/libs/services/src/index.ts
++++ b/libs/services/src/index.ts
+@@ -57,7 +57,6 @@ export * from './lib/xtream-new-titles';
+ export * from './lib/xtream-new-titles-list';
+ export * from './lib/xtream-new-titles-language';
+ export * from './lib/stream-probe.service';
+-export * from './lib/stream-refusal.service';
+ export * from './lib/vod-source-pin.service';
+ 
+ export * from './lib/epg-source-settings.service';
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
+index 3054f092a..5cdc0383d 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
+@@ -20,7 +20,6 @@
+ 
+         @if (
+             !offline() &&
+-                !refused() &&
+                 !providerSilent() &&
+                 !providerUnreachable() &&
+                 getDiagnosticCodecHint(issue);
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+index 65dc21d33..91534029d 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+@@ -40,7 +40,6 @@ import {
+     DownloadsService,
+     NetworkStatusService,
+     StreamProbeService,
+-    StreamRefusalService,
+ } from '@iptvnator/services';
+ import { PcLibraryService } from '@iptvnator/services/pc-library';
+ import {
+@@ -64,7 +63,6 @@ import {
+     PC_SILENT,
+     PROVIDER_SILENT,
+     PROVIDER_UNREACHABLE,
+-    REFUSAL,
+ } from './playback-diagnostic-view.util';
+ import {
+     missesConnection,
+@@ -151,16 +149,6 @@ export class PlaybackDiagnosticPanelComponent {
+             this.diagnostic().code === PlaybackDiagnosticCode.NetworkError
+     );
+ 
+-    private readonly refusals = inject(StreamRefusalService);
+-    /**
+-     * 4.29: the provider refused this title, and its account, asked after the
+-     * failure, says why — the key of its words. Said before « Rien reçu ».
+-     */
+-    readonly refused = computed(() => {
+-        const reason = this.refusals.reasonOf(this.playback().streamUrl);
+-        return reason && REFUSAL[reason];
+-    });
+-
+     private readonly probes = inject(StreamProbeService);
+     /**
+      * 3R-PC-REPRENDRE-CONTENEUR-F5 (Hugo, 10 Dec 2026 at 02:24: « j'ai le
+@@ -332,7 +320,6 @@ export class PlaybackDiagnosticPanelComponent {
+         const known = {
+             silent: this.providerSilent(),
+             accountInUse: this.accountInUse(),
+-            refusal: this.refusals.reasonOf(this.playback().streamUrl),
+             deviceOffline: this.offline(),
+             cut: this.cut(),
+         };
+@@ -413,8 +400,6 @@ export class PlaybackDiagnosticPanelComponent {
+                 : `${PLAYBACK_OFFLINE}.HEADLINE`;
+         if (this.pcSilent()) return `${PC_SILENT}.HEADLINE`;
+         if (this.accountFull()) return `${ACCOUNT_FULL}.HEADLINE`;
+-        const refused = this.refused();
+-        if (refused) return `${refused}.HEADLINE`;
+         if (this.providerSilent())
+             return this.playback().contentInfo?.contentType === 'episode'
+                 ? `${PROVIDER_SILENT}.EPISODE`
+@@ -432,8 +417,6 @@ export class PlaybackDiagnosticPanelComponent {
+         if (this.offline()) return `${PLAYBACK_OFFLINE}.TITLE`;
+         if (this.pcSilent()) return `${PC_SILENT}.TITLE`;
+         if (this.accountFull()) return `${ACCOUNT_FULL}.TITLE`;
+-        const refused = this.refused();
+-        if (refused) return `${refused}.TITLE`;
+         if (this.providerSilent()) return `${PROVIDER_SILENT}.TITLE`;
+         if (this.providerUnreachable()) return `${PROVIDER_UNREACHABLE}.TITLE`;
+         return namesAccountInUse(issue, this.accountInUse())
+@@ -452,8 +435,6 @@ export class PlaybackDiagnosticPanelComponent {
+                 : `${PLAYBACK_OFFLINE}.DESCRIPTION`;
+         if (this.pcSilent()) return `${PC_SILENT}.DESCRIPTION`;
+         if (this.accountFull()) return `${ACCOUNT_FULL}.DESCRIPTION`;
+-        const refused = this.refused();
+-        if (refused) return `${refused}.DESCRIPTION`;
+         if (this.providerSilent()) return `${PROVIDER_SILENT}.DESCRIPTION`;
+         if (this.providerUnreachable())
+             return internetWorks()
+@@ -480,8 +461,6 @@ export class PlaybackDiagnosticPanelComponent {
+             if (this.offline()) return `${PLAYBACK_OFFLINE}.RETRY_HINT`;
+             if (this.pcSilent()) return `${PC_SILENT}.RETRY_HINT`;
+             if (this.accountFull()) return `${ACCOUNT_FULL}.RETRY_HINT`;
+-            const refused = this.refused();
+-            if (refused) return `${refused}.RETRY_HINT`;
+             if (this.providerSilent()) return `${PROVIDER_SILENT}.RETRY_HINT`;
+             if (this.providerUnreachable())
+                 return `${PROVIDER_UNREACHABLE}.RETRY_HINT`;
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
+index 48be2746e..bdf69c833 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
+@@ -14,7 +14,6 @@ import {
+ import type { ResolvedPortalPlayback } from '@iptvnator/shared/interfaces';
+ import {
+     StreamProbeService,
+-    StreamRefusalService,
+     type StreamProbeAnswer,
+ } from '@iptvnator/services';
+ import { PlaybackDiagnosticPanelComponent } from './playback-diagnostic-panel.component';
+@@ -42,22 +41,6 @@ const FAILED: PlaybackDiagnostic = {
+     videoCodecs: [],
+ };
+ 
+-/** Why the provider refused it, as its account says (4.29). */
+-const REFUSALS = {
+-    fr: {
+-        expired: 'Abonnement fini',
+-        closed: 'Compte refusé',
+-        full: 'Compte plein',
+-        network: 'Ton fournisseur refuse ce réseau',
+-    },
+-    en: {
+-        expired: 'Subscription over',
+-        closed: 'Account refused',
+-        full: 'Account full',
+-        network: 'Your provider refuses this network',
+-    },
+-} as const;
+-
+ interface PhoneProbes {
+     /** The phone has no probe of its own, ever. */
+     readonly isAvailable: false;
+@@ -240,24 +223,6 @@ describe('PlaybackDiagnosticPanelComponent on the phone (C510 B)', () => {
+                         }
+                 }
+ 
+-                // 4.29: the true reason, in the place of « Rien reçu ».
+-                const refusals = TestBed.inject(StreamRefusalService);
+-                for (const reason of [
+-                    'expired',
+-                    'closed',
+-                    'full',
+-                    'network',
+-                ] as const) {
+-                    refusals.tell(PLAYBACK.streamUrl, reason);
+-                    openPanel({ providerSilent: true });
+-                    expect(badge()).toContain(REFUSALS[language][reason]);
+-                    expect(said()).not.toMatch(OF_A_BROWSER);
+-                    // Its four sentences: none is a key.
+-                    expect(said()).not.toMatch(/PLAYBACK_DIAGNOSTICS/);
+-                    expect(report().providerRefusal).toBe(reason);
+-                }
+-                refusals.tell(PLAYBACK.streamUrl, null);
+-
+                 // Out of the app, the page keeps the words it had.
+                 delete page.AuroraPhone;
+                 openPanel({
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-report.util.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-report.util.ts
+index 5a6c71f89..4bfa45a8c 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-report.util.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-report.util.ts
+@@ -9,7 +9,6 @@ import {
+     SHAKA_ERROR_CODE,
+     type PlaybackDiagnostic,
+ } from '@iptvnator/playback/util';
+-import type { StreamRefusal } from '@iptvnator/services';
+ import type { PlaybackCut } from '@iptvnator/shared/interfaces';
+ import { getDiagnosticEvidence } from './playback-diagnostic-summary.util';
+ import {
+@@ -34,8 +33,6 @@ export interface DiagnosticProviderFacts {
+     readonly silent?: boolean;
+     /** Somebody else on the account (C179). */
+     readonly accountInUse?: boolean;
+-    /** Why it refused this title, as its account says (4.29). */
+-    readonly refusal?: StreamRefusal | null;
+     /**
+      * 4-27: the device said it was offline, and nothing answered since —
+      * the cause the panel tells first.
+@@ -270,12 +267,6 @@ export function createDiagnosticReport(
+                     : undefined,
+             providerSilent: onlyTrue(provider?.silent),
+             accountInUse: onlyTrue(provider?.accountInUse),
+-            providerRefusal: allowed(provider?.refusal, [
+-                'expired',
+-                'closed',
+-                'full',
+-                'network',
+-            ]),
+             // 3R-FILM-COUPE-DIAGNOSTIC-MUET-F1: absent, nothing was cut.
+             accountPlace: allowed(provider?.cut?.place, [
+                 'free',
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-view.util.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-view.util.ts
+index f284ed045..824648c59 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-view.util.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-view.util.ts
+@@ -3,7 +3,6 @@ import {
+     PlaybackDiagnosticCode,
+     getLikelyBrowserUnsupportedCodecLabels,
+ } from '@iptvnator/playback/util';
+-import type { StreamRefusal } from '@iptvnator/services';
+ import {
+     getDiagnosticSummaryKey,
+     isServerBusyDiagnostic,
+@@ -59,17 +58,6 @@ export const PROVIDER_SILENT = 'PLAYBACK_DIAGNOSTICS.PROVIDER_SILENT';
+  */
+ export const PROVIDER_UNREACHABLE = 'PLAYBACK_DIAGNOSTICS.PROVIDER_UNREACHABLE';
+ 
+-/**
+- * The mobile app, 4.29: the provider refused this title, and its account says
+- * why.
+- */
+-export const REFUSAL: Readonly<Record<StreamRefusal, string>> = {
+-    expired: 'PLAYBACK_DIAGNOSTICS.REFUSAL.EXPIRED',
+-    closed: 'PLAYBACK_DIAGNOSTICS.REFUSAL.CLOSED',
+-    full: 'PLAYBACK_DIAGNOSTICS.REFUSAL.FULL',
+-    network: 'PLAYBACK_DIAGNOSTICS.REFUSAL.NETWORK',
+-};
+-
+ /** Idea 137: the phone plays a download of its PC, which stopped sending it. */
+ export const PC_SILENT = 'PLAYBACK_DIAGNOSTICS.PC_SILENT';
+ 
