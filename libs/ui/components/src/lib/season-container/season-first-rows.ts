@@ -118,10 +118,7 @@ export function createSeasonFirstRows(list: {
             const all = list.selectedSeasonEpisodes().length;
             const rows = built().length;
             const waiting = waitingRows();
-            const held =
-                waiting ||
-                (list.pictureAwaited() &&
-                    !(globalThis as { __f4avant?: boolean }).__f4avant);
+            const held = waiting || list.pictureAwaited();
             if (rows === all) {
                 count.set(Math.max(shown, all));
                 return;
