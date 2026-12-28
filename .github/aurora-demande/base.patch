@@ -1,881 +1,1336 @@
-diff --git a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
-index 1b9f32d47..95cdc6683 100644
---- a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
-+++ b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
-@@ -6,7 +6,6 @@ import {
-     expect,
-     launchElectronApp,
-     resetMockServers,
--    saveSettings,
-     test,
-     waitForXtreamWorkspaceReady,
- } from './electron-test-fixtures';
-@@ -15,7 +14,7 @@ import {
-     getXtreamTitle,
-     pickDistinctTitles,
- } from './portal-mock-fixtures';
--import { navigateWithinWorkspace } from './workspace-route.e2e-support';
-+import { expectTextContrast } from './theme-contrast';
- 
- /**
-  * `multisrc1` and `multisrc2` are two distinct credential pairs that share one
-@@ -114,48 +113,32 @@ test.describe('VOD multi-source', () => {
-                 rows.filter({ hasText: 'Multi Source B' })
-             ).toHaveCount(1);
- 
--            // The picture of the case, in French, on accounts in use.
--            const page = app.mainWindow;
--            const { pathname } = new URL(page.url());
--            const sheet = pathname.slice(pathname.lastIndexOf('/workspace'));
--            await page.keyboard.press('Escape');
--            await navigateWithinWorkspace(page, '/workspace/settings/general');
--            await page.getByTestId('select-language').click();
--            await page.getByTestId('fr').click();
--            await saveSettings(page);
--            await navigateWithinWorkspace(page, sheet);
--            await expect(more).toBeVisible({ timeout: 20000 });
--            await more.click();
--            await sourcesRow.click();
--            await expect(rows).toHaveCount(2);
--            // The « saved » message must not sit on the picture.
--            await expect(
--                page.locator('.mat-mdc-snack-bar-container')
--            ).toHaveCount(0, { timeout: 15000 });
--            await page.locator('.sources-menu__check-all').click();
--            const other = rows.filter({ hasText: 'Multi Source A' });
--            await expect(other).toContainText(/disponible|compte occupé/, {
--                timeout: 20000,
--            });
--            await expect(rows.filter({ hasText: 'vérification' })).toHaveCount(
--                0,
--                { timeout: 20000 }
-+            // The sources are wider than the menu they replace: the panel is
-+            // placed again, whole inside the window.
-+            const panel = app.mainWindow.locator(
-+                '[data-test-id="vod-more-menu"]'
+diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+index 4874388e7..8f8c4b835 100644
+--- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
++++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
+@@ -20,10 +20,6 @@ import { openAddPlaylist } from './workspace-bar.helpers';
+  * row: that is the fatal error the player used to turn into its panel. One
+  * refused from the start still shows it.
+  *
+- * DEFAUT-CHAINE-REFUSEE-RECHARGEE-TROP-TOT-F3 (TF1, 28 Dec 2026): it plays on
+- * with the picture it holds meanwhile. jest holds its rules
+- * (`hls-fatal-recovery.spec.ts`); here, a real picture that never stops.
+- *
+  * IDEE-46 (Hugo, 22 Dec 2026 at 17:40): down for longer than a few seconds,
+  * the channel says so instead of a black picture, and comes back by itself.
+  * jest holds its rules (`web-player-view.component.cut-restart.spec.ts`);
+@@ -94,8 +90,7 @@ function heavySegment() {
+  * while `state.down`, the provider does not answer at all. With
+  * `state.bySession`, as CANAL+ on Hugo's account (25 Dec 2026), its address
+  * opens a session, whose own playlist is read from then on; the pieces of the
+- * sessions up to `state.frozen` never answer, their playlist going on. Its
+- * playlist names its pieces in `state.folder`.
++ * sessions up to `state.frozen` never answer, their playlist going on.
+  */
+ async function routeLiveChannel(page: Page) {
+     const state = {
+@@ -106,7 +101,6 @@ async function routeLiveChannel(page: Page) {
+         bySession: false,
+         sessions: 0,
+         frozen: 0,
+-        folder: '',
+         piece: segment as Buffer,
+     };
+     const startedAt = Date.now();
+@@ -150,7 +144,7 @@ async function routeLiveChannel(page: Page) {
+             lines.push(
+                 '#EXT-X-DISCONTINUITY',
+                 `#EXTINF:${SEGMENT_SECONDS}.0,`,
+-                `${state.folder}segment-${index}.ts`
++                `segment-${index}.ts`
              );
--            await page.mouse.move(1, 1);
--            await page.locator('[data-test-id="vod-more-menu"]').screenshot({
--                path: test.info().outputPath('versions-compte-occupe.png'),
--            });
--            await expect(other).toContainText(/compte occupé/, {
--                timeout: 2000,
--            });
--            // Its first tag whole: the line clips what goes past its left edge.
--            const tags = other.locator('.source-row__tags');
--            const line = await tags.boundingBox();
--            const first = await tags
--                .locator('.source-tag')
--                .first()
--                .boundingBox();
--            expect(first?.x).toBeGreaterThanOrEqual(line?.x ?? Infinity);
-+            const box = await panel.boundingBox();
-+            const width = await app.mainWindow.evaluate(() => innerWidth);
-+            expect(box?.x).toBeGreaterThanOrEqual(12);
-+            expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-+                width
-+            );
-+
-+            await app.mainWindow.keyboard.press('Escape');
-+            await expect(panel).toHaveCount(0);
-+            await app.mainWindow.locator('.play-btn').first().click();
-+            const trigger = app.mainWindow.locator(
-+                'app-portal-inline-player .sources-chip'
-+            );
-+            await expect(trigger).toBeVisible();
-+            await trigger.click();
-+            await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-+            await expect(trigger).toHaveCSS('border-top-left-radius', '10px');
-+            await expectTextContrast(trigger.locator('.sources-chip__label'));
-+            await expectTextContrast(trigger.locator('.sources-chip__count'));
-+            await app.mainWindow.keyboard.press('Escape');
-+            await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-         } finally {
-             await closeElectronApp(app);
          }
-diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
-index 7123a663e..a5d78c64d 100644
---- a/apps/web/src/assets/i18n/en.json
-+++ b/apps/web/src/assets/i18n/en.json
-@@ -1617,8 +1617,6 @@
-             "PROBE_OK": "available",
-             "PROBE_FAIL": "unavailable",
-             "PROBE_CHECKING": "checking",
--            "PROBE_PLACE_TAKEN": "account in use",
--            "PROBE_PLACE_TAKEN_TITLE": "Not checked: this account is in use, or its place is not free yet. Try again later.",
-             "AUTO_FAILOVER": "Auto-switch on error",
-             "PLAYING_FROM": "Playing from:",
-             "SWITCH_AUDIO_WARNING": "the dub may differ",
-diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index cf7367fc2..d78096bb6 100644
---- a/apps/web/src/assets/i18n/fr.json
-+++ b/apps/web/src/assets/i18n/fr.json
-@@ -1617,8 +1617,6 @@
-             "PROBE_OK": "disponible",
-             "PROBE_FAIL": "indisponible",
-             "PROBE_CHECKING": "vérification",
--            "PROBE_PLACE_TAKEN": "compte occupé",
--            "PROBE_PLACE_TAKEN_TITLE": "Pas vérifiée : ce compte sert déjà, ou sa place se libère encore. Réessaie plus tard.",
-             "AUTO_FAILOVER": "Bascule automatique en cas d'erreur",
-             "PLAYING_FROM": "Lecture depuis :",
-             "SWITCH_AUDIO_WARNING": "le doublage peut être différent",
-diff --git a/apps/xtream-mock-server/src/app/server.ts b/apps/xtream-mock-server/src/app/server.ts
-index 25695c7c6..3b80f73dc 100644
---- a/apps/xtream-mock-server/src/app/server.ts
-+++ b/apps/xtream-mock-server/src/app/server.ts
-@@ -299,14 +299,6 @@ function installStreamRoutes(
-             response.status(410).json({ error: 'performance-media-disabled' });
-             return;
-         }
--        // Refuses the question (HEAD), serves the film (GET).
--        if (String(request.params['username']).startsWith('multisrc')) {
--            response
--                .status(request.method === 'HEAD' ? 405 : 206)
--                .type('video/x-matroska')
--                .send(Buffer.alloc(4096));
--            return;
--        }
-         const fixture = downloadStreamFixtureOf(request);
-         if (fixture === 'muted-titles') {
-             answerMuted(request, response);
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
-index 1a4075282..ab12b0f63 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/account-others.service.ts
-@@ -88,7 +88,7 @@ export class AccountOthersService {
-      * place he took back meanwhile (« Lancer quand même ») goes with the
-      * doubt: when they come back they cut his film, and are seen again.
-      */
--    his(account: StreamAccount): string[] {
-+    private his(account: StreamAccount): string[] {
-         const nowMs = Date.now();
-         return [
-             ...this.streams.placesHeld(),
-@@ -112,7 +112,7 @@ export class AccountOthersService {
- }
- 
- /** The places it counts; `null`: not said, which reads as zero elsewhere. */
--export function counted(userInfo: AccountAnswer): number | null {
-+function counted(userInfo: AccountAnswer): number | null {
-     const said = String(userInfo?.active_cons ?? '').trim();
-     return /^\d+$/.test(said) ? Number(said) : null;
- }
-diff --git a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-index 57d38dbf4..205d51d2d 100644
---- a/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/account-full/place-after-cut.service.spec.ts
-@@ -1,7 +1,7 @@
- import { signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
- import { XtreamApiService } from '@iptvnator/portal/xtream/data-access';
--import { DownloadsService, StreamProbeService } from '@iptvnator/services';
-+import { DownloadsService } from '@iptvnator/services';
- import {
-     DownloadsJustEndedService,
-     OTHERS_SEEN_KEY,
-@@ -10,7 +10,6 @@ import {
-     SeenThisEveningService,
- } from '@iptvnator/ui/playback';
- import { DOUBT_ASKED_AGAIN_MS } from './account-others.service';
--import { FreePlaceService } from './free-place.service';
- import {
-     OTHERS_SEEN_DOUBTS_KEY,
-     OthersSeenService,
-@@ -56,14 +55,7 @@ describe('PlaceAfterCutService', () => {
-                 {
-                     provide: PlayingStreamsService,
-                     useValue: {
--                        // As the real one: what a probe opened too.
--                        stoppedWithin: (withinMs: number, nowMs: number) => [
--                            ...stopped,
--                            ...TestBed.inject(StreamProbeService).openedWithin(
--                                withinMs,
--                                nowMs
--                            ),
--                        ],
-+                        stoppedWithin: () => stopped,
-                         placesHeld: () => held,
-                         losses: { within: () => losses, mayCount: () => true },
-                     },
-@@ -393,134 +385,4 @@ describe('PlaceAfterCutService', () => {
-         await expect(ask({}, url)).resolves.toBe('unknown');
-         expect(getAccountInfo).not.toHaveBeenCalled();
+         return route.fulfill({
+@@ -275,55 +269,21 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+         expect((await counters(page)).emptied).toBe(emptied);
      });
+ 
+-    await test.step('refused for a few seconds while it plays, its picture never stops and keeps its speed', async () => {
++    await test.step('refused for a few seconds while it plays, it comes back without the failure panel', async () => {
+         await expect
+             .poll(() => currentTime(video), { timeout: 30_000 })
+             .toBeGreaterThan(1);
+-        await page.evaluate(() => {
+-            (window as unknown as MediaCounters).__emptied = 0;
+-        });
+-        const speeds = (speed: number) =>
+-            video.evaluate((v: HTMLVideoElement, wanted) => {
+-                v.playbackRate = wanted;
+-            }, speed);
+-        await speeds(1.25);
 -
--    // DEFAUT-VERIFIER-VERSIONS-PREND-LA-PLACE-F1: « Vérifier » and
--    // « Disponibles », on a provider of one place whose server refuses the
--    // question that opens nothing (HEAD).
--    describe('FreePlaceService: a version opened to be checked', () => {
--        const version = (n: number) =>
--            `http://x.example:8080/movie/u/p%40ss/${n}.mkv`;
--        const TAKEN = { status: 'unknown', placeTaken: true };
--        const host = window as unknown as { electron?: unknown };
--        /** The films opened (GET), and the most open at once. */
--        let opened: string[];
--        let most: number;
--        /** What the provider counts on the account; the films it lacks. */
--        let active: unknown;
--        let missing: string[];
+-        // Three requests in a row, past hls.js's two retries
+-        // (playlistLoadPolicy), which makes the error fatal; its source then
+-        // answers, as TF1's did, with a new session: another folder.
+-        state.folder = 'renewed/';
+-        state.refuse = 3;
+-        await expect.poll(() => state.refused, { timeout: 30_000 }).toBe(3);
+-        const held = await video.evaluate((v: HTMLVideoElement) =>
+-            v.buffered.end(v.buffered.length - 1)
+-        );
+-        // Past all it held then: its pieces came again.
+-        await expect
+-            .poll(() => currentTime(video), { timeout: 40_000 })
+-            .toBeGreaterThan(held + 1);
+-        expect(await counters(page)).toMatchObject({
+-            emptied: 0,
+-            failurePanelSeen: false,
+-        });
+-        expect(
+-            await video.evaluate((v: HTMLVideoElement) => v.playbackRate)
+-        ).toBe(1.25);
+-        await speeds(1);
+-    });
 -
--        beforeEach(() => {
--            opened = [];
--            most = 0;
--            active = '0';
--            missing = [];
--            let open = 0;
--            getAccountInfo.mockImplementation(async () => ({
--                user_info: { active_cons: active, max_connections: '1' },
--            }));
--            host.electron = {
--                probeStreamUrl: async (url: string, method: string) => {
--                    if (method === 'HEAD') return { status: 405, url };
--                    opened.push(url);
--                    most = Math.max(most, ++open);
--                    await new Promise((resolve) => setTimeout(resolve, 5));
--                    open--;
--                    return { status: missing.includes(url) ? 404 : 206, url };
+-    await test.step('refused for longer than its picture lasts, it comes back without the failure panel', async () => {
+         await page.evaluate(() => {
+             const c = window as unknown as MediaCounters;
+             c.__emptied = 0;
+             c.__playingAfterEmptied = 0;
+         });
+-        state.refuse = 1_000;
+-        await expect
+-            .poll(async () => (await counters(page)).emptied, {
+-                timeout: 60_000,
+-            })
+-            .toBeGreaterThan(0);
+-        state.refuse = 0;
++
++        // The provider refuses the playlist for a few seconds: five requests in
++        // a row, past hls.js's two retries (playlistLoadPolicy), which makes the
++        // error fatal; then the first reloads from the source are refused too.
++        state.refuse = 5;
++        await expect.poll(() => state.refused, { timeout: 30_000 }).toBe(5);
+         // The element was reloaded from the source, and plays again…
+         await expect
+             .poll(async () => (await counters(page)).playingAfterEmptied, {
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+index 12d5722fd..7ba4703b7 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-hls.ts
+@@ -9,7 +9,6 @@ import {
+     HLS_LIVE_FIRST_PIECE,
+     showFirstPieceAsItComes,
+ } from '../web-video-support/hls-live-first-piece';
+-import { HlsListAgain } from '../web-video-support/hls-list-again';
+ import type { HlsListAhead } from '../web-video-support/hls-list-ahead';
+ import {
+     HLS_LIVE_HELD,
+@@ -82,13 +81,12 @@ export class HtmlVideoHls {
+         // What played before by a relay is over first: its ffmpeg holds the
+         // account's one place. A list takes none: its pieces alone wait.
+         const closing = relayClosing();
+-        const list = isLive ? new HlsListAgain(url) : undefined;
+         const hls: Hls = this.handover.start({
+-            ...(list
++            ...(isLive
+                 ? {
+                       ...HLS_LIVE_HELD,
+                       ...HLS_LIVE_FIRST_PIECE,
+-                      pLoader: list.loader(this.ahead.loader()),
++                      pLoader: this.ahead.loader(),
+                       fLoader: firstPieceTold((sound) => {
+                           if (this.player === hls)
+                               this.unheard(hls, url, sound);
+@@ -105,7 +103,6 @@ export class HtmlVideoHls {
+             onReconnecting: () => this.config.onReconnecting?.(),
+             askPlace: this.config.askPlace?.(),
+             pausedCut: new PausedCut(this.config),
+-            list,
+         });
+         this.longPause = new LongPause(this.config.video(), () =>
+             this.recovery?.rest(LEFT_IN_PAUSE, () =>
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
+index 5e6253d84..3150364b6 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
+@@ -1,33 +1,19 @@
+-import Hls, {
+-    ErrorDetails,
+-    ErrorTypes,
+-    type LevelUpdatedData,
+-    type Loader,
+-    type LoaderCallbacks,
+-    type LoaderConfiguration,
+-    LoadStats,
+-    type PlaylistLoaderContext,
+-} from 'hls.js';
++import Hls, { ErrorDetails, ErrorTypes } from 'hls.js';
+ import {
+     decideHlsFatalRecovery,
++    HlsFatalRecovery,
++    type HlsRecoveryEngine,
+     hlsReloadDelayMs,
+     LIVE_MAX_NETWORK_ATTEMPTS,
+     MEDIA_RECOVERED_AFTER_PLAYED_S,
+     REFUSED_SOURCE_MAX_ATTEMPTS,
+-    VOD_MAX_NETWORK_ATTEMPTS,
+-} from './hls-fatal-decision';
+-import {
+-    HlsFatalRecovery,
+-    type HlsRecoveryEngine,
+-    msAhead,
+     secondsPlayed,
+     SILENT_CAME_BACK_MS,
++    VOD_MAX_NETWORK_ATTEMPTS,
+ } from './hls-fatal-recovery';
+-import { HlsListAgain } from './hls-list-again';
+-import { PausedCut } from './paused-cut';
+ import type { AskPlaceBeforeRestart } from './place-before-restart';
+ 
+-/** An element's `played` or `buffered`: its ranges, in seconds. */
++/** An element's `played`: its ranges, in seconds. */
+ function played(...ranges: Array<readonly [number, number]>): TimeRanges {
+     return {
+         length: ranges.length,
+@@ -217,12 +203,9 @@ class FakeHls {
+     readonly stopLoad = jest.fn();
+     readonly recoverMediaError = jest.fn();
+     readonly swapAudioCodec = jest.fn();
+-    media: Partial<
+-        Pick<
+-            HTMLMediaElement,
+-            'currentTime' | 'played' | 'buffered' | 'playbackRate'
+-        >
+-    > | null = { currentTime: 0 };
++    media: { currentTime: number; played?: TimeRanges } | null = {
++        currentTime: 0,
++    };
+ 
+     emit(event: string): void {
+         for (const handler of this.handlers.get(event) ?? []) handler();
+@@ -245,13 +228,8 @@ describe('HlsFatalRecovery', () => {
+         error: new Error('Nothing received'),
+     };
+ 
+-    function setup(
+-        isLive = true,
+-        askPlace?: AskPlaceBeforeRestart,
+-        pausedCut?: PausedCut
+-    ) {
++    function setup(isLive = true, askPlace?: AskPlaceBeforeRestart) {
+         const hls = new FakeHls();
+-        const askSource = jest.fn();
+         const timers: Array<{ callback: () => void; delayMs: number }> = [];
+         const play = jest.fn();
+         const onReconnecting = jest.fn();
+@@ -264,8 +242,6 @@ describe('HlsFatalRecovery', () => {
+                 play,
+                 onReconnecting,
+                 askPlace,
+-                pausedCut,
+-                list: isLive ? { askSource } : undefined,
+                 now: () => now,
+                 setTimer: (callback, delayMs) => {
+                     const timer = { callback, delayMs };
+@@ -288,7 +264,6 @@ describe('HlsFatalRecovery', () => {
+             recovery,
+             play,
+             onReconnecting,
+-            askSource,
+             timers,
+             runTimers,
+             advance: (ms: number) => (now += ms),
+@@ -725,316 +700,6 @@ describe('HlsFatalRecovery', () => {
+         });
+     });
+ 
+-    // DEFAUT-CHAINE-REFUSEE-RECHARGEE-TROP-TOT-F3 (TF1, 28 Dec 2026): 20 s of
+-    // picture thrown away, for a list its source gave at the first try.
+-    describe('the list of a channel refused, its picture going on', () => {
+-        const listLost = {
+-            ...fragLost,
+-            details: ErrorDetails.LEVEL_LOAD_ERROR,
+-        };
+-
+-        interface Channel {
+-            speed?: number;
+-            code?: number;
+-            ask?: AskPlaceBeforeRestart;
+-            pausedCut?: PausedCut;
+-        }
+-
+-        /** It holds `seconds` more to show. */
+-        function channel(seconds: number, options: Channel = {}) {
+-            const { speed = 1, code = 403, ask, pausedCut } = options;
+-            const test = setup(true, ask, pausedCut);
+-            const media = {
+-                currentTime: 100,
+-                playbackRate: speed,
+-                buffered: played([60, 100 + seconds]),
+-            };
+-            test.hls.media = media;
+-            test.hls.emit(Hls.Events.FRAG_BUFFERED);
+-            const fail = jest.fn();
+-            const says = (details: ErrorDetails, fatal: boolean) =>
+-                test.recovery.handle(
+-                    {
+-                        type: ErrorTypes.NETWORK_ERROR,
+-                        details,
+-                        fatal,
+-                        response: { url: '', code, text: '' },
+-                    },
+-                    fail
+-                );
+-            return {
+-                ...test,
+-                media,
+-                fail,
+-                /** hls.js gave up on it, and stopped. */
+-                refused: (details = ErrorDetails.LEVEL_LOAD_ERROR) =>
+-                    expect(says(details, true)).toBe(true),
+-                /** Asked again, refused at once: hls.js would try again. */
+-                refusedAgain: () =>
+-                    expect(says(ErrorDetails.LEVEL_LOAD_ERROR, false)).toBe(
+-                        true
+-                    ),
+-                /** The picture goes on until what waits is done; how long. */
+-                next: async (): Promise<number> => {
+-                    expect(test.timers).toHaveLength(1);
+-                    const [{ delayMs }] = test.timers;
+-                    media.currentTime += (delayMs * speed) / 1_000;
+-                    test.runTimers();
+-                    await settle();
+-                    return delayMs;
 -                },
 -            };
--        });
--
--        afterEach(() => {
--            delete host.electron;
--        });
--
--        const check = (streamUrl: string) =>
--            TestBed.inject(StreamProbeService).probe(
--                streamUrl,
--                'HEAD',
--                undefined,
--                undefined,
--                TestBed.inject(FreePlaceService).whenFree({ streamUrl })
--            );
--
--        it('opens it on a free account, and one only of four asked at once', async () => {
--            const answers = await Promise.all(
--                [1, 2, 3, 4].map(version).map(check)
--            );
--            expect(opened).toEqual([version(1)]);
--            expect(answers[0]).toEqual(
--                expect.objectContaining({ status: 'ok' })
--            );
--            // Its place is not given back yet, though the provider says zero.
--            expect(answers.slice(1)).toEqual([TAKEN, TAKEN, TAKEN]);
--        });
--
--        it('opens the next one after a film that did not open, never beside it', async () => {
--            missing = [version(1), version(2)];
--            const answers = await Promise.all(
--                [1, 2, 3].map(version).map(check)
--            );
--            expect(opened).toEqual([version(1), version(2), version(3)]);
--            expect(most).toBe(1);
--            expect(answers.map(({ status }) => status)).toEqual([
--                'fail',
--                'fail',
--                'ok',
--            ]);
--        });
--
--        it.each<[string, () => void]>([
--            ['a film plays here', () => (held = [FILM])],
--            ['a film was just closed', () => (stopped = [FILM])],
--            [
--                'a download runs',
--                () => downloads.set([{ status: 'downloading', url: FILM }]),
--            ],
--            ['a download just ended', () => (ended = [FILM])],
--            ['his phone reads', () => (phoneReads = [FILM])],
--            ['his phone just stopped', () => (elsewhere = [FILM])],
--            [
--                'his PC reads, seen from his phone',
--                () =>
--                    refreshElsewhereStops.mockImplementation(async () => {
--                        pcReads = [FILM];
--                    }),
--            ],
--            ['somebody else is on it', () => (active = '1')],
--            [
--                'he starts a film while the provider answers',
--                () =>
--                    getAccountInfo.mockImplementation(async () => {
--                        held = [FILM];
--                        return { user_info: { active_cons: '0' } };
--                    }),
--            ],
--        ])('never opens it when %s: « account in use »', async (_, given) => {
--            given();
--            await expect(check(version(1))).resolves.toEqual(TAKEN);
--            expect(opened).toEqual([]);
--        });
--
--        it('never opens it on an account that does not answer: only « not checked »', async () => {
--            getAccountInfo.mockRejectedValue(new Error('down'));
--            await expect(check(version(1))).resolves.toEqual({
--                status: 'unknown',
--            });
--            expect(opened).toEqual([]);
--        });
--
--        it('still opens it when nothing says the place is in use', async () => {
--            // Another account's film; a panel that never counts its places.
--            held = [ANOTHER_ACCOUNT];
--            active = undefined;
--            await check(version(1));
--            expect(opened).toEqual([version(1)]);
--
--            // A film served outside its account: no place, nobody asked.
--            getAccountInfo.mockClear();
--            await check('https://cdn.example/films/42.mkv');
--            expect(opened).toHaveLength(2);
--            expect(getAccountInfo).not.toHaveBeenCalled();
--        });
--    });
- });
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
-index 927eb5b56..2fa2e08b6 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
-@@ -19,7 +19,6 @@ import {
-     CURRENT_A_ID,
-     MOVIE_A,
-     MOVIE_B,
--    FREE_PLACE_STUB,
-     PROBE_OK,
-     createDeferred,
-     resolveWith,
-@@ -96,7 +95,6 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
-                 { provide: VodSourceResolverService, useValue: resolver },
-                 { provide: VodSourcePinService, useValue: pins },
-                 { provide: StreamProbeService, useValue: probes },
--                FREE_PLACE_STUB,
-                 { provide: SettingsStore, useValue: { vodAutoFailover } },
-             ],
-         });
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
-index 526d82ed4..0f963e802 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
-@@ -9,7 +9,6 @@ import {
-     StreamProbeService,
-     VodSourcePinService,
- } from '@iptvnator/services';
--import { FreePlaceService } from '../account-full/free-place.service';
- import { VodMultiSourceHostService } from './vod-multi-source-host.service';
- /**
-  * Shared fixtures for the multi-source host specs, extracted so the
-@@ -53,12 +52,6 @@ export const API_LANG_ENG: VodSourceField = {
- };
- export const PROBE_OK = { status: 'ok', httpStatus: 200, latencyMs: 42 };
- 
--/** The real one asks the account its places: no host spec opens a film. */
--export const FREE_PLACE_STUB = {
--    provide: FreePlaceService,
--    useValue: { whenFree: () => undefined },
--};
--
- export type DiscoveryResult = {
-     sources: VodSourceCandidate[];
-     matchKind: string;
-@@ -175,7 +168,6 @@ export function setupVodMultiSourceHost() {
-                     { provide: VodSourceResolverService, useValue: resolver },
-                     { provide: VodSourcePinService, useValue: pins },
-                     { provide: StreamProbeService, useValue: probes },
--                    FREE_PLACE_STUB,
-                     { provide: SettingsStore, useValue: { vodAutoFailover } },
-                 ],
-             });
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
-index 6433af384..9964a3873 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
-@@ -10,7 +10,6 @@ import {
-     VodSourcePinService,
- } from '@iptvnator/services';
- import type { VodSourceCandidate } from '@iptvnator/shared/interfaces';
--import { FreePlaceService } from '../account-full/free-place.service';
- import { VodMultiSourceHostService } from './vod-multi-source-host.service';
- import type { VodMultiSourceMovie } from './vod-multi-source-identity';
- 
-@@ -48,7 +47,6 @@ describe('VodMultiSourceHostService', () => {
-     const resolver = { resolve: jest.fn() };
-     const pins = { get: jest.fn(), set: jest.fn(), clear: jest.fn() };
-     const probes = { probe: jest.fn() };
--    const places = { whenFree: jest.fn() };
- 
-     async function loadMovie(
-         sources: VodSourceCandidate[],
-@@ -103,7 +101,6 @@ describe('VodMultiSourceHostService', () => {
-         pins.set.mockResolvedValue(true);
-         pins.clear.mockResolvedValue(true);
-         probes.probe.mockResolvedValue(PROBE_OK);
--        places.whenFree.mockImplementation(({ streamUrl }) => streamUrl);
- 
-         TestBed.configureTestingModule({
-             providers: [
-@@ -112,7 +109,6 @@ describe('VodMultiSourceHostService', () => {
-                 { provide: VodSourceResolverService, useValue: resolver },
-                 { provide: VodSourcePinService, useValue: pins },
-                 { provide: StreamProbeService, useValue: probes },
--                { provide: FreePlaceService, useValue: places },
-                 { provide: SettingsStore, useValue: { vodAutoFailover } },
-             ],
-         });
-@@ -412,12 +408,7 @@ describe('VodMultiSourceHostService', () => {
-         expect(probes.probe).toHaveBeenCalledWith(
-             `http://${ALT_TWO.playlistId}/${ALT_TWO.contentId}.mkv`,
-             'HEAD',
--            expect.objectContaining({ userAgent: undefined }),
--            undefined,
--            // The guard of this very version: a server that refuses the check
--            // has the film opened only while its account is free
--            // (DEFAUT-VERIFIER-VERSIONS-PREND-LA-PLACE-F1).
--            `http://${ALT_TWO.playlistId}/${ALT_TWO.contentId}.mkv`
-+            expect.objectContaining({ userAgent: undefined })
-         );
-         expect(rowFor(ALT_TWO.id)?.probe).toEqual(PROBE_OK);
-     });
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
-index 8ad46d5e4..3bac01444 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
-@@ -3,7 +3,6 @@ import {
-     effect,
-     inject,
-     Injectable,
--    Injector,
-     signal,
-     type Signal,
- } from '@angular/core';
-@@ -19,7 +18,6 @@ import {
-     StreamProbeService,
-     VodSourcePinService,
- } from '@iptvnator/services';
--import { FreePlaceService } from '../account-full/free-place.service';
- import {
-     vodMultiSourceMovieKey,
-     vodMultiSourceSessionKey,
-@@ -107,7 +105,6 @@ export class VodMultiSourceHostService {
-     private readonly resolver = inject(VodSourceResolverService);
-     private readonly pins = inject(VodSourcePinService);
-     private readonly probes = inject(StreamProbeService);
--    private readonly injector = inject(Injector);
-     private readonly probeCache = inject(VodSourceProbeCacheService);
-     private readonly settingsStore = inject(SettingsStore);
- 
-@@ -505,8 +502,6 @@ export class VodMultiSourceHostService {
-                 controller: this.controller,
-                 resolver: this.resolver,
-                 probes: this.probes,
--                // Built at the first check: opening the sheet asks it nothing.
--                places: this.injector.get(FreePlaceService),
-                 isCurrent: (session) => session === this.sessionToken,
-                 session: this.sessionToken,
-                 publish: () => this.publish(),
-diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-probe.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-probe.ts
-index bf814298d..3ae8a78c5 100644
---- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-probe.ts
-+++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-probe.ts
-@@ -4,7 +4,6 @@ import type {
- } from '@iptvnator/portal/shared/data-access';
- import type { StreamProbeService } from '@iptvnator/services';
- import type { VodSourceProbeResult } from '@iptvnator/shared/interfaces';
--import type { FreePlaceService } from '../account-full/free-place.service';
- 
- /**
-  * The on-demand availability check for a single row.
-@@ -18,8 +17,6 @@ export interface ProbeSourceDeps {
-     controller: VodMultiSourceController;
-     resolver: Pick<VodSourceResolverService, 'resolve'>;
-     probes: Pick<StreamProbeService, 'probe'>;
--    /** A server that refuses the check has the film opened only through it. */
--    places: Pick<FreePlaceService, 'whenFree'>;
-     session: number;
-     isCurrent: (session: number) => boolean;
-     publish: () => void;
-@@ -67,9 +64,7 @@ export async function probeSource(
-             userAgent: resolved.playback.userAgent,
-             referer: resolved.playback.referer,
-             origin: resolved.playback.origin,
--        },
--        undefined,
--        deps.places.whenFree(resolved.playback)
-+        }
-     );
-     deps.cacheResult?.(sourceId, result);
-     if (!isCurrent(session)) {
-diff --git a/libs/services/src/lib/stream-probe.service.spec.ts b/libs/services/src/lib/stream-probe.service.spec.ts
-index ee2c8ab1f..7e046c64e 100644
---- a/libs/services/src/lib/stream-probe.service.spec.ts
-+++ b/libs/services/src/lib/stream-probe.service.spec.ts
-@@ -1,6 +1,6 @@
- import { computed, Injector, runInInjectionContext } from '@angular/core';
- import type { StreamProbeHeaders } from '@iptvnator/shared/interfaces';
--import { StreamProbeService, type OpenWhenFree } from './stream-probe.service';
-+import { StreamProbeService } from './stream-probe.service';
- 
- type ProbeFn = jest.Mock<
-     Promise<{
-@@ -211,62 +211,6 @@ describe('StreamProbeService', () => {
-         }
-     );
- 
--    // DEFAUT-VERIFIER-VERSIONS-PREND-LA-PLACE-F1: the GET opens the film.
--    it.each([
--        ['taken', { status: 'unknown', placeTaken: true }],
--        ['unsaid', { status: 'unknown' }],
--    ] as const)(
--        'opens nothing after a refused HEAD when its account is « %s », and asks again next time',
--        async (refused, answer) => {
--            const url = 'http://x/movie/u/p/6.mp4';
--            const probe = jest.fn(
--                async (_: string, method?: 'GET' | 'HEAD') => ({
--                    status: method === 'GET' ? 206 : 403,
--                    url,
--                })
--            );
--            const service = withBridge(probe as unknown as ProbeFn);
--            const check = (whenFree: OpenWhenFree) =>
--                service.probe(url, 'HEAD', undefined, undefined, whenFree);
--            const gets = () =>
--                probe.mock.calls.filter(([, method]) => method === 'GET')
--                    .length;
--
--            await expect(check(async () => ({ refused }))).resolves.toEqual(
--                answer
--            );
--            expect(gets()).toBe(0);
--            expect(service.openedWithin(60_000, Date.now())).toEqual([]);
--            // Never the 403 of the question for the film's own answer.
--            expect(service.lastAnswer(url)).toBeNull();
--
--            // Free since: opened once, and known as opened by this app before
--            // the guard lets the next one of the account ask.
--            let known: string[] = [];
--            await expect(
--                check(async (open) => {
--                    const opened = await open();
--                    known = service.openedWithin(60_000, Date.now());
--                    return { answer: opened };
--                })
--            ).resolves.toEqual(expect.objectContaining({ status: 'ok' }));
--            expect(gets()).toBe(1);
--            expect(known).toEqual([url]);
 -        }
--    );
 -
--    it('never asks the guard when the server answers the HEAD', async () => {
--        const whenFree = jest.fn();
--        await withBridge(ok(200)).probe(
--            'http://x/y.mkv',
--            'HEAD',
--            undefined,
--            undefined,
--            whenFree
+-        it('asks the source for its list alone, and lets the picture go on', async () => {
+-            const test = channel(20);
+-            test.refused();
+-            expect(await test.next()).toBe(0);
+-
+-            expect(test.askSource).toHaveBeenCalledTimes(1);
+-            expect(test.hls.startLoad.mock.calls).toEqual([[100]]);
+-            expect(test.askSource.mock.invocationCallOrder[0]).toBeLessThan(
+-                test.hls.startLoad.mock.invocationCallOrder[0]
+-            );
+-            expect(test.recovery.inCharge).toBe(true);
+-            test.hls.emit(Hls.Events.LEVEL_UPDATED);
+-            expect(test.recovery.inCharge).toBe(false);
+-            expect(test.timers).toHaveLength(0);
+-            expect(test.hls.loadSource).not.toHaveBeenCalled();
+-            expect(test.onReconnecting).not.toHaveBeenCalled();
+-
+-            // Its pieces came again: refused later, it is asked at once.
+-            test.hls.emit(Hls.Events.FRAG_BUFFERED);
+-            test.refused();
+-            expect(await test.next()).toBe(0);
+-        });
+-
+-        it.each([
+-            ['', 8, 1, 403, [0, 1_000, 2_000, 3_000, 1_000]],
+-            [' twice as fast', 8, 2, 403, [0, 1_000, 2_000]],
+-            [' from a saturated provider', 8, 1, 503, [3_000, 4_000]],
+-            // What a reload always waited for, not that much more.
+-            [' almost over, from the same', 2.5, 1, 503, [3_000]],
+-        ])(
+-            'asks for it again and again, then loads the channel in the last second of a picture%s',
+-            async (_what, seconds, speed, code, delays) => {
+-                const test = channel(seconds, { speed, code });
+-                const waited: number[] = [];
+-                test.refused();
+-                while (test.timers.length > 0) {
+-                    expect(test.hls.loadSource).not.toHaveBeenCalled();
+-                    expect(test.onReconnecting).not.toHaveBeenCalled();
+-                    waited.push(await test.next());
+-                    if (test.recovery.inCharge) test.refusedAgain();
+-                }
+-
+-                expect(waited).toEqual(delays);
+-                const asked = delays.length - 1;
+-                expect(test.askSource).toHaveBeenCalledTimes(asked);
+-                expect(test.hls.startLoad).toHaveBeenCalledTimes(asked);
+-                expect(test.hls.stopLoad).toHaveBeenCalledTimes(asked);
+-                expect(test.hls.loadSource).toHaveBeenCalledTimes(1);
+-                expect(test.play).toHaveBeenCalledTimes(1);
+-                expect(test.onReconnecting).toHaveBeenCalledTimes(1);
+-                expect(test.fail).not.toHaveBeenCalled();
+-            }
 -        );
--        expect(whenFree).not.toHaveBeenCalled();
+-
+-        it('never lets a list that does not answer use the picture up', async () => {
+-            const test = channel(20);
+-            test.refused(ErrorDetails.LEVEL_LOAD_TIMEOUT);
+-            await test.next();
+-            expect(await test.next()).toBe(19_000);
+-
+-            expect(test.hls.stopLoad).toHaveBeenCalledTimes(1);
+-            expect(test.hls.loadSource).toHaveBeenCalledTimes(1);
+-            expect(test.onReconnecting).toHaveBeenCalledTimes(1);
+-        });
+-
+-        it('loads the channel at once when the picture itself breaks', async () => {
+-            const test = channel(20);
+-            test.refused();
+-            await test.next();
+-            test.refusedAgain();
+-            expect(
+-                test.recovery.handle({
+-                    type: ErrorTypes.MEDIA_ERROR,
+-                    details: ErrorDetails.BUFFER_STALLED_ERROR,
+-                    fatal: true,
+-                })
+-            ).toBe(true);
+-            await settle();
+-
+-            expect(test.timers).toHaveLength(0);
+-            expect(test.hls.loadSource).toHaveBeenCalledTimes(1);
+-            expect(test.hls.recoverMediaError).not.toHaveBeenCalled();
+-        });
+-
+-        it('waits longer when he goes back in what it holds', async () => {
+-            const test = channel(3);
+-            test.refused();
+-            for (const delay of [0, 1_000]) {
+-                expect(await test.next()).toBe(delay);
+-                test.refusedAgain();
+-            }
+-            test.media.currentTime = 70;
+-            expect(await test.next()).toBe(1_000);
+-
+-            expect(test.hls.loadSource).not.toHaveBeenCalled();
+-            expect(test.timers[0].delayMs).toBe(3_000);
+-        });
+-
+-        it.each([
+-            ['somebody took', 'full', 1, []],
+-            ['the account does not tell of', 'unreachable', 0, [1_000]],
+-        ])(
+-            'asks for nothing at a place %s',
+-            async (_what, answer, failures, waits) => {
+-                const ask = jest.fn().mockResolvedValue(answer);
+-                const test = channel(20, { ask });
+-                test.refused();
+-                await test.next();
+-
+-                expect(ask).toHaveBeenCalledTimes(1);
+-                expect(test.hls.startLoad).not.toHaveBeenCalled();
+-                expect(test.fail).toHaveBeenCalledTimes(failures);
+-                expect(test.timers.map(({ delayMs }) => delayMs)).toEqual(
+-                    waits
+-                );
+-            }
+-        );
+-
+-        /** A channel he can pause; `plays`: « Lecture ». */
+-        function pausable() {
+-            const video = document.createElement('video');
+-            const ask = jest.fn().mockResolvedValue('free');
+-            let paused = false;
+-            const pausedCut = new PausedCut({
+-                paused: () => paused,
+-                video: () => video,
+-            });
+-            return {
+-                ...channel(20, { ask, pausedCut }),
+-                ask,
+-                pauses: () => (paused = true),
+-                plays: () => {
+-                    paused = false;
+-                    video.dispatchEvent(new Event('play'));
+-                },
+-            };
+-        }
+-        type Pausable = ReturnType<typeof pausable>;
+-
+-        it.each([
+-            [
+-                'cut in pause',
+-                0,
+-                async (test: Pausable) => {
+-                    test.pauses();
+-                    test.refused();
+-                },
+-            ],
+-            [
+-                'paused before its list is asked for',
+-                0,
+-                async (test: Pausable) => {
+-                    test.refused();
+-                    test.pauses();
+-                    await test.next();
+-                },
+-            ],
+-            [
+-                'paused, its list refused again',
+-                1,
+-                async (test: Pausable) => {
+-                    test.refused();
+-                    await test.next();
+-                    test.pauses();
+-                    test.refusedAgain();
+-                },
+-            ],
+-            [
+-                'left in pause while its list is asked for, its account silent then',
+-                1,
+-                async (test: Pausable) => {
+-                    test.refused();
+-                    await test.next();
+-                    test.pauses();
+-                    test.recovery.rest(listLost, test.fail);
+-                    test.ask.mockResolvedValueOnce('unreachable');
+-                },
+-            ],
+-        ])(
+-            'goes to the broadcast at « Lecture », as before: %s',
+-            async (_what, asked, cut) => {
+-                const test = pausable();
+-                await cut(test);
+-                expect(test.timers).toHaveLength(0);
+-                expect(test.hls.loadSource).not.toHaveBeenCalled();
+-
+-                test.plays();
+-                await settle();
+-                await test.next();
+-                expect(test.hls.loadSource).toHaveBeenCalledTimes(1);
+-                expect(test.hls.startLoad).toHaveBeenCalledTimes(asked);
+-            }
+-        );
+-
+-        it('changes nothing for a piece refused, for a picture that ends, nor for a film', () => {
+-            const film = setup(false);
+-            film.hls.emit(Hls.Events.FRAG_BUFFERED);
+-            film.hls.media = {
+-                currentTime: 100,
+-                playbackRate: 1,
+-                buffered: played([60, 120]),
+-            };
+-            for (const [test, lost] of [
+-                [channel(20), fragLost],
+-                [channel(1), listLost],
+-                [film, listLost],
+-            ] as const) {
+-                expect(test.recovery.handle(lost)).toBe(true);
+-                expect(test.onReconnecting).toHaveBeenCalledTimes(1);
+-                test.runTimers();
+-                expect(test.askSource).not.toHaveBeenCalled();
+-                expect(test.timers).toHaveLength(0);
+-            }
+-        });
+-
+-        it('leaves nothing behind once another stream plays', async () => {
+-            const waiting = channel(20);
+-            waiting.refused();
+-            const asked = channel(20);
+-            asked.refused();
+-            await asked.next();
+-            for (const { recovery, timers, hls } of [waiting, asked]) {
+-                expect(timers).toHaveLength(1);
+-                recovery.dispose();
+-                expect(timers).toHaveLength(0);
+-                expect(
+-                    [...hls.handlers.values()].every(
+-                        (handlers) => handlers.length === 0
+-                    )
+-                ).toBe(true);
+-            }
+-        });
 -    });
 -
-     it('does not retry a status that names the resource, not the method', async () => {
-         // 404 is about this URL; retrying it with another verb proves nothing.
-         const probe = ok(404);
-diff --git a/libs/services/src/lib/stream-probe.service.ts b/libs/services/src/lib/stream-probe.service.ts
-index 3087dc174..33c21b61e 100644
---- a/libs/services/src/lib/stream-probe.service.ts
-+++ b/libs/services/src/lib/stream-probe.service.ts
-@@ -58,21 +58,6 @@ export interface StreamProbeAnswer {
-     readonly at: number;
- }
+-    it('says how long the picture goes on, at its speed, up to the first hole', () => {
+-        const ahead = (currentTime: number, playbackRate = 1) =>
+-            msAhead({
+-                currentTime,
+-                playbackRate,
+-                buffered: played([0, 10], [12, 20]),
+-            });
+-        expect([ahead(4), ahead(4, 1.5), ahead(12)]).toEqual([
+-            6_000, 4_000, 8_000,
+-        ]);
+-        expect([ahead(10), ahead(11), ahead(20), msAhead(null)]).toEqual([
+-            0, 0, 0, 0,
+-        ]);
+-    });
+-
+     it('counts the seconds played over every range, none without a source', () => {
+         expect(secondsPlayed({ played: played([0, 2], [10, 13.5]) })).toBe(5.5);
+         expect(secondsPlayed({ played: played() })).toBe(0);
+@@ -1083,222 +748,3 @@ describe('HlsFatalRecovery', () => {
+         expect(hls.loadSource).not.toHaveBeenCalled();
+     });
+ });
+-
+-/** What hls.js loads its lists with: each request waits for its answer. */
+-class FakeLists implements Loader<PlaylistLoaderContext> {
+-    /** Those not read yet. */
+-    static sent: FakeLists[] = [];
+-    context: PlaylistLoaderContext | null = null;
+-    readonly stats = new LoadStats();
+-    private request!: PlaylistLoaderContext;
+-    private told: LoaderCallbacks<PlaylistLoaderContext> | null = null;
+-
+-    get url(): string {
+-        return this.request.url;
+-    }
+-
+-    load(
+-        context: PlaylistLoaderContext,
+-        _config: LoaderConfiguration,
+-        callbacks: LoaderCallbacks<PlaylistLoaderContext>
+-    ): void {
+-        this.context = this.request = context;
+-        this.told = callbacks;
+-        FakeLists.sent.push(this);
+-    }
+-    abort(): void {
+-        this.told = null;
+-    }
+-    destroy(): void {
+-        this.told = null;
+-    }
+-
+-    /** `url`: where the request ended, after its redirect. */
+-    gives(url: string, data: string): void {
+-        const { loading } = this.stats;
+-        loading.start = loading.first = loading.end = performance.now();
+-        this.told?.onSuccess({ url, data }, this.stats, this.request, null);
+-    }
+-    refuses(): void {
+-        const refusal = { code: 509, text: '' };
+-        this.told?.onError(refusal, this.request, null, this.stats);
+-    }
+-    staysSilent(): void {
+-        this.told?.onTimeout(this.stats, this.request, null);
+-    }
+-}
+-
+-// DEFAUT-CHAINE-REFUSEE-RECHARGEE-TROP-TOT-F3: hls.js itself, whose own list
+-// address is refused, and the recovery that asks the source for it.
+-describe('HlsListAgain', () => {
+-    const SOURCE = 'http://tv.example/live/u/p/1.m3u8';
+-    /** Where the source sends each session: the pieces are there too. */
+-    const session = (name: string) =>
+-        `http://edge.example/${name}/1.m3u8?token=${name}`;
+-    const byNumber = (number: number) => `1_${number}.ts`;
+-    /** Three pieces of ten seconds, from number `first`. */
+-    const list = (first: number, nameOf = byNumber, more: string[] = []) =>
+-        [
+-            '#EXTM3U',
+-            '#EXT-X-VERSION:3',
+-            '#EXT-X-TARGETDURATION:10',
+-            `#EXT-X-MEDIA-SEQUENCE:${first}`,
+-            ...more,
+-            ...[first, first + 1, first + 2].map(
+-                (number) => `#EXTINF:10.0,\n${nameOf(number)}`
+-            ),
+-            '',
+-        ].join('\n');
+-    const QUALITIES = [
+-        '#EXTM3U',
+-        '#EXT-X-STREAM-INF:BANDWIDTH=800000',
+-        'high/1.m3u8',
+-        '',
+-    ].join('\n');
+-    const engines: Hls[] = [];
+-
+-    beforeEach(() => {
+-        jest.useFakeTimers();
+-        FakeLists.sent = [];
+-    });
+-
+-    afterEach(() => {
+-        for (const hls of engines.splice(0)) hls.destroy();
+-        jest.useRealTimers();
+-    });
+-
+-    /** What hls.js asks next, whatever it waits for first. */
+-    function next(): FakeLists {
+-        for (let i = 0; i < 100 && FakeLists.sent.length === 0; i++)
+-            jest.advanceTimersByTime(250);
+-        expect(FakeLists.sent).toHaveLength(1);
+-        return FakeLists.sent.splice(0)[0];
+-    }
+-
+-    function open(first: string) {
+-        const again = new HlsListAgain(SOURCE);
+-        const hls = new Hls({
+-            enableWorker: false,
+-            pLoader: again.loader(FakeLists),
+-        });
+-        engines.push(hls);
+-        /** The pieces hls.js knows after each list: their place, their address. */
+-        const lists: string[][] = [];
+-        /** What was not taken in charge. */
+-        const errors: string[] = [];
+-        const recovery = new HlsFatalRecovery(
+-            {
+-                // No video here: what it would hold is said to the recovery.
+-                media: {
+-                    currentTime: 100,
+-                    playbackRate: 1,
+-                    buffered: played([60, 190]),
+-                },
+-                on: (event: string, told: () => void) => {
+-                    if (event === Hls.Events.FRAG_BUFFERED) told();
+-                    else hls.on(event as typeof Hls.Events.LEVEL_UPDATED, told);
+-                },
+-                startLoad: (place: number) => hls.startLoad(place),
+-                stopLoad: () => hls.stopLoad(),
+-            } as unknown as HlsRecoveryEngine,
+-            { url: SOURCE, isLive: () => true, play: jest.fn(), list: again }
+-        );
+-        hls.on(Hls.Events.LEVEL_UPDATED, (_, data: LevelUpdatedData) =>
+-            lists.push(
+-                data.details.fragments.map(
+-                    ({ start, url }) => `${start} ${url}`
+-                )
+-            )
+-        );
+-        hls.on(Hls.Events.ERROR, (_, data) => {
+-            if (!recovery.handle(data)) errors.push(data.details);
+-        });
+-        hls.loadSource(SOURCE);
+-        next().gives(session('a'), first);
+-        return { hls, lists, errors };
+-    }
+-
+-    /** Three times, at `address`: hls.js stops, and its recovery is called. */
+-    function stops(address: string, how: 'refuses' | 'staysSilent'): void {
+-        for (let i = 0; i < 3; i++) {
+-            const asked = next();
+-            expect(asked.url).toBe(address);
+-            asked[how]();
+-        }
+-    }
+-
+-    it('goes on with the list the source gives, its pieces in another folder', () => {
+-        const { hls, lists, errors } = open(list(7));
+-        let address = session('a');
+-        for (const [how, name, first] of [
+-            ['refuses', 'b', 8],
+-            ['staysSilent', 'c', 9],
+-        ] as const) {
+-            stops(address, how);
+-            errors.length = 0;
+-            const asked = next();
+-            expect(asked.url).toBe(SOURCE);
+-            address = session(name);
+-            // Its pieces named with their folder: the same pieces still.
+-            const named = (number: number) => `/${name}/${byNumber(number)}`;
+-            asked.gives(address, list(first, named));
+-
+-            // Each piece where it was: ten seconds further for each number.
+-            expect(lists[lists.length - 1]).toEqual(
+-                [first, first + 1, first + 2].map(
+-                    (number) =>
+-                        `${(number - 7) * 10} http://edge.example${named(number)}`
+-                )
+-            );
+-            expect(errors).toEqual([]);
+-            expect(hls.config.ignorePlaylistParsingErrors).toBe(false);
+-        }
+-        expect(next().url).toBe(address);
+-    });
+-
+-    it.each([
+-        [
+-            'other pieces under the same numbers',
+-            list(8, (number) => byNumber(number + 40)),
+-        ],
+-        ['no piece in common', list(50)],
+-        ['a list of qualities', QUALITIES],
+-    ])('refuses %s, and asks the source no more', (_what, other) => {
+-        const { lists, errors } = open(list(7));
+-        const before = lists.length;
+-        stops(session('a'), 'refuses');
+-        errors.length = 0;
+-        const asked = next();
+-        expect(asked.url).toBe(SOURCE);
+-        asked.gives(session('b'), other);
+-        expect(lists).toHaveLength(before);
+-        expect(errors).toEqual([]);
+-
+-        const back = next();
+-        expect(back.url).toBe(session('a'));
+-        back.gives(session('a'), list(8));
+-        expect(lists[before][0]).toBe('10 http://edge.example/a/1_8.ts');
+-        stops(session('a'), 'refuses');
+-        expect(next().url).toBe(session('a'));
+-    });
+-
+-    const repeated = list(7, (number) => `piece.ts?n=${number}`);
+-    const lowLatency = list(7, byNumber, [
+-        '#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,HOLD-BACK=30',
+-    ]);
+-    it.each([
+-        ['of one quality among others', QUALITIES, list(7)],
+-        ['whose pieces have one name', repeated, repeated],
+-        ['that hls.js asks for by number', lowLatency, lowLatency],
+-    ])('never asks the source for a list %s', (_what, first, then) => {
+-        const { errors } = open(first);
+-        const level = next();
+-        level.gives(level.url, then);
+-        for (let i = 0; i < 3; i++) next().refuses();
+-        errors.length = 0;
+-
+-        const asked = next();
+-        expect(asked.url).toMatch(/^http:\/\/edge\.example\/a\//);
+-        expect(errors).toEqual([]);
+-    });
+-});
+diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
+index 7e21d4fab..e477da468 100644
+--- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
++++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
+@@ -1,14 +1,5 @@
+-import Hls, { ErrorDetails, type ErrorData } from 'hls.js';
++import Hls, { ErrorDetails, ErrorTypes, type ErrorData } from 'hls.js';
+ import { isServerBusyHttpStatus } from '../playback-diagnostic-panel/playback-diagnostic-summary.util';
+-import {
+-    decideHlsFatalRecovery,
+-    hlsReloadDelayMs,
+-    isRecoverableMediaError,
+-    MEDIA_RECOVERED_AFTER_PLAYED_S,
+-    MEDIA_RECOVERY_WINDOW_MS,
+-    segmentRefusalPatienceMs,
+-} from './hls-fatal-decision';
+-import type { HlsListAgain } from './hls-list-again';
+ import type { PausedCut } from './paused-cut';
+ import {
+     PlaceBeforeRestart,
+@@ -35,17 +26,53 @@ import {
+  * the same playlist, up to 30 times for a live channel. This does better:
+  * a live channel reloads from the source URL the provider gave, so a playlist
+  * whose token expired is asked again rather than refused again; a refusal of
+- * that source itself stops after a few tries instead of 30. And while it still
+- * holds some picture, only its list is asked again ({@link HlsListAgain}).
++ * that source itself stops after a few tries instead of 30.
+  *
+  * What does not change: before the first segment plays, a failure still goes
+  * straight to the panel (a refused segment too, see {@link
+- * segmentRefusalPatienceMs}) — the provider has said why (a refused channel, a
++ * REFUSED_SEGMENT_PATIENCE_MS}) — the provider has said why (a refused channel, a
+  * saturated account, a dead stream), the live format fallback (`.m3u8` →
+  * `.ts`) and the « ne répondent pas » marks read it, and its retry button is
+  * there.
+  */
+ 
++/** A live channel can come back after a long cut; a film that does not come
++ * back after a few tries will not (the old Aurora's numbers, `maxEssais`). */
++export const LIVE_MAX_NETWORK_ATTEMPTS = 30;
++export const VOD_MAX_NETWORK_ATTEMPTS = 6;
++/** The source itself refused while the channel was playing: an account taken
++ * elsewhere, a channel withdrawn. A few tries cover a provider that still
++ * counts the dropped connection for some seconds. */
++export const REFUSED_SOURCE_MAX_ATTEMPTS = 6;
++/** Media recoveries allowed within {@link MEDIA_RECOVERY_WINDOW_MS}; past
++ * them, the stream itself cannot be decoded here. */
++export const MEDIA_MAX_RECOVERIES = 3;
++export const MEDIA_RECOVERY_WINDOW_MS = 30_000;
++/**
++ * 3R-HLS-REPRISE-IMAGE-SANS-FIN-F5 (Hugo, 19 Dec 2026 at 21:35): how long the
++ * picture must have played since the last media recovery for the older ones to
++ * be forgotten. Time alone forgot them: hls.js calls a frozen picture fatal
++ * 2 to 3 s after its media is back, so a provider slow enough to take 7 s more
++ * to send it again never reached three in 30 s, and a film that never moved
++ * was attached again and again, with no message. A choice, not a measure.
++ */
++export const MEDIA_RECOVERED_AFTER_PLAYED_S = 5;
++
++/**
++ * 3R-HLS-MORCEAU-REFUSE-ATTENTE-31S-F4: how long segments may be refused
++ * before anything has played. hls.js asks the last one again for 31 s (1 + 2 +
++ * 4 + 8 + 8 + 8) on a black picture, and a live playlist that moves on starts
++ * that wait anew each time; a refused playlist, it gives up after about 3 s.
++ * The third try of a segment comes 3 s after the first: the same patience.
++ */
++export const REFUSED_SEGMENT_PATIENCE_MS = 2_500;
++/** A live segment announced a little early answers 404 until it is written:
++ * it is given about the length of one. */
++export const MISSING_SEGMENT_PATIENCE_MS = 10_000;
++/** Request Timeout, Too Early, Too Many Requests: these ask to come back, and
++ * hls.js does. */
++const COME_BACK_HTTP_STATUSES: ReadonlySet<number> = new Set([408, 425, 429]);
++
+ /**
+  * DEFAUT-CHAINE-QUI-JOUAIT-FIGEE-SANS-RELANCE: loaded again after a silence, a
+  * channel came back once a piece reaches the buffer this long after. A piece,
+@@ -53,23 +80,120 @@ import {
+  */
+ export const SILENT_CAME_BACK_MS = 10_000;
  
 -/**
-- * What {@link OpenWhenFree} gives back: the stream's answer, or why it was not
-- * opened — a place of its account is `taken`, or the account did not say.
+- * DEFAUT-CHAINE-REFUSEE-RECHARGEE-TROP-TOT-F3: a channel whose list is refused
+- * goes on with the picture it holds (20 s of TF1, 28 Dec 2026), and loads again
+- * in the last second of it: the time to ask for its place first.
 - */
--export type OpenedWhenFree<T> =
--    { readonly answer: T } | { readonly refused: 'taken' | 'unsaid' };
+-export const LAST_OF_THE_PICTURE_MS = 1_000;
++const RETRY_STEP_MS = 1_000;
++const RETRY_MAX_MS = 8_000;
++const BUSY_STEP_MS = 3_000;
++const BUSY_MAX_MS = 15_000;
++
++/** What these errors carry no recovery for: a codec or a key the browser
++ * lacks fails the same way every time. */
++const NOT_RECOVERABLE_DETAILS: ReadonlySet<string> = new Set([
++    ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR,
++    ErrorDetails.BUFFER_ADD_CODEC_ERROR,
++    ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR,
++    ErrorDetails.FRAG_DECRYPT_ERROR,
++    ErrorDetails.KEY_LOAD_ERROR,
++    ErrorDetails.KEY_LOAD_TIMEOUT,
++]);
+ 
+-/** A channel's list, read again, refused or silent. */
+-const LIST_DETAILS: ReadonlySet<string> = new Set([
+-    ErrorDetails.LEVEL_LOAD_ERROR,
+-    ErrorDetails.LEVEL_LOAD_TIMEOUT,
++const SOURCE_DETAILS: ReadonlySet<string> = new Set([
++    ErrorDetails.MANIFEST_LOAD_ERROR,
++    ErrorDetails.MANIFEST_LOAD_TIMEOUT,
++    ErrorDetails.MANIFEST_PARSING_ERROR,
+ ]);
+ 
+-type CutData = Pick<
+-    ErrorData,
+-    'type' | 'details' | 'fatal' | 'response' | 'errorAction'
+->;
++export type HlsFatalRecoveryAction =
++    | { readonly kind: 'give-up' }
++    | { readonly kind: 'recover-media'; readonly swapAudioCodec: boolean }
++    | { readonly kind: 'reload'; readonly delayMs: number };
++
++export interface HlsFatalRecoveryInput {
++    readonly type: unknown;
++    readonly details: unknown;
++    readonly httpStatus: number | undefined;
++    readonly isLive: boolean;
++    /** A segment reached the buffer since this source was loaded. */
++    readonly played: boolean;
++    /** Reloads since the last segment that reached the buffer; after a
++     * silence, since the one of {@link SILENT_CAME_BACK_MS}. */
++    readonly networkAttempts: number;
++    /** Media recoveries within the last {@link MEDIA_RECOVERY_WINDOW_MS}, and
++     * older ones the picture has not played again since. */
++    readonly recentMediaRecoveries: number;
++}
++
++/** The delay before the n-th reload (1-based): the first at once — a
++ * segment that left the window is best replaced by the live edge now —,
++ * then growing; slower when the provider said it is saturated. */
++export function hlsReloadDelayMs(attempt: number, busy: boolean): number {
++    const n = Math.max(1, Math.floor(attempt));
++    return busy
++        ? Math.min(BUSY_MAX_MS, BUSY_STEP_MS * n)
++        : Math.min(RETRY_MAX_MS, RETRY_STEP_MS * (n - 1));
++}
++
++/** How long a segment refused with this status is worth asking for before
++ * anything has played; none when hls.js alone decides. */
++export function segmentRefusalPatienceMs(
++    httpStatus: number | undefined
++): number | undefined {
++    if (
++        httpStatus === undefined ||
++        httpStatus < 400 ||
++        httpStatus > 499 ||
++        COME_BACK_HTTP_STATUSES.has(httpStatus)
++    ) {
++        return undefined;
++    }
++    return httpStatus === 404
++        ? MISSING_SEGMENT_PATIENCE_MS
++        : REFUSED_SEGMENT_PATIENCE_MS;
++}
++
++export function decideHlsFatalRecovery(
++    input: HlsFatalRecoveryInput
++): HlsFatalRecoveryAction {
++    if (
++        typeof input.details === 'string' &&
++        NOT_RECOVERABLE_DETAILS.has(input.details)
++    ) {
++        return { kind: 'give-up' };
++    }
++    if (input.type === ErrorTypes.MEDIA_ERROR) {
++        return input.recentMediaRecoveries >= MEDIA_MAX_RECOVERIES
++            ? { kind: 'give-up' }
++            : {
++                  kind: 'recover-media',
++                  // hls.js's documented second step: the audio codec it
++                  // guessed may be the wrong one.
++                  swapAudioCodec: input.recentMediaRecoveries === 1,
++              };
++    }
++    if (input.type !== ErrorTypes.NETWORK_ERROR || !input.played) {
++        return { kind: 'give-up' };
++    }
++    const sourceRefused =
++        typeof input.details === 'string' &&
++        SOURCE_DETAILS.has(input.details) &&
++        input.httpStatus !== undefined &&
++        input.httpStatus >= 400 &&
++        input.httpStatus <= 499;
++    const maxAttempts = sourceRefused
++        ? REFUSED_SOURCE_MAX_ATTEMPTS
++        : input.isLive
++          ? LIVE_MAX_NETWORK_ATTEMPTS
++          : VOD_MAX_NETWORK_ATTEMPTS;
++    if (input.networkAttempts >= maxAttempts) {
++        return { kind: 'give-up' };
++    }
++    return {
++        kind: 'reload',
++        delayMs: hlsReloadDelayMs(
++            input.networkAttempts + 1,
++            isServerBusyHttpStatus(input.httpStatus)
++        ),
++    };
++}
+ 
+ export type HlsRecoveryEngine = Pick<
+     Hls,
+@@ -101,8 +225,6 @@ export interface HlsFatalRecoveryOptions {
+     readonly askPlace?: AskPlaceBeforeRestart | null;
+     /** A channel cut in pause waits for « Lecture » ({@link PausedCut}). */
+     readonly pausedCut?: PausedCut;
+-    /** A channel's: its list is asked again with it, the picture going on. */
+-    readonly list?: Pick<HlsListAgain, 'askSource'>;
+     readonly now?: () => number;
+     readonly setTimer?: (callback: () => void, delayMs: number) => unknown;
+     readonly clearTimer?: (handle: unknown) => void;
+@@ -121,14 +243,6 @@ export class HlsFatalRecovery {
+     private silentAt: number | null = null;
+     private mediaRecoveries: number[] = [];
+     private timer: unknown = null;
+-    /** What that timer does, when a picture that stops brings it forward. */
+-    private pictureStopped: (() => void) | null = null;
+-    /** The list is asked again: the end of the picture it has to come before. */
+-    private listTimer: unknown = null;
+-    /** Times it was, since the last segment that reached the buffer. */
+-    private listTries = 0;
+-    /** Cut in pause: « Lecture » goes to the broadcast, not to what it holds. */
+-    private cutInPause = false;
+     /** The media failed too while a reload waits: see {@link reload}. */
+     private mediaFailedWhileWaiting = false;
+     /** When the first segment was refused, nothing having played. */
+@@ -144,27 +258,19 @@ export class HlsFatalRecovery {
+         )
+             return;
+         this.silentAt = null;
+-        this.networkAttempts = this.listTries = 0;
++        this.networkAttempts = 0;
+     };
+ 
+-    private readonly onListRead = (): void => this.dropListTimer();
 -
--/**
-- * Runs `open`, which opens a stream for a moment, only while its account has
-- * nothing else open (DEFAUT-VERIFIER-VERSIONS-PREND-LA-PLACE-F1).
-- */
--export type OpenWhenFree = <T>(
--    open: () => Promise<T>
--) => Promise<OpenedWhenFree<T>>;
+     constructor(
+         private readonly hls: HlsRecoveryEngine,
+         private readonly options: HlsFatalRecoveryOptions
+     ) {
+         this.place = new PlaceBeforeRestart(options.askPlace);
+         hls.on(Hls.Events.FRAG_BUFFERED, this.onFragBuffered);
+-        hls.on(Hls.Events.LEVEL_UPDATED, this.onListRead);
+     }
+ 
+     /** A reload is already on its way, or its place is taken. */
+     get inCharge(): boolean {
+-        return this.waiting || this.listTimer !== null;
+-    }
 -
- /** The server part of an address (never its path: it holds the account). */
- function serverOf(url: string | undefined): string | null {
-     if (!url) return null;
-@@ -178,21 +163,18 @@ export class StreamProbeService {
-      * that requires them answers 401/403 without them, and a source that plays
-      * fine must never be reported as dead.
-      * @param options `detectEmptyBody` (C72 A) waits for the first byte.
--     * @param whenFree asked before the GET that follows a refused HEAD: it
--     * opens the stream, which takes a place of the account.
-      */
-     async probe(
-         url: string,
-         method: 'GET' | 'HEAD' = 'HEAD',
-         headers?: StreamProbeHeaders,
--        options?: StreamProbeOptions,
--        whenFree?: OpenWhenFree
-+        options?: StreamProbeOptions
-     ): Promise<VodSourceProbeResult> {
-         if (!this.isAvailable || !url) {
-             // Not "offline" — we are simply unable to find out.
-             return { status: 'unknown' };
+-    /** hls.js is stopped: a timer or a question runs, or the place is taken. */
+-    private get waiting(): boolean {
+         return this.timer !== null || this.place.inCharge;
+     }
+ 
+@@ -175,14 +281,17 @@ export class HlsFatalRecovery {
+     }
+ 
+     /** True when the error is taken in charge: no failure to show. */
+-    handle(data: CutData, fail: () => void = () => undefined): boolean {
++    handle(
++        data: Pick<
++            ErrorData,
++            'type' | 'details' | 'fatal' | 'response' | 'errorAction'
++        >,
++        fail: () => void = () => undefined
++    ): boolean {
+         if (this.disposed) {
+             return false;
          }
--        return this.askOnce(url, method, headers, options, undefined, whenFree);
-+        return this.askOnce(url, method, headers, options);
+-        if (
+-            data.fatal !== true &&
+-            (this.refusedTooLong(data) || this.listRefusedAgain(data))
+-        ) {
++        if (data.fatal !== true && this.refusedTooLong(data)) {
+             // What hls.js does itself once its own tries are spent.
+             data.fatal = true;
+             this.hls.stopLoad();
+@@ -190,15 +299,13 @@ export class HlsFatalRecovery {
+         if (data.fatal !== true) {
+             return false;
+         }
+-        if (this.waiting) {
++        if (this.inCharge) {
+             // hls.js stopped after its fatal.
+             if (isRecoverableMediaError(data)) {
+                 this.mediaFailedWhileWaiting = true;
+-                this.pictureStopped?.();
+             }
+             return true;
+         }
+-        this.dropListTimer();
+         const now = this.now();
+         if (secondsPlayed(this.hls.media) >= MEDIA_RECOVERED_AFTER_PLAYED_S) {
+             this.mediaRecoveries = this.mediaRecoveries.filter(
+@@ -226,11 +333,19 @@ export class HlsFatalRecovery {
+                 return true;
+             case 'reload':
+                 if (this.waitsForPlay(data, fail)) return true;
+-                if (this.keepsPicture(data, fail, action.delayMs)) return true;
+                 this.networkAttempts += 1;
+                 this.timer = this.setTimer(() => {
+                     this.timer = null;
+-                    this.openAgain(data, fail, () => this.reload());
++                    if (this.disposed) return;
++                    // Paused since: here, or during the question.
++                    if (this.waitsForPlay(data, fail)) return;
++                    this.place.before({
++                        restart: () => {
++                            if (!this.waitsForPlay(data, fail)) this.reload();
++                        },
++                        tryLater: () => this.handle(data, fail),
++                        fail,
++                    });
+                 }, action.delayMs);
+                 // After the timer: a host that moves to another address at
+                 // once disposes this recovery, and its reload with it.
+@@ -239,130 +354,24 @@ export class HlsFatalRecovery {
+         }
+     }
+ 
+-    /** `restart`, once the place is asked; never for a channel in pause. */
+-    private openAgain(
+-        data: CutData,
+-        fail: () => void,
+-        restart: () => void
+-    ): void {
+-        if (this.disposed) return;
+-        // Paused since: here, or during the question.
+-        if (this.waitsForPlay(data, fail)) return;
+-        this.place.before({
+-            restart: () => {
+-                if (!this.waitsForPlay(data, fail)) restart();
+-            },
+-            tryLater: () => this.handle(data, fail),
+-            fail,
+-        });
+-    }
+-
+-    /**
+-     * True when only its list is refused to a channel that still has a picture
+-     * to show: the list is asked again meanwhile, at the pace of the reloads,
+-     * and the channel loads again when that picture ends. `reloadDelayMs`: what
+-     * a reload waits for at least.
+-     */
+-    private keepsPicture(
+-        data: CutData,
+-        fail: () => void,
+-        reloadDelayMs: number
+-    ): boolean {
+-        const leftMs = this.pictureLeftMs(data);
+-        if (leftMs === 0) return false;
+-        this.listTries += 1;
+-        const delayMs = hlsReloadDelayMs(
+-            this.listTries,
+-            isServerBusyHttpStatus(readHttpStatus(data.response?.code))
+-        );
+-        const asksAgain = delayMs < leftMs;
+-        const go = (): void => {
+-            this.timer = this.pictureStopped = null;
+-            this.openAgain(data, fail, () =>
+-                asksAgain
+-                    ? this.askListAgain(data, fail)
+-                    : this.pictureEnds(data, fail)
+-            );
+-        };
+-        this.timer = this.setTimer(
+-            go,
+-            asksAgain ? delayMs : Math.max(leftMs, reloadDelayMs)
+-        );
+-        this.pictureStopped = () => {
+-            if (this.timer !== null) this.clearTimer(this.timer);
+-            go();
+-        };
+-        return true;
+-    }
+-
+-    private askListAgain(data: CutData, fail: () => void): void {
+-        const leftMs = this.pictureLeftMs(data);
+-        if (leftMs === 0) {
+-            this.pictureEnds(data, fail);
+-            return;
+-        }
+-        this.options.list?.askSource();
+-        // Silent, the list would let the picture end.
+-        this.listTimer = this.setTimer(() => {
+-            this.listTimer = null;
+-            this.hls.stopLoad();
+-            this.openAgain(data, fail, () => this.pictureEnds(data, fail));
+-        }, leftMs);
+-        this.hls.startLoad(this.hls.media?.currentTime ?? -1);
+-    }
+-
+-    /** Loads the channel again, unless he went back in what it holds since. */
+-    private pictureEnds(data: CutData, fail: () => void): void {
+-        if (this.pictureLeftMs(data) > LAST_OF_THE_PICTURE_MS) {
+-            if (!this.handle(data, fail)) fail();
+-            return;
+-        }
+-        this.networkAttempts += 1;
+-        this.options.onReconnecting?.();
+-        // Its host may have moved to another address.
+-        if (!this.disposed) this.reload();
+-    }
+-
+-    /** What a refused list leaves to show, but its last second; 0: nothing. */
+-    private pictureLeftMs(data: CutData): number {
+-        const kept =
+-            this.options.list !== undefined &&
+-            LIST_DETAILS.has(data.details) &&
+-            !this.cutInPause &&
+-            !this.mediaFailedWhileWaiting;
+-        return kept
+-            ? Math.max(0, msAhead(this.hls.media) - LAST_OF_THE_PICTURE_MS)
+-            : 0;
+-    }
+-
+-    /** Asked again, it is refused once more: hls.js's own tries are over. */
+-    private listRefusedAgain(data: CutData): boolean {
+-        return this.listTimer !== null && LIST_DETAILS.has(data.details);
+-    }
+-
+-    private dropListTimer(): void {
+-        if (this.listTimer !== null) this.clearTimer(this.listTimer);
+-        this.listTimer = null;
+-    }
+-
+     /**
+      * Its pause lasts (`LongPause`): a channel stops loading, what it holds
+      * kept, and gives its place up until « Lecture ». `data`: the cut it
+      * becomes if its account does not answer then.
+      */
+-    rest(data: CutData, fail: () => void): void {
++    rest(
++        data: Parameters<HlsFatalRecovery['handle']>[0],
++        fail: () => void
++    ): void {
+         const { isLive, pausedCut } = this.options;
+         if (this.disposed || !isLive()) return;
+-        if (this.waiting) return;
++        if (this.inCharge) return;
+         const rests = pausedCut?.rests(this.place, {
+             restart: () => this.reload(),
+             tryLater: () => this.handle(data, fail),
+             fail,
+         });
+-        if (!rests) return;
+-        this.cutInPause = true;
+-        this.dropListTimer();
+-        this.hls.stopLoad();
++        if (rests) this.hls.stopLoad();
+     }
+ 
+     dispose(): void {
+@@ -371,27 +380,25 @@ export class HlsFatalRecovery {
+         this.options.pausedCut?.drop();
+         if (this.timer !== null) {
+             this.clearTimer(this.timer);
+-            this.timer = this.pictureStopped = null;
++            this.timer = null;
+         }
+-        this.dropListTimer();
+         this.hls.off(Hls.Events.FRAG_BUFFERED, this.onFragBuffered);
+-        this.hls.off(Hls.Events.LEVEL_UPDATED, this.onListRead);
      }
  
      /**
-@@ -220,8 +202,7 @@ export class StreamProbeService {
-         method: 'GET' | 'HEAD',
-         headers?: StreamProbeHeaders,
-         options?: StreamProbeOptions,
--        bridge?: HostedStreamProbeBridge,
--        whenFree?: OpenWhenFree
-+        bridge?: HostedStreamProbeBridge
-     ): Promise<VodSourceProbeResult> {
-         const key = this.cacheKey(url, method, headers, options);
-         const cached = this.peek(url, method, headers, options);
-@@ -238,8 +219,7 @@ export class StreamProbeService {
-             method,
-             headers,
-             options,
--            bridge,
--            whenFree
-+            bridge
-         ).finally(() => {
-             this.inFlight.delete(key);
-         });
-@@ -360,10 +340,11 @@ export class StreamProbeService {
-         method: 'GET' | 'HEAD',
-         headers?: StreamProbeHeaders,
-         options?: StreamProbeOptions,
--        bridge?: HostedStreamProbeBridge,
--        whenFree?: OpenWhenFree
-+        bridge?: HostedStreamProbeBridge
-     ): Promise<VodSourceProbeResult> {
-         let result: VodSourceProbeResult;
-+        // The method of the request that gave the answer (a HEAD may retry).
-+        let answeredBy = method;
-         // Without an option, the bridge is asked exactly as before.
-         const ask = (asked: 'GET' | 'HEAD') =>
-             // C510 B: the phone's probe, asked of its PC.
-@@ -372,36 +353,17 @@ export class StreamProbeService {
-                 : options?.detectEmptyBody === true
-                   ? window.electron.probeStreamUrl(url, asked, headers, options)
-                   : window.electron.probeStreamUrl(url, asked, headers);
--        // A GET the provider answered opened the stream (`openedWithin`):
--        // noted before the next one of its account may ask (`whenFree`).
--        const open = async () => {
--            const answer = await ask('GET');
--            if (toProbeStatus(answer.status) === 'ok') this.noteOpened(url);
--            return answer;
--        };
- 
-         try {
--            let response = await (method === 'GET' ? open() : ask(method));
-+            let response = await ask(method);
- 
-             // Plenty of stream servers reject HEAD outright yet serve the media
-             // happily over GET. Reporting those as unavailable would be a
-             // confident lie, so retry once with the ranged GET the main process
--            // already supports — which opens the film: never on an account
--            // that serves, when the caller asks it (`whenFree`).
-+            // already supports.
-             if (method === 'HEAD' && refusesHeadRequests(response.status)) {
--                const opened = whenFree
--                    ? await whenFree(open)
--                    : { answer: await open() };
--                if ('refused' in opened) {
--                    this.noteReach(url, 'answered');
--                    return {
--                        status: 'unknown',
--                        ...(opened.refused === 'taken'
--                            ? { placeTaken: true as const }
--                            : {}),
--                    };
--                }
--                response = opened.answer;
-+                answeredBy = 'GET';
-+                response = await ask('GET');
-             }
- 
-             result = {
-@@ -433,6 +395,11 @@ export class StreamProbeService {
-         if (result.unreachable || (result.httpStatus ?? 0) > 0)
-             this.noteAnswer(url, result);
- 
-+        // A GET the provider answered opened the stream (`openedWithin`).
-+        if (answeredBy === 'GET' && result.status === 'ok') {
-+            this.noteOpened(url);
-+        }
-+
-         // Only cache answers. An 'unknown' is a failure to measure, and
-         // caching it would keep a perfectly good source looking unverified
-         // for the whole TTL.
-diff --git a/libs/shared/interfaces/src/lib/vod-source.interface.ts b/libs/shared/interfaces/src/lib/vod-source.interface.ts
-index cf040a370..10dd6428b 100644
---- a/libs/shared/interfaces/src/lib/vod-source.interface.ts
-+++ b/libs/shared/interfaces/src/lib/vod-source.interface.ts
-@@ -266,12 +266,6 @@ export interface VodSourceProbeResult {
-      * (3R-PC-REPRENDRE-CONTENEUR-F5) — the provider is down, not the title.
+      * True for a channel in pause: « Lecture » takes this cut in charge, as if
+      * it had just come. A film reloads without playing.
       */
-     unreachable?: true;
--    /**
--     * With « unknown » only: the server answers nothing without opening the
--     * film, and it was not opened — a place of its account is in use, or not
--     * given back yet (DEFAUT-VERIFIER-VERSIONS-PREND-LA-PLACE-F1).
--     */
--    placeTaken?: true;
- }
- 
- /**
-diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.spec.ts b/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.spec.ts
-index 771cc54e1..00460a5af 100644
---- a/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.spec.ts
-+++ b/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.spec.ts
-@@ -101,18 +101,6 @@ describe('filterVodSources', () => {
-             left: ['ok', 'probing'],
-             unconfirmed: false,
-         });
--
--        // Not opened, its account in use: kept, beside the verified one too.
--        const taken = source({
--            id: 'taken',
--            probe: { status: 'unknown', placeTaken: true },
--        });
--        const yes = source({ id: 'ok', probe: { status: 'ok' } });
--        const filters = { ...EMPTY_VOD_SOURCE_FILTERS, availableOnly: true };
--        expect(filterVodSources([taken, yes], filters)).toEqual({
--            sources: [taken, yes],
--            unconfirmed: false,
--        });
-     });
- 
-     it('available keeps the copies no check could settle when none is verified, and says so', () => {
-diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.ts b/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.ts
-index cd9e11b50..e3c0e3fcf 100644
---- a/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.ts
-+++ b/libs/ui/components/src/lib/vod-sources/vod-source-filtering.util.ts
-@@ -108,9 +108,6 @@ export interface FilteredVodSources {
-  * cuts every check still plays its films — the copies without an answer stay
-  * too, flagged `unconfirmed`; only the ones a server refused go.
-  *
-- * A copy the app would not open to check, its account in use, always stays:
-- * its row says so, and hiding it would read as « it does not work ».
-- *
-  * Judged on what the other chips leave: a verified SD copy says nothing about
-  * the HD ones being looked for.
-  */
-@@ -130,7 +127,6 @@ export function filterVodSources(
-         ({ probe }) =>
-             probe.status === 'ok' ||
-             probe.status === 'probing' ||
--            probe.placeTaken === true ||
-             (noneVerified && probe.status !== 'fail')
-     );
-     return {
-diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-tag-list.component.ts b/libs/ui/components/src/lib/vod-sources/vod-source-tag-list.component.ts
-index a3054a940..15c2bbb8a 100644
---- a/libs/ui/components/src/lib/vod-sources/vod-source-tag-list.component.ts
-+++ b/libs/ui/components/src/lib/vod-sources/vod-source-tag-list.component.ts
-@@ -23,7 +23,6 @@ import type { VodSourceRowTag } from './vod-source-tags';
-                 [class.source-tag--ok]="tag.tone === 'ok'"
-                 [class.source-tag--warn]="tag.tone === 'warn'"
-                 [class.source-tag--bad]="tag.tone === 'bad'"
--                [attr.title]="tag.titleKey ? (tag.titleKey | translate) : null"
-             >
-                 @if (tag.spinner) {
-                     <span class="source-tag__spinner" aria-hidden="true"></span>
-diff --git a/libs/ui/components/src/lib/vod-sources/vod-source-tags.ts b/libs/ui/components/src/lib/vod-sources/vod-source-tags.ts
-index 7b6baa370..ea1b6705a 100644
---- a/libs/ui/components/src/lib/vod-sources/vod-source-tags.ts
-+++ b/libs/ui/components/src/lib/vod-sources/vod-source-tags.ts
-@@ -23,8 +23,6 @@ export interface VodSourceRowTag {
-     text?: string;
-     /** Translation key, used for app copy such as probe outcomes. */
-     labelKey?: string;
--    /** Translation key of the sentence a short label stands for, on hover. */
--    titleKey?: string;
-     /** `~` marks a value that was guessed from the title rather than stated. */
-     prefix?: string;
-     /** Trailing detail such as `· 0.4s`. */
-@@ -45,8 +43,6 @@ export const VOD_SOURCE_TAG_KEYS = {
-     probeOk: 'PORTALS.MULTI_SOURCE.PROBE_OK',
-     probeFail: 'PORTALS.MULTI_SOURCE.PROBE_FAIL',
-     probeChecking: 'PORTALS.MULTI_SOURCE.PROBE_CHECKING',
--    probePlaceTaken: 'PORTALS.MULTI_SOURCE.PROBE_PLACE_TAKEN',
--    probePlaceTakenTitle: 'PORTALS.MULTI_SOURCE.PROBE_PLACE_TAKEN_TITLE',
-     matchByTitle: 'PORTALS.MULTI_SOURCE.MATCH_BY_TITLE',
- } as const;
- 
-@@ -91,12 +87,10 @@ function fieldTag(
- 
- /**
-  * `idle` and `unknown` both mean "not checked". Neither may ever be shown as
-- * offline, so both produce no probe tag and let the check chip take the slot —
-- * save a copy the app did not open to check, its account in use: it says why,
-- * next to the chip that asks again.
-+ * offline, so both produce no probe tag and let the check chip take the slot.
-  */
- function probeTag(source: VodSourceDescriptor): VodSourceRowTag | null {
--    const { status, latencyMs, placeTaken } = source.probe;
-+    const { status, latencyMs } = source.probe;
- 
-     if (status === 'probing') {
-         return {
-@@ -127,16 +121,6 @@ function probeTag(source: VodSourceDescriptor): VodSourceRowTag | null {
-         };
+-    private waitsForPlay(data: CutData, fail: () => void): boolean {
++    private waitsForPlay(
++        data: Parameters<HlsFatalRecovery['handle']>[0],
++        fail: () => void
++    ): boolean {
+         const { isLive, pausedCut } = this.options;
+         if (!isLive() || !pausedCut) return false;
+         const waits = pausedCut.holds(() => {
+             if (!this.handle(data, fail)) fail();
+         }, true);
+-        if (waits) {
+-            this.networkAttempts = 0;
+-            this.cutInPause = true;
+-        }
++        if (waits) this.networkAttempts = 0;
+         return waits;
      }
  
--    if (placeTaken) {
--        return {
--            id: 'probe',
--            tone: 'warn',
--            // Short: a longer one pushes the row’s first tags out of sight.
--            labelKey: VOD_SOURCE_TAG_KEYS.probePlaceTaken,
--            titleKey: VOD_SOURCE_TAG_KEYS.probePlaceTakenTitle,
--        };
--    }
--
-     return null;
+@@ -420,7 +427,7 @@ export class HlsFatalRecovery {
+ 
+     private reload(): void {
+         const mediaFailed = this.mediaFailedWhileWaiting;
+-        this.mediaFailedWhileWaiting = this.cutInPause = false;
++        this.mediaFailedWhileWaiting = false;
+         if (this.options.isLive()) {
+             if (this.silentAt !== null) this.silentAt = this.now();
+             // From the source again: a fresh playlist (and token) at the live
+@@ -481,23 +488,13 @@ export function secondsPlayed(
+     return seconds;
  }
  
-diff --git a/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts b/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
-index 54711b078..1d0237cbb 100644
---- a/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
-+++ b/libs/ui/components/src/lib/vod-sources/vod-sources-menu.component.spec.ts
-@@ -37,8 +37,6 @@ class FakeTranslateLoader implements TranslateLoader {
-                     PROBE_OK: 'available',
-                     PROBE_FAIL: 'unavailable',
-                     PROBE_CHECKING: 'checking',
--                    PROBE_PLACE_TAKEN: 'account in use',
--                    PROBE_PLACE_TAKEN_TITLE: 'Not checked: try again later',
-                     OPEN_SOURCES: 'Show alternative sources',
-                     CHECK_ALL: 'check all',
-                     FILTER_PLACEHOLDER: 'Filter by playlist',
-@@ -187,21 +185,6 @@ describe('VodSourcesMenuComponent', () => {
-         ).toBe(0);
-         expect(tagTexts().join(' | ')).not.toContain('unavailable');
-         expect(checkChip()).not.toBeNull();
--
--        // Not opened, its account in use: the row says why, and asks again.
--        render([
--            createSource({ probe: { status: 'unknown', placeTaken: true } }),
--        ]);
--        expect(
--            fixture.debugElement.queryAll(By.css('.source-tag--bad')).length
--        ).toBe(0);
--        expect(tagTexts()).toContain('account in use');
--        expect(
--            fixture.debugElement
--                .query(By.css('.source-tag--warn'))
--                .nativeElement.getAttribute('title')
--        ).toBe('Not checked: try again later');
--        expect(checkChip()).not.toBeNull();
-     });
+-/** How long the picture goes on with what the element holds, at its speed. */
+-export function msAhead(
+-    media: Pick<
+-        HTMLMediaElement,
+-        'buffered' | 'currentTime' | 'playbackRate'
+-    > | null
+-): number {
+-    const ranges = media?.buffered;
+-    if (!ranges) return 0;
+-    const { currentTime, playbackRate } = media;
+-    for (let i = 0; i < ranges.length; i++) {
+-        if (ranges.start(i) <= currentTime && currentTime < ranges.end(i))
+-            return (
+-                ((ranges.end(i) - currentTime) * 1_000) / (playbackRate || 1)
+-            );
+-    }
+-    return 0;
++function isRecoverableMediaError(
++    data: Pick<ErrorData, 'type' | 'details'>
++): boolean {
++    return (
++        data.type === ErrorTypes.MEDIA_ERROR &&
++        !NOT_RECOVERABLE_DETAILS.has(data.details)
++    );
+ }
  
-     it('renders a successful probe with its latency in seconds', () => {
+ function readHttpStatus(value: unknown): number | undefined {
+diff --git a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
+index 84cff40c4..99369a791 100644
+--- a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
++++ b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.spec.ts
+@@ -2,7 +2,7 @@ import {
+     hlsReloadDelayMs,
+     LIVE_MAX_NETWORK_ATTEMPTS,
+     REFUSED_SOURCE_MAX_ATTEMPTS,
+-} from './hls-fatal-decision';
++} from './hls-fatal-recovery';
+ import {
+     decideMpegTsLiveRecovery,
+     MPEGTS_STABLE_PLAYBACK_MS,
+diff --git a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
+index 3dba72e3a..e71d4f9bd 100644
+--- a/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
++++ b/libs/ui/playback/src/lib/web-video-support/mpegts-live-recovery.ts
+@@ -6,7 +6,7 @@ import {
+     MEDIA_RECOVERED_AFTER_PLAYED_S,
+     MEDIA_RECOVERY_WINDOW_MS,
+     REFUSED_SOURCE_MAX_ATTEMPTS,
+-} from './hls-fatal-decision';
++} from './hls-fatal-recovery';
+ import type { PausedCut } from './paused-cut';
+ import {
+     PlaceBeforeRestart,
