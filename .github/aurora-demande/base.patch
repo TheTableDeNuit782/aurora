@@ -1,3 +1,199 @@
+diff --git a/apps/electron-backend-e2e/src/aurora-live-reclic.e2e.ts b/apps/electron-backend-e2e/src/aurora-live-reclic.e2e.ts
+index 9a4f2c6a8..ef161312e 100644
+--- a/apps/electron-backend-e2e/src/aurora-live-reclic.e2e.ts
++++ b/apps/electron-backend-e2e/src/aurora-live-reclic.e2e.ts
+@@ -6,7 +6,6 @@
+  * skeleton again and noted one more passage in the history. Paused, the
+  * click still starts it again, back to live; another channel still starts.
+  */
+-import type { Page } from '@playwright/test';
+ import {
+     addXtreamPortal,
+     channelItemByTitle,
+@@ -20,7 +19,6 @@ import {
+     waitForXtreamWorkspaceReady,
+ } from './electron-test-fixtures';
+ import {
+-    closeDesktopMini,
+     routePlayableStreams,
+     startAndConfirmPlayback,
+ } from './playable-stream-fixture';
+@@ -36,63 +34,12 @@ const GUIDE = 'app-live-stream-layout .epg-content';
+ const PLAYER_VIDEO = 'app-live-stream-layout .video-player video';
+ /** The file of the worker hls.js cuts a channel up in. */
+ const HLS_WORKER = '/assets/hls.worker.js';
+-/** One piece of a live list: the clip `routePlayableStreams` answers. */
+-const PIECE_SECONDS = 6;
+-
+-/**
+- * A provider that gives the account one place, as Hugo's does (28 Dec 2026):
+- * a channel's address opens a session, whose own list is read from then on,
+- * and closes the one before, whose list it refuses (509).
+- */
+-async function routeOnePlace(page: Page) {
+-    const seen = { asked: [] as string[], refused: 0 };
+-    const startedAt = Date.now();
+-    await page.route(
+-        ({ pathname }) =>
+-            pathname.startsWith('/live/epg/epg/') && pathname.endsWith('.m3u8'),
+-        (route) => {
+-            const { pathname } = new URL(route.request().url());
+-            const channel = LIVE_STREAM.exec(pathname)?.[1];
+-            if (channel) seen.asked.push(channel);
+-            else if (!pathname.includes(`/session-${seen.asked.length}/`)) {
+-                seen.refused++;
+-                return route.fulfill({ status: 509 });
+-            }
+-            const first = Math.floor(
+-                (Date.now() - startedAt) / 1000 / PIECE_SECONDS
+-            );
+-            const lines = channel
+-                ? [
+-                      '#EXT-X-STREAM-INF:BANDWIDTH=2000000',
+-                      `session-${seen.asked.length}/live.m3u8`,
+-                  ]
+-                : [
+-                      '#EXT-X-VERSION:3',
+-                      `#EXT-X-TARGETDURATION:${PIECE_SECONDS}`,
+-                      `#EXT-X-MEDIA-SEQUENCE:${first}`,
+-                      `#EXT-X-DISCONTINUITY-SEQUENCE:${first}`,
+-                      // The same clip each time: its timestamps start again.
+-                      ...[first, first + 1, first + 2].flatMap((piece) => [
+-                          '#EXT-X-DISCONTINUITY',
+-                          `#EXTINF:${PIECE_SECONDS}.0,`,
+-                          `piece-${piece}.ts`,
+-                      ]),
+-                  ];
+-            return route.fulfill({
+-                contentType: 'application/vnd.apple.mpegurl',
+-                headers: { 'Cache-Control': 'no-store' },
+-                body: `${['#EXTM3U', ...lines].join('\n')}\n`,
+-            });
+-        }
+-    );
+-    return seen;
+-}
+ 
+ test('@electron @xtream a click on the channel playing starts nothing again (3R-LIVE-RECLIC-RECHARGE-GUIDE-F2)', async ({
+     dataDir,
+     request,
+ }) => {
+-    test.setTimeout(180_000);
++    test.setTimeout(120_000);
+     await resetMockServers(request, ['xtream']);
+     const fixture = await fetchXtreamEpgFixture(request, credentials);
+     const live = await fetchXtreamLiveFixture(request, credentials);
+@@ -214,110 +161,6 @@ test('@electron @xtream a click on the channel playing starts nothing again (3R-
+         const after = cutters();
+         expect(after).toHaveLength(1);
+         expect(after[0] === cutter).toBe(true);
+-
+-        await test.step('opened from its tile, a channel is the only one asked for (DEFAUT-CHAINE-VOISINE-COUPE-CELLE-QU-ON-OUVRE-F3)', async () => {
+-            // The list takes the place of the tiles as the channel starts: the
+-            // mouse, still where it clicked, is on another channel. Its list
+-            // was asked for that, and an account of one place then refused the
+-            // channel just opened, loaded again after 10 s.
+-            const places = () =>
+-                Promise.all(
+-                    live.items.map(async ({ name, stream_id }) => ({
+-                        id: String(stream_id),
+-                        box: (await channelItemByTitle(page, name ?? '')
+-                            .first()
+-                            .boundingBox()) ?? {
+-                            x: 0,
+-                            y: 0,
+-                            width: 0,
+-                            height: 0,
+-                        },
+-                    }))
+-                );
+-            const rows = await places();
+-            await openWorkspaceSection(page, 'Movies');
+-            await closeDesktopMini(page);
+-            await openWorkspaceSection(page, 'Live TV');
+-            await clickCategoryByNameExact(page, fixture.categoryName);
+-            await expect(
+-                page
+-                    .locator('app-live-stream-layout mat-card.grid-card--tile')
+-                    .first()
+-            ).toBeVisible({ timeout: 20_000 });
+-            const tiles = await places();
+-            // Where a tile and the row of another channel meet; the left half
+-            // of the row, clear of its buttons.
+-            const [spot] = tiles
+-                .flatMap((tile) =>
+-                    rows
+-                        .filter(({ id }) => id !== tile.id)
+-                        .map((row) => {
+-                            const left = Math.max(tile.box.x, row.box.x);
+-                            const right = Math.min(
+-                                tile.box.x + tile.box.width,
+-                                row.box.x + row.box.width / 2
+-                            );
+-                            const top = Math.max(tile.box.y, row.box.y);
+-                            const bottom = Math.min(
+-                                tile.box.y + tile.box.height,
+-                                row.box.y + row.box.height
+-                            );
+-                            return {
+-                                opens: tile.id,
+-                                brings: row.id,
+-                                x: (left + right) / 2,
+-                                y: (top + bottom) / 2,
+-                                room: Math.min(right - left, bottom - top),
+-                            };
+-                        })
+-                )
+-                .sort((a, b) => b.room - a.room);
+-            expect(spot.room, JSON.stringify({ tiles, rows })).toBeGreaterThan(
+-                8
+-            );
+-
+-            const provider = await routeOnePlace(page);
+-            await startAndConfirmPlayback(
+-                page,
+-                () => page.mouse.click(spot.x, spot.y),
+-                1
+-            );
+-            await page.evaluate(() => {
+-                const seen = { emptied: 0 };
+-                (window as unknown as { __onePlace: typeof seen }).__onePlace =
+-                    seen;
+-                // Media events do not bubble: heard on their way down.
+-                document.addEventListener(
+-                    'emptied',
+-                    () => seen.emptied++,
+-                    true
+-                );
+-            });
+-            // Or this proves nothing: another channel is under the mouse.
+-            expect(
+-                await page.evaluate(
+-                    ({ x, y }) =>
+-                        document
+-                            .elementFromPoint(x, y)
+-                            ?.closest('[data-live-channel]')
+-                            ?.getAttribute('data-live-channel'),
+-                    spot
+-                )
+-            ).toBe(spot.brings);
+-            // An absence: given its time. Its list is read again every 6 s,
+-            // and the third refusal in a row loaded the channel again.
+-            await page.waitForTimeout(15_000);
+-            const emptied = await page.evaluate(
+-                () =>
+-                    (window as unknown as { __onePlace: { emptied: number } })
+-                        .__onePlace.emptied
+-            );
+-            expect({ ...provider, emptied }).toEqual({
+-                asked: [spot.opens],
+-                refused: 0,
+-                emptied: 0,
+-            });
+-        });
+     } finally {
+         await closeElectronApp(app);
+     }
 diff --git a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts b/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
 index e3dfee1d4..b92d2fc47 100644
 --- a/libs/portal/xtream/feature/src/lib/live-stream-layout/ask-list-ahead.ts
@@ -429,3 +625,120 @@ index 5bbef7d33..b92c883c5 100644
          this.drop();
          const cut = new AbortController();
          const refused = (): null => {
+diff --git a/tools/aurora-speed/chaine-ceilings-f5.json b/tools/aurora-speed/chaine-ceilings-f5.json
+index f0c7e6163..bf6c8ff5b 100644
+--- a/tools/aurora-speed/chaine-ceilings-f5.json
++++ b/tools/aurora-speed/chaine-ceilings-f5.json
+@@ -31,6 +31,17 @@
+             "mesure_du": "exe aa1bd8b1e9, 2026-12-28 04:25 : normal 239 (232–251), sans animations 228 (221–230)",
+             "raison": "la mesure y tient : l'ancien plafond gardé, plus serré (la 5, 25 déc. 2026)"
+         },
++        {
++            "nom": "Direct, changer de chaîne, la souris posée dessus d’abord",
++            "ligne": 72,
++            "ecran": "direct-changer-au-survol",
++            "tour": 2,
++            "mesure": "contenu",
++            "coutMax": 28,
++            "reduitMax": 201,
++            "mesure_du": "exe 11957ae278, 2026-12-28 07:44 : normal 180 (175–183), sans animations 172 (163–175)",
++            "raison": "posé à la mesure plus un sixième, 20 ms au moins (Hugo #386, 23 déc. 2026) ; la liste de la chaîne se demande dès que la souris s'y arrête (C713 A, 5-CHAINE-LISTE-DES-LE-SURVOL-F5)"
++        },
+         {
+             "nom": "Direct, changer de chaîne, son programme affiché",
+             "ligne": 72,
+diff --git a/tools/aurora-speed/measure-chaine.cjs b/tools/aurora-speed/measure-chaine.cjs
+index 4a211774f..4dc2fbf62 100644
+--- a/tools/aurora-speed/measure-chaine.cjs
++++ b/tools/aurora-speed/measure-chaine.cjs
+@@ -43,6 +43,20 @@ const SUITE = [
+         appui: 80,
+     },
+     { calme: true },
++    // La souris posée 300 ms dessus, puis appuyée : la liste se demande dès qu'elle s'y arrête (5-CHAINE-LISTE-DES-LE-SURVOL-F5).
++    {
++        geste: 'direct-changer-au-survol',
++        ligne: 72,
++        sur: `${LIGNE}:not(.active)`,
++        image: VIDEO,
++        pose: 300,
++        appui: 80,
++        neuf: true,
++    },
++    { calme: true },
++    // On en revient, sans le mesurer : les chaînes des gestes d'après restent celles d'avant ce geste.
++    { touche: `${LIGNE}:not(.active)` },
++    { calme: true },
+     // Son programme dans la frise : celui de ce PC, sans attendre le fournisseur (5-CHAINE-OUVERTE-PROGRAMME-DU-PC-F5).
+     // Appuyé 80 ms comme à la main : l'app lit ce programme à l'appui (5-DIRECT-PROGRAMME-AUTRE-CHAINE-DEUX-IMAGES-F8), un clic seul ne le verrait pas.
+     // « appui » juste après « sur » : fenetre-2-travail/changer-programme/raccourcir.cjs cherche cet ordre-là.
+@@ -233,6 +247,7 @@ function gesteDansLaPage({
+     delai,
+     image,
+     largeur,
++    pose,
+     appui,
+ }) {
+     const place = (e) => {
+@@ -421,6 +436,7 @@ function gesteDansLaPage({
+             });
+         if (appui) {
+             // Comme à la main : la souris sur le bouton, enfoncé, puis relâché. L'app demande la liste ou lit le programme à l'appui ; le temps part du clic.
++            // « pose » : elle y reste d'abord ce temps-là.
+             const souris = (nom) =>
+                 element.dispatchEvent(
+                     new PointerEvent(nom, {
+@@ -430,15 +446,19 @@ function gesteDansLaPage({
+                         pointerType: 'mouse',
+                     })
+                 );
++            const appuyer = () => {
++                souris('pointerdown');
++                setTimeout(() => {
++                    dernier = 0;
++                    r.changements = 0;
++                    t0 = performance.now();
++                    element.click();
++                    requestAnimationFrame(tour);
++                }, appui);
++            };
+             souris('pointerover');
+-            souris('pointerdown');
+-            setTimeout(() => {
+-                dernier = 0;
+-                r.changements = 0;
+-                t0 = performance.now();
+-                element.click();
+-                requestAnimationFrame(tour);
+-            }, appui);
++            if (pose) setTimeout(appuyer, pose);
++            else appuyer();
+             return;
+         }
+         t0 = performance.now();
+diff --git a/tools/aurora-speed/measure-defile.test.cjs b/tools/aurora-speed/measure-defile.test.cjs
+index 1dac07735..76f41ef0e 100644
+--- a/tools/aurora-speed/measure-defile.test.cjs
++++ b/tools/aurora-speed/measure-defile.test.cjs
+@@ -275,11 +275,20 @@ test('le banc des chaînes les lance comme à la main, la souris appuyée 80 ms'
+     const lancent = SUITE.filter(
+         (e) => e.image || e.geste === 'direct-changer-programme'
+     );
+-    assert.ok(lancent.length >= 11, `${lancent.length} gestes`);
++    assert.ok(lancent.length >= 12, `${lancent.length} gestes`);
+     assert.deepEqual(
+         lancent.filter((e) => e.appui !== 80).map((e) => e.geste),
+         []
+     );
++    // Un seul s'arrête d'abord sur la chaîne, plus longtemps que l'app n'attend (LIST_REST_MS, 100) : 5-CHAINE-LISTE-DES-LE-SURVOL-F5.
++    const poses = SUITE.filter((e) => e.pose);
++    assert.deepEqual(
++        poses.map((e) => `${e.geste} ${e.pose}`),
++        ['direct-changer-au-survol 300']
++    );
++    // Il change de chaîne, puis en revient : les gestes d'après partent des mêmes chaînes qu'avant lui.
++    const survol = SUITE.indexOf(poses[0]);
++    assert.equal(SUITE[survol + 2].touche, poses[0].sur);
+     // « Chaîne précédente », puis le retour, pas mesuré : la chaîne muette d'après reste la même.
+     const ici = SUITE.findIndex((e) => e.geste === 'direct-chaine-precedente');
+     assert.equal(SUITE[ici + 2].touche, SUITE[ici].sur);
