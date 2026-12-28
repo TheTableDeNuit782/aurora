@@ -55,8 +55,13 @@ export class PhoneLiveRecovery {
     private silence: SilentStream | null = null;
     /** See {@link hasShown}. */
     private shown = false;
+    /** Android has its connection; without, its own restart is on its way. */
+    private connected = false;
     /** The page had it, and showed it: its silence is told as soon as there. */
     private handedOver = false;
+    /** The openings Android lost, and what it said of the last one. */
+    private misses = 0;
+    private missed: MpegTsFailure | null = null;
 
     constructor(
         private readonly config: HtmlVideoMpegTsConfig,
@@ -65,7 +70,7 @@ export class PhoneLiveRecovery {
     ) {
         this.recovery = new MpegTsLiveRecovery({
             isLive: () => config.isLive(),
-            restart: () => this.open(),
+            restart: () => this.openAgain(),
             secondsPlayed: () => secondsPlayed(config.video()),
             quietMs: () => this.silence?.quietMs ?? 0,
             onReconnecting: () => config.onReconnecting?.(),
@@ -74,7 +79,7 @@ export class PhoneLiveRecovery {
         });
         this.longPause = new LongPause(config.video(), () =>
             this.recovery.rest(
-                () => channel.letGo(),
+                () => this.letGo(),
                 () => this.say(CLOSED_FOR_GOOD)
             )
         );
@@ -87,6 +92,15 @@ export class PhoneLiveRecovery {
     start(handedOver: boolean): void {
         this.handedOver = handedOver;
         if (handedOver) this.recovery.markPlaying();
+        this.open();
+    }
+
+    /** Android jumps nowhere in a channel: opened, it is at its present. */
+    toPresent(): void {
+        // Cut, it opens by itself, once played if it is in pause: never twice.
+        if (!this.connected) return this.config.play();
+        // The place it leaves may count a moment yet: refused, it is a cut.
+        if (this.hasShown()) this.recovery.markPlaying();
         this.open();
     }
 
@@ -103,6 +117,7 @@ export class PhoneLiveRecovery {
      */
     stopped(why: PhoneVideoFailure | null): boolean {
         this.silence?.stop();
+        this.connected = false;
         if (!why) {
             this.closed();
             return true;
@@ -113,6 +128,23 @@ export class PhoneLiveRecovery {
         return true;
     }
 
+    /**
+     * Handed over by the page, and no picture since: the page has it again,
+     * without its sound, as the PC does when its relay gives nothing
+     * (`LiveSoundRelay.fails`). Twice for a silence, 12 s each; refused or
+     * closed at once, more: the place the page just gave back may count for a
+     * few seconds yet.
+     */
+    private openAgain(): void {
+        const tries = this.missed === NOTHING_RECEIVED ? 2 : 4;
+        if (this.misses >= tries && !this.hasShown()) {
+            if (this.config.phone?.().takesBack()) return;
+            // The page cannot read it, and Android hears nothing of it.
+            if (this.missed === NOTHING_RECEIVED) return this.say(this.missed);
+        }
+        this.open();
+    }
+
     private open(): void {
         this.hasShown();
         this.silence?.stop();
@@ -120,6 +152,7 @@ export class PhoneLiveRecovery {
         // At its present: a film's speed, kept by the element, would empty it.
         video.playbackRate = 1;
         this.channel.open();
+        this.connected = true;
         this.silence = new SilentStream({
             video,
             // Said again every second while it loads (`PhoneFilm.tick`).
@@ -135,7 +168,7 @@ export class PhoneLiveRecovery {
                 // Closed already, after a long pause: its restart waits.
                 if (this.recovery.inCharge) return;
                 this.silence?.stop();
-                this.channel.letGo();
+                this.letGo();
                 this.config.onHeld?.('silent');
                 // Nothing of it ever came here: the page has the next try.
                 if (!this.hasShown()) forgetSoundlessFilm(this.url);
@@ -144,7 +177,13 @@ export class PhoneLiveRecovery {
         });
     }
 
+    private letGo(): void {
+        this.connected = false;
+        this.channel.letGo();
+    }
+
     private closed(): void {
+        this.miss(CLOSED_FOR_GOOD);
         let said = false;
         const fail = () => {
             said = true;
@@ -154,7 +193,13 @@ export class PhoneLiveRecovery {
         if (!this.recovery.handleEnd(fail) && !said) fail();
     }
 
+    private miss(failure: MpegTsFailure): void {
+        this.misses += 1;
+        this.missed = failure;
+    }
+
     private failed(failure: MpegTsFailure): void {
+        this.miss(failure);
         const { type, details, info } = failure;
         const fail = () => this.say(failure);
         if (!this.recovery.handleError(type, details, info, fail)) fail();

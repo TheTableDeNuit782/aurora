@@ -1,5 +1,8 @@
+import { AURORA_PLAYING_STOPPED_MS } from '@iptvnator/shared/interfaces';
 import {
+    NEEDED_BY_ANDROID,
     NO_TRACKS,
+    PLAYED_BY_ANDROID,
     type PhoneVideoConfig,
     type PhoneVideoFailure,
     type PhoneVideoFilm,
@@ -9,6 +12,8 @@ import {
     timeRanges,
 } from './phone-video.model';
 import { PhoneVideoClock } from './phone-video-clock';
+import * as fromReport from './phone-video-read';
+import type { SubtitleCuePicture } from '../web-video-support/web-video-subtitle-pictures';
 
 /**
  * APK-MOBILE.md, 4.19: a film Android plays, under the page's own `<video>`.
@@ -24,18 +29,8 @@ import { PhoneVideoClock } from './phone-video-clock';
  * on one of them being heard: the next one says everything again.
  */
 
-/** `HTMLMediaElement.readyState`. */
-const HAVE_NOTHING = 0;
-const HAVE_METADATA = 1;
-const HAVE_CURRENT_DATA = 2;
-const HAVE_FUTURE_DATA = 3;
-const HAVE_ENOUGH_DATA = 4;
-
-/** `HTMLMediaElement.networkState`. */
-const NETWORK_EMPTY = 0;
-const NETWORK_IDLE = 1;
-const NETWORK_LOADING = 2;
-const NETWORK_NO_SOURCE = 3;
+/** `MediaError.MEDIA_ERR_NETWORK`: its connection was cut. */
+const CUT = 2;
 
 /** The resume point, asked for again by the page: the film was opened there. */
 const SAME_PLACE_SECONDS = 0.5;
@@ -59,6 +54,8 @@ export class PhoneVideo {
      * again: until then nothing of Android's is heard, and the page only waits.
      */
     private cut = false;
+    /** Of the film's own subtitles, in seconds: later, or sooner below 0. */
+    private delay = 0;
     private readonly clock = new PhoneVideoClock(() => this.say('timeupdate'));
     /** What the page was told of this film, for each event to leave once. */
     private readonly told = new Map<string, unknown>();
@@ -88,12 +85,19 @@ export class PhoneVideo {
             seeking: { get: () => this.seeking },
             error: { get: () => this.error },
             readyState: { get: () => this.readyState() },
-            networkState: { get: () => this.networkState() },
+            networkState: {
+                get: () =>
+                    fromReport.networkStateOf(
+                        this.film,
+                        !!this.error,
+                        this.opened()
+                    ),
+            },
             videoWidth: { get: () => this.opened()?.width ?? 0 },
             videoHeight: { get: () => this.opened()?.height ?? 0 },
-            buffered: { get: () => this.buffered() },
+            buffered: { get: () => fromReport.bufferedOf(this.opened()) },
             played: { get: () => this.played() },
-            seekable: { get: () => this.seekable() },
+            seekable: { get: () => fromReport.seekableOf(this.opened()) },
             play: { value: () => this.play() },
             pause: { value: () => this.pause() },
             // Its source taken away, as `clearNativeVideoSources` does.
@@ -102,6 +106,10 @@ export class PhoneVideo {
             requestVideoFrameCallback: { value: undefined },
         };
         const { video } = config;
+        PLAYED_BY_ANDROID.add(video);
+        NEEDED_BY_ANDROID.set(video, () =>
+            fromReport.neededOf(this.opened(), !!config.stopped)
+        );
         for (const [name, descriptor] of Object.entries(this.face)) {
             Object.defineProperty(video, name, {
                 ...descriptor,
@@ -128,6 +136,9 @@ export class PhoneVideo {
             volume: this.volume(),
             language,
             ...(this.config.stopped && { live: true }),
+            delay: this.delay,
+            // Hidden for longer, Android asks for nothing by itself.
+            kept: AURORA_PLAYING_STOPPED_MS / 1000,
         });
         this.sayLater('loadstart');
     }
@@ -152,9 +163,31 @@ export class PhoneVideo {
         return this.opened() ?? NO_TRACKS;
     }
 
+    /** The lines Android shows now of the subtitle picked. */
+    lines(): readonly string[] {
+        return this.opened()?.lines ?? [];
+    }
+
+    pictures(): readonly SubtitleCuePicture[] {
+        return this.opened()?.pictures ?? [];
+    }
+
+    setDelay(seconds: number): void {
+        if (seconds === this.delay) return;
+        this.delay = seconds;
+        this.ask('delay', { delay: seconds });
+    }
+
     /** It failed with nothing shown, and not for its connection. */
     refused(): boolean {
-        return !!this.error && this.error.code !== 2 && !this.told.has('shown');
+        return (
+            !!this.error && this.error.code !== CUT && !this.told.has('shown')
+        );
+    }
+
+    /** Its place may be somebody else's by now (`HtmlVideoCutWatch`). */
+    closedLongAgo(): boolean {
+        return !this.error && this.opened()?.resting === true;
     }
 
     /** Its connection goes now, and its picture stays, until {@link open}. */
@@ -173,6 +206,8 @@ export class PhoneVideo {
     remove(): void {
         this.empty();
         const { video } = this.config;
+        PLAYED_BY_ANDROID.delete(video);
+        NEEDED_BY_ANDROID.delete(video);
         video.removeEventListener('volumechange', this.tellVolume);
         video.removeEventListener('ratechange', this.tellSpeed);
         for (const name of Object.keys(this.face)) {
@@ -200,7 +235,8 @@ export class PhoneVideo {
             return;
         }
         if (this.isNew('opened', true) && !this.say('loadedmetadata')) return;
-        const tracks = JSON.stringify([report.sounds, report.captions]);
+        const { sounds, captions, unheard, onProcessor } = report;
+        const tracks = JSON.stringify([sounds, captions, unheard, onProcessor]);
         if (
             this.isNew('tracks', tracks) &&
             !this.goesOnAfter(this.config.tracksChanged)
@@ -267,7 +303,7 @@ export class PhoneVideo {
     }
 
     private play(): Promise<void> {
-        if (!this.film || this.error) {
+        if (!this.film || (this.error && this.error.code !== CUT)) {
             return Promise.reject(
                 new DOMException('Nothing to play', 'NotSupportedError')
             );
@@ -276,13 +312,23 @@ export class PhoneVideo {
         const played = new Promise<void>((resolve, reject) =>
             this.plays.push({ resolve, reject })
         );
+        if (this.error) {
+            // Cut in his pause: wanted again, as Chromium says it. What hears
+            // it asks for the place, then opens the film again
+            // (`WebPlayerCutRestart.resumed`): nothing here can go on.
+            if (this.paused) this.sayLater('play');
+            this.paused = false;
+            return played;
+        }
         // From its beginning, even when its server lets it jump nowhere.
         if (this.ended()) this.jump(0);
         if (this.paused) {
             this.paused = false;
             this.ask('play');
             this.sayLater('play');
-            if (this.readyState() < HAVE_FUTURE_DATA) this.sayLater('waiting');
+            if (this.readyState() < fromReport.HAVE_FUTURE_DATA) {
+                this.sayLater('waiting');
+            }
         }
         return played;
     }
@@ -381,39 +427,14 @@ export class PhoneVideo {
     }
 
     private readyState(): number {
-        if (!this.opened()) return HAVE_NOTHING;
-        if (this.seeking || !this.told.has('shown')) return HAVE_METADATA;
-        if (this.cut) return HAVE_CURRENT_DATA;
-        const state = this.report?.state;
-        return state === 'ready' || state === 'ended'
-            ? HAVE_ENOUGH_DATA
-            : HAVE_CURRENT_DATA;
-    }
-
-    private networkState(): number {
-        if (!this.film) return NETWORK_EMPTY;
-        if (!this.error) return NETWORK_LOADING;
-        return this.opened() ? NETWORK_IDLE : NETWORK_NO_SOURCE;
-    }
-
-    private buffered(): TimeRanges {
-        const report = this.opened();
-        return report && report.heldTo > report.heldFrom
-            ? timeRanges(report.heldFrom, report.heldTo)
-            : timeRanges(0, null);
+        const shown = !this.seeking && this.told.has('shown');
+        return fromReport.readyStateOf(this.opened(), shown, this.cut);
     }
 
     /** One range, from 0: only its length is read (`secondsPlayed`). */
     private played(): TimeRanges {
         const seconds = this.clock.played();
         return timeRanges(0, seconds > 0 ? seconds : null);
-    }
-
-    /** [0, 0] is Chromium's own word for « nowhere » (`canJumpNowhere`). */
-    private seekable(): TimeRanges {
-        const report = this.opened();
-        if (!report || report.duration === null) return timeRanges(0, null);
-        return timeRanges(0, report.seekable ? report.duration : 0);
     }
 
     private dropPlays(name: 'AbortError' | 'NotSupportedError'): void {

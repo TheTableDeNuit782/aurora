@@ -10,6 +10,7 @@ import {
     type PhoneVideoSession,
     type PhoneVideoTracks,
 } from './phone-video.model';
+import { PhoneVideoLines } from './phone-video-lines';
 import { PhoneVideoWindow } from './phone-video-window';
 
 /**
@@ -21,11 +22,15 @@ import { PhoneVideoWindow } from './phone-video-window';
 export class HtmlVideoPhone implements PhoneVideoSession {
     private film: PhoneVideo | null = null;
     private live: PhoneLiveRecovery | null = null;
+    /** Its first sound's, then the one picked: a channel opens again with it. */
+    private language = '';
     private readonly listeners = new Set<() => void>();
     private readonly view: PhoneVideoWindow;
+    private readonly lines: PhoneVideoLines;
 
     constructor(private readonly config: HtmlVideoMpegTsConfig) {
         this.view = new PhoneVideoWindow(config.video);
+        this.lines = new PhoneVideoLines(config.video);
     }
 
     /**
@@ -34,6 +39,12 @@ export class HtmlVideoPhone implements PhoneVideoSession {
      */
     isThere(): boolean {
         return phoneApp()?.player === true && this.view.canOpen();
+    }
+
+    /** « Revenir au direct » on a channel; null: nothing here, or a film. */
+    toPresent(): (() => void) | null {
+        const { live } = this;
+        return live && (() => live.toPresent());
     }
 
     /**
@@ -58,14 +69,16 @@ export class HtmlVideoPhone implements PhoneVideoSession {
         });
         this.film = playing;
         window.addEventListener('aurora:app', this.onApp);
+        this.lines.open();
         if (phoneApp()?.small === true) {
             // The next episode, in Android's small window: never the page there.
-            this.view.setAlone(true);
+            this.setAlone(true);
             this.view.open();
         }
+        this.language = film.language;
         beforeLoad(this);
         const open = () => {
-            playing.open(film);
+            playing.open({ ...film, language: this.language });
             this.config.play();
         };
         if (!this.config.isLive()) return open();
@@ -84,6 +97,7 @@ export class HtmlVideoPhone implements PhoneVideoSession {
         const film = this.film;
         this.film = null;
         film?.remove();
+        this.lines.close();
         this.view.close();
     }
 
@@ -97,12 +111,26 @@ export class HtmlVideoPhone implements PhoneVideoSession {
         return this.film?.refused() ?? false;
     }
 
+    closedLongAgo(): boolean {
+        return this.film?.closedLongAgo() ?? false;
+    }
+
     tracks(): PhoneVideoTracks {
         return this.film?.tracks() ?? NO_TRACKS;
     }
 
     pick(kind: 'sound' | 'caption', id: number): void {
+        if (kind === 'sound') {
+            const { sounds } = this.tracks();
+            const picked = sounds.find((sound) => sound.id === id);
+            this.language = picked?.language ?? this.language;
+        }
         this.film?.pick(kind, id);
+    }
+
+    setLines(delay: number, dialogueOnly: boolean): void {
+        this.film?.setDelay(delay);
+        this.lines.change(dialogueOnly);
     }
 
     subscribe(listener: () => void): () => void {
@@ -114,10 +142,16 @@ export class HtmlVideoPhone implements PhoneVideoSession {
         const { order, args } = (
             event as CustomEvent<{ order: string; args: unknown[] }>
         ).detail;
-        if (order === 'smallWindow') this.view.setAlone(args[0] === true);
+        if (order === 'smallWindow') this.setAlone(args[0] === true);
         if (order !== 'engine') return;
         this.film?.hear(args[0] as PhoneVideoReport);
+        this.lines.say(this.film?.lines() ?? [], this.film?.pictures() ?? []);
         // Until then the box keeps its black; a film without picture, all along.
         if (this.config.video().videoWidth > 0) this.view.open();
     };
+
+    private setAlone(alone: boolean): void {
+        this.view.setAlone(alone);
+        this.lines.setAlone(alone);
+    }
 }

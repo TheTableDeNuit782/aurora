@@ -714,4 +714,27 @@ describe('WebPlayerViewComponent: a channel awaited, the phone app hidden', () =
         await after(30_000);
         expect(component.reloadToken()).toBe(1);
     });
+
+    // An engine that gave up left its `<video>` unpaused: `followPhoneLive`
+    // opens the channel by itself once in sight.
+    it('« Compte plein », opened by its own player in sight: once', async () => {
+        view.place = 'full';
+        cut({ sourceUrl: CHANNEL });
+        await after(30_000);
+        appPaused();
+        appBack();
+        // Its account silent: the place is still watched from here.
+        view.place = 'unreachable';
+        expect(await view.engineAsks()).toBe('unreachable');
+        view.place = 'full';
+        await after(30_000);
+        expect(ask).toHaveBeenCalledTimes(3);
+        expect(component.accountFull()).toBe(true);
+
+        view.place = 'free';
+        expect(await view.engineAsks()).toBe('free');
+        expect(component.accountFull()).toBe(false);
+        await after(60_000);
+        expect(component.reloadToken()).toBe(0);
+    });
 });
