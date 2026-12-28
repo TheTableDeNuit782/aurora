@@ -311,7 +311,10 @@ export class HlsFatalRecovery {
         this.hls.startLoad(this.hls.media?.currentTime ?? -1);
     }
 
-    /** Loads the channel again, unless he went back in what it holds since. */
+    /**
+     * Loads the channel again, unless he went back in what it holds since: up
+     * to a second before its last one is only a timer that came early.
+     */
     private pictureEnds(data: CutData, fail: () => void): void {
         if (this.pictureLeftMs(data) > LAST_OF_THE_PICTURE_MS) {
             if (!this.handle(data, fail)) fail();

@@ -1,50 +1,35 @@
 import type {
-    HlsConfig,
+    LevelDetails,
     LoaderCallbacks,
     LoaderConfiguration,
+    MediaFragment,
     PlaylistLoaderConstructor,
     PlaylistLoaderContext,
 } from 'hls.js';
 
-/** The pieces a list names: the number of the first, and their file names. */
-interface ListedPieces {
-    readonly first: number;
-    readonly names: readonly string[];
+/** A session changes a piece's folder, or what follows « ? », not its file. */
+function fileOf(address = ''): string {
+    return address.replace(/[?#].*$/, '').replace(/^.*\//, '');
 }
 
 /**
- * Null when the list says nothing to compare: a list of qualities, names that
- * repeat, or a low latency one, whose next state hls.js asks for by address.
+ * The pieces hls.js holds the list of. Null when no other list can be compared
+ * with it: names that repeat, or a low latency one, whose next state hls.js
+ * asks for by address.
  */
-function piecesOf(list: string): ListedPieces | null {
-    if (!list.includes('#EXTINF') || list.includes('CAN-BLOCK-RELOAD=YES'))
-        return null;
-    const names = list
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && !line.startsWith('#'))
-        // A session changes the folder or what follows « ? », not the file.
-        .map((address) => address.replace(/[?#].*$/, '').replace(/^.*\//, ''));
-    if (new Set(names).size < names.length) return null;
-    const first = /^#EXT-X-MEDIA-SEQUENCE:\s*(\d+)/m.exec(list);
-    return { first: Number(first?.[1] ?? 0), names };
+function piecesHeld(details?: LevelDetails): MediaFragment[] | null {
+    if (!details || details.canBlockReload) return null;
+    const files = details.fragments.map(({ relurl }) => fileOf(relurl));
+    return new Set(files).size < files.length ? null : details.fragments;
 }
 
-/** The same pieces under the same numbers, one at least in common. */
-function goesOn(before: ListedPieces, after: ListedPieces): boolean {
-    const from = Math.max(before.first, after.first);
-    const to = Math.min(
-        before.first + before.names.length,
-        after.first + after.names.length
-    );
-    for (let number = from; number < to; number++) {
-        if (
-            before.names[number - before.first] !==
-            after.names[number - after.first]
-        )
-            return false;
-    }
-    return from < to;
+/** The pieces a list names: the number of the first, and their addresses. */
+function piecesGiven(list: string): { first: number; addresses: string[] } {
+    const first = /^#EXT-X-MEDIA-SEQUENCE:\s*(\d+)/m.exec(list);
+    return {
+        first: Number(first?.[1] ?? 0),
+        addresses: list.match(/^[^#\s].*$/gm) ?? [],
+    };
 }
 
 /**
@@ -59,8 +44,8 @@ function goesOn(before: ListedPieces, after: ListedPieces): boolean {
  * numbering would put the pieces at the wrong place.
  */
 export class HlsListAgain {
-    /** Of the last list read; null when no other can be compared with it. */
-    private pieces: ListedPieces | null = null;
+    /** The channel's address gives its pieces, and they go on from ours. */
+    private comparable = false;
     /** Where the source sent last: hls.js keeps asking at its first address. */
     private address: string | null = null;
     private fromSource = false;
@@ -70,27 +55,19 @@ export class HlsListAgain {
 
     /** The next list is asked at the source, if its answer can be compared. */
     askSource(): void {
-        this.fromSource = this.pieces !== null;
+        this.fromSource = true;
     }
 
     /** What hls.js loads its lists with, on top of `Lists`. */
     loader(Lists: PlaylistLoaderConstructor): PlaylistLoaderConstructor {
         const follow = this.follow.bind(this);
         return class extends Lists {
-            constructor(private readonly hlsConfig: HlsConfig) {
-                super(hlsConfig);
-            }
-
             override load(
                 context: PlaylistLoaderContext,
                 config: LoaderConfiguration,
                 callbacks: LoaderCallbacks<PlaylistLoaderContext>
             ): void {
-                const { url, told } = follow(
-                    context,
-                    callbacks,
-                    this.hlsConfig
-                );
+                const { url, told } = follow(context, callbacks);
                 super.load({ ...context, url }, config, told);
                 // hls.js compares it with what it asks next.
                 this.context = context;
@@ -101,34 +78,26 @@ export class HlsListAgain {
     /** Where hls.js's request really goes, and what it is told of it. */
     private follow(
         context: PlaylistLoaderContext,
-        callbacks: LoaderCallbacks<PlaylistLoaderContext>,
-        hlsConfig: HlsConfig
+        callbacks: LoaderCallbacks<PlaylistLoaderContext>
     ): { url: string; told: LoaderCallbacks<PlaylistLoaderContext> } {
         const type: string = context.type;
         // A sound or subtitles of their own.
         if (type !== 'manifest' && type !== 'level')
             return { url: context.url, told: callbacks };
         const opened = type === 'manifest';
-        if (opened) {
-            this.pieces = this.address = null;
-            this.fromSource = false;
-        }
-        const { fromSource } = this;
+        if (opened) this.address = null;
+        const held =
+            this.fromSource && this.comparable && !opened
+                ? piecesHeld(context.levelOrTrack?.details)
+                : null;
         this.fromSource = false;
-        const url = fromSource ? this.source : (this.address ?? context.url);
+        const url = held ? this.source : (this.address ?? context.url);
         const told: LoaderCallbacks<PlaylistLoaderContext> = {
             onSuccess: (response, stats, _asked, details) => {
-                const before = this.pieces;
-                const pieces =
-                    opened || before ? piecesOf(String(response.data)) : null;
-                this.pieces = pieces;
-                if (!fromSource) {
-                    callbacks.onSuccess(response, stats, context, details);
-                    return;
-                }
-                if (!before || !pieces || !goesOn(before, pieces)) {
-                    // Not asked there again until the channel is loaded anew.
-                    this.pieces = null;
+                const list = String(response.data);
+                // Else a list of qualities.
+                if (opened) this.comparable = list.includes('#EXTINF');
+                if (held && !this.goesOn(held, list)) {
                     callbacks.onError(
                         { code: 0, text: 'Another list' },
                         context,
@@ -137,17 +106,8 @@ export class HlsListAgain {
                     );
                     return;
                 }
-                this.address = response.url || url;
-                // hls.js puts the pieces in their place by their number, then
-                // refuses the list when their folder changed: it did, here.
-                const { ignorePlaylistParsingErrors } = hlsConfig;
-                hlsConfig.ignorePlaylistParsingErrors = true;
-                try {
-                    callbacks.onSuccess(response, stats, context, details);
-                } finally {
-                    hlsConfig.ignorePlaylistParsingErrors =
-                        ignorePlaylistParsingErrors;
-                }
+                if (held) this.address = response.url || url;
+                callbacks.onSuccess(response, stats, context, details);
             },
             onError: (error, _asked, details, stats) =>
                 callbacks.onError(error, context, details, stats),
@@ -155,5 +115,29 @@ export class HlsListAgain {
                 callbacks.onTimeout(stats, context, details),
         };
         return { url, told };
+    }
+
+    /**
+     * The same pieces under the same numbers, one at least in common, and none
+     * of the last ones missing. hls.js then puts each in its place by its
+     * number, but refuses the list when their folder changed: the pieces it
+     * holds take their new address first.
+     */
+    private goesOn(held: MediaFragment[], list: string): boolean {
+        const { first, addresses } = piecesGiven(list);
+        const common = held.filter(({ sn }) => addresses[sn - first]);
+        // Another list: the source is not asked again until the channel is
+        // loaded anew.
+        this.comparable =
+            common.length > 0 &&
+            common.every(
+                ({ sn, relurl }) =>
+                    fileOf(relurl) === fileOf(addresses[sn - first])
+            );
+        if (!this.comparable) return false;
+        // Behind ours: a server a little late, whose next list will do.
+        if (common[common.length - 1] !== held[held.length - 1]) return false;
+        for (const piece of common) piece.relurl = addresses[piece.sn - first];
+        return true;
     }
 }

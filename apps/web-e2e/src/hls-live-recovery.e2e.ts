@@ -286,7 +286,9 @@ test('@web a live channel whose playlist is refused: for a few seconds while it 
             video.evaluate((v: HTMLVideoElement, wanted) => {
                 v.playbackRate = wanted;
             }, speed);
-        await speeds(1.25);
+        // Slower: faster, it goes back to 1x by itself, this near the present
+        // (`LiveChannelPace`). Loaded again, it would be at 1x too.
+        await speeds(0.75);
 
         // Three requests in a row, past hls.js's two retries
         // (playlistLoadPolicy), which makes the error fatal; its source then
@@ -307,7 +309,7 @@ test('@web a live channel whose playlist is refused: for a few seconds while it 
         });
         expect(
             await video.evaluate((v: HTMLVideoElement) => v.playbackRate)
-        ).toBe(1.25);
+        ).toBe(0.75);
         await speeds(1);
     });
 

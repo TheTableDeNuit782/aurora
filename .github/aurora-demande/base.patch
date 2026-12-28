@@ -1,5 +1,5 @@
 diff --git a/apps/web-e2e/src/hls-live-recovery.e2e.ts b/apps/web-e2e/src/hls-live-recovery.e2e.ts
-index 4874388e7..8f8c4b835 100644
+index b03b6b44d..8f8c4b835 100644
 --- a/apps/web-e2e/src/hls-live-recovery.e2e.ts
 +++ b/apps/web-e2e/src/hls-live-recovery.e2e.ts
 @@ -20,10 +20,6 @@ import { openAddPlaylist } from './workspace-bar.helpers';
@@ -40,7 +40,7 @@ index 4874388e7..8f8c4b835 100644
              );
          }
          return route.fulfill({
-@@ -275,55 +269,21 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
+@@ -275,57 +269,21 @@ test('@web a live channel whose playlist is refused: for a few seconds while it
          expect((await counters(page)).emptied).toBe(emptied);
      });
  
@@ -56,7 +56,9 @@ index 4874388e7..8f8c4b835 100644
 -            video.evaluate((v: HTMLVideoElement, wanted) => {
 -                v.playbackRate = wanted;
 -            }, speed);
--        await speeds(1.25);
+-        // Slower: faster, it goes back to 1x by itself, this near the present
+-        // (`LiveChannelPace`). Loaded again, it would be at 1x too.
+-        await speeds(0.75);
 -
 -        // Three requests in a row, past hls.js's two retries
 -        // (playlistLoadPolicy), which makes the error fatal; its source then
@@ -77,7 +79,7 @@ index 4874388e7..8f8c4b835 100644
 -        });
 -        expect(
 -            await video.evaluate((v: HTMLVideoElement) => v.playbackRate)
--        ).toBe(1.25);
+-        ).toBe(0.75);
 -        await speeds(1);
 -    });
 -
@@ -139,8 +141,32 @@ index 12d5722fd..7ba4703b7 100644
          });
          this.longPause = new LongPause(this.config.video(), () =>
              this.recovery?.rest(LEFT_IN_PAUSE, () =>
+diff --git a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
+index b89b83f3f..84555793b 100644
+--- a/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
++++ b/libs/ui/playback/src/lib/html-video-player/html-video-player.component.shared-controls.sources.spec.ts
+@@ -354,8 +354,8 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
+         const offsBeforeDestroy = lifecycle
+             .slice(0, destroyIndex)
+             .filter((event) => event.startsWith('off:'));
+-        // 10 of the player, plus the fatal-error recovery's two (H26-5-1).
+-        expect(offsBeforeDestroy).toHaveLength(12);
++        // 10 of the player, plus the fatal-error recovery's (H26-5-1).
++        expect(offsBeforeDestroy).toHaveLength(11);
+         expect(offsBeforeDestroy).toContain('off:hlsFragBuffered');
+         const internals = readHtmlPlayerInternals(component);
+         expect(setSource).toHaveBeenCalledTimes(1);
+@@ -365,7 +365,7 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
+         expect(internals.mpegTs.player).toBeNull();
+         expect(hlsInstances).toHaveLength(1);
+         expect(mpegTsInstances).toHaveLength(0);
+-        expect(hls.off).toHaveBeenCalledTimes(12);
++        expect(hls.off).toHaveBeenCalledTimes(11);
+         expect(adapter.state().audioTracks).toEqual([]);
+         expect(adapter.state().subtitleTracks).toEqual([]);
+     });
 diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
-index 5e6253d84..3150364b6 100644
+index dbd72d1d3..3150364b6 100644
 --- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
 +++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.spec.ts
 @@ -1,33 +1,19 @@
@@ -547,7 +573,7 @@ index 5e6253d84..3150364b6 100644
      it('counts the seconds played over every range, none without a source', () => {
          expect(secondsPlayed({ played: played([0, 2], [10, 13.5]) })).toBe(5.5);
          expect(secondsPlayed({ played: played() })).toBe(0);
-@@ -1083,222 +748,3 @@ describe('HlsFatalRecovery', () => {
+@@ -1083,248 +748,3 @@ describe('HlsFatalRecovery', () => {
          expect(hls.loadSource).not.toHaveBeenCalled();
      });
  });
@@ -623,6 +649,9 @@ index 5e6253d84..3150364b6 100644
 -        'high/1.m3u8',
 -        '',
 -    ].join('\n');
+-    /** Said to last ten seconds, each piece really lasts a little less. */
+-    const PIECE_S = 9.7;
+-    const tenths = (seconds: number) => Math.round(seconds * 10) / 10;
 -    const engines: Hls[] = [];
 -
 -    beforeEach(() => {
@@ -674,7 +703,7 @@ index 5e6253d84..3150364b6 100644
 -        hls.on(Hls.Events.LEVEL_UPDATED, (_, data: LevelUpdatedData) =>
 -            lists.push(
 -                data.details.fragments.map(
--                    ({ start, url }) => `${start} ${url}`
+-                    ({ start, url }) => `${tenths(start)} ${url}`
 -                )
 -            )
 -        );
@@ -684,6 +713,14 @@ index 5e6253d84..3150364b6 100644
 -        hls.loadSource(SOURCE);
 -        next().gives(session('a'), first);
 -        return { hls, lists, errors };
+-    }
+-
+-    /** All it holds is read: hls.js knows where each piece really is. */
+-    function read(hls: Hls): void {
+-        for (const piece of hls.levels[0].details?.fragments ?? []) {
+-            piece.startPTS = piece.startDTS = (piece.sn - 7) * PIECE_S;
+-            piece.endPTS = piece.endDTS = piece.startPTS + PIECE_S;
+-        }
 -    }
 -
 -    /** Three times, at `address`: hls.js stops, and its recovery is called. */
@@ -704,6 +741,7 @@ index 5e6253d84..3150364b6 100644
 -        ] as const) {
 -            stops(address, how);
 -            errors.length = 0;
+-            read(hls);
 -            const asked = next();
 -            expect(asked.url).toBe(SOURCE);
 -            address = session(name);
@@ -711,15 +749,14 @@ index 5e6253d84..3150364b6 100644
 -            const named = (number: number) => `/${name}/${byNumber(number)}`;
 -            asked.gives(address, list(first, named));
 -
--            // Each piece where it was: ten seconds further for each number.
+-            // Each piece where it was played, the next one right after.
 -            expect(lists[lists.length - 1]).toEqual(
 -                [first, first + 1, first + 2].map(
 -                    (number) =>
--                        `${(number - 7) * 10} http://edge.example${named(number)}`
+-                        `${tenths((number - 7) * PIECE_S)} http://edge.example${named(number)}`
 -                )
 -            );
 -            expect(errors).toEqual([]);
--            expect(hls.config.ignorePlaylistParsingErrors).toBe(false);
 -        }
 -        expect(next().url).toBe(address);
 -    });
@@ -750,6 +787,21 @@ index 5e6253d84..3150364b6 100644
 -        expect(next().url).toBe(session('a'));
 -    });
 -
+-    it('refuses a list a little behind, and asks the source for the next one', () => {
+-        const { lists, errors } = open(list(7));
+-        const before = lists.length;
+-        stops(session('a'), 'refuses');
+-        errors.length = 0;
+-        next().gives(session('b'), list(6));
+-        expect(lists).toHaveLength(before);
+-
+-        const asked = next();
+-        expect(asked.url).toBe(SOURCE);
+-        asked.gives(session('b'), list(8));
+-        expect(lists[before][0]).toBe('10 http://edge.example/b/1_8.ts');
+-        expect(errors).toEqual([]);
+-    });
+-
 -    const repeated = list(7, (number) => `piece.ts?n=${number}`);
 -    const lowLatency = list(7, byNumber, [
 -        '#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,HOLD-BACK=30',
@@ -771,7 +823,7 @@ index 5e6253d84..3150364b6 100644
 -    });
 -});
 diff --git a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
-index 7e21d4fab..e477da468 100644
+index d410c0d0d..e477da468 100644
 --- a/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
 +++ b/libs/ui/playback/src/lib/web-video-support/hls-fatal-recovery.ts
 @@ -1,14 +1,5 @@
@@ -1097,7 +1149,7 @@ index 7e21d4fab..e477da468 100644
                  }, action.delayMs);
                  // After the timer: a host that moves to another address at
                  // once disposes this recovery, and its reload with it.
-@@ -239,130 +354,24 @@ export class HlsFatalRecovery {
+@@ -239,133 +354,24 @@ export class HlsFatalRecovery {
          }
      }
  
@@ -1173,7 +1225,10 @@ index 7e21d4fab..e477da468 100644
 -        this.hls.startLoad(this.hls.media?.currentTime ?? -1);
 -    }
 -
--    /** Loads the channel again, unless he went back in what it holds since. */
+-    /**
+-     * Loads the channel again, unless he went back in what it holds since: up
+-     * to a second before its last one is only a timer that came early.
+-     */
 -    private pictureEnds(data: CutData, fail: () => void): void {
 -        if (this.pictureLeftMs(data) > LAST_OF_THE_PICTURE_MS) {
 -            if (!this.handle(data, fail)) fail();
@@ -1234,7 +1289,7 @@ index 7e21d4fab..e477da468 100644
      }
  
      dispose(): void {
-@@ -371,27 +380,25 @@ export class HlsFatalRecovery {
+@@ -374,27 +380,25 @@ export class HlsFatalRecovery {
          this.options.pausedCut?.drop();
          if (this.timer !== null) {
              this.clearTimer(this.timer);
@@ -1268,7 +1323,7 @@ index 7e21d4fab..e477da468 100644
          return waits;
      }
  
-@@ -420,7 +427,7 @@ export class HlsFatalRecovery {
+@@ -423,7 +427,7 @@ export class HlsFatalRecovery {
  
      private reload(): void {
          const mediaFailed = this.mediaFailedWhileWaiting;
@@ -1277,7 +1332,7 @@ index 7e21d4fab..e477da468 100644
          if (this.options.isLive()) {
              if (this.silentAt !== null) this.silentAt = this.now();
              // From the source again: a fresh playlist (and token) at the live
-@@ -481,23 +488,13 @@ export function secondsPlayed(
+@@ -484,23 +488,13 @@ export function secondsPlayed(
      return seconds;
  }
  

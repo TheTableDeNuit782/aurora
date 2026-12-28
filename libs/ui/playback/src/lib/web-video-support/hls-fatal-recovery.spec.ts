@@ -1155,6 +1155,9 @@ describe('HlsListAgain', () => {
         'high/1.m3u8',
         '',
     ].join('\n');
+    /** Said to last ten seconds, each piece really lasts a little less. */
+    const PIECE_S = 9.7;
+    const tenths = (seconds: number) => Math.round(seconds * 10) / 10;
     const engines: Hls[] = [];
 
     beforeEach(() => {
@@ -1206,7 +1209,7 @@ describe('HlsListAgain', () => {
         hls.on(Hls.Events.LEVEL_UPDATED, (_, data: LevelUpdatedData) =>
             lists.push(
                 data.details.fragments.map(
-                    ({ start, url }) => `${start} ${url}`
+                    ({ start, url }) => `${tenths(start)} ${url}`
                 )
             )
         );
@@ -1216,6 +1219,14 @@ describe('HlsListAgain', () => {
         hls.loadSource(SOURCE);
         next().gives(session('a'), first);
         return { hls, lists, errors };
+    }
+
+    /** All it holds is read: hls.js knows where each piece really is. */
+    function read(hls: Hls): void {
+        for (const piece of hls.levels[0].details?.fragments ?? []) {
+            piece.startPTS = piece.startDTS = (piece.sn - 7) * PIECE_S;
+            piece.endPTS = piece.endDTS = piece.startPTS + PIECE_S;
+        }
     }
 
     /** Three times, at `address`: hls.js stops, and its recovery is called. */
@@ -1236,6 +1247,7 @@ describe('HlsListAgain', () => {
         ] as const) {
             stops(address, how);
             errors.length = 0;
+            read(hls);
             const asked = next();
             expect(asked.url).toBe(SOURCE);
             address = session(name);
@@ -1243,15 +1255,14 @@ describe('HlsListAgain', () => {
             const named = (number: number) => `/${name}/${byNumber(number)}`;
             asked.gives(address, list(first, named));
 
-            // Each piece where it was: ten seconds further for each number.
+            // Each piece where it was played, the next one right after.
             expect(lists[lists.length - 1]).toEqual(
                 [first, first + 1, first + 2].map(
                     (number) =>
-                        `${(number - 7) * 10} http://edge.example${named(number)}`
+                        `${tenths((number - 7) * PIECE_S)} http://edge.example${named(number)}`
                 )
             );
             expect(errors).toEqual([]);
-            expect(hls.config.ignorePlaylistParsingErrors).toBe(false);
         }
         expect(next().url).toBe(address);
     });
@@ -1280,6 +1291,21 @@ describe('HlsListAgain', () => {
         expect(lists[before][0]).toBe('10 http://edge.example/a/1_8.ts');
         stops(session('a'), 'refuses');
         expect(next().url).toBe(session('a'));
+    });
+
+    it('refuses a list a little behind, and asks the source for the next one', () => {
+        const { lists, errors } = open(list(7));
+        const before = lists.length;
+        stops(session('a'), 'refuses');
+        errors.length = 0;
+        next().gives(session('b'), list(6));
+        expect(lists).toHaveLength(before);
+
+        const asked = next();
+        expect(asked.url).toBe(SOURCE);
+        asked.gives(session('b'), list(8));
+        expect(lists[before][0]).toBe('10 http://edge.example/b/1_8.ts');
+        expect(errors).toEqual([]);
     });
 
     const repeated = list(7, (number) => `piece.ts?n=${number}`);
