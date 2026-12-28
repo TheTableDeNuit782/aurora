@@ -56,7 +56,7 @@ export interface HtmlVideoMpegTsConfig {
     /** The phone app's own player, asked first for what plays mute here. */
     readonly phone?: () => Pick<
         PhoneFilms,
-        'isThere' | 'mayTake' | 'playWhole' | 'changedHands' | 'takesBack'
+        'isThere' | 'mayTake' | 'playWhole'
     >;
     /** A programme watched again, or a film, plays without its sound. */
     readonly relayFile?: (url: string) => void;
@@ -122,9 +122,6 @@ export class HtmlVideoMpegTs {
             askPlace: this.config.askPlace?.(),
             pausedCut: new PausedCut(this.config),
         });
-        // Back from Android's player, whose place may count a moment yet:
-        // refused or cut, it played here before.
-        if (this.config.phone?.().changedHands()) this.recovery.markPlaying();
         this.longPause = new LongPause(this.config.video(), () =>
             this.recovery?.rest(
                 () => this.player?.unload(),

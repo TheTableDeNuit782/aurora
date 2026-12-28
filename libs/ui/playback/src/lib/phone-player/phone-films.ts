@@ -5,7 +5,6 @@ import {
 import { phoneFilmAddress } from '@iptvnator/shared/interfaces';
 import {
     announcedSoundIsDropped,
-    forgetSoundlessFilm,
     isSoundlessFilm,
     rememberSoundlessFilm,
 } from '../html-video-player/html-video-audio-relay-sound';
@@ -94,8 +93,6 @@ export interface PhoneFilmsHost {
 export class PhoneFilms {
     /** Where the film changed hands; null: it starts where it is wanted. */
     private at: number | null = null;
-    /** Android never showed it: the page keeps it, until it is chosen again. */
-    private kept = false;
     private question: PlaceBeforeRestart | null = null;
 
     constructor(private readonly host: PhoneFilmsHost) {}
@@ -104,7 +101,6 @@ export class PhoneFilms {
     opens(at: number | null = null): void {
         this.question?.drop();
         this.question = null;
-        if (at === null) this.kept = false;
         this.at = at;
     }
 
@@ -155,20 +151,6 @@ export class PhoneFilms {
         return true;
     }
 
-    /**
-     * Android's player never showed a picture of a channel the page did: the
-     * page has it again. False: the page cannot read it.
-     */
-    takesBack(): boolean {
-        const url = this.host.film();
-        if (url === null || unreadable.has(url)) return false;
-        this.kept = true;
-        // Chosen again, its picture comes from the page, at once.
-        forgetSoundlessFilm(url);
-        this.host.play(this.place());
-        return true;
-    }
-
     /** True: the other player is tried, and there is nothing to say yet. */
     makesUpFor(issue: PlaybackDiagnostic): boolean {
         const url = this.reachable();
@@ -209,8 +191,9 @@ export class PhoneFilms {
     /** The film's address, where Android's player may still take it. */
     private reachable(): string | null {
         const url = this.host.film();
-        if (!url || this.kept || refused.has(url)) return null;
-        return this.host.phone.isThere() ? url : null;
+        return url && !refused.has(url) && this.host.phone.isThere()
+            ? url
+            : null;
     }
 
     /**

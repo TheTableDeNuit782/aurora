@@ -558,18 +558,6 @@ describe('HtmlVideoPlayerComponent MPEG-TS live recovery', () => {
                 expect(opened()).toHaveLength(2);
                 expect(addresses()).toEqual([LIVE_TS.url, LIVE_TS.url]);
                 expect(issues).toEqual([]);
-
-                // Android never showed it: back in the page, the place it
-                // just gave back is refused. A cut, not the panel.
-                component.playChannel(LIVE_TS, 0);
-                await settle();
-                expect(opened()).toHaveLength(3);
-                forgetSoundlessFilms();
-                component.playChannel(LIVE_TS, 0);
-                last().emit('error', 'NetworkError', status, { code: 403 });
-                await jest.advanceTimersByTimeAsync(5_000);
-                expect(addresses()).toHaveLength(4);
-                expect(issues).toEqual([]);
             }
         );
 
