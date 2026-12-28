@@ -375,6 +375,7 @@ try {
             )?.[0] ?? ''
         );
     try {
+        adb('shell', 'am', 'force-stop', clock);
         adb(
             ...['shell', 'am', 'start', '-a', SET_TIMER],
             ...['--ei', `${extra}.LENGTH`, '8'],
@@ -383,7 +384,20 @@ try {
         open();
         press('play');
         await until(read, plays, 'The film must play before the alarm.');
-        await until(rings, (yes) => yes, 'The alarm must ring.', 120);
+        await until(rings, (yes) => yes, 'The alarm must ring.', 120).catch(
+            ({ message }) => {
+                const lines = (right, ...ask) =>
+                    adb('shell', ...ask)
+                        .split('\n')
+                        .filter((line) => right.test(line) && line.includes(clock))
+                        .map((line) => line.trim().slice(0, 150))
+                        .slice(0, 4);
+                const alive = adb('shell', `pidof ${clock} || true`).trim();
+                const alarms = lines(/Alarm\{/, 'dumpsys', 'alarm');
+                const screens = lines(/ActivityRecord\{/, 'dumpsys', 'activity', 'activities');
+                assert.fail(`${message} HORLOGE ${JSON.stringify({ alive, alarms, screens })}`);
+            }
+        );
         await until(read, stopped, 'The alarm rings: the film must pause.');
         await delay(1500);
     } finally {
