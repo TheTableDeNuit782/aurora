@@ -41,20 +41,22 @@ import { SeriesPlaybackNavigationControlsComponent } from '../portal-inline-play
 import type { SeriesPlaybackNavigation } from '../portal-inline-player/series-playback-navigation';
 import { ShakaVideoSession } from '../shaka-engine/shaka-video-session';
 import { exitOwnedFullscreen } from '../web-video-support/exit-owned-fullscreen.util';
-import { FilmAhead } from '../web-video-support/film-ahead';
 import { HlsListAhead } from '../web-video-support/hls-list-ahead';
 import { HlsWorkerHandover } from '../web-video-support/hls-worker-handover';
 import type { AskPlaceBeforeRestart } from '../web-video-support/place-before-restart';
 import {
     clearNativeVideoSources,
     resolveNativeSourceMimeType,
+    setNativeVideoSource,
 } from '../web-video-support/web-video-native-source.util';
 import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
 import { attachHtmlVideoLegacyShortcuts } from './html-video-legacy-shortcuts';
 import { StreamProbeService } from '@iptvnator/services';
 import { HtmlVideoAudioRelay } from './html-video-audio-relay';
+import { PLAYER_TITLE_SOURCE } from '../player-controls/controls-title-memory';
+import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
 import { isTouchPhone } from '../player-controls/touch-phone';
-import { injectTitleWantedSound } from './html-video-wanted-sound';
+import { titleWantedSound } from './html-video-wanted-sound';
 import { HtmlVideoElementSession } from './html-video-element-session';
 import { FileSound } from './html-video-file-sound';
 import { noPictureNotice } from './html-video-no-picture';
@@ -151,9 +153,12 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     readonly sharedControls = inject(WEB_PLAYER_SHARED_CONTROLS);
     readonly controlsAdapter = inject(WebVideoControlsAdapter);
     /** C423 B: the title that plays, and the settings' languages. */
-    private readonly wantedSound = injectTitleWantedSound();
-    /** 5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4: asked in the click. */
-    private readonly filmAhead = inject(FilmAhead);
+    private readonly titleSource = inject(PLAYER_TITLE_SOURCE, {
+        optional: true,
+    });
+    private readonly preferredLanguages = inject(PLAYER_PREFERRED_LANGUAGES, {
+        optional: true,
+    });
     /** 3R-SAUT-BLOQUE-RELAIS-F4: is the film's server there, its relay failed. */
     private readonly probes = inject(StreamProbeService);
     private readonly seriesNavigationSignal =
@@ -162,8 +167,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
     /** Video player DOM element */
     readonly playerRoot = viewChild<ElementRef<HTMLElement>>('playerRoot');
 
-    /** The template's own, or the one its film was asked in (`FilmAhead`). */
-    @ViewChild('ownVideo', { static: true })
+    @ViewChild('videoPlayer', { static: true })
     videoPlayer!: ElementRef<HTMLVideoElement>;
 
     /** What hls.js and mpegts.js ask of this player. */
@@ -290,16 +294,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
         if (changes['seriesNavigation']) {
             this.seriesNavigationSignal.set(this.seriesNavigation);
         }
-        const next: Channel | undefined = changes['channel']?.currentValue;
-        if (next) {
-            // Before the session and the sound relay, which keep the element.
-            if (changes['channel'].firstChange)
-                this.videoPlayer = this.filmAhead.take(
-                    next.url + (next.epgParams ?? ''),
-                    this.videoPlayer,
-                    this.sharedControls
-                );
-            this.playChannel(next);
+        if (changes['channel'] && changes['channel'].currentValue) {
+            this.playChannel(changes['channel'].currentValue);
         }
         if (changes['placeAwaited'])
             this.getVideoSession().placeAwaited(this.placeAwaited());
@@ -388,11 +384,9 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
                 this.bindControlsSource({ kind: 'native' });
                 // C329 a: a sound announced as dropped goes to the relay first.
                 if (relay.openBeforeLoad()) return;
-                this.filmAhead.load(
-                    this.videoPlayer.nativeElement,
-                    url,
-                    mimeType
-                );
+                const video = this.videoPlayer.nativeElement;
+                setNativeVideoSource(video, url, mimeType);
+                video.load();
                 this.handlePlayOperation();
             }
         }
@@ -407,7 +401,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
         this.mpegTs.stop();
         this.hls.stop();
         this.shakaSession?.stop();
-        this.filmAhead.clear(this.videoPlayer.nativeElement);
+        clearNativeVideoSources(this.videoPlayer.nativeElement);
     }
 
     private bindControlsSource(source: HtmlVideoControlsSource): void {
@@ -512,7 +506,8 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
             onPictureFailed: () =>
                 this.emitPlaybackIssue(noPictureNotice(this.channel?.url)),
             // C423 B: on the phone, the film starts in its wanted language.
-            wantedSound: this.wantedSound,
+            wantedSound: () =>
+                titleWantedSound(this.titleSource, this.preferredLanguages),
             ...this.fileSound.relayConfig,
         });
         return this.audioRelay;
