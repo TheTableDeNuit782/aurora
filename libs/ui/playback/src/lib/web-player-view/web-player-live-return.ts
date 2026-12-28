@@ -157,7 +157,7 @@ export class WebPlayerLiveReturn {
         if (!this.deps.isLive()) return this.askAccount();
         this.dropQuestion();
         const { question } = this;
-        if (phoneApp() && !phoneApp()) await this.networkBack();
+        if (phoneApp() && this.deps.offline()) await this.networkBack();
         if (question !== this.question) return 'unreachable';
         if (!this.lost && !this.cutAgain()) return this.engineGoes('unknown');
         this.lose();

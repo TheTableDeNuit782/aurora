@@ -22,6 +22,7 @@ import {
     NO_PICTURE_POLL_MS,
 } from '../html-video-player/html-video-no-picture';
 import { LONG_PAUSE_MS } from '../web-video-support/long-pause';
+import { NOTHING_RECEIVED } from '../web-video-support/mpegts-live-recovery';
 import { SILENT_S, SILENT_SOON_S } from '../web-video-support/silent-stream';
 import { WebVideoSourceTracks } from '../web-video-support/web-video-source-tracks';
 import { HtmlVideoPhone } from './html-video-phone';
@@ -753,6 +754,136 @@ describe('HtmlVideoPhone: the phone app’s player, and its tracks in our menus 
 
             watch('http://provider.test/live/2.ts');
             expect(read()).toEqual([['engine', 'caption', { id: 3 }]]);
+        });
+
+        describe('handed over by the page', () => {
+            let films: HtmlVideoPhoneFilms;
+            /** The page loads it. */
+            let page: jest.Mock;
+            let choose: (at?: number) => void;
+
+            beforeEach(() => {
+                page = jest.fn();
+                // As the HTML5 player does (`playChannel`).
+                choose = (at) => {
+                    films.films.opens(at);
+                    films.stop();
+                    if (!films.start(CHANNEL)) page();
+                };
+                const player = {
+                    channel: { url: CHANNEL },
+                    isLive: () => true,
+                    audioCodec: () => null,
+                    videoNalLengthSize: () => null,
+                    startTime: () => 0,
+                    askPlace: () => null,
+                    playbackIssue: { emit: jest.fn() },
+                    playChannel: (_: unknown, at?: number) => choose(at),
+                } as unknown as PhoneFilmsPlayer;
+                films = new HtmlVideoPhoneFilms(
+                    { ...config, phone: () => films.films },
+                    player,
+                    null,
+                    () => undefined
+                );
+                choose();
+                expect(page).toHaveBeenCalledTimes(1);
+            });
+
+            afterEach(() => {
+                films.destroy();
+                forgetPhoneFilms();
+            });
+
+            const silent = () => wait(SILENT_SOON_S * 1_000);
+            const refuse = async () => fail(refused(403));
+
+            const close = async () => report({ state: 'ended', moving: false });
+            /** Lost so many times, each time opened again. */
+            const losing = async (lose: () => Promise<void>, times: number) => {
+                for (let i = 0; i < times; i += 1) {
+                    expect(opened()).toBe(1);
+                    await lose();
+                    await wait(3_000);
+                }
+                expect(opened()).toBe(1);
+                expect(page).toHaveBeenCalledTimes(1);
+            };
+
+            it.each([
+                ['silent', 2, silent],
+                ['refused', 4, refuse],
+                ['closed', 4, close],
+            ])(
+                '%s %i times, it goes back to the page, mute, until it is chosen again',
+                async (_how, tries, lose) => {
+                    expect(films.films.playWhole('sound')).toBe(true);
+                    await losing(lose, tries - 1);
+                    await lose();
+                    await wait(5_000);
+                    expect(opened()).toBe(0);
+                    expect(page).toHaveBeenCalledTimes(2);
+                    expect(askPlace).toHaveBeenCalledTimes(tries);
+                    // Still mute there: never round and round.
+                    expect(films.films.playWhole('sound')).toBe(false);
+                    await wait(600_000);
+                    expect(opened()).toBe(0);
+                    expect(issues).toEqual([]);
+
+                    // The phone unlocked is no choice.
+                    choose(films.films.keptAt());
+                    expect(page).toHaveBeenCalledTimes(3);
+                    expect(films.films.playWhole('sound')).toBe(false);
+
+                    // The line may only have been down: Android has it again.
+                    choose();
+                    expect(page).toHaveBeenCalledTimes(4);
+                    expect(films.films.playWhole('sound')).toBe(true);
+                    expect(opened()).toBe(1);
+                }
+            );
+
+            it('its place counted a few seconds more, Android has it; shown once, it stays there, however often it is cut', async () => {
+                films.films.playWhole('sound');
+                await losing(refuse, 3);
+                await plays();
+                for (let i = 0; i < 3; i += 1) {
+                    fail(CUT);
+                    await wait(10_000);
+                    expect(opened()).toBe(1);
+                }
+                expect(page).toHaveBeenCalledTimes(1);
+            });
+
+            it('one the page cannot read has no way back: refused, it is tried again; silent, it is said', async () => {
+                const unread = createPlaybackDiagnostic({
+                    code: PlaybackDiagnosticCode.UnsupportedCodec,
+                    source: PlaybackDiagnosticSource.MpegTs,
+                    metadata: createPlaybackSourceMetadata({
+                        url: CHANNEL,
+                        player: InlinePlaybackPlayer.Html5,
+                    }),
+                });
+                expect(films.films.makesUpFor(unread)).toBe(true);
+                expect(opened()).toBe(1);
+                for (let i = 0; i < 3; i += 1) {
+                    await refuse();
+                    await wait(5_000);
+                    expect(opened()).toBe(1);
+                }
+                expect(issues).toEqual([]);
+                await silent();
+                await wait(10_000);
+                expect(opened()).toBe(0);
+                expect(issues).toEqual([
+                    expect.objectContaining({
+                        mpegTs: expect.objectContaining({
+                            engineDetails: NOTHING_RECEIVED.details,
+                        }),
+                    }),
+                ]);
+                expect(page).toHaveBeenCalledTimes(1);
+            });
         });
 
         it('left while a restart waits, it never opens again', async () => {
