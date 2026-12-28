@@ -1,0 +1,260 @@
+diff --git a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.live-edge.spec.ts b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.live-edge.spec.ts
+index 295b09d5e..660d556de 100644
+--- a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.live-edge.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.live-edge.spec.ts
+@@ -210,12 +210,7 @@ describe('WebVideoControlsAdapter — going back on a live channel (idea 43)', (
+         ['a slower channel keeps its speed', true, false, 0.5, 0.5],
+         ['a film that waits keeps its speed', false, false, 1.5, 1.5],
+     ])('%s', (_what, isLive, seeking, speed, after) => {
+-        const video = createLiveVideo({
+-            currentTime: 100,
+-            paused: false,
+-            // Those that keep their speed keep it nearly dry too.
+-            buffered: speed === after ? ranges([0, 100.4]) : ranges(),
+-        });
++        const video = createLiveVideo({ currentTime: 100, paused: false });
+         Object.defineProperty(video, 'seeking', { value: seeking });
+         adapter.attach(video, { isLive: () => isLive });
+         adapter.commands.setPlaybackSpeed(speed);
+@@ -226,120 +221,3 @@ describe('WebVideoControlsAdapter — going back on a live channel (idea 43)', (
+         expect(adapter.state().playbackSpeed).toBe(after);
+     });
+ });
+-
+-// DEFAUT-CHAINE-PLUS-VITE-FIGE-UNE-FOIS-F3: at 1.5x, a real channel stopped
+-// for 0.8 s once it had caught up with its present. The channel is played
+-// here a quarter of a second at a time, as its events come.
+-describe('WebVideoControlsAdapter — a channel watched faster than it comes in', () => {
+-    let adapter: WebVideoControlsAdapter;
+-    let video: HTMLVideoElement;
+-    let end: number;
+-    let live: boolean;
+-
+-    const ahead = () => end - video.currentTime;
+-    const say = (type: string) => video.dispatchEvent(new Event(type));
+-
+-    /**
+-     * `every`: a piece of that many seconds, that many seconds apart.
+-     * Returns the least it ever held ahead.
+-     */
+-    function play(seconds: number, every: number): number {
+-        let lowest = ahead();
+-        for (let at = 0.25; at <= seconds; at += 0.25) {
+-            jest.advanceTimersByTime(250);
+-            video.currentTime += Math.min(ahead(), 0.25 * video.playbackRate);
+-            lowest = Math.min(lowest, ahead());
+-            if (at % every === 0) end += every;
+-            say(ahead() > 0 ? 'timeupdate' : 'waiting');
+-        }
+-        return lowest;
+-    }
+-
+-    /** Plays until it is back at 1x; returns what it still held then. */
+-    function playUntilSlowed(every: number): number {
+-        for (let at = 0; at < 200 && video.playbackRate > 1; at += every) {
+-            play(every, every);
+-        }
+-        expect(video.playbackRate).toBe(1);
+-        return ahead();
+-    }
+-
+-    beforeEach(() => {
+-        jest.useFakeTimers();
+-        adapter = new WebVideoControlsAdapter();
+-        // Real ones held 36 to 46 s, on 28 Dec 2026. In 10 s pieces, this
+-        // one leaves 3.25 s before a piece: a margin of 3 s is not enough.
+-        end = 138.25;
+-        live = true;
+-        video = createLiveVideo({ currentTime: 100, paused: false });
+-        Object.defineProperty(video, 'buffered', {
+-            get: () => ranges([0, end]),
+-        });
+-        adapter.attach(video, { isLive: () => live });
+-        adapter.commands.setPlaybackSpeed(1.5);
+-    });
+-
+-    afterEach(() => {
+-        adapter.detach();
+-        jest.useRealTimers();
+-    });
+-
+-    it.each([
+-        ['in pieces of 10 s', 10],
+-        ['in pieces of 6 s', 6],
+-        ['in pieces of 2 s', 2],
+-    ])('never stops when it comes %s', (_what, every) => {
+-        expect(play(180, every)).toBeGreaterThan(0);
+-        expect(adapter.state().playbackSpeed).toBe(1);
+-    });
+-
+-    it('catches up nearly to its present when it comes without a break', () => {
+-        const held = playUntilSlowed(0.25);
+-        expect(held).toBeGreaterThan(0.5);
+-        expect(held).toBeLessThan(2);
+-    });
+-
+-    it('slows down while a silence grows longer than any before', () => {
+-        play(5, 0.25);
+-        // Of 35.75 s ahead, 1.5x all along would leave 5.75.
+-        expect(play(20, 100)).toBeGreaterThan(7);
+-        expect(video.playbackRate).toBe(1);
+-    });
+-
+-    it('counts neither a pause, nor a jump, nor the channel before', () => {
+-        play(5, 0.25);
+-        Object.defineProperty(video, 'paused', { value: true });
+-        say('pause');
+-        jest.advanceTimersByTime(12_000);
+-        say('volumechange');
+-        jest.advanceTimersByTime(12_000);
+-        Object.defineProperty(video, 'paused', { value: false });
+-        say('play');
+-
+-        const seeking = jest.spyOn(video, 'seeking', 'get');
+-        seeking.mockReturnValue(true);
+-        say('seeking');
+-        jest.advanceTimersByTime(12_000);
+-        say('progress');
+-        jest.advanceTimersByTime(12_000);
+-        seeking.mockReturnValue(false);
+-        say('seeked');
+-        expect(playUntilSlowed(0.25)).toBeLessThan(2);
+-
+-        play(12, 100);
+-        end = video.currentTime + 40;
+-        // A film came in between.
+-        live = false;
+-        say('emptied');
+-        live = true;
+-        adapter.commands.setPlaybackSpeed(1.5);
+-        expect(playUntilSlowed(0.25)).toBeLessThan(2);
+-    });
+-
+-    it('takes a long outage for no more than 15 s', () => {
+-        end = 240;
+-        play(40, 100);
+-        expect(video.playbackRate).toBe(1.5);
+-        expect(playUntilSlowed(0.25)).toBeLessThan(16.5);
+-    });
+-});
+diff --git a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
+index fd8344b4d..9c707e595 100644
+--- a/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
++++ b/libs/ui/playback/src/lib/player-controls/web-video-controls.adapter.ts
+@@ -24,7 +24,6 @@ import {
+     DEFAULT_SUBTITLE_STYLE,
+     type SubtitleFrameRate,
+ } from './subtitle-style';
+-import { LiveChannelPace } from './live-channel-pace';
+ import { followPhoneUpright } from './touch-phone';
+ import {
+     injectSubtitleFallback,
+@@ -48,6 +47,7 @@ import {
+     readVideoDuration,
+     readVideoIsLive,
+     readVideoVolume,
++    slowDryChannel,
+     toggleVideoPlay,
+     type WebVideoMetadataOptions,
+     WEB_VIDEO_EVENTS,
+@@ -420,10 +420,9 @@ export class WebVideoControlsAdapter implements PlayerController {
+         this.video = video;
+         this.opts = opts;
+ 
+-        const pace = new LiveChannelPace(video, opts);
+         const onEvent = (event?: Event) => {
+             if (this.video === video && this.bindingGeneration === generation) {
+-                pace.follow(event);
++                slowDryChannel(video, event, opts);
+                 this.drawPicture(video);
+                 this.refresh();
+             }
+diff --git a/libs/ui/playback/src/lib/player-controls/web-video-controls.media-helpers.ts b/libs/ui/playback/src/lib/player-controls/web-video-controls.media-helpers.ts
+index 8636041d7..c9acaf487 100644
+--- a/libs/ui/playback/src/lib/player-controls/web-video-controls.media-helpers.ts
++++ b/libs/ui/playback/src/lib/player-controls/web-video-controls.media-helpers.ts
+@@ -103,6 +103,27 @@ export function applyVideoSpeed(
+     }
+ }
+ 
++/**
++ * APK-MOBILE.md, 4.24: watched faster than it comes in, a channel catches up
++ * with its present, runs dry, stops, and would start again as fast, without
++ * end. Dry, it goes on at 1x. A jump empties it for a moment too: that one
++ * keeps its speed.
++ */
++export function slowDryChannel(
++    video: HTMLVideoElement,
++    event: Event | undefined,
++    options: WebVideoMetadataOptions
++): void {
++    if (
++        event?.type === 'waiting' &&
++        video.playbackRate > 1 &&
++        !video.seeking &&
++        readVideoIsLive(video, options)
++    ) {
++        applyVideoSpeed(video, 1);
++    }
++}
++
+ export function applyTrackSelection<T = number>(
+     setter: ((value: T) => void | Promise<void>) | undefined,
+     id: T,
+@@ -182,10 +203,10 @@ export function jumpVideoTowardLive(
+  */
+ export const LIVE_HELD_MARGIN_SECONDS = 15;
+ 
+-/** The unbroken stretch held around the picture. */
+-export function readHeldRange(
++/** Idea 43: the unbroken stretch of a live channel held around the picture. */
++export function readLiveHeld(
+     video: HTMLVideoElement | null
+-): { start: number; end: number } | null {
++): PlayerLiveHeld | null {
+     try {
+         const ranges = video?.buffered;
+         const place = video?.currentTime ?? NaN;
+@@ -193,7 +214,16 @@ export function readHeldRange(
+             const start = ranges?.start(at) ?? NaN;
+             const end = ranges?.end(at) ?? NaN;
+             if (start <= place && place <= end) {
+-                return { start, end };
++                return {
++                    behindSeconds: Math.max(
++                        0,
++                        place - start - LIVE_HELD_MARGIN_SECONDS
++                    ),
++                    aheadSeconds: Math.max(
++                        0,
++                        end - place - LIVE_EDGE_MARGIN_SECONDS
++                    ),
++                };
+             }
+         }
+     } catch {
+@@ -202,24 +232,6 @@ export function readHeldRange(
+     return null;
+ }
+ 
+-/** Idea 43: what of it a live channel can go back or ahead in. */
+-export function readLiveHeld(
+-    video: HTMLVideoElement | null
+-): PlayerLiveHeld | null {
+-    const held = readHeldRange(video);
+-    if (!video || !held) {
+-        return null;
+-    }
+-    const place = video.currentTime;
+-    return {
+-        behindSeconds: Math.max(
+-            0,
+-            place - held.start - LIVE_HELD_MARGIN_SECONDS
+-        ),
+-        aheadSeconds: Math.max(0, held.end - place - LIVE_EDGE_MARGIN_SECONDS),
+-    };
+-}
+-
+ /** ±10 s on a live channel, never out of what is held. */
+ export function jumpInsideLive(
+     video: HTMLVideoElement | null,
