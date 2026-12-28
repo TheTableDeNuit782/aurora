@@ -3,7 +3,7 @@
  * the phone cannot read, a film cut that nobody asks for again, one left while its provider is silent, the app
  * hidden. Then from its own page in the app: the big player, a call, the full screen, the small player, Android's
  * small window, and the page that draws nothing once its buttons are gone. Last, a channel whose sound no page plays:
- * given to Android, it comes back by itself once cut, or out of a tunnel (4.24).
+ * given to Android, it comes back by itself once cut, or out of a tunnel, and to its present when asked (4.24).
  * Requires the installed app and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-film.mjs emulator-5554
  * SHOTS=/a/folder keeps an image of the screen.
@@ -840,6 +840,25 @@ async function checkChannel() {
     return { most, sounds: heard.sounds.length };
 }
 
+/** Behind after a pause: Android jumps nowhere in it, so it is opened again, once, and its delay is gone. */
+async function checkPresent() {
+    const before = await hears(plays, 'the channel, before its pause');
+    await page.evaluate(() => document.querySelector('video').pause());
+    const back = page.locator(
+        '[data-test-id="player-controls-back-to-live"]'
+    );
+    await back.waitFor({ state: 'attached', timeout: 20000 });
+    calls.length = most = 0;
+    await back.evaluate((one) => one.click());
+    const again = (one) => one.film > before.film && plays(one);
+    await hears(again, 'back at its present');
+    await goesOn('the channel, at its present');
+    await back.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(whose(), ['android'], 'opened, at its present');
+    assert.equal(channels.size, 1, 'at its present, it holds one place');
+    return { most };
+}
+
 const airplane = (order) =>
     adb('shell', 'cmd', 'connectivity', 'airplane-mode', order);
 /**
@@ -928,6 +947,7 @@ try {
         ['Android’s small window', checkSmallWindow],
         ['its buttons gone, nothing drawn', checkStill],
         ['a channel whose sound no page plays', checkChannel],
+        ['the same channel, back at its present', checkPresent],
         ['the same channel, in a tunnel', checkTunnel],
     ];
     for (const [name, one] of checks) {

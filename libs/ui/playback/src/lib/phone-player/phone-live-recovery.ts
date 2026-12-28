@@ -55,6 +55,8 @@ export class PhoneLiveRecovery {
     private silence: SilentStream | null = null;
     /** See {@link hasShown}. */
     private shown = false;
+    /** Android has its connection; without, its own restart is on its way. */
+    private connected = false;
     /** The page had it, and showed it: its silence is told as soon as there. */
     private handedOver = false;
 
@@ -74,7 +76,7 @@ export class PhoneLiveRecovery {
         });
         this.longPause = new LongPause(config.video(), () =>
             this.recovery.rest(
-                () => channel.letGo(),
+                () => this.letGo(),
                 () => this.say(CLOSED_FOR_GOOD)
             )
         );
@@ -87,6 +89,15 @@ export class PhoneLiveRecovery {
     start(handedOver: boolean): void {
         this.handedOver = handedOver;
         if (handedOver) this.recovery.markPlaying();
+        this.open();
+    }
+
+    /** Android jumps nowhere in a channel: opened, it is at its present. */
+    toPresent(): void {
+        // Cut, it opens by itself, once played if it is in pause: never twice.
+        if (!this.connected) return this.config.play();
+        // The place it leaves may count a moment yet: refused, it is a cut.
+        if (this.hasShown()) this.recovery.markPlaying();
         this.open();
     }
 
@@ -103,6 +114,7 @@ export class PhoneLiveRecovery {
      */
     stopped(why: PhoneVideoFailure | null): boolean {
         this.silence?.stop();
+        this.connected = false;
         if (!why) {
             this.closed();
             return true;
@@ -120,6 +132,7 @@ export class PhoneLiveRecovery {
         // At its present: a film's speed, kept by the element, would empty it.
         video.playbackRate = 1;
         this.channel.open();
+        this.connected = true;
         this.silence = new SilentStream({
             video,
             // Said again every second while it loads (`PhoneFilm.tick`).
@@ -135,13 +148,18 @@ export class PhoneLiveRecovery {
                 // Closed already, after a long pause: its restart waits.
                 if (this.recovery.inCharge) return;
                 this.silence?.stop();
-                this.channel.letGo();
+                this.letGo();
                 this.config.onHeld?.('silent');
                 // Nothing of it ever came here: the page has the next try.
                 if (!this.hasShown()) forgetSoundlessFilm(this.url);
                 this.failed(NOTHING_RECEIVED);
             },
         });
+    }
+
+    private letGo(): void {
+        this.connected = false;
+        this.channel.letGo();
     }
 
     private closed(): void {

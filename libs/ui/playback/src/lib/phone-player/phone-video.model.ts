@@ -28,6 +28,8 @@ export interface PhoneVideoSession {
     /** -1, for a subtitle: none. */
     readonly pick: (kind: 'sound' | 'caption', id: number) => void;
     readonly subscribe: (listener: () => void) => () => void;
+    /** A channel's: see `WebVideoControlsOptions.toPresent`. */
+    readonly toPresent?: () => (() => void) | null;
 }
 
 /** What Android's player is doing, all of it. */
