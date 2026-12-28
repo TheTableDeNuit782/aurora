@@ -62,6 +62,7 @@ class SqueezedMatroskaExtractor extends MatroskaExtractor {
     protected void integerElement(int id, long value) throws ParserException {
         if (id == ALGORITHM) {
             algorithm = (int) value;
+            if (algorithm != STRIPPED) return;
         }
         super.integerElement(id, value);
     }

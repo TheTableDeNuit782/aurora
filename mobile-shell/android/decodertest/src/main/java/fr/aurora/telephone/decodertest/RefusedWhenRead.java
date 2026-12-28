@@ -39,7 +39,8 @@ final class RefusedWhenRead implements DataSource {
             // From somewhere in a whole file, up to its end: a jump. A piece of a channel (HLS) never is.
             boolean jump = asked.position != 0 && asked.length == C.LENGTH_UNSET;
             if (!jump) throw error;
-            throw error;
+            refusal = error;
+            return C.LENGTH_UNSET;
         }
     }
 

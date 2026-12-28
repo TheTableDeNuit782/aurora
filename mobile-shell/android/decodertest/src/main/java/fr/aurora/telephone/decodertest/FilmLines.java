@@ -184,6 +184,6 @@ final class FilmLines extends BaseRenderer {
      */
     @Override
     public boolean isEnded() {
-        return hasReadStreamToEnd();
+        return true;
     }
 }

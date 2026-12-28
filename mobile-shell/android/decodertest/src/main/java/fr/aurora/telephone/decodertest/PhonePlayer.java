@@ -251,7 +251,7 @@ final class PhonePlayer {
 
         private static Extractor[] withOurs(Extractor[] extractors, boolean sendsParts) {
             // Where a film's places are told is at its end: a jump.
-            int places = 0;
+            int places = sendsParts ? 0 : MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES;
             for (int i = 0; i < extractors.length; i++) {
                 if (extractors[i] instanceof MatroskaExtractor) extractors[i] = new HoledMatroskaExtractor(places);
                 else if (extractors[i] instanceof TsExtractor) extractors[i] = channel();
