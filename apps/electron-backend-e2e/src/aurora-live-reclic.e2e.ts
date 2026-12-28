@@ -294,29 +294,30 @@ test('@electron @xtream a click on the channel playing starts nothing again (3R-
                 );
             });
             // Or this proves nothing: another channel is under the mouse.
-            expect(
-                await page.evaluate(
-                    ({ x, y }) =>
-                        document
-                            .elementFromPoint(x, y)
-                            ?.closest('[data-live-channel]')
-                            ?.getAttribute('data-live-channel'),
-                    spot
+            await expect
+                .poll(() =>
+                    page.evaluate(
+                        ({ x, y }) =>
+                            document
+                                .elementFromPoint(x, y)
+                                ?.closest('[data-live-channel]')
+                                ?.getAttribute('data-live-channel'),
+                        spot
+                    )
                 )
-            ).toBe(spot.brings);
-            // An absence: given its time. Its list is read again every 6 s,
-            // and the third refusal in a row loaded the channel again.
+                .toBe(spot.brings);
+            // Its list is read again every 6 s, and the third refusal in a row
+            // loaded the channel again.
+            // eslint-disable-next-line playwright/no-wait-for-timeout -- proves that nothing happens: an absence, given its time
             await page.waitForTimeout(15_000);
             const emptied = await page.evaluate(
                 () =>
                     (window as unknown as { __onePlace: { emptied: number } })
                         .__onePlace.emptied
             );
-            expect({ ...provider, emptied }).toEqual({
-                asked: [spot.opens],
-                refused: 0,
-                emptied: 0,
-            });
+            // Loaded again, a channel empties the video first.
+            expect(emptied, JSON.stringify(provider)).toBe(0);
+            expect(provider).toEqual({ asked: [spot.opens], refused: 0 });
         });
     } finally {
         await closeElectronApp(app);
