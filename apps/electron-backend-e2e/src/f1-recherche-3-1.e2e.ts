@@ -2,7 +2,7 @@
 import { test } from './electron-test-fixtures';
 import { jouer } from './f1-recherche.support';
 
-test('@electron @xtream the first search of a launch, five ways to wait (1)', async ({
+test('@electron @xtream the first search of a launch, its wheel after 300 ms (1)', async ({
     dataDir,
     request,
 }) => {
