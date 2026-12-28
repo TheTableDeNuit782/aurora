@@ -1,0 +1,486 @@
+diff --git a/apps/electron-backend/src/app/workers/epg-database.spec.ts b/apps/electron-backend/src/app/workers/epg-database.spec.ts
+index 07f50d432..481930c03 100644
+--- a/apps/electron-backend/src/app/workers/epg-database.spec.ts
++++ b/apps/electron-backend/src/app/workers/epg-database.spec.ts
+@@ -47,10 +47,8 @@ function createEpgDatabaseMock(
+         const get = jest.fn(() =>
+             options.probeFindsRow ? { 1: 1 } : undefined
+         );
+-        // The programmes of the source to remove: two, then none is left.
+-        const all = jest.fn().mockReturnValueOnce([4, 7]).mockReturnValue([]);
+         statements.set(normalized, run);
+-        return { run, get, pluck: () => ({ all }) };
++        return { run, get };
+     });
+     const transaction = jest.fn((callback: (rows: unknown[]) => void) => {
+         return (rows: unknown[]) => callback(rows);
+@@ -287,7 +285,7 @@ describe('EpgDatabaseSourceClearOperation', () => {
+             normalizeSql(sql)
+         );
+         const deleteProgramsSql =
+-            'DELETE FROM epg_programs WHERE id IN (SELECT value FROM json_each(?))';
++            'DELETE FROM epg_programs WHERE id IN ( SELECT id FROM epg_programs WHERE source_url = ? LIMIT 500 )';
+         const deleteOrphanChannelsSql = normalizeSql(`
+             DELETE FROM epg_channels
+             WHERE source_url = ?
+@@ -307,9 +305,9 @@ describe('EpgDatabaseSourceClearOperation', () => {
+         expect(preparedSql).not.toContain(
+             'DELETE FROM epg_channels WHERE source_url = ?'
+         );
+-        expect(statements.get(deleteProgramsSql)?.mock.calls).toEqual([
+-            ['[4,7]'],
+-        ]);
++        expect(statements.get(deleteProgramsSql)).toHaveBeenCalledWith(
++            sourceUrl
++        );
+         expect(statements.get(deleteOrphanChannelsSql)).toHaveBeenCalledWith(
+             sourceUrl
+         );
+diff --git a/apps/electron-backend/src/app/workers/epg-import-staging.ts b/apps/electron-backend/src/app/workers/epg-import-staging.ts
+index 907fc8f4d..3257a2ffb 100644
+--- a/apps/electron-backend/src/app/workers/epg-import-staging.ts
++++ b/apps/electron-backend/src/app/workers/epg-import-staging.ts
+@@ -1,8 +1,5 @@
+ import type BetterSqlite3 from 'better-sqlite3';
+-import {
+-    hasProgrammesOfOtherSources,
+-    inShortTransactions,
+-} from './epg-programme-removal';
++import { inShortTransactions } from './epg-programme-removal';
+ import type { ParsedChannel, ParsedProgram } from './epg-streaming-parser';
+ 
+ type StagedChannel = { sequence: number; payload: string };
+@@ -273,18 +270,12 @@ export class EpgImportStaging {
+         this.expectedRows = live - gone + added;
+     }
+ 
+-    /**
+-     * Alone in the guide, the source has every programme: SQLite counts a
+-     * whole table by the pages of its smallest index, no row read.
+-     */
+     private countLiveProgrammes(): number {
+-        const { db, sourceUrl } = this;
+-        const count = 'SELECT count(*) AS live FROM epg_programs';
+-        const { live } = (
+-            hasProgrammesOfOtherSources(db, sourceUrl)
+-                ? db.prepare(`${count} WHERE source_url = ?`).get(sourceUrl)
+-                : db.prepare(count).get()
+-        ) as { live: number };
++        const { live } = this.db
++            .prepare(
++                'SELECT count(*) AS live FROM epg_programs WHERE source_url = ?'
++            )
++            .get(this.sourceUrl) as { live: number };
+         return live;
+     }
+ 
+diff --git a/apps/electron-backend/src/app/workers/epg-programme-removal.ts b/apps/electron-backend/src/app/workers/epg-programme-removal.ts
+index 8f292be37..51cd46829 100644
+--- a/apps/electron-backend/src/app/workers/epg-programme-removal.ts
++++ b/apps/electron-backend/src/app/workers/epg-programme-removal.ts
+@@ -71,58 +71,34 @@ export function removeEveryProgramme(db: BetterSqlite3.Database): void {
+     if (trigger) db.exec(trigger.sql);
+ }
+ 
+-/**
+- * Before it, after it or without a source: three looks into the index of the
+- * sources. `source_url IS NOT ?` walked every programme of a guide with one
+- * source, the write lock held (5-BASE-INDEX-EN-DOUBLE-F6).
+- */
+ export function hasProgrammesOfOtherSources(
+     db: BetterSqlite3.Database,
+     sourceUrl: string
+ ): boolean {
+-    const some = (where: string) =>
+-        `EXISTS (SELECT 1 FROM epg_programs WHERE source_url ${where})`;
+     return (
+         db
+             .prepare(
+-                `SELECT 1 WHERE ${some('< @sourceUrl')} OR ${some('> @sourceUrl')} OR ${some('IS NULL')}`
++                'SELECT 1 FROM epg_programs WHERE source_url IS NOT ? LIMIT 1'
+             )
+-            .get({ sourceUrl }) !== undefined
++            .get(sourceUrl) !== undefined
+     );
+ }
+ 
+ /**
+  * One source among others: row by row, in short transactions. Cut short, the
+  * next start finds what is left and goes on (`reconcileEpgSources`).
+- *
+- * The ids first, read outside any lock, and in their order: the search index
+- * writes itself to the disk each time an id comes below the last one, and the
+- * index of the sources gives them by channel. 24 s instead of 35 for the
+- * 569,000 programmes of Hugo's guide (5-BASE-INDEX-EN-DOUBLE-F6). `+id`: the
+- * bare one lets SQLite read the whole table to spare the sort. Read again
+- * once done, for the programmes an import published meanwhile.
+  */
+ export function removeProgrammesOfSource(
+     db: BetterSqlite3.Database,
+     sourceUrl: string
+ ): void {
+-    const programmes = db
+-        .prepare(
+-            'SELECT id FROM epg_programs WHERE source_url = ? ORDER BY +id'
++    const remove = db.prepare(`
++        DELETE FROM epg_programs WHERE id IN (
++            SELECT id FROM epg_programs WHERE source_url = ? LIMIT ${ROWS_PER_DELETE}
+         )
+-        .pluck();
+-    const remove = db.prepare(
+-        'DELETE FROM epg_programs WHERE id IN (SELECT value FROM json_each(?))'
++    `);
++    inShortTransactions(
++        db,
++        () => remove.run(sourceUrl).changes === ROWS_PER_DELETE
+     );
+-    for (;;) {
+-        const ids = programmes.all(sourceUrl) as number[];
+-        if (ids.length === 0) return;
+-        let next = 0;
+-        inShortTransactions(db, () => {
+-            const end = next + ROWS_PER_DELETE;
+-            remove.run(JSON.stringify(ids.slice(next, end)));
+-            next = end;
+-            return next < ids.length;
+-        });
+-    }
+ }
+diff --git a/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts b/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
+index 0603d8259..99b61bb36 100644
+--- a/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
++++ b/apps/electron-backend/src/app/workers/epg-source-metadata.spec.ts
+@@ -407,39 +407,10 @@ describe('a guide that leaves the base to the other writers', () => {
+         });
+     });
+ 
+-    it('keeps the programmes without a source, asked without walking the guide', () => {
++    it('drops one source among others in short transactions, a pause between two', () => {
+         const result = runDatabaseScenario(`${prelude}
+-            for (const sql of __databaseConnectionTestHooks.indexMigrationStatements)
+-                if (/ ON epg_/.test(sql)) sqlite.exec(sql);
+-            publish([programme('Mine')]);
+-            sqlite.exec("INSERT INTO epg_programs (channel_id, start, stop, title) VALUES ('shared', '2099-01-02', '2099-01-03', 'Before the sources')");
+-            const prepare = sqlite.prepare.bind(sqlite);
+-            let asked = [];
+-            sqlite.prepare = (sql) => {
+-                if (sql.startsWith('SELECT 1 WHERE'))
+-                    asked = prepare('EXPLAIN QUERY PLAN ' + sql).all({ sourceUrl: 'A' }).map(step => step.detail).filter(step => step.includes('epg_programs'));
+-                return prepare(sql);
+-            };
+-            clear.run('A');
+-            process.stdout.write(JSON.stringify({ asked: asked.map(step => step.split(' ')[0]), left: rows().map(row => row.title) }));
+-        `);
+-        expect(result).toEqual({
+-            asked: ['SEARCH', 'SEARCH', 'SEARCH'],
+-            left: ['Before the sources'],
+-        });
+-    });
+-
+-    it('drops one source among others in short transactions, a pause between two, its ids in order', () => {
+-        const result = runDatabaseScenario(`${prelude}
+-            for (const sql of __databaseConnectionTestHooks.indexMigrationStatements)
+-                if (/ ON epg_/.test(sql)) sqlite.exec(sql);
+             importSource('B');
+             publish(Array.from({ length: 1200 }, (_, index) => programme('Row ' + index)));
+-            // The index of the sources gives them by date: the other way round.
+-            sqlite.exec("UPDATE epg_programs SET start = '2099-01-01 ' || (9999 - id) WHERE source_url = 'A'");
+-            const gone = [];
+-            sqlite.function('note_gone', (id) => void gone.push(id));
+-            sqlite.exec('CREATE TEMP TRIGGER gone AFTER DELETE ON epg_programs BEGIN SELECT note_gone(old.id); END');
+             let clock = 0;
+             performance.now = () => (clock += 1000);
+             const pauses = [];
+@@ -449,15 +420,13 @@ describe('a guide that leaves the base to the other writers', () => {
+             };
+             clear.run('A');
+             sound();
+-            const inOrder = gone.length === 1200 && gone.every((id, index) => index === 0 || id > gone[index - 1]);
+-            process.stdout.write(JSON.stringify({ pauses, inOrder, left: rows().map(row => row.title), source: channel().source_url }));
++            process.stdout.write(JSON.stringify({ pauses, left: rows().map(row => row.title), source: channel().source_url }));
+         `);
+         expect(result).toEqual({
+             pauses: [
+                 { open: false, long: true, left: 701 },
+                 { open: false, long: true, left: 201 },
+             ],
+-            inOrder: true,
+             left: ['B'],
+             source: 'B',
+         });
+diff --git a/libs/shared/database/src/lib/connection-migrations.spec.ts b/libs/shared/database/src/lib/connection-migrations.spec.ts
+index a0095f3e8..404bc717c 100644
+--- a/libs/shared/database/src/lib/connection-migrations.spec.ts
++++ b/libs/shared/database/src/lib/connection-migrations.spec.ts
+@@ -212,33 +212,6 @@ describe('runMigrations error tolerance', () => {
+             columnMigrationStatements.length + indexMigrationStatements.length
+         );
+     });
+-
+-    it('drops an index another one covers only once that one is there (C717)', () => {
+-        const { exec, sqlite } = createSqliteMock([
+-            completedMigrationStateRule,
+-            foldedIndexRule,
+-            foldedTitlesRule,
+-            narrowedUpdateTriggerRule,
+-            narrowedEpgUpdateTriggerRule,
+-            [
+-                "type = 'index' AND name = ?",
+-                {
+-                    get: (name) =>
+-                        name === 'idx_epg_programs_time_range'
+-                            ? { 1: 1 }
+-                            : undefined,
+-                },
+-            ],
+-        ]);
+-
+-        runMigrations(sqlite);
+-
+-        expect(
+-            exec.mock.calls
+-                .map(([statement]) => compactSql(statement))
+-                .filter((statement) => statement.startsWith('DROP INDEX'))
+-        ).toEqual(['DROP INDEX IF EXISTS idx_epg_programs_channel']);
+-    });
+ });
+ 
+ describe('TMDB search lookup cache cleanup', () => {
+diff --git a/libs/shared/database/src/lib/connection.spec.ts b/libs/shared/database/src/lib/connection.spec.ts
+index 9a1bbc710..284505274 100644
+--- a/libs/shared/database/src/lib/connection.spec.ts
++++ b/libs/shared/database/src/lib/connection.spec.ts
+@@ -332,6 +332,7 @@ describe('database schema statements', () => {
+                 'CREATE UNIQUE INDEX IF NOT EXISTS categories_playlist_type_xtream_unique ON categories(playlist_id, type, xtream_id)',
+                 'CREATE UNIQUE INDEX IF NOT EXISTS content_category_type_xtream_unique ON content(category_id, type, xtream_id)',
+                 'CREATE INDEX IF NOT EXISTS favorites_playlist_position_idx ON favorites(playlist_id, position, added_at DESC)',
++                'CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)',
+                 'CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)',
+             ])
+         );
+@@ -340,6 +341,9 @@ describe('database schema statements', () => {
+     it('creates indexes for migrated EPG program columns only after column migrations run', () => {
+         const createSchemaSql = createTableStatements.map(compactSql);
+ 
++        expect(createSchemaSql).not.toContain(
++            'CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)'
++        );
+         expect(createSchemaSql).not.toContain(
+             'CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)'
+         );
+diff --git a/libs/shared/database/src/lib/connection.ts b/libs/shared/database/src/lib/connection.ts
+index fb3a2ccf1..c569920bc 100644
+--- a/libs/shared/database/src/lib/connection.ts
++++ b/libs/shared/database/src/lib/connection.ts
+@@ -285,9 +285,8 @@ const CREATE_TABLE_STATEMENTS = [
+   )`,
+     favoritesTableSql(),
+     FAVORITES_RECEIPT_CLEANUP_TRIGGER,
+-    // Its rows come in the order of their ids: `ORDER BY id` on one type sorts
+-    // nothing, which `idx_content_type_added` cannot give (C717).
+     `CREATE INDEX IF NOT EXISTS idx_content_type ON content(type)`,
++    `CREATE INDEX IF NOT EXISTS idx_content_category ON content(category_id)`,
+     `CREATE INDEX IF NOT EXISTS idx_categories_playlist ON categories(playlist_id)`,
+     `CREATE INDEX IF NOT EXISTS idx_content_title ON content(title)`,
+     `CREATE INDEX IF NOT EXISTS idx_content_xtream ON content(xtream_id)`,
+@@ -359,6 +358,7 @@ const CREATE_TABLE_STATEMENTS = [
+     // EPG indexes
+     `CREATE INDEX IF NOT EXISTS idx_epg_channels_source ON epg_channels(source_url)`,
+     `CREATE INDEX IF NOT EXISTS idx_epg_channels_name ON epg_channels(display_name)`,
++    `CREATE INDEX IF NOT EXISTS idx_epg_programs_channel ON epg_programs(channel_id)`,
+     `CREATE INDEX IF NOT EXISTS idx_epg_programs_start ON epg_programs(start)`,
+     `CREATE INDEX IF NOT EXISTS idx_epg_programs_stop ON epg_programs(stop)`,
+     `CREATE INDEX IF NOT EXISTS idx_epg_programs_time_range ON epg_programs(channel_id, start, stop)`,
+@@ -518,31 +518,10 @@ const INDEX_MIGRATION_STATEMENTS = [
+     // v1.6.0 -> v1.7.0: Query global favorites in stable display order
+     `CREATE INDEX IF NOT EXISTS favorites_playlist_position_idx ON favorites(playlist_id, position, added_at DESC)`,
+     // v1.7.1 -> v1.7.2: Query playlist-scoped EPG by source URL and channel/time
++    `CREATE INDEX IF NOT EXISTS idx_epg_programs_source ON epg_programs(source_url)`,
+     `CREATE INDEX IF NOT EXISTS idx_epg_programs_source_time_range ON epg_programs(source_url, channel_id, start, stop)`,
+ ];
+ 
+-/**
+- * 5-BASE-INDEX-EN-DOUBLE-F6 (C717, Hugo, 27 Dec 2026): three indexes whose
+- * columns another one starts with. SQLite reads through the wider one as well,
+- * and each of the three was written again with every row: on a copy of Hugo's
+- * base, a refreshed guide is published in 14.9 s without them, 17.7 with
+- * (27 Dec 2026).
+- */
+-const COVERED_INDEXES: ReadonlyArray<{ name: string; coveredBy: string }> = [
+-    {
+-        name: 'idx_epg_programs_channel',
+-        coveredBy: 'idx_epg_programs_time_range',
+-    },
+-    {
+-        name: 'idx_epg_programs_source',
+-        coveredBy: 'idx_epg_programs_source_time_range',
+-    },
+-    {
+-        name: 'idx_content_category',
+-        coveredBy: 'content_category_type_xtream_unique',
+-    },
+-];
+-
+ export const __databaseConnectionTestHooks = {
+     createTables,
+     createTableStatements: CREATE_TABLE_STATEMENTS,
+@@ -1163,24 +1142,6 @@ function runMigrationStatements(
+     }
+ }
+ 
+-/**
+- * Drops the indexes another one covers (`COVERED_INDEXES`), after the steps
+- * that make those: one whose cover could not be made stays, or deleting a
+- * category or a channel would walk its whole child table. That failed step
+- * keeps the base unmarked, so the next start comes back here.
+- */
+-function dropCoveredIndexes(sqliteDb: Database.Database): void {
+-    const index = sqliteDb.prepare(
+-        `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`
+-    );
+-    runMigrationStatements(
+-        sqliteDb,
+-        COVERED_INDEXES.filter(({ coveredBy }) => index.get(coveredBy)).map(
+-            ({ name }) => `DROP INDEX IF EXISTS ${name}`
+-        )
+-    );
+-}
+-
+ /**
+  * Pre-release installs created tmdb_metadata with a CHECK that only
+  * allowed 'movie'/'tv'; person rows need 'person'. The table is a pure
+@@ -1468,8 +1429,6 @@ function runMigrations(sqliteDb: Database.Database): void {
+     deduplicateXtreamCache(sqliteDb);
+     normalizeXtreamContentAddedEpochs(sqliteDb);
+     runMigrationStatements(sqliteDb, INDEX_MIGRATION_STATEMENTS);
+-    // Before the backfill below, which would write them once more.
+-    dropCoveredIndexes(sqliteDb);
+     backfillEpgProgramSourceUrls(sqliteDb);
+     // The listening's older rows moved into its table (3R-ECOUTE-TOUT):
+     // before the backup's outbox, whose first marks then see them. A failure
+diff --git a/libs/shared/database/src/lib/schema-generation.ts b/libs/shared/database/src/lib/schema-generation.ts
+index 40daca95b..41069e451 100644
+--- a/libs/shared/database/src/lib/schema-generation.ts
++++ b/libs/shared/database/src/lib/schema-generation.ts
+@@ -22,7 +22,7 @@ import type Database from 'better-sqlite3';
+  * never newer. The tests follow SCHEMA_GENERATION (a newer base is
+  * SCHEMA_GENERATION + 1): a raise is this constant and its line, nothing else.
+  */
+-export const SCHEMA_GENERATION = 8;
++export const SCHEMA_GENERATION = 7;
+ 
+ /**
+  * The schema of each generation, as `schemaFingerprint`
+@@ -47,8 +47,6 @@ export const SCHEMA_FINGERPRINTS: Readonly<Record<number, string>> = {
+     // 5-FILM-SON-RETENU-APRES-FERMETURE-F5: the sound the relay read in a
+     // film, with its resume point.
+     7: 'f03f435a7f62c621af8914444b405ba6aaa31674e43e427ec7ae2d166fe2c460',
+-    // 5-BASE-INDEX-EN-DOUBLE-F6: three indexes another one covers are gone.
+-    8: 'f982988b2f17d7478df943d7d1e717442fac7f0f672355c11bcea2e867b84219',
+ };
+ 
+ /** 4-24 d: a copy taken before an update that this version can take back. */
+diff --git a/libs/shared/database/src/lib/schema.ts b/libs/shared/database/src/lib/schema.ts
+index dd8dc4761..8841c2767 100644
+--- a/libs/shared/database/src/lib/schema.ts
++++ b/libs/shared/database/src/lib/schema.ts
+@@ -126,6 +126,7 @@ export const content = sqliteTable(
+     },
+     (table) => ({
+         typeIdx: index('idx_content_type').on(table.type),
++        categoryIdx: index('idx_content_category').on(table.categoryId),
+         titleIdx: index('idx_content_title').on(table.title),
+         xtreamIdx: index('idx_content_xtream').on(table.xtreamId),
+         epgChannelIdx: index('idx_content_epg_channel').on(table.epgChannelId),
+@@ -267,6 +268,8 @@ export const epgPrograms = sqliteTable(
+         sourceUrl: text('source_url'),
+     },
+     (table) => ({
++        channelIdx: index('idx_epg_programs_channel').on(table.channelId),
++        sourceIdx: index('idx_epg_programs_source').on(table.sourceUrl),
+         startIdx: index('idx_epg_programs_start').on(table.start),
+         stopIdx: index('idx_epg_programs_stop').on(table.stop),
+         timeRangeIdx: index('idx_epg_programs_time_range').on(
+diff --git a/libs/shared/database/src/lib/testing/connection-upgrade.ts b/libs/shared/database/src/lib/testing/connection-upgrade.ts
+index a5f513f68..9755d05f4 100644
+--- a/libs/shared/database/src/lib/testing/connection-upgrade.ts
++++ b/libs/shared/database/src/lib/testing/connection-upgrade.ts
+@@ -151,62 +151,6 @@ function epgIndex(sqlite: Database.Database) {
+         .get();
+ }
+ 
+-/** The indexes another one covers, gone since C717, and a read of each. */
+-const COVERED_INDEXES = [
+-    ['idx_epg_programs_channel', 'epg_programs', 'channel_id'],
+-    ['idx_epg_programs_source', 'epg_programs', 'source_url'],
+-    ['idx_content_category', 'content', 'category_id'],
+-] as const;
+-
+-/** Those an Aurora of before made in the base, where its tables allow them. */
+-function makeCoveredIndexes(sqlite: Database.Database) {
+-    for (const [name, table, column] of COVERED_INDEXES) {
+-        const columns = sqlite.pragma(`table_info(${table})`) as {
+-            name: string;
+-        }[];
+-        if (columns.some((item) => item.name === column))
+-            sqlite.exec(
+-                `CREATE INDEX IF NOT EXISTS ${name} ON ${table}(${column})`
+-            );
+-    }
+-}
+-
+-/** Gone, and what read through them still searches an index. */
+-function verifyCoveredIndexesGone(sqlite: Database.Database) {
+-    for (const [name, table, column] of COVERED_INDEXES) {
+-        const plan = sqlite
+-            .prepare(
+-                `EXPLAIN QUERY PLAN SELECT id FROM ${table} WHERE ${column} = ?`
+-            )
+-            .all('x') as { detail: string }[];
+-        assert.match(
+-            plan.map(({ detail }) => detail).join('\n'),
+-            new RegExp(`^SEARCH ${table} USING .*INDEX (?!${name} )`),
+-            name
+-        );
+-        assert.equal(
+-            sqlite
+-                .prepare('SELECT 1 FROM sqlite_master WHERE name = ?')
+-                .get(name),
+-            undefined,
+-            `${name} is covered by another index`
+-        );
+-    }
+-    // Kept, though `idx_content_type_added` starts with its column: without it
+-    // the channels are sorted at each read, 30 → 38 ms for 21,850 of them.
+-    assert.doesNotMatch(
+-        JSON.stringify(
+-            sqlite
+-                .prepare(
+-                    "EXPLAIN QUERY PLAN SELECT * FROM content WHERE type = 'live' ORDER BY id"
+-                )
+-                .all()
+-        ),
+-        /TEMP B-TREE/,
+-        'idx_content_type gives the order of the ids'
+-    );
+-}
+-
+ function foreignKeyViolations(sqlite: Database.Database) {
+     // Rebuilding a table can reorder its FK definitions without changing the
+     // affected row or parent, so compare identities rather than FK ordinals.
+@@ -276,7 +220,6 @@ async function main() {
+     legacy.pragma('foreign_keys = ON');
+     if (fixture !== 'fresh') legacy.exec(readFileSync(fixture, 'utf8'));
+     seed(legacy);
+-    makeCoveredIndexes(legacy);
+     if (process.argv[3] === 'orphans') {
+         legacy.pragma('foreign_keys = OFF');
+         legacy.exec(`INSERT INTO favorites (id, content_id, playlist_id, added_at)
+@@ -302,7 +245,6 @@ async function main() {
+             const sqlite = new Database(databasePath);
+             try {
+                 verifyCurrentSchema(sqlite);
+-                verifyCoveredIndexesGone(sqlite);
+                 const policy = sqlite
+                     .prepare(
+                         "SELECT auto_import_epg AS value FROM playlists WHERE id = 'saved'"
