@@ -205,6 +205,44 @@ async function whatHolds(
     };
 }
 
+/** What the app fetches once its page rests leaves within 2 s (its idle callbacks' own limit): no request for that long, and a little more. */
+const REST_MS = 2_500;
+
+/**
+ * After the calm: the app fetches its last pieces once the page rests, and one that
+ * leaves after the calm would weigh on the next opening instead of this one (1811:
+ * 10.7 KB, one pass out of 36). The time is already taken; only the weight waits.
+ * What left after the calm is said, « APRÈS LE CALME {…} ».
+ */
+async function atRest(
+    context: BrowserContext,
+    sent: Map<string, string>,
+    moved: { at: number; asked: string[] }
+) {
+    const known = moved.asked.length;
+    const from = performance.now();
+    while (sent.size || performance.now() - moved.at < REST_MS) {
+        if (performance.now() - from > MORE_MS) {
+            const repos = {
+                attendues: sent.size,
+                lesquelles: [...sent.values()].slice(0, 8),
+            };
+            throw new Error(`MUET ${JSON.stringify({ repos })}`);
+        }
+        await new Promise((done) => setTimeout(done, 50));
+    }
+    const late = moved.asked.slice(known);
+    if (late.length)
+        console.log(
+            `APRÈS LE CALME ${JSON.stringify({
+                ouverture: openedIn.get(context),
+                navigateur: browsers,
+                combien: late.length,
+                lesquelles: late.slice(0, 8),
+            })}`
+        );
+}
+
 /** The calm the measure waits for (Playwright's « networkidle »): no request on its way for that long. */
 const CALM_MS = 500;
 const MORE_MS = 30_000;
@@ -259,11 +297,12 @@ async function open(context: BrowserContext, port: number): Promise<Opening> {
     const sent = new Map<string, string>();
     const failed: string[] = [];
     const opened = performance.now();
-    const moved = { at: opened };
+    const moved = { at: opened, asked: [] as string[] };
     cdp.on('Network.requestWillBeSent', (e) => {
         moved.at = performance.now();
         const what = e.request.url.replace(/^https?:\/\/[^/]+/, '').slice(0, 80);
         sent.set(e.requestId, `${what} à ${Math.round(moved.at - opened)} ms`);
+        moved.asked.push(`${what} à ${Math.round(moved.at - opened)} ms`);
     });
     cdp.on('Network.responseReceived', (e) => {
         const what = sent.get(e.requestId);
@@ -305,6 +344,7 @@ async function open(context: BrowserContext, port: number): Promise<Opening> {
     await tab
         .waitForLoadState('networkidle', { timeout: 15_000 })
         .catch((error) => lateCalm(error, context, tab, cdp, sent, failed, moved));
+    await atRest(context, sent, moved);
     const text = await tab.locator('app-root').textContent();
     await tab.close();
     if (!text?.trim()) throw new Error('the page shows no text');

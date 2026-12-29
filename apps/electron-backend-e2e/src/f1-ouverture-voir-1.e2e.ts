@@ -71,6 +71,8 @@ interface Opening {
     demandes: number;
 }
 interface Bench {
+    /** The files the app asked for once at rest, after the calm. */
+    atRest: string[];
     /** « CALME TARD {…} »: an opening whose network was not calm in 15 s, then was. */
     late: string[];
     now: { ouverture: Opening[]; redemarrage: Opening[] };
@@ -222,7 +224,17 @@ async function bench(
             /MUET \{.+\}/.exec(plain)?.[0] ?? plain.slice(start, start + 900);
         throw new Error(`the bench, code ${code}: ${[why, ...late].join(' ; ')}`);
     }
-    return { ...(JSON.parse(readFileSync(result, 'utf8')) as Bench), late };
+    // What the app fetched at rest, after the calm: each file once, whatever its opening.
+    const atRest = new Set<string>();
+    for (const [, said] of plain.matchAll(/^APRÈS LE CALME (\{.+\})$/gm))
+        for (const one of (JSON.parse(said) as { lesquelles: string[] })
+            .lesquelles)
+            atRest.add(one.replace(/ à \d+ ms$/, ''));
+    return {
+        ...(JSON.parse(readFileSync(result, 'utf8')) as Bench),
+        atRest: [...atRest],
+        late,
+    };
 }
 
 /** A page whose main script is empty: its first screen never comes, and the bench must say so. */
@@ -395,7 +407,7 @@ test(`@electron @aurora « ouverture », la même page deux fois et ${BEFORE ? "
                             `${side}${n + 1} : ${played.late.length} calme(s) tard`
                         );
                     note(
-                        `${side} en ${Math.round((Date.now() - from) / 1000)} s`
+                        `${side} en ${Math.round((Date.now() - from) / 1000)} s ; après le calme : ${played.atRest.length} ${played.atRest.slice(0, 3).join(' ')}`
                     );
                 } catch (error) {
                     const why = `${side}${n + 1} : ${String(error).slice(0, 2000)}`;
