@@ -1,4 +1,4 @@
-/** Takes up to 999 s. (zz-fois-retour-a)
+/** Takes up to 999 s. (zz-fois-retour-b)
  * UN ESSAI DU TÉLÉPHONE JOUÉ PLUSIEURS FOIS À LA SUITE (la 2, 29 déc. 2026, 06:58 ; d'après mobile-2812/rejeu-41/sonde-fois.mjs) : la correction d'un essai instable
  * se prouve par vingt passages (CLAUDE.md, C618 B), ici sur deux téléphones simulés. L'écran est redressé et l'app fermée entre deux : le 28 déc., un essai
  * d'avant avait laissé le téléphone couché (run 52364193089). Une sonde, jamais dans l'app.
