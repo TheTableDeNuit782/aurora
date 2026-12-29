@@ -22,9 +22,13 @@ import type { PlayerControlsCommands } from './player-controls.model';
 const PATIENCE_MS = 400;
 /**
  * For the photo of a film Android plays. Android always answers, with it or
- * with nothing: a slow phone gets the right cut late, not a wrong one at once.
+ * with nothing: a slow phone gets the right cut late, not a wrong one that
+ * nothing puts right afterwards.
  */
-const ANDROID_PATIENCE_MS = 1500;
+const ANDROID_PATIENCE_MS = 5000;
+/** A photo of Android that does not tell: another one, a little later. */
+const ANDROID_PHOTOS = 3;
+const NEXT_PHOTO_MS = 100;
 /** The size of a still: a 1080p picture, one pixel in two. */
 const STILL = { width: 960, height: 540 };
 /** The shapes films and series are made in; another one was misread. */
@@ -80,7 +84,7 @@ async function barsOf(
     ratio: number
 ): Promise<PictureBarsAnswer> {
     if (PLAYED_BY_ANDROID.has(video)) {
-        return inTime(filmBars(), ANDROID_PATIENCE_MS);
+        return inTime(filmBars(ratio), ANDROID_PATIENCE_MS);
     }
     const own = ownStill(video);
     return own
@@ -89,9 +93,19 @@ async function barsOf(
 }
 
 /** A film Android plays: its photo has all of it, and nothing over it. */
-async function filmBars(): Promise<PictureBarsAnswer> {
-    const still = await phoneApp()?.photograph?.();
-    return still ? measurePictureBars(still) : null;
+async function filmBars(ratio: number): Promise<PictureBarsAnswer> {
+    const photograph = phoneApp()?.photograph;
+    if (!photograph) {
+        return null;
+    }
+    for (let photos = 1; ; photos++) {
+        const still = await photograph();
+        const bars = still ? measurePictureBars(still) : null;
+        if ((bars && isFilmShape(bars, ratio)) || photos === ANDROID_PHOTOS) {
+            return bars;
+        }
+        await new Promise((next) => setTimeout(next, NEXT_PHOTO_MS));
+    }
 }
 
 /** Whether what is left between the bars has the shape of a film. */
