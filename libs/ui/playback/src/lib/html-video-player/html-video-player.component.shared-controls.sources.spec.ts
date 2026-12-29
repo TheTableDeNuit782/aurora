@@ -6,6 +6,7 @@ import {
     type PlaybackDiagnostic,
 } from '@iptvnator/playback/util';
 import type { PlaceAfterCut } from '@iptvnator/services';
+import type { AudioRelayFilmTracks } from '@iptvnator/shared/interfaces';
 import type { PhoneVideoReport } from '../phone-player/phone-video.model';
 import {
     FILM_WANTED,
@@ -1047,6 +1048,148 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
             expect(issues.map(({ code }) => code)).toEqual([
                 PlaybackDiagnosticCode.NetworkError,
             ]);
+        });
+
+        /** Android gave it back: the app reads it for the page (`/film`). */
+        describe('a film whose sounds the app says before it loads', () => {
+            const TWO: AudioRelayFilmTracks = {
+                audioTracks: [
+                    { index: 0, language: 'eng', title: '' },
+                    { index: 1, language: 'fre', title: '' },
+                ],
+            };
+            const read = (url: string, sound = 0) =>
+                `/film?u=${url}${sound > 0 ? `&sound=${sound}` : ''}`;
+            let filmTracks: jest.Mock;
+            /** The app's answer to the last film asked. */
+            let say: (tracks: AudioRelayFilmTracks | null) => void;
+
+            beforeEach(() => {
+                filmTracks = jest.fn(
+                    () => new Promise((resolve) => (say = resolve))
+                );
+                page.AuroraPhone = {
+                    tell,
+                    player: true,
+                    film: (url: string, codec: string, sound: number) =>
+                        codec === 'vorbis' ? read(url, sound) : url,
+                    filmTracks,
+                };
+                // As in the phone's browser; jsdom has a list, empty.
+                Object.defineProperty(
+                    HTMLVideoElement.prototype,
+                    'audioTracks',
+                    { configurable: true, value: undefined }
+                );
+            });
+
+            afterEach(() => {
+                delete (HTMLVideoElement.prototype as { audioTracks?: unknown })
+                    .audioTracks;
+            });
+
+            it('starts it in the language of the settings, and lists the others', async () => {
+                const url = `${film}.mkv`;
+                const { adapter, menus, source, video } = open(url, 'vorbis');
+                expect(filmTracks.mock.calls).toEqual([[url]]);
+                expect(source()).toBeNull();
+                expect(video.play).not.toHaveBeenCalled();
+
+                say(TWO);
+                await answered();
+                expect(source()).toBe(read(url, 1));
+                expect(video.play).toHaveBeenCalledTimes(1);
+                expect(menus()).toBe('native');
+                expect(adapter.state().audioTracks).toMatchObject([
+                    { id: 0, selected: false },
+                    { id: 1, selected: true },
+                ]);
+                expect(asked()).toEqual([]);
+            });
+
+            it.each(['paused', 'playing'])(
+                'gives another sound at the same second, at the same speed, %s as it was',
+                async (how) => {
+                    const url = `${film}.mkv`;
+                    const { adapter, source, startTime, video } = open(
+                        url,
+                        'vorbis'
+                    );
+                    say(TWO);
+                    await answered();
+                    // What a load() does to the element.
+                    jest.spyOn(video, 'load').mockImplementation(() => {
+                        video.currentTime = 0;
+                        video.playbackRate = 1;
+                    });
+                    const pause = jest
+                        .spyOn(video, 'pause')
+                        .mockImplementation(() => undefined);
+                    const play = jest.mocked(video.play).mockClear();
+                    const paused = how === 'paused';
+                    Object.defineProperty(video, 'paused', { value: paused });
+                    video.currentTime = 61;
+                    video.playbackRate = 1.5;
+
+                    adapter.commands.setAudioTrack(0);
+                    expect(source()).toBe(read(url));
+                    expect(video.currentTime).toBe(61);
+                    expect(video.playbackRate).toBe(1.5);
+                    expect(pause).toHaveBeenCalledTimes(paused ? 1 : 0);
+                    expect(play).toHaveBeenCalledTimes(paused ? 0 : 1);
+                    expect(adapter.state().audioTracks).toMatchObject([
+                        { id: 0, selected: true },
+                        { id: 1, selected: false },
+                    ]);
+                    // Said once: the app is not asked again.
+                    expect(filmTracks).toHaveBeenCalledTimes(1);
+
+                    // Nor does the resume point of its opening take it back.
+                    startTime.mockReturnValue(0);
+                    video.currentTime = 0;
+                    video.dispatchEvent(new Event('loadedmetadata'));
+                    expect(video.currentTime).toBe(61);
+                }
+            );
+
+            it.each<[string, (() => Promise<unknown>) | undefined]>([
+                ['by an app from before', undefined],
+                ['whose sounds it could not read', async () => null],
+                [
+                    'whose answer is lost',
+                    () => Promise.reject(new Error('lost')),
+                ],
+                [
+                    'of a single sound',
+                    async () => ({ audioTracks: TWO.audioTracks.slice(0, 1) }),
+                ],
+            ])('loads as it is, without a menu, a film %s', async (_, said) => {
+                Object.assign(page.AuroraPhone as object, { filmTracks: said });
+                const url = `${film}.mkv`;
+                const { adapter, source } = open(url, 'vorbis');
+                await answered();
+                expect(source()).toBe(read(url));
+                expect(adapter.state().audioTracks).toEqual([]);
+            });
+
+            it('loads nothing for an answer that comes once another film is chosen, or none', async () => {
+                const { fixture, play, source } = open(`${film}.mkv`, 'vorbis');
+                const late = say;
+                const next = `${film}-next.mkv`;
+                play(next, false);
+                late(TWO);
+                await answered();
+                expect(source()).toBeNull();
+                say(null);
+                await answered();
+                expect(source()).toBe(read(next));
+
+                play(`${film}-last.mkv`, false);
+                fixture.destroy();
+                say(TWO);
+                await answered();
+                expect(source()).toBeNull();
+            });
         });
     });
 });

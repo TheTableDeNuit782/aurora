@@ -33,7 +33,8 @@ import fi.iki.elonen.NanoHTTPD;
  * <ul>
  *   <li>{@code /api/base} → the phone's own database ({@link PhoneBase});</li>
  *   <li>{@code /api/*} → the embedded web backend ({@link WebBackend});</li>
- *   <li>{@code /film?u=} → a film whose sound this Chrome needs help with ({@link FilmRelay});</li>
+ *   <li>{@code /film?u=} → a film whose sound this Chrome needs help with, and {@code /film/tracks?u=} → its sounds
+ *       ({@link FilmRelay});</li>
  *   <li>everything else → Aurora's page ({@link ShellSite}), the one in the APK or a newer one ({@link PageStore}).</li>
  * </ul>
  * Bound to 127.0.0.1 only, and closed to whoever does not hold the {@link PageKey}: every other app of
@@ -175,6 +176,7 @@ public final class TvShellServer extends NanoHTTPD {
         try {
             // NanoHTTPD says nothing of a film cut midway: only the end of the connection tells the page.
             if (uri.equals("/film")) return close(film(session));
+            if (uri.equals("/film/tracks")) return close(filmTracks(session));
             if (uri.startsWith("/api")) {
                 String sub = uri.substring(4);
                 boolean toBase = sub.equals("/base");
@@ -244,10 +246,10 @@ public final class TvShellServer extends NanoHTTPD {
     }
 
     private Response film(IHTTPSession session) {
-        List<String> url = session.getParameters().get("u");
-        if (url == null || !Method.GET.equals(session.getMethod())) return error(Response.Status.BAD_REQUEST, "A film is read by its address");
+        String url = asked(session, "u");
+        if (url == null) return error(Response.Status.BAD_REQUEST, "A film is read by its address");
         try {
-            FilmRelay.Answer film = films.open(url.get(0), session.getHeaders().get("range"), session.getHeaders().get("user-agent"));
+            FilmRelay.Answer film = films.open(url, soundOf(session), session.getHeaders().get("range"), session.getHeaders().get("user-agent"));
             Response response = film.length < 0
                 ? newChunkedResponse(status(film.status), film.contentType, film.body)
                 : newFixedLengthResponse(status(film.status), film.contentType, film.body, film.length);
@@ -256,6 +258,33 @@ public final class TvShellServer extends NanoHTTPD {
         } catch (IOException e) {
             Log.w(ShellApp.TAG, "a film cannot be read: " + DiagnosticRedactor.redact(e.toString()));
             return error(status(502), "The provider did not answer");
+        }
+    }
+
+    /** Refused, or not a film: the page asks for it all the same, and hears why. */
+    private Response filmTracks(IHTTPSession session) {
+        String url = asked(session, "u");
+        if (url == null) return error(Response.Status.BAD_REQUEST, "A film is read by its address");
+        try {
+            String tracks = films.tracks(url, session.getHeaders().get("user-agent"));
+            if (tracks != null) return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", tracks);
+        } catch (IOException e) {
+            Log.w(ShellApp.TAG, "the sounds of a film cannot be read: " + DiagnosticRedactor.redact(e.toString()));
+        }
+        return error(status(502), "The provider gave no film");
+    }
+
+    private static String asked(IHTTPSession session, String name) {
+        List<String> said = session.getParameters().get(name);
+        return said == null || !Method.GET.equals(session.getMethod()) ? null : said.get(0);
+    }
+
+    /** The place, among the film's sounds, of the one to play; its first when none is said. */
+    private static int soundOf(IHTTPSession session) {
+        try {
+            return Integer.parseInt(asked(session, "sound"));
+        } catch (NumberFormatException unsaid) {
+            return 0;
         }
     }
 

@@ -16,8 +16,9 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** A film through the app: its Vorbis sound says how long a piece lasts, and everything else is the provider's. */
+/** A film through the app: its Vorbis sound says how long a piece lasts, the sound asked comes first, the rest is the provider's. */
 public class FilmRelayTest {
     private static final String AGENT = "Mozilla/5.0 (Linux; Android 17) Chrome/161.0.0.0 Mobile";
     /** 1024 samples at 48000 Hz: 21,333,333 ns. */
@@ -35,7 +36,7 @@ public class FilmRelayTest {
         assertTrue("after", Arrays.equals(Arrays.copyOfRange(film, clusters, film.length), Arrays.copyOfRange(changed, clusters, changed.length)));
         assertEquals("the film follows the empty space", clusters, clusterAt(changed));
         // Read again, there is nothing left to say.
-        assertTrue("whole", VorbisLength.in(changed, changed.length) == VorbisLength.NONE);
+        assertTrue("whole", FilmStart.in(changed, changed.length, 0).end() == 0);
 
         byte[] cd = changed(film(track("A_VORBIS", setup(44100, 0xB8)), empty(1024)));
         assertEquals("44100 Hz: 23,219,955 ns", 1, count(cd, bytes(0x23, 0xE3, 0x83, 0x84, 0x01, 0x62, 0x4E, 0xF3)));
@@ -85,16 +86,42 @@ public class FilmRelayTest {
         for (int i = 0; i < films.length; i++) assertTrue("film " + i, Arrays.equals(films[i], changed(films[i])));
     }
 
+    /** The page plays the first sound of a film: Fight Club spoke English, its French second. */
+    public void testTheSoundAskedComesFirstAndNothingElseMoves() {
+        byte[] picture = element(0xAE, join(element(0x83, bytes(1)), element(0x86, text("V_MPEG4/ISO/AVC"))));
+        byte[] english = sound("English 5.1", element(0x22B59C, text("eng")));
+        byte[] french = sound("Fran\u00E7ais (5.1)", element(0x22B59C, text("fre")));
+        byte[] subtitle = element(0xAE, join(element(0x83, bytes(17)), element(0x22B59C, text("fre"))));
+        byte[] tracks = join(picture, english, french, subtitle);
+        byte[] frenchFirst = join(picture, french, english, subtitle);
+        byte[] film = film(tracks, empty(64));
+        byte[] asked = changed(film, 1);
+        assertTrue("as a film made with its French first", Arrays.equals(changed(film(frenchFirst, empty(64))), asked));
+        assertEquals("both say how long their pieces last", 2, count(asked, SAID));
+        assertEquals("the film follows", clusterAt(film), clusterAt(asked));
+        assertTrue("a sound it has not", Arrays.equals(changed(film), changed(film, 2)));
+        // No room for what Vorbis needs said: the sounds change places all the same.
+        assertTrue("no room", Arrays.equals(film(frenchFirst, new byte[0]), changed(film(tracks, new byte[0]), 1)));
+
+        String sounds = "[{\"index\":0,\"language\":\"eng\",\"title\":\"English 5.1\"},{\"index\":1,\"language\":\"fre\",\"title\":\"Fran\u00E7ais (5.1)\"}]";
+        for (int first = 0; first < 2; first++) assertEquals("in the film's own order", sounds, Json.write(FilmStart.in(film, film.length, first).sounds));
+        // The precise language before the other; unknown; none, which the format says is English.
+        byte[] said = join(sound("", element(0x22B59D, text("fr-CA")), element(0x22B59C, text("fre"))), sound("", element(0x22B59C, text("und"))), sound(""));
+        byte[] others = film(said, empty(64));
+        assertEquals("languages", "[{\"index\":0,\"language\":\"fr-CA\",\"title\":\"\"},{\"index\":1,\"language\":\"\",\"title\":\"\"},{\"index\":2,\"language\":\"eng\",\"title\":\"\"}]",
+            Json.write(FilmStart.in(others, others.length, 0).sounds));
+    }
+
     /** Broken in any way, a film never stops the app, and nothing but its tracks and the space after them moves. */
     public void testABrokenStartChangesNothingElse() {
-        byte[] good = film(join(track("V_VP9", new byte[3]), track("A_VORBIS", setup(48000, 0xB8))), empty(64));
+        byte[] good = film(join(track("V_VP9", new byte[3]), sound("One", element(0x22B59C, text("eng"))), sound("Two")), empty(64));
         int clusters = find(good, bytes(0x1F, 0x43, 0xB6, 0x75));
         Random random = new Random(350);
         for (int turn = 0; turn < 20_000; turn++) {
             byte[] film = good.clone();
             for (int n = 0; n <= turn % 3; n++) film[random.nextInt(clusters)] = (byte) random.nextInt(256);
             int read = turn % 2 == 0 ? film.length : random.nextInt(film.length);
-            VorbisLength found = VorbisLength.in(film, read);
+            FilmStart found = FilmStart.in(film, read, turn % 5 % 2);
             assertTrue("inside what was read", found == null || found.end() <= read + 64);
         }
     }
@@ -103,8 +130,8 @@ public class FilmRelayTest {
         byte[] film = film(track("A_VORBIS", setup(48000, 0xB8)), empty(1024));
         int spaceAt = find(film, bytes(0xEC, 0x44, 0x00));
         assertTrue("found", spaceAt > 0);
-        for (int read = 0; read < spaceAt + 3; read++) assertTrue("too few: " + read, VorbisLength.in(film, read) == null);
-        assertTrue("enough", VorbisLength.in(film, spaceAt + 3).end() > 0);
+        for (int read = 0; read < spaceAt + 3; read++) assertTrue("too few: " + read, FilmStart.in(film, read, 0) == null);
+        assertTrue("enough", FilmStart.in(film, spaceAt + 3, 0).end() > 0);
     }
 
     public void testThePageReadsTheProvidersFilmWithItsStartChanged() throws Exception {
@@ -112,7 +139,7 @@ public class FilmRelayTest {
         byte[] expected = changed(film);
         try (Provider provider = new Provider(film)) {
             FilmRelay relay = new FilmRelay();
-            FilmRelay.Answer whole = relay.open(provider.at("/moved"), null, AGENT);
+            FilmRelay.Answer whole = relay.open(provider.at("/moved"), 0, null, AGENT);
             assertEquals("status", 200, whole.status);
             assertEquals("length", (long) film.length, whole.length);
             assertEquals("type", "video/x-matroska", whole.contentType);
@@ -122,7 +149,7 @@ public class FilmRelayTest {
 
             // A jump, then a piece of the start asked again, as Chrome does.
             for (int from : new int[] {0, 1, 60, 90, 200, 1300, film.length - 10}) {
-                FilmRelay.Answer jump = relay.open(provider.at("/moved"), "bytes=" + from + "-", AGENT);
+                FilmRelay.Answer jump = relay.open(provider.at("/moved"), 0, "bytes=" + from + "-", AGENT);
                 assertEquals("status", 206, jump.status);
                 assertEquals("place", "bytes " + from + "-" + (film.length - 1) + "/" + film.length, jump.headers.get("Content-Range"));
                 assertTrue("from " + from, Arrays.equals(Arrays.copyOfRange(expected, from, film.length), read(jump)));
@@ -130,9 +157,30 @@ public class FilmRelayTest {
         }
     }
 
+    /** The account has one place: the film goes on with the connection its sounds were read on. */
+    public void testItsSoundsAreSaidThenItPlaysOnTheSameConnection() throws Exception {
+        byte[] film = join(film(join(sound("", element(0x22B59C, text("eng"))), sound("", element(0x22B59C, text("fre")))), empty(1024)), noise(300_000));
+        byte[] french = changed(film, 1);
+        try (Provider provider = new Provider(film)) {
+            FilmRelay relay = new FilmRelay();
+            String url = provider.at("/moved");
+            assertEquals("its sounds", "{\"audioTracks\":[{\"index\":0,\"language\":\"eng\",\"title\":\"\"},{\"index\":1,\"language\":\"fre\",\"title\":\"\"}]}", relay.tracks(url, AGENT));
+            FilmRelay.Answer whole = relay.open(url, 1, "bytes=0-", AGENT);
+            assertEquals("status", 206, whole.status);
+            assertEquals("place", "bytes 0-" + (film.length - 1) + "/" + film.length, whole.headers.get("Content-Range"));
+            assertTrue("in the sound asked", Arrays.equals(french, read(whole)));
+            assertEquals("asked once", 1, provider.asked.get());
+
+            assertTrue("a jump into its start", Arrays.equals(Arrays.copyOfRange(french, 60, film.length), read(relay.open(url, 1, "bytes=60-", AGENT))));
+            assertTrue("another sound", Arrays.equals(changed(film), read(relay.open(url, 0, "bytes=0-", AGENT))));
+            assertEquals("one request each", 3, provider.asked.get());
+        }
+    }
+
     public void testWhatTheProviderRefusesIsSaidAsIs() throws Exception {
         try (Provider provider = new Provider(new byte[10])) {
-            FilmRelay.Answer refused = new FilmRelay().open(provider.at("/refused"), "bytes=0-", AGENT);
+            FilmRelay.Answer refused = new FilmRelay().open(provider.at("/refused"), 0, "bytes=0-", AGENT);
+            assertEquals("no sounds of it", null, new FilmRelay().tracks(provider.at("/refused"), AGENT));
             assertEquals("status", 403, refused.status);
             assertEquals("nothing", 0, read(refused).length);
             assertThrows("not of the web", "file:///etc/hosts");
@@ -144,21 +192,29 @@ public class FilmRelayTest {
     public void testOnlyTheLastConnectionStaysOpen() throws Exception {
         try (Provider provider = new Provider(film(track("A_VORBIS", setup(48000, 0xB8)), empty(1024)))) {
             FilmRelay relay = new FilmRelay();
-            FilmRelay.Answer first = relay.open(provider.at("/endless"), null, AGENT);
+            FilmRelay.Answer first = relay.open(provider.at("/endless"), 0, null, AGENT);
             assertTrue("it plays", first.body.read(new byte[100]) > 0);
             CountDownLatch cut = provider.cut;
-            FilmRelay.Answer second = relay.open(provider.at("/endless"), "bytes=5000-", AGENT);
+            FilmRelay.Answer second = relay.open(provider.at("/endless"), 0, "bytes=5000-", AGENT);
             assertTrue("the first is let go", cut.await(5, TimeUnit.SECONDS));
             cut = provider.cut;
             assertTrue("the second plays", second.body.read(new byte[100]) > 0);
             second.body.close();
             assertTrue("and closing lets go", cut.await(5, TimeUnit.SECONDS));
+
+            relay.tracks(provider.at("/endless"), AGENT);
+            cut = provider.cut;
+            assertTrue("kept for the film", !cut.await(300, TimeUnit.MILLISECONDS));
+            relay.open(provider.at("/endless"), 0, "bytes=5000-", AGENT).body.close();
+            assertTrue("another place asked, its sounds' connection goes", cut.await(5, TimeUnit.SECONDS));
+            new FilmRelay(200).tracks(provider.at("/endless"), AGENT);
+            assertTrue("nobody asks for the film: it goes by itself", provider.cut.await(5, TimeUnit.SECONDS));
         }
     }
 
     private static void assertThrows(String what, String url) {
         try {
-            new FilmRelay().open(url, null, AGENT);
+            new FilmRelay().open(url, 0, null, AGENT);
         } catch (IOException expected) {
             return;
         }
@@ -169,6 +225,7 @@ public class FilmRelayTest {
         private final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         volatile String agent;
         volatile String cookie;
+        final AtomicInteger asked = new AtomicInteger();
         /** Counted down when the endless film being sent is let go. */
         volatile CountDownLatch cut = new CountDownLatch(1);
 
@@ -181,6 +238,7 @@ public class FilmRelayTest {
             redirect("/moved", "/film");
             redirect("/circles", "/circles");
             server.createContext("/film", exchange -> {
+                asked.incrementAndGet();
                 agent = exchange.getRequestHeaders().getFirst("User-Agent");
                 cookie = exchange.getRequestHeaders().getFirst("Cookie");
                 String range = exchange.getRequestHeaders().getFirst("Range");
@@ -242,8 +300,12 @@ public class FilmRelayTest {
     }
 
     private static byte[] changed(byte[] film) {
+        return changed(film, 0);
+    }
+
+    private static byte[] changed(byte[] film, int first) {
         byte[] out = film.clone();
-        VorbisLength found = VorbisLength.in(film, film.length);
+        FilmStart found = FilmStart.in(film, film.length, first);
         // Read whole without an answer, it goes as it is.
         if (found != null) found.over(out, 0, out.length, 0);
         return out;
@@ -258,6 +320,12 @@ public class FilmRelayTest {
 
     private static byte[] track(String codec, byte[] setup) {
         return element(0xAE, join(element(0xD7, bytes(1)), element(0x86, text(codec)), element(0x63A2, setup)));
+    }
+
+    /** A sound as mkvmerge writes it, its languages where it says any. */
+    private static byte[] sound(String title, byte[]... languages) {
+        byte[] name = element(0x536E, title.getBytes(StandardCharsets.UTF_8));
+        return element(0xAE, join(element(0x83, bytes(2)), name, join(languages), element(0x86, text("A_VORBIS")), element(0x63A2, setup(48000, 0xB8))));
     }
 
     /** Vorbis's three packets; the first, whole, says the rate and the two blocks (0xB8: 2048 and 256 samples). */

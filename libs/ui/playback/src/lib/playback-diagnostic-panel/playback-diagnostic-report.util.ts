@@ -110,12 +110,6 @@ const MAX_SECONDS = 7 * 24 * 3600;
  */
 const NATIVE_ERROR_KIND =
     /^(?:[A-Za-z]{1,32}::)?([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?::|$)/;
-/**
- * The network's own word after Android's name for it (`PhoneFilm.words`:
- * « ERROR_CODE_IO_NETWORK_CONNECTION_FAILED: ERR_EMPTY_RESPONSE »): that word
- * alone, and nothing else in the message.
- */
-const NATIVE_ERROR_CAUSE = /^[A-Z][A-Z0-9_]{1,63}: (ERR_[A-Z0-9_]{1,48})$/;
 
 function allowed<T extends string>(
     value: unknown,
@@ -144,11 +138,6 @@ function nativeErrorKind(message: unknown): string | undefined {
     if (typeof message !== 'string') return undefined;
     const kind = NATIVE_ERROR_KIND.exec(message)?.[1];
     return kind && kind.length <= 64 ? kind : undefined;
-}
-function nativeErrorCause(message: unknown): string | undefined {
-    return typeof message === 'string'
-        ? NATIVE_ERROR_CAUSE.exec(message)?.[1]
-        : undefined;
 }
 function booleanOnly(value: unknown): boolean | undefined {
     return typeof value === 'boolean' ? value : undefined;
@@ -242,7 +231,6 @@ export function createDiagnosticReport(
             ),
             nativeErrorCode: integer(issue.nativeErrorCode, 0, 99999),
             nativeErrorKind: nativeErrorKind(issue.nativeErrorMessage),
-            nativeErrorCause: nativeErrorCause(issue.nativeErrorMessage),
             // 3R-DIAG-SANS-CAUSE-F5: what the player was doing, and where.
             phase: allowed(moment?.phase, Object.values(PlaybackPhase)),
             positionSeconds: seconds(moment?.positionSeconds),
