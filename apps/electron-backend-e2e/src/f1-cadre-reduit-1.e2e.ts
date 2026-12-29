@@ -39,28 +39,27 @@ import {
 } from './xtream-import-wait';
 
 // ---------------------------------------------------------------------------
-// The gestures of the speed locks on GitHub's machines (window 1, 28 Dec 2026,
-// C731), after the part « cadre » of window 2 (cadre.e2e.ts, notes/): the PC's
-// own probe, tools/aurora-speed/measure-gestes.cjs, untouched, one of its
-// suites at a time (3, 4, 5 and « rouvrir »; window 3 carries 1 and 2), on the
-// real app opened in turn with each side. A measure played once, never
-// committed.
+// The part « cadre » of the speed locks on GitHub's machines (window 2, 28 Dec
+// 2026, C731), after the race of window 1 (course.e2e.ts, notes/, C731): the
+// PC's own probe, tools/aurora-speed/gestures-f6/measure-suite-4.cjs,
+// untouched, on the real app opened in turn with each side. A measure played
+// once, never committed.
 //
-// The file's name says the suite, the mode and the machine. « tout »: one
-// machine, the four suites once each on the app alone, to see what the made-up
-// profile lacks. A suite: three copies of one build, C, the app; D, the same
-// files; L, the app with 40 ms of work added to every gesture. With
-// f1-gestes-avant.json beside it, A, the app before a change the PC has already
-// judged, takes the place of L. The judge: juger.cjs, notes/.
+// One build, three copies: C, the app; D, the same files; L, the app with 40 ms
+// of work added to every click, key, input, change and move of the mouse. The
+// judge (juger.cjs) reads the locks of cadre-ceilings-f6.json over the six
+// machines together. The file's name says the machine and the mode: « reduit »,
+// without animations, or « normal ». With f1-cadre-avant.json beside it, A, the
+// app before a change the PC has already judged, takes the place of L.
 //
 // The machine has neither his account nor his TMDB key: a made-up catalog, a
-// made-up M3U list, and answers of TMDB made up from the words asked for.
-// Nothing leaves the machine.
+// made-up M3U list of 10 000 channels (semer.cjs, as on the PC), and answers of
+// TMDB made up from the words asked for. Nothing leaves the machine.
 // ---------------------------------------------------------------------------
 
 type Side = 'A' | 'C' | 'D' | 'L';
 /** The files as the app before had them; null: it did not have the file. */
-const BEFORE_FILE = join(__dirname, 'f1-gestes-avant.json');
+const BEFORE_FILE = join(__dirname, 'f1-cadre-avant.json');
 const BEFORE = existsSync(BEFORE_FILE)
     ? (JSON.parse(readFileSync(BEFORE_FILE, 'utf8')) as {
           backend: boolean;
@@ -70,35 +69,19 @@ const BEFORE = existsSync(BEFORE_FILE)
 const THIRD: Side = BEFORE ? 'A' : 'L';
 /** Every order once over the six machines, each then played backwards. */
 const ORDERS = ['CDL', 'LDC', 'DLC', 'CLD', 'LCD', 'DCL'];
-/** The suites of measure-gestes.cjs: what GESTES_SUITE says, and what goes into the profile before each pass. */
-const SUITES = {
-    '3': { ask: '3', seed: 'gestes-semer.cjs' },
-    '4': { ask: '4-f1', seed: null },
-    '5': { ask: '5-f1', seed: 'gestes-semer.cjs' },
-    rouvrir: { ask: 'rouvrir', seed: 'gestes-rouvrir-semer.cjs' },
-} as const;
-type Suite = keyof typeof SUITES;
-const [, WANTED = 'tout', MODE = 'reduit', NUMBER = '1'] =
-    /-gestes-(tout|[3-5]|rouvrir)-(reduit|normal)-(\d)\.e2e\./.exec(
-        basename(__filename)
-    ) ?? [];
-const ALL = WANTED === 'tout';
+const [, MODE = 'reduit', NUMBER = '1'] =
+    /-(reduit|normal)-(\d)\.e2e\./.exec(basename(__filename)) ?? [];
 const MACHINE = Number(NUMBER);
 const ORDER = ORDERS[(MACHINE - 1) % ORDERS.length]
     .replace('L', THIRD)
     .split('') as Side[];
-const PASSES: { side: Side; suite: Suite }[] = ALL
-    ? (Object.keys(SUITES) as Suite[]).map((suite) => ({ side: 'C', suite }))
-    : [...ORDER, ...[...ORDER].reverse()].map((side) => ({
-          side,
-          suite: WANTED as Suite,
-      }));
+const PASSES: Side[] = [...ORDER, ...[...ORDER].reverse()];
 const LAST_START_MS = 33 * 60_000;
 const SLOWER_MS = 40;
 const WEB = join(workspaceRoot, 'dist/apps/web');
-const HOME = join(workspaceRoot, 'dist/course-gestes');
+const HOME = join(workspaceRoot, 'dist/course-cadre');
 const SIDES = join(HOME, 'cotes');
-/** Where the probe looks for the profile (AURORA_MAIN, SPEED_WINDOW), under a name the seeders take. */
+/** Where the probe looks for the profile (AURORA_MAIN, SPEED_WINDOW), under a name semer.cjs takes. */
 const PROFILE = join(HOME, '.aurora/profil-mesure-speed-course');
 /** What a side is made of: the page, and the backend when the pair moves it. */
 const BUILT: Record<string, string> = {
@@ -114,7 +97,8 @@ const ELECTRON = join(
 );
 const TOOLS = join(workspaceRoot, 'tools/aurora-speed');
 const SCREENS = join(TOOLS, 'measure.cjs');
-const SUITE = join(TOOLS, 'measure-gestes.cjs');
+const SUITE = join(TOOLS, 'gestures-f6/measure-suite-4.cjs');
+const SEED = join(TOOLS, 'gestures-f6/semer.cjs');
 /** TMDB's names lead nowhere: what the fake does not answer in time fails here. */
 const NOWHERE =
     '--host-resolver-rules=MAP api.themoviedb.org 127.0.0.1:9,MAP image.tmdb.org 127.0.0.1:9';
@@ -211,7 +195,7 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
         server.listen(0, '127.0.0.1', () => ready())
     );
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    lists = dressed(preparer(origin));
+    lists = preparer(origin);
     return { origin, server };
 }
 
@@ -246,49 +230,6 @@ function series(id: string): object {
             season_number: season,
         })),
     };
-}
-
-const SYLLABLES =
-    'ba co di fa go hi ju ka lo mi na po ra so ti vu za be do lu'.split(' ');
-/** A name of its own for about thirteen films in a hundred thousand: a search for it answers as a real one does. */
-const word = (n: number) => {
-    const said = [n, n / 20, n / 400]
-        .map((part) => SYLLABLES[Math.floor(part) % SYLLABLES.length])
-        .join('');
-    return said[0].toUpperCase() + said.slice(1);
-};
-
-/**
- * The lists of chargement-serveur.cjs with what these suites look for: titles
- * that begin with « FR », three « Titanic » with their year, a guide number for
- * a channel in four, and the last categories of each kind in another language
- * (the first titles and the last ones stay in the others).
- */
-function dressed(lists: Record<string, Buffer>): Record<string, Buffer> {
-    type Row = Record<string, string | number | null>;
-    const change = (action: string, each: (row: Row, at: number, of: number) => void) => {
-        const rows = JSON.parse(lists[action].toString()) as Row[];
-        rows.forEach((row, at) => each(row, at, rows.length));
-        lists[action] = Buffer.from(JSON.stringify(rows));
-    };
-    for (const kind of ['live', 'vod', 'series'])
-        change(`get_${kind}_categories`, (row, at, of) => {
-            if (at >= of * 0.85)
-                row['category_name'] = `VOD | DE | ${row['category_name']}`;
-        });
-    change('get_live_streams', (row, at) => {
-        row['name'] = `FR - ${word(at)} ${row['name']}`;
-        if (at % 4 === 0) row['epg_channel_id'] = `mesure-${at}.guide`;
-    });
-    change('get_vod_streams', (row, at) => {
-        const name = at < 3 ? `Titanic ${at + 1}` : `${word(at)} ${row['title']}`;
-        row['title'] = `FR - ${name}`;
-        row['name'] = `FR - ${name} (2021)`;
-    });
-    change('get_series', (row, at) => {
-        row['name'] = `FR - ${word(at)} ${row['name']}`;
-    });
-    return lists;
 }
 
 /** The titles TMDB was asked for, by the number it gave them. */
@@ -348,38 +289,6 @@ function tmdb(url: URL): object {
     return { page: 1, results, total_pages: 1, total_results: results.length };
 }
 
-/** TMDB's wide pictures at the size their address asks for, soft like a photo: decoding them is what coming back to a page costs. */
-const WIDTHS = { original: 3840, w1280: 1280, w780: 780, w300: 300 };
-let widePictures: Promise<Map<string, Buffer>> | undefined;
-function drawWidePictures(): Promise<Map<string, Buffer>> {
-    widePictures ??= (async () => {
-        const drawn = new Map<string, Buffer>();
-        for (const [size, width] of Object.entries(WIDTHS)) {
-            const height = Math.round((width * 9) / 16);
-            const grain = await sharp({
-                create: {
-                    background: '#456',
-                    channels: 3,
-                    height: Math.round(height / 4),
-                    noise: { mean: 110, sigma: 40, type: 'gaussian' },
-                    width: Math.round(width / 4),
-                },
-            })
-                .png()
-                .toBuffer();
-            drawn.set(
-                size,
-                await sharp(grain)
-                    .resize(width, height, { fit: 'fill' })
-                    .jpeg({ quality: 85 })
-                    .toBuffer()
-            );
-        }
-        return drawn;
-    })();
-    return widePictures;
-}
-
 /**
  * A connection of its own to the app's page, that answers for TMDB alone: only
  * its two addresses stop there (`page.route` stops every request, and turns the
@@ -393,7 +302,6 @@ async function answerTmdb(
         url: string;
         webSocketDebuggerUrl: string;
     }
-    const wide = await drawWidePictures();
     const until = Date.now() + 60_000;
     let target: Target | undefined;
     while (!target) {
@@ -416,13 +324,10 @@ async function answerTmdb(
         if (method !== 'Fetch.requestPaused') return;
         const url = new URL(params.request.url);
         const picture = url.hostname === 'image.tmdb.org';
-        const broad = wide.get(
-            /^\/t\/p\/(\w+)\/fond-/.exec(url.pathname)?.[1] ?? ''
-        );
         answered++;
         send('Fetch.fulfillRequest', {
             body: (picture
-                ? (broad ?? POSTER())
+                ? POSTER()
                 : Buffer.from(JSON.stringify(tmdb(url)))
             ).toString('base64'),
             requestId: params.requestId,
@@ -431,11 +336,7 @@ async function answerTmdb(
                 'access-control-allow-headers': '*',
                 'access-control-allow-origin': '*',
                 'cache-control': picture ? 'public, max-age=86400' : 'no-store',
-                'content-type': broad
-                    ? 'image/jpeg'
-                    : picture
-                      ? 'image/png'
-                      : 'application/json',
+                'content-type': picture ? 'image/png' : 'application/json',
             }).map(([name, value]) => ({ name, value })),
         });
     });
@@ -535,8 +436,7 @@ interface Pass {
 async function probe(
     script: string,
     port: number,
-    launchOnly: boolean,
-    suite: Suite
+    launchOnly: boolean
 ): Promise<Pass> {
     const result = join(SIDES, `passage-${port}.json`);
     const app = spawn(
@@ -545,8 +445,6 @@ async function probe(
             `--remote-debugging-port=${port}`,
             '--mute-audio',
             NOWHERE,
-            // As pass.sh opens the app for this probe.
-            '--enable-automation',
         ]),
         {
             cwd: workspaceRoot,
@@ -572,7 +470,6 @@ async function probe(
                     ...process.env,
                     AURORA_MAIN: HOME,
                     SPEED_WINDOW: 'course',
-                    GESTES_SUITE: SUITES[suite].ask,
                     ...(launchOnly ? { MESURE_DEMARRAGE_SEUL: '1' } : {}),
                 },
                 stdio: ['ignore', 'pipe', 'pipe'],
@@ -631,78 +528,32 @@ async function draw(path: string, lines: string[]): Promise<void> {
         .toFile(path);
 }
 
-/**
- * The sheets TMDB gave the app before, in the app's own cache: gestes-semer.cjs
- * builds its made-up downloads from them, and refuses a profile without any.
- */
-function keepSheets(): number {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { DatabaseSync } = require('node:sqlite') as {
-        DatabaseSync: new (path: string) => {
-            close(): void;
-            exec(sql: string): void;
-            prepare(sql: string): {
-                run(...values: unknown[]): { changes: number | bigint };
-            };
-        };
-    };
-    const base = new DatabaseSync(join(PROFILE, 'databases/iptvnator.db'));
-    try {
-        const keep = base.prepare(
-            "INSERT OR IGNORE INTO tmdb_metadata (media_type, lookup_key, language, tmdb_id, payload) VALUES (?, ?, 'fr-FR', ?, ?)"
-        );
-        let kept = 0;
-        base.exec('BEGIN');
-        for (const [kind, first] of [
-            ['movie', 1001],
-            ['tv', 2001],
-        ] as const)
-            for (let id = first; id < first + 60; id++)
-                kept += Number(
-                    keep.run(
-                        kind,
-                        `id:${id}`,
-                        id,
-                        JSON.stringify(
-                            tmdb(
-                                new URL(
-                                    `https://api.themoviedb.org/3/${kind}/${id}`
-                                )
-                            )
-                        )
-                    ).changes
-                );
-        base.exec('COMMIT');
-        return kept;
-    } finally {
-        base.close();
-    }
-}
-
-interface Picture {
-    failed: boolean;
-    file: string;
-    name: string;
-}
-
-/** Twelve pictures, the gestures that failed first, each with its name: what the probe saw. */
-async function drawSheet(path: string, pictures: Picture[]): Promise<void> {
+/** Twelve pictures of the first pass, the gestures that failed first, each with its name: what the probe saw. */
+async function drawSheet(
+    path: string,
+    images: string,
+    failed: string[]
+): Promise<void> {
     const [columns, rows, width, height] = [3, 4, 424, 228];
-    const there = pictures.filter(({ file }) => existsSync(file));
-    const others = there.filter(({ failed }) => !failed);
+    const folder = join(images, '..');
+    const start = basename(images);
+    const names = (existsSync(folder) ? readdirSync(folder) : [])
+        .filter((file) => file.startsWith(start) && file.endsWith('.png'))
+        .map((file) => file.slice(start.length, -4));
+    const others = names.filter((name) => !failed.includes(name));
     const step = Math.max(1, Math.floor(others.length / (columns * rows)));
     const chosen = [
-        ...there.filter(({ failed }) => failed),
+        ...failed.filter((name) => names.includes(name)),
         ...others.filter((_, at) => at % step === 0),
     ].slice(0, columns * rows);
     const cells = await Promise.all(
-        chosen.map(async ({ failed, file, name }, at) => ({
-            input: await sharp(file)
+        chosen.map(async (name, at) => ({
+            input: await sharp(`${images}${name}.png`)
                 .resize(width, height, { fit: 'fill' })
                 .composite([
                     {
                         input: Buffer.from(
-                            `<svg width="${width}" height="26"><rect width="${width}" height="26" fill="${failed ? '#a00' : '#000'}"/><text x="6" y="19" font-size="17" font-family="Arial" fill="#fff">${name}</text></svg>`
+                            `<svg width="${width}" height="26"><rect width="${width}" height="26" fill="${failed.includes(name) ? '#a00' : '#000'}"/><text x="6" y="19" font-size="17" font-family="Arial" fill="#fff">${name}</text></svg>`
                         ),
                         left: 0,
                         top: height - 26,
@@ -727,22 +578,21 @@ async function drawSheet(path: string, pictures: Picture[]): Promise<void> {
         .toFile(path);
 }
 
-test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' : `la suite ${WANTED}, la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}`}, ${MODE} (la 1, une mesure)`, async () => {
+test(`@electron @aurora « cadre », la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}, ${MODE} (la 2, une mesure)`, async () => {
     test.setTimeout(40 * 60_000);
     const started = Date.now();
     const seconds = () => Math.round((Date.now() - started) / 1000);
     const lines = [
-        `COURSE ${JSON.stringify({ machine: MACHINE, mode: MODE, paire: !!BEFORE, passages: PASSES.map(({ side, suite }) => `${side}${suite}`), suite: WANTED })}`,
+        `COURSE ${JSON.stringify({ machine: MACHINE, mode: MODE, paire: !!BEFORE, PASSES })}`,
     ];
     const missed: string[] = [];
     const errors: string[] = [];
-    const pictures: Picture[] = [];
     const note = (what: string) => lines.push(`${seconds()} s : ${what}`);
+    const sheet = { failed: [] as string[], images: join(SIDES, 'rien-') };
     let names: string[] | null = null;
     rmSync(HOME, { force: true, recursive: true });
     mkdirSync(PROFILE, { recursive: true });
     mkdirSync(SIDES, { recursive: true });
-    await drawWidePictures();
     const { origin, server } = await serveCatalog();
     const kept = (name: string) => join(HOME, `profil-${name}`);
     const copy = (from: string, to: string) => {
@@ -767,43 +617,32 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
             if (!playlistId) throw new Error('no playlist in the address');
             await waitForXtreamImportCompleted(page, playlistId, 300_000);
             await openAuroraOnceReady(page, 120_000);
-            // Favorites of the three kinds; ten films seen, eight of them
-            // begun (« Reprendre »: suite 5 takes four away); one favorite of
-            // the ten, so that Favoris has the others to suggest.
             const counts = await page.evaluate(async (id) => {
-                const { electron } = window;
-                const films = await electron.dbGetContent(id, 'movie');
-                const shows = await electron.dbGetContent(id, 'series');
-                const channels = await electron.dbGetContent(id, 'live');
+                const films = await window.electron.dbGetContent(id, 'movie');
+                const shows = await window.electron.dbGetContent(id, 'series');
                 for (const title of [
-                    ...films.slice(3, 6),
+                    ...films.slice(0, 3),
                     ...shows.slice(0, 2),
-                    ...channels.slice(0, 4),
                 ])
-                    await electron.dbAddFavorite(title.id, id);
-                const seen = films.slice(5, 15);
-                for (const film of seen)
-                    await electron.dbAddRecentItem(film.id, id);
-                for (const [at, film] of seen.slice(0, 8).entries())
-                    await electron.dbSavePlaybackPosition(id, {
-                        contentType: 'vod',
-                        contentXtreamId: film.xtream_id,
-                        durationSeconds: 6000,
-                        positionSeconds: 900 + at * 300,
-                    });
+                    await window.electron.dbAddFavorite(title.id, id);
+                for (const film of films.slice(3, 6))
+                    await window.electron.dbAddRecentItem(film.id, id);
                 return {
-                    chaines: channels.length,
-                    favoris: (await electron.dbGetAllGlobalFavorites()).length,
+                    favoris: (await window.electron.dbGetAllGlobalFavorites())
+                        .length,
                     films: films.length,
                     series: shows.length,
-                    vus: seen.map((film) => film.title).slice(0, 2),
                 };
             }, playlistId);
             note(`importé ${JSON.stringify(counts)}`);
-            expect(counts.favoris).toBeGreaterThanOrEqual(5);
+            expect(counts.favoris).toBe(5);
             await importM3uPlaylistFromUrl(page, `${origin}/liste.m3u`);
             note('la liste M3U');
             await openSettings(page);
+            // French, as at Hugo's: in English the bar is too narrow for « Recently
+            // viewed », which goes under « ⋯ », and the probe cannot see it light up.
+            await page.getByTestId('select-language').click();
+            await page.getByTestId('fr').click();
             await openSettingsSection(page, 'tmdb');
             await setSwitch(
                 page.getByTestId('tmdb-enabled').getByRole('switch'),
@@ -812,25 +651,27 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
             await page.getByTestId('tmdb-api-key').fill('fictional-e2e-key');
             await saveSettings(page);
             await goToDashboard(page);
+            const history = page.locator('[data-test-id="bar-tab-history"]');
+            await expect(history).toBeVisible();
+            await expect(history).toContainText('Historique');
             await expect(
                 page.locator('.rails-page img').first()
             ).toBeVisible({ timeout: 60_000 });
         } finally {
             await closeElectronApp(app);
         }
-        note(`${keepSheets()} fiches gardées`);
+        note(
+            execFileSync(process.execPath, [SEED, PROFILE], {
+                encoding: 'utf8',
+            }).trim()
+        );
 
         buildApp();
-        const sides = ALL ? (['C'] as const) : (['C', 'D', THIRD] as const);
-        for (const side of sides)
-            if (side === 'D' || side === 'L')
-                for (const [part, folder] of Object.entries(BUILT))
-                    cpSync(folder, join(SIDES, side, part), {
-                        recursive: true,
-                    });
+        for (const side of BEFORE ? ['D'] : ['D', 'L'])
+            for (const [part, folder] of Object.entries(BUILT))
+                cpSync(folder, join(SIDES, side, part), { recursive: true });
         await place('C', false);
-        if (ALL) note('bâtie');
-        else if (BEFORE) {
+        if (BEFORE) {
             const comeBack = goBack(BEFORE.files);
             try {
                 buildApp();
@@ -842,14 +683,14 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
             expect(digest('A'), 'A is another app').not.toBe(digest('C'));
             note('bâties, la paire');
         } else {
-            const slowed = join(SIDES, 'L', 'web');
-            const mains = readdirSync(slowed).filter((file) =>
+            const page = join(SIDES, 'L', 'web');
+            const mains = readdirSync(page).filter((file) =>
                 /^main[.-].*\.js$/.test(file)
             );
             expect(mains, 'the page has one main script').toHaveLength(1);
             appendFileSync(
-                join(slowed, mains[0]),
-                `\n;for(const e of ['click','contextmenu','keydown','input','change','mousedown','mousemove'])addEventListener(e,()=>{const t=performance.now();while(performance.now()-t<${SLOWER_MS});},true);\n`
+                join(page, mains[0]),
+                `\n;for(const e of ['click','keydown','input','change','mousemove'])addEventListener(e,()=>{const t=performance.now();while(performance.now()-t<${SLOWER_MS});},true);\n`
             );
             note('bâtie, trois copies');
         }
@@ -858,24 +699,13 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
         const play = async (
             side: Side,
             from: string,
-            suite: Suite | null,
+            script = SUITE,
             launchOnly = false
         ) => {
             copy(from, PROFILE);
-            // What the PC's own runs put in the profile just before the app opens.
-            const seed = suite && SUITES[suite].seed;
-            if (seed)
-                execFileSync(process.execPath, [join(TOOLS, seed), PROFILE], {
-                    encoding: 'utf8',
-                });
             await place(side, true);
             try {
-                return await probe(
-                    suite ? SUITE : SCREENS,
-                    ++port,
-                    launchOnly,
-                    suite ?? '3'
-                );
+                return await probe(script, ++port, launchOnly);
             } finally {
                 await place(side, false);
             }
@@ -883,76 +713,58 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
         // What the app does once after an import is done before anything is
         // counted; then each side leaves its own profile, its own script warm.
         copy(PROFILE, kept('importe'));
-        const first = await play('C', kept('importe'), null);
+        const first = await play('C', kept('importe'), SCREENS);
         copy(PROFILE, kept('pret'));
-        for (const side of sides) {
-            await play(side, kept('pret'), null, true);
+        for (const side of ['C', 'D', THIRD] as const) {
+            await play(side, kept('pret'), SCREENS, true);
             copy(PROFILE, kept(side));
         }
-        note(`profils prêts, TMDB ${first.tmdb} réponses`);
+        note(`trois profils prêts, TMDB ${first.tmdb} réponses`);
 
-        for (const [n, { side, suite }] of PASSES.entries()) {
-            const who = ALL ? `suite ${suite}` : `${side}${n + 1}`;
+        for (const [n, side] of PASSES.entries()) {
             if (Date.now() - started > LAST_START_MS) {
-                missed.push(`${who} : plus le temps`);
+                missed.push(`${side}${n + 1} : plus le temps`);
                 continue;
             }
-            const from = Date.now();
             try {
                 const { etapes, images, tmdb, vue } = await play(
                     side,
-                    kept(side),
-                    suite
+                    kept(side)
                 );
                 const key = (step: Step) => `${step.ecran} ${step.tour}`;
                 const wrong = etapes.filter((step) => step.erreur);
-                if (ALL || !names) {
-                    const failed = new Set(wrong.map(({ ecran }) => ecran));
-                    for (const { ecran, tour } of etapes)
-                        if (tour === 1)
-                            pictures.push({
-                                failed: failed.has(ecran),
-                                file: `${images}${ecran}.png`,
-                                name: ALL ? `${suite} ${ecran}` : ecran,
-                            });
+                if (!names) {
+                    names = etapes.map(key);
+                    lines.push(`VUE ${JSON.stringify(vue)}`);
+                    lines.push(`GESTES ${JSON.stringify(names)}`);
+                    sheet.images = images;
+                    sheet.failed = [
+                        ...new Set(wrong.map(({ ecran }) => ecran)),
+                    ];
                 }
-                if (ALL)
-                    lines.push(
-                        `SUITE ${suite} : ${Math.round((Date.now() - from) / 1000)} s, ${etapes.length} étapes, ${wrong.length} en faute, TMDB ${tmdb}`
-                    );
-                else {
-                    if (!names) {
-                        names = etapes.map(key);
-                        lines.push(`VUE ${JSON.stringify(vue)}`);
-                        lines.push(`GESTES ${JSON.stringify(names)}`);
-                    }
-                    const byName = new Map(
-                        etapes.map((step) => [key(step), step])
-                    );
-                    const round = (ms?: number | null) =>
-                        typeof ms === 'number' ? Math.round(ms) : null;
-                    lines.push(
-                        `PASSE ${JSON.stringify({
-                            cote: side,
-                            fin: seconds(),
-                            temps: names.map((name) => {
-                                const step = byName.get(name);
-                                return [
-                                    round(step?.contenu),
-                                    round(step?.complet),
-                                ];
-                            }),
-                            tmdb,
-                            tour: n < 3 ? 1 : 2,
-                        })}`
-                    );
-                }
+                const byName = new Map(etapes.map((step) => [key(step), step]));
+                const round = (ms?: number | null) =>
+                    typeof ms === 'number' ? Math.round(ms) : null;
+                lines.push(
+                    `PASSE ${JSON.stringify({
+                        cote: side,
+                        fin: seconds(),
+                        temps: names.map((name) => {
+                            const step = byName.get(name);
+                            return [round(step?.contenu), round(step?.complet)];
+                        }),
+                        tmdb,
+                        tour: n < 3 ? 1 : 2,
+                    })}`
+                );
                 for (const step of wrong)
                     errors.push(
-                        `FAUTE ${who.replace(' ', '')} ${key(step)} : ${String(step.erreur).slice(0, 110)}`
+                        `FAUTE ${side}${n + 1} ${key(step)} : ${String(step.erreur).slice(0, 110)}`
                     );
             } catch (error) {
-                missed.push(`${who} : ${String(error).slice(0, 300)}`);
+                missed.push(
+                    `${side}${n + 1} : ${String(error).slice(0, 300)}`
+                );
             }
         }
         note('fini');
@@ -966,29 +778,21 @@ test(`@electron @aurora « gestes », ${ALL ? 'quatre suites, une fois chacune' 
         // Every fault said once, then as many as the picture holds.
         const once = [
             ...new Map(
-                errors.map((line) => [
-                    ALL ? line : line.replace(/^FAUTE \S+ /, ''),
-                    line,
-                ])
+                errors.map((line) => [line.replace(/^FAUTE \S+ /, ''), line])
             ).values(),
         ];
         for (let left = once.length; ; left = Math.floor(left / 2)) {
             try {
-                await draw(numbers, [
-                    ...lines,
-                    ...once.slice(0, left),
-                    ...(left < once.length
-                        ? [`${once.length - left} FAUTES DE PLUS, pas la place`]
-                        : []),
-                ]);
+                await draw(numbers, [...lines, ...once.slice(0, left)]);
                 break;
             } catch (error) {
                 if (left === 0) throw error;
             }
         }
         await drawSheet(
-            test.info().outputPath('gestes-planche.png'),
-            pictures
+            test.info().outputPath('cadre-planche.png'),
+            sheet.images,
+            sheet.failed
         );
         server.closeAllConnections();
         server.close();
