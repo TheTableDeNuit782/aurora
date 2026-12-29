@@ -1,4 +1,4 @@
-/** Takes up to 999 s. (zz-fois-retour-b)
+/** Takes up to 999 s. (zz-fois-retour-a)
  * UN ESSAI DU TÉLÉPHONE JOUÉ PLUSIEURS FOIS À LA SUITE (la 2, 29 déc. 2026, 06:58 ; d'après mobile-2812/rejeu-41/sonde-fois.mjs) : la correction d'un essai instable
  * se prouve par vingt passages (CLAUDE.md, C618 B), ici sur deux téléphones simulés. L'écran est redressé et l'app fermée entre deux : le 28 déc., un essai
  * d'avant avait laissé le téléphone couché (run 52364193089). Une sonde, jamais dans l'app.
@@ -19,7 +19,9 @@ const temps = [];
 let joues = 0;
 let verts = 0;
 while (joues < FOIS && secondes() < 900) {
-    tel('am', 'force-stop', 'aurora.app');
+    // 29 déc. 2026, 08:26 : l'app comme neuve. Ce qu'elle ne propose qu'une fois par installation (la fenêtre du cadenas, « Pas maintenant ») ne revenait plus au 2e
+    // passage, et l'essai « back » l'attendait : 0 vert sur 5 sur les deux téléphones, alors qu'il est juste seul (run 52464659585).
+    tel('pm', 'clear', 'aurora.app');
     tel('settings', 'put', 'system', 'user_rotation', '0');
     tel('settings', 'put', 'system', 'accelerometer_rotation', '1');
     tel('input', 'keyevent', 'KEYCODE_HOME');
