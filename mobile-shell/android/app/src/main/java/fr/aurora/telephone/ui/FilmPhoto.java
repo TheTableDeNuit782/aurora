@@ -53,7 +53,11 @@ final class FilmPhoto {
 
     private static void take(Bitmap photo, Taken taken, Camera camera) {
         try {
-            camera.shoot(result -> taken.photo(result == PixelCopy.SUCCESS ? said(photo) : null));
+            long from = android.os.SystemClock.uptimeMillis();
+            camera.shoot(result -> {
+                android.util.Log.i("AuroraPhoto", "photo " + result + " in " + (android.os.SystemClock.uptimeMillis() - from) + " ms");
+                taken.photo(result == PixelCopy.SUCCESS ? said(photo) : null);
+            });
         } catch (IllegalArgumentException nothingThere) {
             // No surface: the film has no picture yet, or the window is going.
             taken.photo(null);
