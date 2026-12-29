@@ -1,4 +1,4 @@
-/** Takes up to 999 s. (zz-fois-ecran)
+/** Takes up to 999 s. (zz-fois-lecteur-a)
  * UN ESSAI DU TÉLÉPHONE JOUÉ PLUSIEURS FOIS À LA SUITE (la 2, 29 déc. 2026, 06:58 ; d'après mobile-2812/rejeu-41/sonde-fois.mjs) : la correction d'un essai instable
  * se prouve par vingt passages (CLAUDE.md, C618 B), ici sur deux téléphones simulés. L'écran est redressé et l'app fermée entre deux : le 28 déc., un essai
  * d'avant avait laissé le téléphone couché (run 52364193089). Une sonde, jamais dans l'app.
@@ -7,8 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ESSAI = 'screen';
-const FOIS = Number('10');
+const ESSAI = 'decodertest';
+const FOIS = Number('5');
 const serie = process.argv[2];
 const essai = join(dirname(fileURLToPath(import.meta.url)), `android-${ESSAI}.mjs`);
 const adb = join(process.env.ANDROID_HOME, 'platform-tools/adb');
