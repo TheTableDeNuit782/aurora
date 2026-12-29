@@ -243,6 +243,58 @@ test('with --parties, only the parts asked for run', () => {
     assert.deepEqual(chargement.ran, LOADED, chargement.out);
 });
 
+// Window 2, 28 Dec 2026: « the app before », asked for by its exe from the new code's copy, was the new code once more, and nothing said so.
+test("the parts that play this copy's code, never the exe given, are named, and an exe of another code is told", () => {
+    const sh = fs.readFileSync(SOURCE, 'utf8');
+    const list = (name) =>
+        new RegExp(`^${name}=(.+)$`, 'm').exec(sh)[1].split(',');
+    const withoutExe = list('ALL_PARTS').filter((part) => {
+        const block = new RegExp(
+            `^(?:el)?if wanted ${part}; then\\r?\\n([\\s\\S]*?)^fi`,
+            'm'
+        ).exec(sh);
+        assert.ok(block, part);
+        return !/"\$EXE"|probe_part /.test(block[1]);
+    });
+    assert.deepEqual(list('COPY_PARTS').sort(), withoutExe.sort());
+
+    const git = (...args) =>
+        spawnSync('git', ['-C', __dirname, 'rev-parse', ...args], {
+            encoding: 'utf8',
+        }).stdout.trim();
+    const exe = fs.mkdtempSync(path.join(os.tmpdir(), 'exe-donne-'));
+    const told = (parts, commit) => {
+        fs.mkdirSync(path.join(exe, 'resources'), { recursive: true });
+        fs.writeFileSync(
+            path.join(exe, 'resources/aurora-commit.txt'),
+            `${commit}\n`
+        );
+        const r = run([`--parties=${parts}`, slash(exe)], {}, CEILINGS, {
+            GIT_DIR: git('--absolute-git-dir'),
+        });
+        assert.equal(r.code, 0, r.out);
+        return r.out;
+    };
+    const head = git('--short=10', 'HEAD');
+    const named = `(${head}, `;
+    try {
+        const same = told('ecrans,liste,guide', head);
+        assert.ok(same.includes(named), same);
+        assert.match(same, /jamais sur l'exe donné : liste,guide\r?\n/);
+        assert.doesNotMatch(same, /ATTENTION/);
+        assert.match(
+            told('liste', '0000000000'),
+            /ATTENTION : l'exe donné est 0000000000, un autre code/
+        );
+        assert.doesNotMatch(
+            told('ecrans', '0000000000'),
+            /jamais sur l'exe donné|ATTENTION/
+        );
+    } finally {
+        fs.rmSync(exe, { recursive: true, force: true });
+    }
+});
+
 // Window 6, 25 Dec 2026: told the ceilings of another part, a third pass would be left out on locks it does not hold (« rien mesuré » everywhere: all
 // settled); told none, it is always played.
 test('every part tells its passes the ceilings it is judged on, so that a third pass is played only when it counts', () => {
@@ -677,6 +729,21 @@ test("the wheel's part: six screens, each one down then back up, and what its fr
         ),
         'the wheel, Nouveautés, Home and Live only when asked for'
     );
+    // Two ways in a row before a gesture (Films at its very top, then Series): both are kept. The first one lost, Films came back scrolled down and
+    // its showcase was said « absent » (window 3's trace, 26 Dec 2026, 13:04); a way whose own gestures are not asked for is still left out.
+    assert.deepEqual(
+        garder(TOUT, '^films-vitrine-images$|^recherche-recente-relancer$').map(
+            (e) => e.geste ?? e.mot ?? (e.haut ? 'top of Films' : 'a way')
+        ),
+        [
+            'star',
+            '',
+            'recherche-recente-relancer',
+            'top of Films',
+            'a way',
+            'films-vitrine-images',
+        ]
+    );
     const wheel = (name) => ({
         ...TOUT.find((e) => e.geste === name),
         sur: 'grid',
@@ -1091,14 +1158,15 @@ test("the pages' probe refuses a content already there before the click: it woul
     assert.equal(clicks, 0);
 });
 
-test("Movies' big picture: a thumbnail that moves, a picture built again and the time without it are counted; nothing seen is an error, never a zero", () => {
+test("Movies' big picture: a thumbnail that moves or comes after the others, a picture built again and the time without it are counted; nothing seen is an error, never a zero", () => {
     const { jugerDepart, jugerCategorie } = require('./measure-vitrine.cjs');
-    const seen = (ms, hero, image, rangee, cartes) => ({
+    const seen = (ms, hero, image, rangee, cartes, petites = null) => ({
         ms,
         hero,
         image,
         rangee,
         cartes,
+        petites,
     });
     const start = (...l) => jugerDepart({ l, fin: 7000 });
     const moved = start(
@@ -1122,6 +1190,29 @@ test("Movies' big picture: a thumbnail that moves, a picture built again and the
     assert.deepEqual([still.sauts, still.posee], [0, 900]);
     assert.match(start(seen(0, 1, true, null, 'a')).erreur, /vignette/);
     assert.match(start(seen(0, 1, true, '500+500', null)).erreur, /affiche/);
+
+    // Its small pictures, seen on 25 Dec 2026: four at 324 ms, the 5th at 381.
+    const drawn = (...counts) =>
+        start(
+            seen(0, null, false, null, null),
+            ...counts.map(([ms, n]) => seen(ms, 1, true, '500+500', 'a', n))
+        );
+    const fifth = drawn([236, '0/5'], [324, '4/5'], [350, '4/5'], [381, '5/5']);
+    assert.deepEqual(
+        [fifth.ecartImages, fifth.images],
+        [57, ['236 ms 0/5', '324 ms 4/5', '381 ms 5/5']]
+    );
+    assert.equal(drawn([202, '0/5'], [268, '5/5']).ecartImages, 0);
+    // One gone and come back is still on its way.
+    assert.equal(
+        drawn([268, '5/5'], [900, '4/5'], [950, '5/5']).ecartImages,
+        682
+    );
+    // One that never came: no time, and the row is judged all the same.
+    const never = drawn([236, '0/5'], [324, '4/5']);
+    assert.deepEqual([never.ecartImages, never.sauts], [null, 0]);
+    assert.equal(drawn([236, '0/5']).ecartImages, null);
+    assert.equal(still.ecartImages, null);
 
     const opened = (...l) =>
         jugerCategorie('vitrine-categorie', { l, fin: 2500 });
