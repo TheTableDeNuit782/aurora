@@ -22,6 +22,11 @@ import {
 export const GRID_VISIBLE_SETTLE_MS = 300;
 /** One row beyond each edge, so the next row's programme is already asked for. */
 export const GRID_VISIBLE_MARGIN_ROWS = 1;
+/**
+ * The least time between two renders of a scroll: each programme shown has
+ * every tile of the grid checked again, and a PC keeps them all.
+ */
+export const TILE_PASSING_GAP_MS = 100;
 
 /**
  * Tells which items of the grid are on screen (C88 A: the programme on air on
