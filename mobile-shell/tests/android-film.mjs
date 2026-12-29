@@ -1774,129 +1774,6 @@ const forgetAccount = () =>
         [BASE, LINK, id]
     );
 
-const FORMAT = '[data-test-id="player-controls-picture-format"]';
-/** From now on, each photo the page asks for: how long it waited, what it showed; and each change of format. */
-async function watchPhotos() {
-    await page.evaluate(() => {
-        const phone = window.AuroraPhone;
-        const own = phone.photograph;
-        window.photosSeen = [];
-        window.formatsSeen = [];
-        /** The lit dots of a photo (over 24, as picture-bars.ts), then its light in 16 by 9 places, two hexadecimal digits each. */
-        const shows = ({ data, width, height }) => {
-            let lit = 0;
-            const sums = new Float64Array(16 * 9);
-            for (let y = 0; y < height; y++)
-                for (let x = 0; x < width; x++) {
-                    const dot = data[(y * width + x) * 4];
-                    if (dot > 24) lit++;
-                    const place =
-                        Math.floor((y * 9) / height) * 16 +
-                        Math.floor((x * 16) / width);
-                    sums[place] += dot;
-                }
-            const each = (width * height) / sums.length;
-            return {
-                lit: Math.round((100 * lit) / (width * height)),
-                light: [...sums]
-                    .map((sum) =>
-                        Math.round(sum / each)
-                            .toString(16)
-                            .padStart(2, '0')
-                    )
-                    .join(''),
-            };
-        };
-        phone.photograph = async (place) => {
-            const one = { asked: performance.now() };
-            window.photosSeen.push(one);
-            const still = await own(place);
-            one.ms = Math.round(performance.now() - one.asked);
-            // Said after the page has read it: the probe takes no time from its patience.
-            setTimeout(() => (one.shows = still ? shows(still) : 'none'));
-            return still;
-        };
-        const video = document.querySelector('video[data-phone-film-glass]');
-        new MutationObserver(() =>
-            window.formatsSeen.push(performance.now())
-        ).observe(video, { attributeFilter: ['data-picture-format'] });
-    });
-}
-/** The button's round: filled, then whole again by its photo; what each photo said, in full for those that stay enlarged. */
-async function pressesTold(rounds) {
-    if (!(await player()).full) {
-        await press(`${FULL}"]`);
-        await sees(({ full }) => full, 'the full screen');
-        await goesOn('the film, lying down');
-        await watchPhotos();
-    }
-    const times = [];
-    const lits = {};
-    const wrong = [];
-    let more = 0;
-    for (let round = 0; round < rounds; round++) {
-        if ((await player()).at > LONG_SECONDS - 60) {
-            await page.evaluate(() => {
-                document.querySelector(
-                    'video[data-phone-film-glass]'
-                ).currentTime = 5;
-            });
-            await sees(({ at }) => at < LONG_SECONDS - 60, 'not from its start');
-            await wait(1500);
-        }
-        await press(FORMAT);
-        await sees((one) => one.format === 'cover', 'it does not fill');
-        await page.evaluate(() => {
-            window.photosSeen.length = 0;
-            window.formatsSeen.length = 0;
-        });
-        await press(FORMAT);
-        const { format, at } = await sees(
-            (one) => one.format !== 'cover',
-            'nothing comes',
-            12
-        );
-        await wait(300);
-        const { photos, changed } = await page.evaluate(() => ({
-            photos: window.photosSeen.map(({ ms, shows }) => ({ ms, shows })),
-            changed: Math.round(
-                window.formatsSeen[0] - window.photosSeen[0]?.asked
-            ),
-        }));
-        if (photos.length > 1) more++;
-        times.push(changed);
-        const lit = photos.map(({ shows }) => shows?.lit ?? 'none').join('+');
-        lits[lit] = (lits[lit] ?? 0) + 1;
-        if (format === 'no') continue;
-        wrong.push({ round, at: Math.round(at), format, changed, photos });
-        await press(FORMAT);
-        await sees((one) => one.format === 'no', 'not whole for the next');
-    }
-    times.sort((a, b) => b - a);
-    return {
-        rounds,
-        wrong: wrong.length,
-        more,
-        mid: times[times.length >> 1],
-        worst: times.slice(0, 6),
-        lits,
-        told: wrong.slice(0, 5),
-    };
-}
-async function pressesBusy() {
-    const loops =
-        'for i in 1 2 3 4 5 6; do (timeout 200 sh -c "while :; do :; done") & done; wait';
-    const load = run(adbPath, ['-s', serial, 'shell', loops], {
-        timeout: 210000,
-    }).catch(() => {});
-    try {
-        return await pressesTold(15);
-    } finally {
-        await adb('shell', 'pkill -f "[w]hile :; do" || true').catch(() => {});
-        await load;
-    }
-}
-
 let failed = 0;
 let phone;
 let lowered = false;
@@ -1925,9 +1802,34 @@ try {
     page = await (await phone.webView({ pkg: APP })).page();
     await listen();
     const checks = [
+        ['a film Android alone can read', checkPlays],
+        ['its picture, through the page', checkPicture],
+        ['its photo, for its black bars', checkPhoto],
+        ['its light, the phone saving its battery', checkLight],
+        ['the page’s orders', checkOrders],
+        ['a picture nobody reads', checkUnread],
+        ['subtitles squeezed by zlib', checkSqueezed],
+        ['a provider that only sends a film whole', checkWhole],
+        ['a film cut by its provider', checkCut],
+        ['a film left before its provider answers', checkLeft],
+        ['a sound nobody reads, a picture on the processor', checkUnheard],
+        ['a sound from mono to stereo, and back', checkVoices],
+        ['a film in pieces, its subtitle made up', checkPieces],
+        ['the phone leaves its Wi-Fi', checkNetwork],
+        ['the video chip breaks', checkChip],
+        ['the app hidden, and back', checkHidden],
+        ['the app hidden for long, and back', checkAway],
         ['from its page in the app, the big player', checkFiche],
-        ['GESTES, the phone calm', () => pressesTold(30)],
-        ['GESTES, the phone busy', pressesBusy],
+        ['a call', checkCall],
+        ['the full screen', checkFull],
+        ['its subtitles and its picture format', checkLines],
+        ['the small player', checkMini],
+        ['Android’s small window', checkSmallWindow],
+        ['its buttons gone, nothing drawn', checkStill],
+        ['a channel whose sound no page plays', checkChannel],
+        ['the same channel, back at its present', checkPresent],
+        ['the same channel, in a tunnel', checkTunnel],
+        ['its programme, watched again from its start', checkAgain],
     ];
     for (const [name, one] of checks) {
         try {
