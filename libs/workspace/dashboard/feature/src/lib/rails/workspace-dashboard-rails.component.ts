@@ -53,9 +53,7 @@ import {
     dashboardPosterUrl,
     dashboardWideCardImages,
 } from './dashboard-image-quality';
-import { injectCatalogReadAhead } from './dashboard-catalog-ahead';
 import { createDashboardRailSkeletons } from './dashboard-rail-skeletons';
-import { injectDashboardRailsBelow } from './dashboard-rails-below';
 import {
     injectDashboardCategoryNames,
     injectDashboardTitleCountries,
@@ -82,14 +80,9 @@ import type {
 } from './dashboard-rail.component';
 import { DashboardPortalLiveEpgPresenter } from './dashboard-portal-live-epg.presenter';
 import { DashboardHeroComponent } from './dashboard-hero.component';
-import { DashboardPcFilmComponent } from './dashboard-pc-film.component';
 import { DashboardProviderNoticeComponent } from './dashboard-provider-notice.component';
 import { DashboardOfflineRailComponent } from './dashboard-offline-rail.component';
-import {
-    injectPcFilmCards,
-    injectPcLibraryCards,
-    PC_LIBRARY_LINK,
-} from './dashboard-pc-film-cards';
+import { injectPcFilmCards } from './dashboard-pc-film-cards';
 import { buildLiveEpgCardsForEnabledRails } from './dashboard-live-epg.utils';
 import { DashboardLiveEpgPresenter } from './dashboard-live-epg.presenter';
 import { DashboardLiveEpgClock } from './dashboard-live-epg-clock';
@@ -129,7 +122,6 @@ export const CLEAR_RECENT_UNDO_MS = 10_000;
     imports: [
         DashboardHeroComponent,
         DashboardOfflineRailComponent,
-        DashboardPcFilmComponent,
         DashboardProviderNoticeComponent,
         DashboardRailComponent,
         DashboardRailSkeletonComponent,
@@ -191,8 +183,6 @@ export class WorkspaceDashboardRailsComponent {
     readonly railOrder = computed(() =>
         normalizeDashboardRailOrder(this.settingsStore.dashboardRailOrder?.())
     );
-    /** The height kept for the rows under the window, until the first image. */
-    protected readonly roomBelow = injectDashboardRailsBelow();
 
     readonly continueWatchingBaseCards = computed<DashboardRailCard[]>(() => {
         this.languageTick();
@@ -351,10 +341,6 @@ export class WorkspaceDashboardRailsComponent {
     /** Idea 137: on the phone, what is downloaded on its PC. */
     readonly pcFilmCards = injectPcFilmCards();
 
-    /** « Mes fichiers »: on the phone, the films of its PC's disks. */
-    readonly pcLibraryCards = injectPcLibraryCards();
-    readonly pcLibraryLink = PC_LIBRARY_LINK;
-
     readonly xtreamRecentSeriesSeeAllLink = computed(() =>
         recentlyAddedSeeAllLink(this.data.xtreamRecentlyAddedSeries(), 'series')
     );
@@ -416,7 +402,6 @@ export class WorkspaceDashboardRailsComponent {
             // Each as its block in the template decides it.
             railsShown: [
                 () => this.pcFilmCards().length > 0,
-                () => this.pcLibraryCards().length > 0,
                 () =>
                     rails.continueWatching &&
                     this.continueWatchingCards().length > 0,
@@ -455,8 +440,6 @@ export class WorkspaceDashboardRailsComponent {
     );
 
     constructor() {
-        // 5-FILMS-F3: the lists of the next click, read while the page rests.
-        injectCatalogReadAhead(this.ready);
         // Re-entering the dashboard should pick up any DB-backed recent/favorite
         // changes made while viewing details, including newly backfilled
         // backdrops that do not change recency ordering.
@@ -696,10 +679,9 @@ export class WorkspaceDashboardRailsComponent {
                 duration: CLEAR_RECENT_UNDO_MS,
                 panelClass: ['app-toast', 'app-toast--success'],
             })
-            // At the click: once the toast had left, the row was 0.1 s late
-            // (5-ACCUEIL-ANNULER-ATTEND-LE-MESSAGE-F1).
-            .onAction()
-            .subscribe(() => {
+            .afterDismissed()
+            .subscribe(({ dismissedByAction }) => {
+                if (!dismissedByAction) return;
                 giveSeedsBack?.();
                 // Waits for the marks if « Annuler » came first; none
                 // written (they failed): the titles are back already.

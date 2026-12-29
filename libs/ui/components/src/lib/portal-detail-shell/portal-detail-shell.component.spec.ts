@@ -131,46 +131,6 @@ describe('PortalDetailShellComponent', () => {
         expect(shell.classList).not.toContain('shell-host--pointer-focus');
     });
 
-    // DEFAUT-TEL-FICHE-LISERE-VIOLET: on a phone, a page reloaded on its sheet
-    // drew the ring around it until the first touch, and kept it when that
-    // touch came while the sheet still waited for its data.
-    it.each([
-        { opened: 'by a page load, nothing touched', input: null, ring: false },
-        {
-            opened: 'by a page load, touched while it waited',
-            input: new Event('touchstart'),
-            ring: false,
-        },
-        {
-            opened: 'by a key',
-            input: new KeyboardEvent('keydown', { key: 'Enter' }),
-            ring: true,
-        },
-    ])('rings a sheet opened $opened: $ring', async ({ input, ring }) => {
-        fixture.destroy();
-        const matches = Element.prototype.matches;
-        const spy = jest
-            .spyOn(Element.prototype, 'matches')
-            .mockImplementation(function (this: Element, selector: string) {
-                return selector === ':focus-visible'
-                    ? this === document.activeElement
-                    : matches.call(this, selector);
-            });
-        if (input) document.dispatchEvent(input);
-        try {
-            fixture = TestBed.createComponent(HostComponent);
-            fixture.detectChanges();
-            await fixture.whenStable();
-            const shell = requiredQuery('app-portal-detail-shell');
-            expect(document.activeElement).toBe(shell);
-            expect(shell.classList.contains('shell-host--pointer-focus')).toBe(
-                !ring
-            );
-        } finally {
-            spy.mockRestore();
-        }
-    });
-
     it('switches an already keyboard-focused shell to pointer focus on a primary press', () => {
         const shell = requiredQuery('app-portal-detail-shell');
         jest.spyOn(shell, 'matches').mockImplementation(
@@ -180,8 +140,6 @@ describe('PortalDetailShellComponent', () => {
             shell.dispatchEvent(new MouseEvent('pointerdown', { button }));
             fixture.detectChanges();
         };
-        // Tab lands on it (the page load's own focus draws no ring).
-        shell.dispatchEvent(new FocusEvent('focus'));
 
         requiredQuery('.play-btn').focus();
         pressPointer(0);
@@ -781,18 +739,13 @@ describe('PortalDetailShellComponent, from waiting to loaded', () => {
     standalone: true,
     imports: [PortalDetailShellComponent],
     template: `
-        <app-portal-detail-shell
-            [title]="'Show Title'"
-            [contentKey]="contentKey()"
-            [pending]="pending()"
-        >
+        <app-portal-detail-shell [title]="'Show Title'" [pending]="pending()">
             <div detail-episodes>episodes</div>
         </app-portal-detail-shell>
     `,
 })
 class PendingHostComponent {
     readonly pending = signal(true);
-    readonly contentKey = signal<string | null>('series:1');
 }
 
 // C141 a: the shell stays when the detail lands, but the head under the reader
@@ -866,37 +819,5 @@ describe('PortalDetailShellComponent, from a pending head to its detail', () => 
         fixture.detectChanges();
         await fixture.whenStable();
         expect(shell().scrollTop).toBe(250);
-    });
-
-    // 5-FICHE-DEPUIS-UNE-FICHE-AU-MILIEU-F4: a saga's film, its answer already
-    // there, opened in the middle of its page.
-    it('opens another title at the top, whether its detail is there or on its way', async () => {
-        const host = fixture.componentInstance;
-        const kept = shell();
-        const open = async (key: string | null, pending: boolean) => {
-            host.contentKey.set(key);
-            host.pending.set(pending);
-            fixture.detectChanges();
-            await fixture.whenStable();
-        };
-
-        // From a title still waiting: its place is not given to the next one.
-        scrollTo(kept, 400);
-        await open('series:2', false);
-        expect(kept.scrollTop).toBe(0);
-
-        scrollTo(kept, 900);
-        await open('series:3', true);
-        expect(kept.scrollTop).toBe(0);
-        await open('series:3', false);
-        expect(kept.scrollTop).toBe(0);
-
-        // A host between two titles has no key: the next one is another title.
-        scrollTo(kept, 700);
-        await open(null, false);
-        expect(kept.scrollTop).toBe(700);
-        await open('series:4', false);
-        expect(kept.scrollTop).toBe(0);
-        expect(shell()).toBe(kept);
     });
 });
