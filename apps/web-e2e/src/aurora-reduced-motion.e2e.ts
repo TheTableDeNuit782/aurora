@@ -2,6 +2,7 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { configureMockProviderBackend } from './provider-target-route';
 import { createPwaMockIdentity } from './pwa-mock-state';
+import { tellStuck, watchChromium } from './stuck-request-probe';
 import {
     addXtreamPortal,
     interceptXtreamRequests,
@@ -99,8 +100,12 @@ async function settled(page: Page): Promise<void> {
         // eslint-disable-next-line playwright/no-networkidle -- the screen's every request, not one element (see above)
         await page.waitForLoadState('networkidle', { timeout: 30_000 });
     } catch {
-        const urls = [...(waiting.get(page) ?? [])].map((r) => r.url());
-        throw new Error(`still waited for: ${urls.join(' ') || 'nothing'}`);
+        const stuck = [...(waiting.get(page) ?? [])];
+        const said = [];
+        for (const request of stuck.slice(0, 2)) {
+            said.push(await tellStuck(page, request));
+        }
+        throw new Error(`${stuck.length} stuck: ${said.join(' || ')}`);
     }
 }
 
@@ -201,6 +206,7 @@ test('@xtream nothing moves on the four screens when Windows turns animations of
         testInfo.parallelIndex
     );
     watchRequests(page);
+    await watchChromium(page);
     await page.addInitScript(watchAnimations);
     await configureMockProviderBackend(page);
     await page.goto('/');
