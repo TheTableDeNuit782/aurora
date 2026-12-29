@@ -18,6 +18,11 @@ import {
     DashboardRailCard,
     DashboardRailComponent,
 } from './dashboard-rail.component';
+import {
+    cutThenBack,
+    type FakeResizeObserver,
+    fakeResizeObserver,
+} from './dashboard-rail.spec-helpers';
 
 describe('DashboardRailComponent', () => {
     const createComponent = async (stripCountryPrefix: boolean) => {
@@ -624,14 +629,22 @@ describe('DashboardRailComponent', () => {
 
             expect(picture(0)?.getAttribute('src')).toBe(own('girl'));
             expect(await breakPicture(0)).toBe(
-                `https://image.tmdb.org/t/p/w500/${file}`
+                `https://image.tmdb.org/t/p/w342/${file}`
             );
             expect(await breakPicture(0)).toBe(
-                'https://image.tmdb.org/t/p/w500/named.jpg'
+                'https://image.tmdb.org/t/p/w342/named.jpg'
             );
             expect(await breakPicture(0)).toBeUndefined();
             // A channel's logo keeps its one address.
             expect(await breakPicture(1)).toBeUndefined();
+
+            // DEFAUT-IMAGES-PAS-REVENUES-AVEC-INTERNET-F7: a cut broke them;
+            // the network back, they are asked for again. Twelve series of
+            // fourteen stayed on their icon.
+            cutThenBack();
+            fixture.detectChanges();
+            expect(picture(0)?.getAttribute('src')).toBe(own('girl'));
+            expect(picture(1)?.getAttribute('src')).toBe(own('tf1'));
         });
 
         it('tells a site is alive at its first picture drawn, and leaves one another row found dead', async () => {
@@ -664,7 +677,7 @@ describe('DashboardRailComponent', () => {
             renderedFixture?.detectChanges();
             expect(pictures()).toEqual([
                 url,
-                `https://image.tmdb.org/t/p/w500/${file}`,
+                `https://image.tmdb.org/t/p/w342/${file}`,
             ]);
         });
 
@@ -735,18 +748,20 @@ describe('DashboardRailComponent', () => {
             observed: Element[];
             disconnect: jest.Mock;
         }[];
+        let sizes: FakeResizeObserver;
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+        });
 
         const installObservers = (available: boolean) => {
             observers = [];
+            sizes = fakeResizeObserver();
             const scope = globalThis as unknown as {
                 IntersectionObserver?: unknown;
                 ResizeObserver: unknown;
             };
-            scope.ResizeObserver = class {
-                observe = jest.fn();
-                unobserve = jest.fn();
-                disconnect = jest.fn();
-            };
+            scope.ResizeObserver = sizes.ResizeObserver;
             if (!available) {
                 delete scope.IntersectionObserver;
                 return;
@@ -909,23 +924,18 @@ describe('DashboardRailComponent', () => {
             ).querySelector<HTMLElement>('.rail__track') as HTMLElement;
             const scrollTo = jest.fn();
             track.scrollTo = scrollTo;
-            // The rail goes to its start two frames after its cards.
-            const settle = async () => {
-                for (let frame = 0; frame < 3; frame++) {
-                    await new Promise((resolve) =>
-                        requestAnimationFrame(resolve)
-                    );
-                }
-            };
+            // 5-ACCUEIL-RANGEE-DEBUT-1RE-IMAGE-F7: no frame ever runs here.
+            // Two frames late, the new cards first showed where the old ones
+            // had been left.
+            jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
             const rerender = async (items: DashboardRailCard[]) => {
                 fixture.componentRef.setInput('items', items);
                 fixture.detectChanges();
                 await fixture.whenStable();
-                await settle();
             };
 
             // A new rail is at its start already, or where a Back put it.
-            await settle();
+            sizes.layOut();
             expect(scrollTo).not.toHaveBeenCalled();
             const observedAfterFirstRender = observers[0].observed.length;
 
@@ -934,6 +944,7 @@ describe('DashboardRailComponent', () => {
                 card({ id: 'a', contentType: 'live', nowPlayingProgress: 11 }),
                 card({ id: 'b', contentType: 'live', nowPlayingProgress: 21 }),
             ]);
+            sizes.layOut();
             expect(scrollTo).not.toHaveBeenCalled();
             expect(observers[0].observed).toHaveLength(
                 observedAfterFirstRender
@@ -944,6 +955,9 @@ describe('DashboardRailComponent', () => {
                 card({ id: 'b', contentType: 'live' }),
                 card({ id: 'a', contentType: 'live' }),
             ]);
+            // Before its layout, the track would snap to the old first card.
+            expect(scrollTo).not.toHaveBeenCalled();
+            sizes.layOut();
             expect(scrollTo).toHaveBeenCalledTimes(1);
             expect(scrollTo).toHaveBeenCalledWith({
                 left: 0,
@@ -952,6 +966,9 @@ describe('DashboardRailComponent', () => {
             expect(observers[0].observed.length).toBeGreaterThan(
                 observedAfterFirstRender
             );
+            // Once: another size later leaves the rail where it is.
+            sizes.resize();
+            expect(scrollTo).toHaveBeenCalledTimes(1);
 
             // The film watched moves to the front too, once back on the page:
             // the rail stays where the Back holds it, its arrows up to date.
@@ -969,6 +986,7 @@ describe('DashboardRailComponent', () => {
                 card({ id: 'a', contentType: 'live' }),
                 card({ id: 'b', contentType: 'live' }),
             ]);
+            sizes.layOut();
             expect(scrollTo).toHaveBeenCalledTimes(1);
             expect(fixture.componentInstance.canScrollRight()).toBe(true);
         });
