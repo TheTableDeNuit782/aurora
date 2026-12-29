@@ -2,8 +2,12 @@ import { ElementRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DownloadsService } from '@iptvnator/services';
 import type { ResolvedPortalPlayback } from '@iptvnator/shared/interfaces';
+import {
+    forgetSoundlessFilms,
+    rememberSoundlessFilm,
+} from '../html-video-player/html-video-audio-relay-sound';
 import { PlayingStreamsService } from '../web-player-view/playing-streams.service';
-import { FILM_KEPT_MS, FilmAhead } from './film-ahead';
+import { FILM_KEPT_MS, FilmAhead, REQUEST_LEAVES_MS } from './film-ahead';
 
 const EPISODE = 'https://xtream.example/series/1001.mp4';
 const NEXT = 'https://xtream.example/series/1002.mp4';
@@ -38,6 +42,14 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
     let downloads: { status: string }[];
     /** The streams this app says it held, then closed. */
     let stopped: string[];
+
+    /** A click whose start stands to the end. */
+    const ask = (playback: ResolvedPortalPlayback): void =>
+        void ahead.start(
+            playback,
+            () => true,
+            () => undefined
+        );
 
     /** The player drawn for `url` takes the film; null: it keeps its own. */
     const taken = (url: string): HTMLVideoElement | null => {
@@ -87,9 +99,9 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
     it.each([true, false])(
         'gives the player the film asked in the click, asked once, dressed as its own element (shared controls: %s)',
         (sharedControls) => {
-            ahead.ask(film());
+            ask(film());
             // Clicked twice: on its way already.
-            ahead.ask(film());
+            ask(film());
             // Silent until a player takes it.
             expect((elements[0] as HTMLVideoElement).autoplay).toBe(false);
 
@@ -119,8 +131,69 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
         }
     );
 
+    it('has its player drawn once its request has left, never in the task that asks', async () => {
+        jest.useFakeTimers();
+        const draw = jest.fn();
+        const start = (playback = film()) =>
+            ahead.start(playback, () => true, draw);
+        const first = start();
+        expect(draw).not.toHaveBeenCalled();
+        elements[0].dispatchEvent(new Event('loadstart'));
+        await first;
+        expect(draw).toHaveBeenCalledTimes(1);
+
+        // Nothing said: its player does not wait for ever.
+        taken(EPISODE);
+        const silent = start();
+        jest.advanceTimersByTime(REQUEST_LEAVES_MS - 1);
+        await Promise.resolve();
+        expect(draw).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(1);
+        await silent;
+        expect(draw).toHaveBeenCalledTimes(2);
+
+        // Refused: its player asks again, and says that answer.
+        taken(EPISODE);
+        const refused = start();
+        elements[2].dispatchEvent(new Event('error'));
+        await refused;
+        expect(draw).toHaveBeenCalledTimes(3);
+
+        // Nothing to ask ahead: drawn there and then.
+        expect(start(film({ isLive: true }))).toBeUndefined();
+        expect(draw).toHaveBeenCalledTimes(4);
+    });
+
+    it('goes at once when its start no longer stands, unless a newer one waits for it', async () => {
+        const older = jest.fn();
+        const newer = jest.fn();
+        let stands = true;
+        const first = ahead.start(film(), () => stands, older);
+        stands = false;
+        const second = ahead.start(film(), () => true, newer);
+        elements[0].dispatchEvent(new Event('loadstart'));
+        await Promise.all([first, second]);
+        expect(loaded).toEqual([EPISODE]);
+        expect(newer).toHaveBeenCalledTimes(1);
+
+        // Its page left, or its player closed, before it was drawn.
+        taken(EPISODE);
+        const left = ahead.start(film(), () => stands, older);
+        elements[1].dispatchEvent(new Event('loadstart'));
+        await left;
+        expect(loaded).toStrictEqual([EPISODE, EPISODE, undefined]);
+        expect(stopped).toEqual([EPISODE]);
+
+        // The film of a newer click is not this one's to drop.
+        const replaced = ahead.start(film(), () => stands, older);
+        ask(film({ streamUrl: NEXT }));
+        await replaced;
+        expect(loaded.slice(3)).toStrictEqual([EPISODE, undefined, NEXT]);
+        expect(older).not.toHaveBeenCalled();
+    });
+
     it('is neither emptied nor asked again by the player that takes it, then lives as any other', async () => {
-        ahead.ask(film());
+        ask(film());
         const video = taken(EPISODE) as HTMLVideoElement;
         ahead.clear(video);
         ahead.load(video, EPISODE, 'video/mp4');
@@ -142,7 +215,7 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
             'seeked',
             'canplay',
         ];
-        ahead.ask(film({ startTime: 1601 }));
+        ask(film({ startTime: 1601 }));
         for (const event of events) elements[0].dispatchEvent(new Event(event));
         // Where it resumes, by itself.
         expect(elements[0].currentTime).toBe(1601);
@@ -161,7 +234,7 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
     });
 
     it('says nothing of a film its player replaced at once', async () => {
-        ahead.ask(film());
+        ask(film());
         elements[0].dispatchEvent(new Event('loadedmetadata'));
         const video = taken(EPISODE);
         const heard = jest.fn();
@@ -174,7 +247,7 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
     });
 
     it('leaves a film refused before its player to be asked again', () => {
-        ahead.ask(film());
+        ask(film());
         // Chromium says it on the <source>, and it does not bubble.
         elements[0].querySelector('source')?.dispatchEvent(new Event('error'));
 
@@ -186,8 +259,8 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
 
     it('gives the place back, and says it: another film clicked, another one played, or no player at all', () => {
         jest.useFakeTimers();
-        ahead.ask(film());
-        ahead.ask(film({ streamUrl: NEXT }));
+        ask(film());
+        ask(film({ streamUrl: NEXT }));
         expect(loaded).toStrictEqual([EPISODE, undefined, NEXT]);
         expect(stopped).toEqual([EPISODE]);
 
@@ -195,7 +268,7 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
         expect(loaded).toStrictEqual([EPISODE, undefined, NEXT, undefined]);
         expect(stopped).toEqual([EPISODE, NEXT]);
 
-        ahead.ask(film());
+        ask(film());
         jest.advanceTimersByTime(FILM_KEPT_MS - 1);
         expect(loaded).toHaveLength(5);
         jest.advanceTimersByTime(1);
@@ -203,15 +276,15 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
         expect(stopped).toEqual([EPISODE, NEXT, EPISODE]);
 
         // Taken, it is its player's: nothing drops it any more.
-        ahead.ask(film());
+        ask(film());
         expect(taken(EPISODE)).not.toBeNull();
         jest.advanceTimersByTime(FILM_KEPT_MS);
         expect(loaded).toHaveLength(7);
         expect(stopped).toHaveLength(3);
 
         // The same episode from another second: asked again, from there.
-        ahead.ask(film());
-        ahead.ask(film({ startTime: 90 }));
+        ask(film());
+        ask(film({ startTime: 90 }));
         expect(loaded.slice(7)).toStrictEqual([EPISODE, undefined, EPISODE]);
         expect(stopped).toHaveLength(4);
     });
@@ -222,22 +295,46 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
         ['a stream mpegts.js reads', { streamUrl: 'https://x.example/1.ts' }],
         ['a file of this PC', { localFile: 'C:/films/1001.mp4' }],
     ])('asks for nothing ahead: %s', (_, more) => {
-        ahead.ask(film(more));
+        ask(film(more));
         expect(loaded).toEqual([]);
     });
 
     it('asks for nothing while this app reads: a player, the small one included, or a download', () => {
         playing = [NEXT];
-        ahead.ask(film());
+        ask(film());
         playing = [];
         downloads = [{ status: 'completed' }, { status: 'downloading' }];
-        ahead.ask(film());
+        ask(film());
         expect(loaded).toEqual([]);
 
         // Waiting, or done, it holds no place.
         downloads = [{ status: 'completed' }, { status: 'queued' }];
-        ahead.ask(film());
+        ask(film());
         expect(loaded).toEqual([EPISODE]);
+    });
+
+    // APK-MOBILE.md, 4.19: one player reads a film, the page's or Android's.
+    it('in the phone app, asks where its player will, and never for a film Android’s player takes', () => {
+        const page = globalThis as { AuroraPhone?: unknown };
+        const film_ = (url: string, sound: string | null) =>
+            sound === 'vorbis' ? `${url}?read=${sound}` : url;
+        page.AuroraPhone = { tell: jest.fn(), player: true, film: film_ };
+        try {
+            ask(film({ audioCodec: 'ac3' }));
+            ask(film({ videoNalLengthSize: 3 }));
+            // Seen without a sound earlier in the session.
+            rememberSoundlessFilm(EPISODE);
+            ask(film());
+            expect(loaded).toEqual([]);
+
+            forgetSoundlessFilms();
+            ask(film({ audioCodec: 'vorbis' }));
+            expect(loaded).toEqual([`${EPISODE}?read=vorbis`]);
+            expect(taken(EPISODE)).toBe(elements[0]);
+        } finally {
+            forgetSoundlessFilms();
+            delete page.AuroraPhone;
+        }
     });
 
     describe('on the PC', () => {
@@ -246,15 +343,15 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
         it('waits for no header at the first film of the session, once prepared', async () => {
             setElectron({ setUserAgent: jest.fn().mockResolvedValue(true) });
             // What the slot holds is not known yet.
-            ahead.ask(film());
+            ask(film());
             expect(loaded).toEqual([]);
 
             ahead.prepare();
             await new Promise((answered) => setTimeout(answered));
             // A header to set goes first: the player's own request has it.
-            ahead.ask(film({ userAgent: 'MAG250' }));
+            ask(film({ userAgent: 'MAG250' }));
             expect(loaded).toEqual([]);
-            ahead.ask(film());
+            ask(film());
             expect(loaded).toEqual([EPISODE]);
         });
 
@@ -264,10 +361,10 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
                 value: [],
             });
             setElectron(relay);
-            ahead.ask(film({ videoNalLengthSize: 3 }));
+            ask(film({ videoNalLengthSize: 3 }));
             expect(loaded).toEqual([]);
 
-            ahead.ask(film());
+            ask(film());
             expect(loaded).toEqual([EPISODE]);
         });
 
@@ -278,7 +375,7 @@ describe('FilmAhead (5-EPISODE-LANCE-PAGE-CALCULEE-AVANT-LA-VIDEO-F4)', () => {
                 value: undefined,
             });
             setElectron(relay);
-            ahead.ask(film());
+            ask(film());
             expect(loaded).toEqual([]);
         });
     });

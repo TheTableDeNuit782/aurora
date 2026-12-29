@@ -301,6 +301,23 @@ describe('HtmlVideoPlayerComponent', () => {
             return { video, load };
         };
 
+        it('is asked at the address the phone app gives, by its sound', () => {
+            const app = globalThis as { AuroraPhone?: unknown };
+            app.AuroraPhone = {
+                tell: jest.fn(),
+                film: (url: string, sound: string | null) =>
+                    `http://127.0.0.1:43330/film?u=${url}&of=${sound}`,
+            };
+            try {
+                const { video } = playEpisode('vorbis');
+                expect(video.querySelector('source')?.getAttribute('src')).toBe(
+                    `http://127.0.0.1:43330/film?u=${EPISODE}&of=vorbis`
+                );
+            } finally {
+                delete app.AuroraPhone;
+            }
+        });
+
         it("goes to the PC's relay before the file loads", async () => {
             const relayed: AudioRelayOpenResult = {
                 ok: true,
@@ -972,7 +989,11 @@ describe('HtmlVideoPlayerComponent', () => {
         ahead.prepare();
         await new Promise((answered) => setTimeout(answered));
 
-        ahead.ask({ streamUrl: url, title: 'Episode 4', startTime: 1601 });
+        void ahead.start(
+            { streamUrl: url, title: 'Episode 4', startTime: 1601 },
+            () => true,
+            () => undefined
+        );
         expect(loaded).toEqual([url]);
         const [asked] = elements;
         Object.defineProperty(asked, 'currentTime', {
