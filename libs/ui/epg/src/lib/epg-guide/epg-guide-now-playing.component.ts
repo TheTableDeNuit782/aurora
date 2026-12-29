@@ -18,7 +18,8 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { normalizeDateLocale } from '@iptvnator/pipes';
-import { injectTranslationTick } from '@iptvnator/services';
+import { FailedUntilBack, injectTranslationTick } from '@iptvnator/services';
+import { onWallClock } from '@iptvnator/shared/epg';
 import { EpgProgram } from '@iptvnator/shared/interfaces';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import type { EpgGuideDialogAction } from '../epg-item-description/epg-item-description.component';
@@ -84,13 +85,13 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
     private readonly translate = inject(TranslateService);
     private readonly languageTick = injectTranslationTick();
     private readonly nowMs = signal(Date.now());
-    private timer?: number;
+    private stopClock?: () => void;
     private resizeObserver?: ResizeObserver;
     /** Set while this strip is drawn tall and offers the guide its sheet. */
     private leaveSheet?: () => void;
     private readonly tall = signal(false);
-    /** A logo address that failed to load: not asked for again. */
-    private readonly brokenLogo = signal('');
+    /** The logo addresses that failed to load. */
+    private readonly brokenLogos = new FailedUntilBack();
 
     /**
      * C65 A (4): the programme picked in the guide, shown here instead of the
@@ -116,9 +117,10 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
         () => this.entry()?.schedule ?? this.schedule()
     );
 
-    readonly logoUrl = computed(() => {
+    /** The shown channel's logo; none if it has none or it failed to load. */
+    readonly logoAddresses = computed(() => {
         const url = this.shownLogo();
-        return url && url !== this.brokenLogo() ? url : '';
+        return url && !this.brokenLogos.has(url) ? [url] : [];
     });
     readonly currentLocale = computed(() => {
         this.languageTick();
@@ -269,14 +271,11 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
     }
 
     onLogoError(): void {
-        this.brokenLogo.set(this.shownLogo());
+        this.brokenLogos.add(this.shownLogo());
     }
 
     ngOnInit(): void {
-        this.timer = window.setInterval(
-            () => this.nowMs.set(Date.now()),
-            30_000
-        );
+        this.stopClock = onWallClock(30_000, () => this.nowMs.set(Date.now()));
         // The strip's height decides the layout (a container query); the
         // observer fires once on start, then on every collapse or resize.
         if (typeof ResizeObserver !== 'undefined') {
@@ -288,7 +287,7 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
-        window.clearInterval(this.timer);
+        this.stopClock?.();
         this.resizeObserver?.disconnect();
         this.setTallSheet(false);
     }
@@ -332,6 +331,17 @@ export class EpgGuideNowPlayingComponent implements OnInit, OnDestroy {
             this.sheet.displayedRows() ?? source.channels()
         );
         this.giveFocusBack(this.closeGuideButton()?.nativeElement ?? null);
+    }
+
+    /** The button goes down on it (`EpgGuideCatchUp.ahead`). */
+    startOverAhead(event: PointerEvent): void {
+        const target = this.startOverTarget();
+        if (target)
+            this.source?.catchUp?.ahead?.(
+                event,
+                target.channel,
+                target.program
+            );
     }
 
     /** « Fermer la fiche »: back to the programme that plays. */

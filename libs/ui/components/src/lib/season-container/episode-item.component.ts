@@ -6,7 +6,6 @@ import {
     inject,
     input,
     output,
-    signal,
 } from '@angular/core';
 import { MatIcon } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -19,11 +18,13 @@ import {
     isPortalPlaybackInProgress,
     isPortalPlaybackWatched,
 } from '@iptvnator/portal/shared/util';
+import { FailedUntilBack } from '@iptvnator/services';
 import {
     PlaybackPositionData,
     XtreamSerieEpisode,
 } from '@iptvnator/shared/interfaces';
 import { episodeOwnName } from '@iptvnator/shared/m3u-utils';
+import { PosterTwins } from '../content-hero/poster-twins.service';
 import { episodeTimeLabel, formatEpisodeAirDate } from './episode-meta.util';
 import {
     EPISODE_DOWNLOAD_ACTIONS,
@@ -74,6 +75,7 @@ export type EpisodeItemLayout = 'list' | 'grid';
 })
 export class EpisodeItemComponent {
     private readonly translate = inject(TranslateService);
+    private readonly twins = inject(PosterTwins);
     readonly downloadPresenter = inject(SeasonDownloadPresenter);
 
     readonly episode = input.required<XtreamSerieEpisode>();
@@ -209,12 +211,15 @@ export class EpisodeItemComponent {
     });
 
     /** Images that failed to load: the next one is tried, then the number. */
-    private readonly failedStills = signal<ReadonlySet<string>>(new Set());
+    private readonly failedStills = new FailedUntilBack();
     readonly stillUrl = computed(() => {
-        const failed = this.failedStills();
+        const failed = this.failedStills.now();
         const own = this.info()?.movie_image;
+        // The poster is asked as the sheet's head asks it: already there.
         const candidates =
-            this.layout() === 'list' ? [own, this.posterUrl()] : [own];
+            this.layout() === 'list'
+                ? [own, ...this.twins.cardAddresses(this.posterUrl())]
+                : [own];
         return (
             candidates.find(
                 (url): url is string => !!url && !failed.has(url)
@@ -235,7 +240,7 @@ export class EpisodeItemComponent {
     }
 
     onStillError(url: string): void {
-        this.failedStills.update((failed) => new Set(failed).add(url));
+        this.failedStills.add(url);
     }
 
     /**

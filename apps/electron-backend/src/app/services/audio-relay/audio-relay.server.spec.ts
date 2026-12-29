@@ -174,7 +174,9 @@ describe('AudioRelayServer', () => {
             const { server, processes } = setup({ endsWhenCut });
             current = server;
             const opened = await server.open({ url }, 1);
-            const pending = openStream(`${opened?.url}?start=12.5`);
+            // `near`: exact all the same, nothing here moves a stream's 0 to
+            // its keyframe (`keepConverted`, the PC's player alone).
+            const pending = openStream(`${opened?.url}?start=12.5&near=1`);
             await waitFor(() => processes.length === 1);
             expect(processes[0].args).toEqual(
                 buildAudioRelayArgs({ url }, 12.5, false, [], !reconnects)
@@ -490,6 +492,7 @@ describe('AudioRelayServer.inspect', () => {
             durationSeconds: null,
             bitRateKbps: null,
             video: 'h264',
+            videoSize: { height: 1080, width: 1920 },
             audioTracks: [{ index: 0, language: 'fra', title: '' }],
             audioCodecs: ['aac'],
         });
@@ -1287,6 +1290,7 @@ describe("AudioRelayServer — the film's subtitles (C291 b)", () => {
             durationSeconds: null,
             bitRateKbps: null,
             video: 'h264',
+            videoSize: { height: 360, width: 640 },
             audioTracks: [{ index: 0, language: '', title: '' }],
             audioCodecs: ['ac3'],
         });
@@ -1305,6 +1309,7 @@ describe("AudioRelayServer — the film's subtitles (C291 b)", () => {
             durationSeconds: null,
             bitRateKbps: null,
             video: 'h264',
+            videoSize: { height: 360, width: 640 },
             subtitles: [FRE, SDH, PGS],
             audioTracks: [{ index: 0, language: '', title: '' }],
             audioCodecs: ['ac3'],

@@ -28,6 +28,7 @@ import {
     AccountFacts,
     accountServerLine,
     accountInitials,
+    accountPill,
     accountState,
     AccountState,
     accountTimeLeft,
@@ -186,6 +187,7 @@ export class AccountPosterComponent {
         const account = this.account();
         const facts = this.facts.factsOf(account);
         const left = accountTimeLeft(facts, Date.now());
+        const pill = accountPill(facts, left);
         const language = this.language();
         const timeline = accountTimeline(
             left,
@@ -198,8 +200,8 @@ export class AccountPosterComponent {
             : accountConnectionsLine(facts.connections);
         return {
             title: account.title,
-            state: accountState(left),
-            stateText: this.stateText(left),
+            state: accountState(pill),
+            stateText: this.stateText(pill),
             big: this.bigText(accountBigLine(left)),
             sentence: splitBold(this.sentence(left, language)),
             timeline:
@@ -272,8 +274,8 @@ export class AccountPosterComponent {
         tone: AvatarTone,
         language: string
     ): AccountCard {
-        const state = accountState(left);
         const facts = this.facts.factsOf(account);
+        const pill = accountPill(facts, left);
         const ended = left.kind === 'expired' || left.kind === 'disabled';
         let days = '—';
         let daysNote = '';
@@ -295,6 +297,11 @@ export class AccountPosterComponent {
                       date: accountDate(left.since, language, false),
                   })
                 : '';
+        } else if (left.kind === 'overdue') {
+            days = this.t('CARD_OVERDUE');
+            daysNote = this.t('CARD_EXPIRED_SINCE', {
+                date: accountDate(left.since, language, false),
+            });
         } else if (left.kind === 'disabled') {
             days = this.t('STATE_DISABLED');
         } else if (left.kind === 'no-date') {
@@ -313,8 +320,8 @@ export class AccountPosterComponent {
             title,
             initials: accountInitials(title),
             tone,
-            state,
-            stateText: this.stateText(left),
+            state: accountState(pill),
+            stateText: this.stateText(pill),
             days,
             daysNote,
             // Red: under two weeks, or over (expired or disabled).
@@ -327,6 +334,7 @@ export class AccountPosterComponent {
     private stateText(left: AccountTimeLeft): string {
         switch (left.kind) {
             case 'active':
+            case 'overdue':
             case 'no-date':
                 return this.t('STATE_ACTIVE');
             case 'expired':
@@ -369,6 +377,10 @@ export class AccountPosterComponent {
                           date: accountDate(left.since, language),
                       })
                     : this.t('EXPIRED_NO_DATE');
+            case 'overdue':
+                return this.t('OVERDUE_SENTENCE', {
+                    date: accountDate(left.since, language),
+                });
             case 'disabled':
                 return this.t('DISABLED_SENTENCE');
             case 'no-date':
