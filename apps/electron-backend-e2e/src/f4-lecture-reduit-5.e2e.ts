@@ -117,6 +117,10 @@ interface Step {
     tour: number;
     contenu?: number | null;
     complet?: number | null;
+    /** The effect drawn, not only written: what the season's lock reads. */
+    apresImage?: number | null;
+    /** What the new video went through, each at its first time. */
+    moments?: Record<string, number>;
     erreur?: string;
     /** The gesture was not there to be played, and may be missing. */
     passe?: string;
@@ -450,7 +454,12 @@ function report(
                 cote,
                 temps: names.map((name) => {
                     const step = byName.get(name);
-                    return [round(step?.contenu), round(step?.complet)];
+                    return [
+                        step?.contenu,
+                        step?.complet,
+                        step?.apresImage,
+                        step?.moments?.['seeking'],
+                    ].map(round);
                 }),
                 tour,
             })}`;
@@ -632,7 +641,10 @@ test(`@electron @aurora « lecture », la même app deux fois et ${BEFORE ? "cel
             const counts = await page.evaluate(async (id) => {
                 const films = await window.electron.dbGetContent(id, 'movie');
                 const shows = await window.electron.dbGetContent(id, 'series');
-                for (const title of [...films.slice(0, 3), ...shows.slice(0, 2)])
+                for (const title of [
+                    ...films.slice(0, 3),
+                    ...shows.slice(0, 2),
+                ])
                     await window.electron.dbAddFavorite(title.id, id);
                 return {
                     favoris: (await window.electron.dbGetAllGlobalFavorites())
@@ -644,9 +656,9 @@ test(`@electron @aurora « lecture », la même app deux fois et ${BEFORE ? "cel
             note(`importé ${JSON.stringify(counts)}`);
             expect(counts.favoris).toBe(5);
             await goToDashboard(page);
-            await expect(
-                page.locator('.rails-page img').first()
-            ).toBeVisible({ timeout: 60_000 });
+            await expect(page.locator('.rails-page img').first()).toBeVisible({
+                timeout: 60_000,
+            });
         } finally {
             await closeElectronApp(app);
         }
@@ -719,7 +731,8 @@ test(`@electron @aurora « lecture », la même app deux fois et ${BEFORE ? "cel
                 );
                 played.push({ cote: side, etapes, tour: n < 3 ? 1 : 2 });
                 note(`${side} en ${Math.round((Date.now() - from) / 1000)} s`);
-                if (n === 0) lines.push(`VUE ${JSON.stringify({ serveur, vue })}`);
+                if (n === 0)
+                    lines.push(`VUE ${JSON.stringify({ serveur, vue })}`);
                 const wrong = etapes.filter((step) => step.erreur);
                 for (const step of etapes)
                     if (step.erreur ?? step.passe)
@@ -738,9 +751,7 @@ test(`@electron @aurora « lecture », la même app deux fois et ${BEFORE ? "cel
                     ];
                 }
             } catch (error) {
-                missed.push(
-                    `${side}${n + 1} : ${String(error).slice(0, 300)}`
-                );
+                missed.push(`${side}${n + 1} : ${String(error).slice(0, 300)}`);
             }
         }
         note('fini');
