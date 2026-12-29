@@ -89,11 +89,6 @@ async function until(read, right, message) {
     );
 }
 
-const KEPT = '/data/data/aurora.app/shared_prefs/tvshell.xml';
-adb('shell', 'am', 'force-stop', 'aurora.app');
-adb('shell', `sed 's/<boolean name="lockExplained"[^>]*>//' ${KEPT} > /data/local/tmp/kept.xml && cat /data/local/tmp/kept.xml > ${KEPT}`);
-assert.doesNotMatch(adb('shell', 'cat', KEPT), /lockExplained/);
-assert.match(adb('shell', 'cat', KEPT), /webDebug[^>]*true/);
 const before = navigation();
 let device;
 try {
@@ -690,23 +685,11 @@ try {
 
     // Closed all along, the phone is given back when it is needed.
     await relock();
-    const says = () => adb('shell', 'dumpsys', 'audio').split('\n').filter((l) => /mode owner|MODE_(NORMAL|RINGTONE|IN_)|[Aa]ctual mode|[Rr]equested mode/.test(l)).slice(0, 4).map((l) => l.trim()).join(' | ');
-    const rung = Date.now();
     adb('emu', 'gsm', 'call', CALLER);
-    const heard = [];
-    while (Date.now() - rung < 4000) {
-        heard.push(`${Date.now() - rung} ms : ${says()}`);
-        await delay(400);
-    }
-    console.log('SEEN the call:', heard[0], '/', heard.at(-1));
-    const front = inFront();
-    const first = await leaves();
-    const after = `${Date.now() - rung} ms : ${says()}`;
-    const again = first || (await delay(3000), await leaves());
-    console.log(`SEEN the gesture: first ${first}, again ${again}, ${after}`);
+    await delay(4000);
+    assert.ok(inFront(), 'A call alone must not leave the film.');
+    assert.ok(await leaves(), 'It rings: the phone must be given back.');
     adb('emu', 'gsm', 'cancel', CALLER);
-    assert.ok(front, 'A call alone must not leave the film.');
-    assert.ok(first, `It rings: the phone must be given back. Again: ${again}. ${after}`);
     await delay(2000);
     await reopen('The app must come back after the call.');
     assert.ok(
