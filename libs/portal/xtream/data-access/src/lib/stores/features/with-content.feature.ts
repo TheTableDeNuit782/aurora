@@ -1,4 +1,4 @@
-import { computed, inject } from '@angular/core';
+import { computed, DestroyRef, inject } from '@angular/core';
 import {
     patchState,
     signalStoreFeature,
@@ -21,6 +21,7 @@ import {
 } from '@iptvnator/shared/logging';
 import { createLogger } from '@iptvnator/portal/shared/util/logger';
 import {
+    asksCatalogAgain,
     DataService,
     DatabaseService,
     DbOperationEvent,
@@ -37,7 +38,6 @@ import {
     XtreamCategoryFromDb,
 } from '../../data-sources/xtream-data-source.interface';
 import { ASKED_MS } from '../../data-sources/catalog-read-ahead';
-import { workOutRowsAhead } from '../../data-sources/catalog-rows-ahead';
 import {
     XtreamApiService,
     XtreamCredentials,
@@ -52,7 +52,6 @@ import {
 } from '../../xtream-state';
 import { readChannelNamesAhead } from '../../streaming-platforms.util';
 import { lacksAlsoInFrenchCategory } from './also-in-french-after-import';
-import { askCatalogAfterReturn } from './ask-catalog-after-return';
 import { keepUnchangedRows } from './keep-unchanged-rows.util';
 import { readWithOneRetry } from './xtream-read-with-one-retry';
 
@@ -1097,14 +1096,6 @@ export function withContent() {
                     },
                     () => ({ items: content.length })
                 );
-                // Read elsewhere than behind the resting home, its titles are
-                // worked out from here, not in one go at the click.
-                if (type !== 'live') {
-                    workOutRowsAhead(
-                        toStreamType(type),
-                        rows as readonly object[]
-                    );
-                }
                 updateContentTypeLoadState(type, 'ready');
             };
 
@@ -2407,7 +2398,6 @@ export function withContent() {
                                 ),
                                 vodStreamsPlaylistId: ctx.playlistId,
                             });
-                            workOutRowsAhead('movie', store.vodStreams());
                         } else {
                             patchState(store, {
                                 serialStreams: keepUnchangedRows(
@@ -2416,7 +2406,6 @@ export function withContent() {
                                 ),
                                 serialStreamsPlaylistId: ctx.playlistId,
                             });
-                            workOutRowsAhead('series', store.serialStreams());
                         }
                     }
                 },
@@ -2452,10 +2441,27 @@ export function withContent() {
             return methods;
         }),
 
-        // The network back, the lists still missing are asked again.
+        /**
+         * 3R-HORS-LIGNE-RETOUR-AUTRE-PAGE-F1 (fenêtre 1, 14 Dec 2026): the
+         * network back (`online`, as the film sheet does:
+         * detail-failure-watch.ts), a load that failed — or a provider out of
+         * reach — asks again once by itself, wherever the user is: on Films
+         * while only Séries failed, or away from the account. Lived in the
+         * content gate, which saw it only from the section showing the error
+         * (3R-HORS-LIGNE-PENDANT-LE-CHARGEMENT-F1).
+         */
         withHooks((store) => ({
             onInit() {
-                if (typeof window !== 'undefined') askCatalogAfterReturn(store);
+                if (typeof window === 'undefined') return;
+                const askAgain = (): void => {
+                    void (asksCatalogAgain(store)
+                        ? store.retryContentInitialization()
+                        : store.recheckPortal());
+                };
+                window.addEventListener('online', askAgain);
+                inject(DestroyRef).onDestroy(() =>
+                    window.removeEventListener('online', askAgain)
+                );
             },
         }))
     );

@@ -1,8 +1,6 @@
 // La 6, 24 déc. 2026 — la grande image de Films, dans L'EXE, sur le bureau caché, avec la copie du profil (pass.sh, SPEED_PROBE). Aucune vidéo.
 //   « vitrine-depart » (5-FILMS-VITRINE-VIGNETTES-SAUTENT-F6, c7298810c6) : Films ouvert dès que l'Accueil est là. « sauts » : combien de fois la rangée
-//     des vignettes change de place une fois montrée ; « posee » : quand elle ne bouge plus ; « ecartImages » (5-FILMS-5E-VIGNETTE-APRES-LES-AUTRES-F6,
-//     aba2e8b7e0) : de la première petite image dessinée à la dernière, null si l'une n'est jamais venue ; « images » : combien le sont, au fil du temps.
-//     Sans animations, le clic part avant que l'app ait préparé la vitrine : ses images y suivent les réponses de TMDB.
+//     des vignettes change de place une fois montrée ; « posee » : quand elle ne bouge plus.
 //   « vitrine-categorie » et « vitrine-tout » (5-FILMS-VITRINE-RENAIT-CATEGORIE-F6, 49658f9888) : une catégorie ouverte depuis « Tout », puis « Tout »,
 //     deux tours. « refaites » : 1 si la grande image n'est plus le même élément ; « sansImage » : le temps passé sans elle ; « contenu » : les
 //     cartes neuves.
@@ -26,17 +24,10 @@ function lire() {
     w.__n ??= 0;
     const hero = document.querySelector('.catalog-showcase-lead .hero');
     if (hero && !w.__ids.has(hero)) w.__ids.set(hero, ++w.__n);
-    // Chargée, ou gardée de la dernière visite : son dessin dans son cadre. Le cadre de la 2e image a la même classe, sans canvas.
     const image = hero?.querySelector(
-        '.hero__backdrop--active .hero__backdrop-image:is(img, :has(canvas))'
+        '.hero__backdrop--active img.hero__backdrop-image'
     );
     const r = hero?.querySelector('.hero__controls')?.getBoundingClientRect();
-    // Toutes les places de la rangée, celles qui attendent encore leur titre comprises.
-    const petites = [...(hero?.querySelectorAll('.hero__dot') ?? [])];
-    const dessinees = petites.filter((p) => {
-        const i = p.querySelector('.hero__vignette img');
-        return i?.complete && i.naturalWidth > 0;
-    });
     const cartes = [
         ...document.querySelectorAll(
             'app-grid-list mat-card[data-catalog-focus-key]'
@@ -48,18 +39,14 @@ function lire() {
         hero: hero ? w.__ids.get(hero) : null,
         image:
             !!image &&
-            (image.tagName === 'IMG'
-                ? image.complete && image.naturalWidth > 0
-                : image.querySelector('canvas').width > 0) &&
+            image.complete &&
+            image.naturalWidth > 0 &&
             Number(getComputedStyle(hero).opacity) > 0.99,
         // Sa place dans la vitrine, pas dans la page : la page peut défiler sans que la rangée saute.
         rangee:
             r && r.width > 0
                 ? `${Math.round(r.left - hero.getBoundingClientRect().left)}+${Math.round(r.width)}`
                 : null,
-        petites: petites.length
-            ? `${dessinees.length}/${petites.length}`
-            : null,
         cartes: cartes.map((c) => c.dataset.catalogFocusKey).join(',') || null,
     };
 }
@@ -86,25 +73,6 @@ const finir = (page) =>
         return { l: s.l, fin: Math.round(performance.now() - s.t0) };
     });
 
-/**
- * De la première petite image dessinée au moment où elles le sont toutes, pour de bon : l'œil les voit venir l'une après l'autre. Null, jamais 0, si
- * l'une n'est pas venue : son verrou tombe seul (« rien mesuré »), ceux de la rangée restent jugés.
- */
-function arrivee(l) {
-    const compte = (x) => x.petites.split('/').map(Number);
-    const fil = l
-        .filter((x) => x.petites)
-        .filter((x, i, vues) => x.petites !== vues[i - 1]?.petites);
-    const premiere = fil.find((x) => compte(x)[0] > 0);
-    const derniere = fil.at(-1);
-    const [venues, places] = derniere ? compte(derniere) : [0, 0];
-    return {
-        ecartImages:
-            premiere && venues === places ? derniere.ms - premiere.ms : null,
-        images: fil.map((x) => `${x.ms} ms ${x.petites}`),
-    };
-}
-
 /** La rangée une fois montrée : ses places, une par une ; un saut est une autre place. */
 function jugerDepart({ l }) {
     const ecran = 'vitrine-depart';
@@ -122,7 +90,6 @@ function jugerDepart({ l }) {
         montree: places[0].ms,
         posee: places.at(-1).ms,
         places: places.map((x) => `${x.ms} ms ${x.rangee}`),
-        ...arrivee(l),
     };
 }
 
@@ -274,7 +241,7 @@ async function mesurer(port, sortie, option) {
     process.exit();
 }
 
-module.exports = { lire, jugerDepart, jugerCategorie };
+module.exports = { jugerDepart, jugerCategorie };
 
 if (require.main === module) {
     const [port, sortie, option] = process.argv.slice(2);
