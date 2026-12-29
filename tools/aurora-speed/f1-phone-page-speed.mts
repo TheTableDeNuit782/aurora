@@ -209,9 +209,9 @@ async function whatHolds(
 const REST_MS = 2_500;
 
 /**
- * After the calm: the app fetches its last pieces once the page rests, and one that
- * leaves after the calm would weigh on the next opening instead of this one (1811:
- * 10.7 KB, one pass out of 36). The time is already taken; only the weight waits.
+ * After the calm: the app fetches the other screens' code once the page rests, and
+ * a page closed before that would weigh on the next opening (1811: 10.7 KB, one pass
+ * out of 36). The time and the weight are already taken; only the closing waits.
  * What left after the calm is said, « APRÈS LE CALME {…} ».
  */
 async function atRest(
@@ -344,7 +344,9 @@ async function open(context: BrowserContext, port: number): Promise<Opening> {
     await tab
         .waitForLoadState('networkidle', { timeout: 15_000 })
         .catch((error) => lateCalm(error, context, tab, cdp, sent, failed, moved));
+    const calm = { bytes, demandes };
     await atRest(context, sent, moved);
+    ({ bytes, demandes } = calm);
     const text = await tab.locator('app-root').textContent();
     await tab.close();
     if (!text?.trim()) throw new Error('the page shows no text');
