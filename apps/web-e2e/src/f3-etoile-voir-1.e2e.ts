@@ -39,7 +39,9 @@ const ECRAN = { width: 390, height: 844 };
 const FILMS = 60;
 /** Un aller et un retour du doigt, autant de fois par passage. */
 const ALLERS = 4;
-const VITESSE = 800;
+/** Le doigt : un point toutes les 16 ms, de 20 px en 20 px. */
+const PAS = 20;
+const PREMIER = 990001;
 /** Plus aucun passage ne commence après. */
 const DERNIER_DEPART = 14 * 60_000;
 
@@ -188,8 +190,8 @@ async function semer(page: Page): Promise<void> {
     expect(id).not.toBe('');
     await importFini(page);
     await page.evaluate(
-        ({ id, combien }) => {
-            const films = Array.from({ length: combien }, (_, n) => 990001 + n);
+        ({ id, combien, premier }) => {
+            const films = Array.from({ length: combien }, (_, n) => premier + n);
             const poser = (nom: string, valeur: unknown) =>
                 localStorage.setItem(nom, JSON.stringify({ [id]: valeur }));
             poser(
@@ -216,7 +218,7 @@ async function semer(page: Page): Promise<void> {
             );
             localStorage.setItem('iptvnator:preferred-language', 'fr');
         },
-        { id, combien: FILMS }
+        { id, combien: FILMS, premier: PREMIER }
     );
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', /^fr/);
@@ -345,7 +347,8 @@ test(`@telephone défiler les Favoris, l'étoile avec et sans son flou, machine 
     const vues: Buffer[] = [];
     try {
         await page.addInitScript(outils);
-        await page.route('https://**', (route) => {
+        // Une expression, jamais « https://** » : Playwright 1.66 en fait « https://**/ », qui laisse passer toute adresse sans « / » au bout (glob-https.cjs).
+        await page.route(/^https:\/\//, (route) => {
             const n = /picsum\.photos\/(\d+)/.exec(route.request().url())?.[1];
             return n
                 ? route.fulfill({
@@ -360,6 +363,25 @@ test(`@telephone défiler les Favoris, l'étoile avec et sans son flou, machine 
         );
         await page.goto('/');
         await interceptXtreamRequests(page);
+        // Le doigt posé sur une affiche demande sa fiche d'avance : sans elle, un message d'erreur couvre le bas de la page, sous le doigt (vu à 14:31).
+        await page.route('**/localhost:3000/xtream**', (route) => {
+            const demande = new URL(route.request().url()).searchParams;
+            const film = Number(demande.get('vod_id'));
+            if (demande.get('action') !== 'get_vod_info' || film < PREMIER)
+                return route.fallback();
+            const name = `Film favori ${film - PREMIER + 1}`;
+            return route.fulfill({
+                contentType: 'application/json',
+                headers: { 'access-control-allow-origin': new URL(page.url()).origin },
+                body: JSON.stringify({
+                    action: 'get_vod_info',
+                    payload: {
+                        info: { name },
+                        movie_data: { stream_id: film, name, container_extension: 'mp4' },
+                    },
+                }),
+            });
+        });
         await semer(page);
 
         const nav = await browser.newBrowserCDPSession();
@@ -372,16 +394,26 @@ test(`@telephone défiler les Favoris, l'étoile avec et sans son flou, machine 
             `ETOILE ${JSON.stringify({ machine: MACHINE, mode: MODE, tours: TOURS, navigateur: browser.version(), dessin: etat['gpu_compositing'] ?? 'inconnu', trame: etat['rasterization'] ?? 'inconnu' })}`
         );
 
-        /** Le doigt, au milieu de la page, entre la barre du haut et celle du bas. */
-        const glisser = (px: number) =>
-            cdp.send('Input.synthesizeScrollGesture', {
-                x: ECRAN.width / 2,
-                y: px < 0 ? 700 : 180,
-                yDistance: px,
-                speed: VITESSE,
-                preventFling: true,
-                gestureSourceType: 'touch',
+        const doigt = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+            cdp.send('Input.dispatchTouchEvent', {
+                type,
+                touchPoints: y === undefined ? [] : [{ x: ECRAN.width / 2, y }],
             });
+        /**
+         * Le doigt, au milieu de la page, entre la barre du haut et celle du bas. Point par point : `Input.synthesizeScrollGesture` ne fait rien
+         * descendre sur GitHub (aurora-telephone-gestes-vitesse.e2e.ts). Il s'arrête avant de se lever : la page ne court pas sur sa lancée.
+         */
+        const glisser = async (px: number) => {
+            const debut = px < 0 ? 700 : 180;
+            await doigt('touchStart', debut);
+            for (let fait = PAS; fait <= Math.abs(px); fait += PAS) {
+                await pause(16);
+                await doigt('touchMove', debut + Math.sign(px) * fait);
+            }
+            await pause(80);
+            await doigt('touchEnd');
+            await pause(60);
+        };
         await page.goto('/workspace/global-favorites');
         await expect(
             page.locator('.fav-family__covers .content-card__fav').first()
@@ -418,6 +450,9 @@ test(`@telephone défiler les Favoris, l'étoile avec et sans son flou, machine 
             for (let i = 0; i < ALLERS; i++)
                 for (const px of [-glisse, glisse]) await glisser(px);
         };
+        // La même course, une fois à blanc : chaque affiche que le doigt touche a déjà demandé sa fiche avant le premier temps.
+        await dans(page, 'placer', depart);
+        await allerRetour();
 
         for (let tour = 1; tour <= TOURS; tour++) {
             const ordre = ORDRES[(MACHINE + tour - 2) % ORDRES.length].split('') as Cote[];
@@ -436,8 +471,10 @@ test(`@telephone défiler les Favoris, l'étoile avec et sans son flou, machine 
                         await allerRetour();
                         const apres = await processeur(nav);
                         const compte = await dans(page, 'finir');
+                        const message = await page.locator('mat-snack-bar-container').count();
                         const faute =
                             juste(cote, flous) ||
+                            (message ? 'un message couvre la page' : '') ||
                             (compte.parcouru < ALLERS * 2 * glisse * 0.8
                                 ? `le doigt n'a défilé que de ${compte.parcouru} px`
                                 : '');
