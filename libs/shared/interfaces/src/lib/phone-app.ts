@@ -2,7 +2,10 @@ import type {
     ElectronBridgePicturePlace,
     ElectronBridgePictureStill,
 } from './electron-api.interface';
-import type { AudioRelayFilmTracks } from './vod-source.interface';
+import type {
+    AudioRelayFilmTracks,
+    AudioRelaySubtitlesUpdate,
+} from './vod-source.interface';
 
 /**
  * The phone app around the page (`mobile-shell/`). Its own server adds
@@ -28,6 +31,15 @@ export interface PhoneApp {
      * loads, on the connection it plays with; null: the app could read none.
      */
     filmTracks?(url: string): Promise<AudioRelayFilmTracks | null>;
+    /**
+     * What went by of that film's subtitles since `after`, as the PC's relay
+     * says them, their pictures at `/film/subtitle/<id>.png`; null: the app
+     * reads another film now, or none of this one's.
+     */
+    filmSubtitles?(
+        url: string,
+        after: number
+    ): Promise<AudioRelaySubtitlesUpdate | null>;
     /** The app plays films itself, under the page's `<video>` (4.19). */
     readonly player?: boolean;
     /**

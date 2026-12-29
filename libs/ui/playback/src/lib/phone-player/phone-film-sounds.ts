@@ -12,6 +12,7 @@ import {
     wantedRelayTrack,
 } from '../html-video-player/html-video-wanted-sound';
 import type { PlayerTrack } from '../player-controls/player-controls.model';
+import type { WebVideoFilmSubtitles } from '../web-video-support/web-video-film-subtitles';
 import { setNativeVideoSource } from '../web-video-support/web-video-native-source.util';
 
 /** What the sounds of a film need of its player. */
@@ -33,7 +34,9 @@ export interface PhoneFilmSoundsHost {
  * page's own player plays the first sound of a film and lists none, so Fight
  * Club played in English, its French nowhere to be chosen (Hugo, 29 Dec 2026).
  * The app says them before the film loads, on the one connection it plays
- * with, and gives the one asked for as the first.
+ * with, and gives the one asked for as the first. Its subtitles, that the page
+ * shows none of either, the app reads as the film goes by: they come as those
+ * of a film the PC relays (`WebVideoFilmSubtitles`), whatever its sound.
  */
 export class PhoneFilmSounds {
     private url = '';
@@ -53,8 +56,13 @@ export class PhoneFilmSounds {
     /**
      * Where the page reads the film: `load` at once, or once the app said its
      * sounds, in the one wanted. No answer: as it is, and the film says why.
+     * `subtitles`: whoever shows the player's; their own `reset()` stops them.
      */
-    open(url: string, load: (address: string) => void): void {
+    open(
+        url: string,
+        subtitles: Pick<WebVideoFilmSubtitles, 'start'>,
+        load: (address: string) => void
+    ): void {
         this.reset();
         this.url = url;
         const ask = phoneListsSounds(url, this.host.audioCodec())
@@ -69,6 +77,9 @@ export class PhoneFilmSounds {
             this.listed = tracks?.audioTracks ?? [];
             this.playing = wantedRelayTrack(this.listed, this.host.wanted());
             load(this.address());
+            const read = tracks && phoneApp()?.filmSubtitles;
+            // The page plays the film's own seconds, from its 0.
+            if (read) subtitles.start(url, 0, read, '/film');
             this.host.changed();
         };
         ask.then(start, () => start(null));

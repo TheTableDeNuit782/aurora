@@ -5,18 +5,26 @@ import static fr.aurora.telephone.backend.TestMain.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.DeflaterOutputStream;
+import javax.imageio.ImageIO;
 
 /** A film through the app: its Vorbis sound says how long a piece lasts, the sound asked comes first, the rest is the provider's. */
 public class FilmRelayTest {
@@ -177,6 +185,106 @@ public class FilmRelayTest {
         }
     }
 
+    /** The phone's browser shows none of a film's own subtitles: they are read as it goes by, a DVD's pictures like a text. */
+    public void testItsSubtitlesAreReadAsItGoesBy() throws Exception {
+        byte[] dvd = pressed(dvdPicture());
+        byte[] first = cluster(10_000, group(5, 0, 1500, text("Hello <font color=\"red\">you</font>")), simple(3, 500, dvd), simple(1, 600, noise(3000)));
+        byte[] second = cluster(20_000, group(3, 0, 2500, dvd), simple(5, -1000, text("<i>Later</i>\r\n")));
+        byte[] film = join(film(join(track("V_MPEG4/ISO/AVC", new byte[40]), subtitle(3, "S_VOBSUB", "fre", "", element(0x63A2, DISC), packed(0)),
+            subtitle(4, "S_HDMV/PGS", "fre", "Forced"), subtitle(5, "S_TEXT/UTF8", "eng", "SDH")), empty(64)), first, second);
+        String tracks = "{\"tracks\":[{\"index\":0,\"language\":\"fre\",\"title\":\"\",\"picture\":\"dvd\"},{\"index\":2,\"language\":\"eng\",\"title\":\"SDH\"}]";
+        String hello = "{\"track\":2,\"startSeconds\":10,\"endSeconds\":11.5,\"text\":\"Hello you\"}";
+        String drawn = ",\"text\":\"\",\"picture\":{\"id\":0,\"planeWidth\":720,\"planeHeight\":480,\"x\":100,\"y\":400,\"width\":8,\"height\":4}}";
+        // The film does not say when this one goes: its own orders do.
+        String itsOwnEnd = "{\"track\":0,\"startSeconds\":10.5,\"endSeconds\":" + (10_500 * 0.001 + 176 * (1024 / 90000.0)) + drawn;
+        String again = "{\"track\":0,\"startSeconds\":20,\"endSeconds\":22.5" + drawn;
+        String later = "{\"track\":2,\"startSeconds\":19,\"endSeconds\":24,\"text\":\"<i>Later</i>\"}";
+        String all = tracks + ",\"cues\":[" + String.join(",", hello, itsOwnEnd, again, later) + "],\"next\":4}";
+        try (Provider provider = new Provider(film)) {
+            FilmRelay relay = new FilmRelay();
+            String url = provider.at("/film");
+            relay.tracks(url, AGENT);
+            assertEquals("named before it plays", tracks + ",\"cues\":[],\"next\":0}", relay.subtitles(url, 0));
+            assertTrue("the page reads the film as it is", Arrays.equals(film, read(relay.open(url, 0, "bytes=0-", AGENT))));
+            assertEquals("in the order they came", all, said(relay, url, 0));
+            assertEquals("since the last ones", tracks + ",\"cues\":[" + later + "],\"next\":4}", said(relay, url, 3));
+
+            // From the middle of the first cluster, then from the start again: nothing is said twice.
+            String middle = "bytes=" + (film.length - second.length - 1500) + "-";
+            read(relay.open(url, 0, middle, AGENT));
+            read(relay.open(url, 0, "bytes=0-", AGENT));
+            assertEquals("once each", all, said(relay, url, 0));
+            FilmRelay resumed = new FilmRelay();
+            resumed.tracks(url, AGENT);
+            read(resumed.open(url, 0, middle, AGENT));
+            assertEquals("from the next cluster", tracks + ",\"cues\":[" + again + "," + later + "],\"next\":2}", said(resumed, url, 0));
+
+            BufferedImage picture = ImageIO.read(new ByteArrayInputStream(relay.subtitlePicture(pictures(relay.subtitles(url, 0)).get(0))));
+            assertEquals("its size", "8x4", picture.getWidth() + "x" + picture.getHeight());
+            for (int x = 0; x < 8; x++) {
+                assertEquals("the first line, " + x, x < 4 ? 0xFFFF0000 : 0xFF00FF00, picture.getRGB(x, 0));
+                assertEquals("the next even one, " + x, 0xFF00FF00, picture.getRGB(x, 2));
+                for (int y = 1; y < 4; y += 2) assertEquals("an odd line, half clear, " + x, 0x770000FF, picture.getRGB(x, y));
+            }
+            assertTrue("no such picture", relay.subtitlePicture(0) == null);
+            assertEquals("another film", null, relay.subtitles(provider.at("/moved"), 0));
+        }
+    }
+
+    public void testHowSubtitlesAreWritten() {
+        // Its first bytes said once for all, the style, the margins, a line's end: SubStation Alpha.
+        byte[] styled = film(subtitle(3, "S_TEXT/ASS", "fre", "", packed(3, text("0,0,"))), empty(64));
+        byte[] lines = cluster(1000, simple(3, 0, text("Default,,0,0,0,,{\\i1}Bonjour,\\Ntoi{\\i0}")), simple(3, 100, text("Default,,0,0,0,,{\\p1}m 0 0 l 9 9{\\p0}")));
+        assertTrue("words, never a drawing", passed(join(styled, lines), 1 << 20).since(0).endsWith("\"text\":\"Bonjour,\\ntoi\"}],\"next\":1}"));
+        // A Blu-ray's pictures, a way to press that nobody reads: the menu says there are some.
+        for (byte[] track : new byte[][] {subtitle(3, "S_HDMV/PGS", "fre", ""), subtitle(3, "S_TEXT/UTF8", "fre", "", packed(1))})
+            assertEquals("none to show", "{\"tracks\":[],\"pictureSubtitlesOnly\":true,\"cues\":[],\"next\":0}", passed(film(track, empty(64)), 0).since(0));
+        assertEquals("none at all", "{\"tracks\":[],\"cues\":[],\"next\":0}", passed(film(track("A_AAC", new byte[5]), empty(64)), 0).since(0));
+    }
+
+    /** The oldest pictures leave their place to the next ones; a jump back reads them again, and says nothing twice. */
+    public void testTheOldestPicturesMakeRoom() {
+        byte[] dvd = pressed(dvdPicture());
+        byte[] start = film(subtitle(3, "S_VOBSUB", "fre", "", element(0x63A2, DISC), packed(0)), empty(64));
+        byte[] first = cluster(1000, simple(3, 0, dvd));
+        byte[] film = join(start, first, cluster(5000, simple(3, 0, dvd)), cluster(9000, simple(3, 0, dvd)), cluster(13_000, simple(3, 0, dvd)));
+        FilmSubtitles read = passed(film, 3 * dvd.length);
+        List<Integer> pictures = pictures(read.since(0));
+        assertEquals("told", 4, pictures.size());
+        assertTrue("the oldest is gone", read.png(pictures.get(0)) == null);
+        for (int i = 1; i < 4; i++) assertTrue("kept, " + i, read.png(pictures.get(i)) != null);
+        FilmBlocks back = new FilmBlocks(read, true);
+        back.pass(film, 0, start.length + first.length);
+        back.end();
+        assertTrue("read again", read.png(pictures.get(0)) != null);
+        assertEquals("told once", pictures, pictures(read.since(0)));
+    }
+
+    /** Broken in any way, its subtitles never stop the film. */
+    public void testBrokenSubtitlesStopNothing() {
+        byte[] dvd = pressed(dvdPicture());
+        byte[] good = join(film(join(subtitle(3, "S_VOBSUB", "fre", "", element(0x63A2, DISC), packed(0)), subtitle(4, "S_VOBSUB", "eng", "", element(0x63A2, DISC)),
+            subtitle(5, "S_TEXT/UTF8", "eng", "")), empty(64)), cluster(1000, group(3, 0, 2500, dvd), simple(4, 100, dvdPicture()), group(5, 0, 1500, text("Hello"))),
+            cluster(9000, simple(4, 0, dvdPicture()), simple(3, 100, dvd), simple(5, 200, text("Later"))));
+        Random random = new Random(229);
+        for (int turn = 0; turn < 20_000; turn++) {
+            byte[] film = good.clone();
+            for (int n = 0; n <= turn % 4; n++) film[random.nextInt(film.length)] = (byte) random.nextInt(256);
+            FilmSubtitles read = FilmSubtitles.in(film, film.length, 1 << 20);
+            if (read == null) continue;
+            FilmBlocks blocks = new FilmBlocks(read, turn % 3 != 0);
+            for (int at = 0; at < film.length; ) {
+                int length = Math.min(1 + random.nextInt(200), film.length - at);
+                blocks.pass(film, at, length);
+                at += length;
+            }
+            blocks.end();
+            String said = read.since(0);
+            assertTrue("it can be read: " + said, Json.isValid(said));
+            for (int picture : pictures(said)) read.png(picture);
+        }
+    }
+
     public void testWhatTheProviderRefusesIsSaidAsIs() throws Exception {
         try (Provider provider = new Provider(new byte[10])) {
             FilmRelay.Answer refused = new FilmRelay().open(provider.at("/refused"), 0, "bytes=0-", AGENT);
@@ -326,6 +434,74 @@ public class FilmRelayTest {
     private static byte[] sound(String title, byte[]... languages) {
         byte[] name = element(0x536E, title.getBytes(StandardCharsets.UTF_8));
         return element(0xAE, join(element(0x83, bytes(2)), name, join(languages), element(0x86, text("A_VORBIS")), element(0x63A2, setup(48000, 0xB8))));
+    }
+
+    private static final byte[] DISC = text("# VobSub index file, v7\nsize: 720x480\npalette: 000000, ff0000, 00ff00, 0000ff, "
+        + "111111, 222222, 333333, 444444, 555555, 666666, 777777, 888888, 999999, aaaaaa, bbbbbb, cccccc\n");
+
+    private static byte[] subtitle(int number, String codec, String language, String title, byte[]... more) {
+        return element(0xAE, join(element(0xD7, bytes(number)), element(0x83, bytes(17)), element(0x86, text(codec)), element(0x22B59C, text(language)),
+            element(0x536E, text(title)), join(more)));
+    }
+
+    /** How a track's packets are pressed (0: zlib; 3: their first bytes are said once). */
+    private static byte[] packed(int method, byte[]... removed) {
+        byte[] start = removed.length == 0 ? new byte[0] : element(0x4255, removed[0]);
+        return element(0x6D80, element(0x6240, element(0x5034, join(element(0x4254, bytes(method)), start))));
+    }
+
+    private static byte[] pressed(byte[] packet) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (DeflaterOutputStream zlib = new DeflaterOutputStream(out)) {
+            zlib.write(packet);
+        } catch (IOException never) {
+            throw new IllegalStateException(never);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Eight pixels by four, at 100 x 400: four red and four green, then, two lines lower, all green; the odd lines are of
+     * a blue that is half clear; gone after 176 ticks. The first line stops in the middle of a byte: the next starts on a whole one.
+     */
+    private static byte[] dvdPicture() {
+        byte[] even = bytes(0x11, 0x60, 0x00, 0x20, 0x00, 0x02);
+        byte[] odd = bytes(0x00, 0x03, 0x00, 0x03);
+        byte[] shown = bytes(0, 0, 0, 38, 3, 0x32, 0x10, 4, 0x7F, 0xF0, 5, 0x06, 0x40, 0x6B, 0x19, 0x01, 0x93, 6, 0, 4, 0, 10, 1, 255);
+        byte[] gone = bytes(0, 176, 0, 38, 2, 255);
+        return join(bytes(0, 44, 0, 14), even, odd, shown, gone);
+    }
+
+    private static byte[] cluster(int milliseconds, byte[]... blocks) {
+        return element(0x1F43B675, join(element(0xE7, bytes(milliseconds >> 8, milliseconds)), join(blocks)));
+    }
+
+    private static byte[] simple(int track, int after, byte[] packet) {
+        return element(0xA3, join(bytes(0x80 | track, after >> 8, after, 0x80), packet));
+    }
+
+    private static byte[] group(int track, int after, int lasts, byte[] packet) {
+        return element(0xA0, join(element(0xA1, join(bytes(0x80 | track, after >> 8, after, 0), packet)), element(0x9B, bytes(lasts >> 8, lasts))));
+    }
+
+    /** What is read of a film's subtitles once it went by whole. */
+    private static FilmSubtitles passed(byte[] film, int keptBytes) {
+        FilmSubtitles read = FilmSubtitles.in(film, film.length, keptBytes);
+        FilmBlocks blocks = new FilmBlocks(read, true);
+        blocks.pass(film, 0, film.length);
+        blocks.end();
+        return read;
+    }
+
+    /** Their pictures' numbers are never the same twice: 0 here. */
+    private static String said(FilmRelay relay, String url, int after) {
+        return relay.subtitles(url, after).replaceAll("\"id\":\\d+", "\"id\":0");
+    }
+
+    private static List<Integer> pictures(String said) {
+        List<Integer> pictures = new ArrayList<Integer>();
+        for (Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(said); id.find(); ) pictures.add(Integer.parseInt(id.group(1)));
+        return pictures;
     }
 
     /** Vorbis's three packets; the first, whole, says the rate and the two blocks (0xB8: 2048 and 256 samples). */

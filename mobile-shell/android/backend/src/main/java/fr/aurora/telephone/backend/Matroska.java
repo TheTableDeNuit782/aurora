@@ -53,8 +53,15 @@ final class Matroska {
     }
 
     /** 1 to 8, by the first bit set; 9: none. */
-    private static int width(byte first) {
+    static int width(byte first) {
         return Integer.numberOfLeadingZeros(first & 0xFF) - 23;
+    }
+
+    /** A whole number, on as many bytes as it takes there. */
+    static long value(byte[] film, int at, int length) {
+        long value = 0;
+        for (int i = at; i < at + length; i++) value = value << 8 | film[i] & 0xFF;
+        return value;
     }
 
     static void number(ByteArrayOutputStream out, int id) {

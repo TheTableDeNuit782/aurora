@@ -1,11 +1,9 @@
 package fr.aurora.telephone.backend;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The start of a Matroska film as the page is to read it. The phone's browser plays the first sound of a film and
@@ -21,12 +19,6 @@ final class FilmStart {
     private static final int EMPTY = 0xEC;
     private static final int CHECKSUM = 0xBF;
     private static final int TRACK = 0xAE;
-    private static final int KIND = 0x83;
-    private static final int SOUND = 2;
-    private static final int TITLE = 0x536E;
-    private static final int LANGUAGE = 0x22B59C;
-    /** « fr-CA »: said by the newer films, and more precise. */
-    private static final int FULL_LANGUAGE = 0x22B59D;
 
     /** A film left as it is, of which nothing is known. */
     static final FilmStart AS_IT_IS = new FilmStart(0, new byte[0], Collections.<Object>emptyList());
@@ -109,10 +101,10 @@ final class FilmStart {
             } else {
                 out.write(film, part.start, (int) part.end - part.start);
             }
-            Map<String, Object> sound = part.id == TRACK ? sound(film, part, sounds.size()) : null;
-            if (sound != null) {
+            FilmTrack track = part.id == TRACK ? FilmTrack.in(film, part) : null;
+            if (track != null && track.kind == FilmTrack.SOUND) {
                 soundsAt.add(parts.size());
-                sounds.add(sound);
+                sounds.add(track.said(sounds.size()));
             }
             parts.add(out.toByteArray());
             at = part.end;
@@ -137,34 +129,5 @@ final class FilmStart {
             Matroska.size(out, left, width);
         }
         return new FilmStart(tracks.start, out.toByteArray(), sounds);
-    }
-
-    /** What the page's menu says of a sound; null for a track of another kind. */
-    private static Map<String, Object> sound(byte[] film, Matroska track, int index) {
-        boolean heard = false;
-        String title = "";
-        // What the format says of a track that names none.
-        String language = "eng";
-        String full = "";
-        for (long at = track.body; at < track.end; ) {
-            Matroska part = track.inside(film, at);
-            if (part == null) return null;
-            if (part.id == KIND) heard = part.length() > 0 && film[(int) part.end - 1] == SOUND;
-            if (part.id == TITLE) title = text(film, part);
-            if (part.id == LANGUAGE) language = text(film, part);
-            if (part.id == FULL_LANGUAGE) full = text(film, part);
-            at = part.end;
-        }
-        if (!heard) return null;
-        Map<String, Object> sound = Json.object();
-        sound.put("index", index);
-        sound.put("language", (full.isEmpty() ? language : full).replaceAll("^und$", ""));
-        sound.put("title", title);
-        return sound;
-    }
-
-    /** A text may end with zeros, that are not of it. */
-    private static String text(byte[] film, Matroska part) {
-        return new String(film, part.body, part.length(), StandardCharsets.UTF_8).replaceAll("\0.*$", "").trim();
     }
 }

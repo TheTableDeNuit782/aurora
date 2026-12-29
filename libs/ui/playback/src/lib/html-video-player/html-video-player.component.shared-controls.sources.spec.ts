@@ -6,7 +6,10 @@ import {
     type PlaybackDiagnostic,
 } from '@iptvnator/playback/util';
 import type { PlaceAfterCut } from '@iptvnator/services';
-import type { AudioRelayFilmTracks } from '@iptvnator/shared/interfaces';
+import type {
+    AudioRelayFilmTracks,
+    AudioRelaySubtitlesUpdate,
+} from '@iptvnator/shared/interfaces';
 import type { PhoneVideoReport } from '../phone-player/phone-video.model';
 import {
     FILM_WANTED,
@@ -15,6 +18,7 @@ import {
 } from '../player-controls/film-wanted';
 import { PLAYER_PREFERRED_LANGUAGES } from '../player-controls/preferred-language';
 import { TsWorker } from '../web-video-support/ts-worker';
+import { pictureOfCue } from '../web-video-support/web-video-subtitle-pictures';
 import {
     MockHls,
     TEST_CHANNEL,
@@ -1151,6 +1155,88 @@ describe('HtmlVideoPlayerComponent shared controls sources', () => {
                     expect(video.currentTime).toBe(61);
                 }
             );
+
+            it('puts its subtitles on the element, and says when none can be shown', async () => {
+                const picture = {
+                    ...{ id: 7, planeWidth: 720, planeHeight: 576 },
+                    ...{ x: 100, y: 500, width: 8, height: 2 },
+                };
+                const answers: AudioRelaySubtitlesUpdate[] = [
+                    {
+                        tracks: [
+                            {
+                                index: 1,
+                                language: 'fre',
+                                title: '',
+                                picture: 'dvd',
+                            },
+                        ],
+                        cues: [
+                            {
+                                track: 1,
+                                startSeconds: 41,
+                                endSeconds: 44,
+                                text: '',
+                                picture,
+                            },
+                        ],
+                        next: 1,
+                    },
+                    {
+                        tracks: [],
+                        pictureSubtitlesOnly: true,
+                        cues: [],
+                        next: 0,
+                    },
+                ];
+                const filmSubtitles = jest.fn(async () => answers.shift());
+                Object.assign(page.AuroraPhone as object, { filmSubtitles });
+                const runtime = globalThis as { VTTCue?: unknown };
+                runtime.VTTCue = class {
+                    constructor(
+                        readonly startTime: number,
+                        readonly endTime: number
+                    ) {}
+                };
+                try {
+                    const url = `${film}.mkv`;
+                    const { adapter, play, video } = open(url, 'vorbis');
+                    const addCue = jest.fn<void, [VTTCue]>();
+                    const addTextTrack = jest.fn(
+                        (_kind: string, _label: string, language: string) => ({
+                            ...{ kind: 'subtitles', label: '', language },
+                            ...{ mode: 'disabled', addCue },
+                            removeCue: jest.fn(),
+                        })
+                    );
+                    Object.defineProperty(video, 'addTextTrack', {
+                        value: addTextTrack,
+                    });
+                    say(TWO);
+                    await answered();
+                    expect(filmSubtitles.mock.calls).toEqual([[url, 0]]);
+                    expect(addTextTrack.mock.calls).toEqual([
+                        ['subtitles', expect.any(String), 'fr'],
+                    ]);
+                    const [cue] = addCue.mock.calls[0];
+                    // The film's own seconds are the element's.
+                    expect(cue).toMatchObject({ startTime: 41, endTime: 44 });
+                    expect(pictureOfCue(cue)).toEqual({
+                        ...picture,
+                        url: '/film/subtitle/7.png',
+                    });
+                    expect(adapter.state().filmSubtitles).toBeNull();
+
+                    const next = `${film}-next.mkv`;
+                    play(next, false);
+                    say(TWO);
+                    await answered();
+                    expect(filmSubtitles).toHaveBeenLastCalledWith(next, 0);
+                    expect(adapter.state().filmSubtitles).toBe('pictures');
+                } finally {
+                    delete runtime.VTTCue;
+                }
+            });
 
             it.each<[string, (() => Promise<unknown>) | undefined]>([
                 ['by an app from before', undefined],

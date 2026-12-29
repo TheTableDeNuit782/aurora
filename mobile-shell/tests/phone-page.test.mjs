@@ -764,7 +764,7 @@ test('offers another player what ours cannot read, never a lost connection', () 
 
 test('a film in Vorbis is asked to the app, in the sound wanted, every other to its provider', async () => {
     const { window } = open('');
-    const { film, filmTracks } = window.AuroraPhone;
+    const { film, filmTracks, filmSubtitles } = window.AuroraPhone;
     const url = 'http://provider.example/movie/a b/c&d/1.mkv?x=1+2';
     const asked = new URL(film(url, 'vorbis'));
     assert.equal(asked.origin + asked.pathname, `${HOME}film`);
@@ -790,9 +790,20 @@ test('a film in Vorbis is asked to the app, in the sound wanted, every other to 
     };
     assert.equal(await filmTracks(url), tracks);
     assert.equal(await filmTracks(url), null);
-    for (const { origin, pathname, searchParams } of listed) {
+    for (const { origin, pathname, searchParams } of listed.splice(0)) {
         assert.equal(origin + pathname, `${HOME}film/tracks`);
         assert.equal(searchParams.get('u'), url);
+    }
+
+    // Its subtitles since the last ones; none, once another film is read.
+    const update = { tracks: [], cues: [], next: 3 };
+    answers.push({ ok: true, json: async () => update }, { ok: false });
+    assert.equal(await filmSubtitles(url, 3), update);
+    assert.equal(await filmSubtitles(url, 3), null);
+    for (const { origin, pathname, searchParams } of listed) {
+        assert.equal(origin + pathname, `${HOME}film/subtitles`);
+        assert.equal(searchParams.get('u'), url);
+        assert.equal(searchParams.get('after'), '3');
     }
 });
 

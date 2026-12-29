@@ -7,6 +7,7 @@
  *   AuroraPhone.tell(order, ...args)   page → app (TvShellBridge.java, then each PhonePart.onOrder)
  *   AuroraPhone.film(url, sound, track) where the player asks for a film (TvShellServer.java, /film)
  *   AuroraPhone.filmTracks(url)        the sounds of a film the app reads, said before it loads
+ *   AuroraPhone.filmSubtitles(url, after) its subtitles, read as it goes by; their pictures: /film/subtitle/<number>.png
  *   AuroraPhone.player                 the app plays films itself, under the page (FilmPlayer.java)
  *   AuroraPhone.small                  the page is in Android's small window
  *   AuroraPhone.photograph(place)      a photo of that place of the page; without one, of the film the
@@ -658,9 +659,21 @@
      * with. Null: refused, and the film asked for says why.
      */
     function filmTracks(url) {
-        return fetch(readAt('/film/tracks', url)).then(function (answer) {
-            return answer.ok ? answer.json() : null;
-        });
+        return fetch(readAt('/film/tracks', url)).then(read);
+    }
+
+    /**
+     * Its subtitles since `after`, read as it goes by to its player (FilmSubtitles.java): the phone's
+     * browser shows none of them. Null: another film is read, this one says nothing more.
+     */
+    function filmSubtitles(url, after) {
+        return fetch(readAt('/film/subtitles', url) + '&after=' + after).then(
+            read
+        );
+    }
+
+    function read(answer) {
+        return answer.ok ? answer.json() : null;
     }
 
     // -------------------------------------------------------------- opening
@@ -713,6 +726,7 @@
     tell('engine', 'reset');
     window.AuroraPhone.film = film;
     window.AuroraPhone.filmTracks = filmTracks;
+    window.AuroraPhone.filmSubtitles = filmSubtitles;
     if (document.body) init();
     else document.addEventListener('DOMContentLoaded', init);
 })();

@@ -14,7 +14,7 @@ import java.util.Map;
 /**
  * A film the page reads through the app, for what {@link FilmStart} writes in its start: the provider's own answer
  * otherwise, asked by the page's own identity from the place the page asks. One connection at a time, the last asked:
- * the account has one place.
+ * the account has one place. Its subtitles are read as it goes by ({@link FilmSubtitles}).
  */
 public final class FilmRelay {
 
@@ -89,6 +89,9 @@ public final class FilmRelay {
     private String changedUrl;
     private int changedSound;
     private FilmStart change = FilmStart.AS_IT_IS;
+    private String subtitledUrl;
+    /** Of the last film; null: it has none that can be read. */
+    private FilmSubtitles subtitles;
 
     public FilmRelay() {
         this(KEPT_MS);
@@ -116,12 +119,33 @@ public final class FilmRelay {
             Opened film = new Opened(url, provider);
             Map<String, Object> tracks = Json.object();
             tracks.put("audioTracks", film.start(0).sounds);
+            subtitle(mine, film);
             keep(mine, film);
             return Json.write(tracks);
         } catch (IOException | RuntimeException e) {
             provider.disconnect();
             throw e;
         }
+    }
+
+    /**
+     * What went by of the film's subtitles since {@code after}, as the page reads those of the PC
+     * ({@code AudioRelaySubtitlesUpdate}).
+     *
+     * @return null when another film is read now, or when this one has none that can be read.
+     */
+    public String subtitles(String url, int after) {
+        FilmSubtitles read = subtitlesOf(url);
+        return read == null ? null : read.since(after);
+    }
+
+    /** One of its pictures, by the number its line gives, as a PNG; null when it is not kept (any more). */
+    public byte[] subtitlePicture(int id) {
+        FilmSubtitles read;
+        synchronized (this) {
+            read = subtitles;
+        }
+        return read == null ? null : read.png(id);
     }
 
     /**
@@ -141,8 +165,13 @@ public final class FilmRelay {
             if (film) {
                 long start = status == 206 ? startOf(provider.getHeaderField("Content-Range")) : 0;
                 Opened opened = ready != null || start != 0 ? ready : new Opened(url, provider);
-                if (opened != null) remember(mine, url, sound, opened.start(sound));
-                body = new Body(opened == null ? provider.getInputStream() : opened.whole(), provider, start, changeOf(url, sound));
+                if (opened != null) {
+                    remember(mine, url, sound, opened.start(sound));
+                    subtitle(mine, opened);
+                }
+                FilmSubtitles read = subtitlesOf(url);
+                FilmBlocks blocks = read == null || read.isEmpty() ? null : new FilmBlocks(read, start == 0);
+                body = new Body(opened == null ? provider.getInputStream() : opened.whole(), provider, start, changeOf(url, sound), blocks);
             }
             Answer answer = new Answer(status, provider.getContentType(), film ? provider.getContentLengthLong() : 0, body);
             for (String name : PASSED) {
@@ -249,6 +278,17 @@ public final class FilmRelay {
         return url.equals(changedUrl) && sound == changedSound ? change : FilmStart.AS_IT_IS;
     }
 
+    /** Kept for the last film only: a jump in it, or another of its sounds, goes on with the lines already read. */
+    private synchronized void subtitle(int mine, Opened film) {
+        if (mine != turn || film.url.equals(subtitledUrl) && subtitles != null) return;
+        subtitledUrl = film.url;
+        subtitles = FilmSubtitles.in(film.head, film.read);
+    }
+
+    private synchronized FilmSubtitles subtitlesOf(String url) {
+        return url.equals(subtitledUrl) ? subtitles : null;
+    }
+
     /** « bytes 1000-1999/5000 » ; a place not said is past the start, and nothing is changed there. */
     private static long startOf(String contentRange) {
         try {
@@ -261,13 +301,16 @@ public final class FilmRelay {
     private static final class Body extends FilterInputStream {
         private final HttpURLConnection provider;
         private final FilmStart change;
+        /** Null: none of its subtitles can be read. */
+        private FilmBlocks blocks;
         private long position;
 
-        Body(InputStream in, HttpURLConnection provider, long position, FilmStart change) {
+        Body(InputStream in, HttpURLConnection provider, long position, FilmStart change, FilmBlocks blocks) {
             super(in);
             this.provider = provider;
             this.position = position;
             this.change = change;
+            this.blocks = blocks;
         }
 
         @Override
@@ -279,11 +322,24 @@ public final class FilmRelay {
         @Override
         public int read(byte[] into, int offset, int length) throws IOException {
             int read = super.read(into, offset, length);
+            // Before its start is changed: they are read as the film has them.
+            subtitles(into, offset, read);
             if (read > 0) {
                 change.over(into, offset, read, position);
                 position += read;
             }
             return read;
+        }
+
+        /** Broken in any way, they never stop the film. */
+        private void subtitles(byte[] from, int offset, int read) {
+            if (blocks == null) return;
+            try {
+                if (read < 0) blocks.end();
+                else blocks.pass(from, offset, read);
+            } catch (RuntimeException broken) {
+                blocks = null;
+            }
         }
 
         @Override

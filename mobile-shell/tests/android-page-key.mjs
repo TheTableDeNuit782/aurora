@@ -37,6 +37,8 @@ const ROUTES = [
     ['GET', '/tvshell/phone.js'],
     ['GET', '/film?u=http%3A%2F%2Fprovider.example%2Ffilm.mkv'],
     ['GET', '/film/tracks?u=http%3A%2F%2Fprovider.example%2Ffilm.mkv'],
+    ['GET', '/film/subtitles?u=http%3A%2F%2Fprovider.example%2Ffilm.mkv'],
+    ['GET', '/film/subtitle/1.png'],
     ['GET', '/api/health'],
     ['GET', '/api/config.js'],
     ['GET', '/api/xtream?targetId=synthetic'],
@@ -78,8 +80,13 @@ function vorbisFilm() {
                 'lavfi',
                 '-i',
                 'anullsrc=r=48000:cl=mono',
+                '-f',
+                'srt',
+                '-i',
+                'pipe:0',
             ],
-            ...['-map', '0', '-map', '1', '-map', '2'],
+            ...['-map', '0', '-map', '1', '-map', '2', '-map', '3'],
+            ...['-metadata:s:s:0', 'language=fre', '-c:s', 'srt'],
             ...SOUNDS.flatMap(({ index, language, title }) => [
                 `-metadata:s:a:${index}`,
                 `language=${language}`,
@@ -102,7 +109,11 @@ function vorbisFilm() {
                 'pipe:1',
             ],
         ],
-        { timeout: 60000, maxBuffer: 64 * 1024 * 1024 }
+        {
+            timeout: 60000,
+            maxBuffer: 64 * 1024 * 1024,
+            input: '1\n00:00:01,000 --> 00:00:03,000\nBonjour\n',
+        }
     );
     // The first one is only its place, in the summary.
     const size = film.lastIndexOf(Buffer.from('1654ae6b', 'hex')) + 4;
@@ -449,6 +460,24 @@ try {
         `The film must go on with the connection its sounds were read on: ${asked}`
     );
     const silence = await play(1);
+    // Played twice, its only line is said once.
+    const subtitles = await page.evaluate(
+        (url) => window.AuroraPhone.filmSubtitles(url, 0),
+        url
+    );
+    const [line] = subtitles.cues;
+    assert.deepEqual(subtitles, {
+        tracks: [{ index: 0, language: 'fre', title: '' }],
+        cues: [{ ...line, track: 0, text: 'Bonjour' }],
+        next: 1,
+    });
+    // The film starts a few milliseconds late, for its sound.
+    assert.ok(
+        Math.abs(line.startSeconds - 1) < 0.1 &&
+            Math.abs(line.endSeconds - 3) < 0.1,
+        JSON.stringify(line)
+    );
+    console.log('PASS the subtitles of a film the app reads are said');
     for (const played of [noise, silence])
         assert.ok(
             played.seconds > FILM_SECONDS - 0.5 && played.sound > 0,

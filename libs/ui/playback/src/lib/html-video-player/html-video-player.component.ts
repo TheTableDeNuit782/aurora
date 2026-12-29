@@ -389,7 +389,7 @@ export class HtmlVideoPlayerComponent implements OnInit, OnChanges, OnDestroy {
                 this.bindControlsSource({ kind: 'native' });
                 // C329 a: a sound announced as dropped goes to the relay first.
                 if (relay.openBeforeLoad()) return;
-                this.phone.sounds.open(url, (address) => {
+                this.phone.sounds.open(url, relay.filmSubtitles, (address) => {
                     this.filmAhead.load(video, address, mimeType);
                     this.handlePlayOperation();
                 });
