@@ -20,6 +20,7 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.text.format.Formatter;
 import android.util.Log;
@@ -66,6 +67,13 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private static final String ANY = "any";
     private static final String FREE = "free";
     private static final String WIFI = "wifi";
+    /**
+     * The app killed, Android may put its transfers back in its list and leave them there until something else of the
+     * phone stirs. This one is an ordinary one, put off for as long as the app lives: its time come, it brings the films.
+     */
+    private static final int RESCUE = 0;
+    private static final long RESCUE_MS = 45_000;
+    private static final long PUT_OFF_MS = 20_000;
 
     private final Application app;
     /** All that follows it, down to the card, is touched on this thread only. */
@@ -77,6 +85,10 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private boolean seen;
     private boolean listening;
     private boolean ticking;
+    /** When {@link #RESCUE} was last put off, on the clock that no change of the time touches. */
+    private long putOff;
+    /** He had not agreed to cards when the last one was made. */
+    private boolean refused;
 
     private final AtomicBoolean asked = new AtomicBoolean();
     /** The last card made, for the next transfer that starts. */
@@ -197,8 +209,10 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         for (JobInfo job : jobs.getAllPendingJobs()) {
             lastJob = Math.max(lastJob, job.getId());
             if (!job.getService().equals(ours)) continue;
-            all++;
-            if (!begun.contains(job.getId())) waiting++;
+            if (job.getId() != RESCUE) {
+                all++;
+                if (!begun.contains(job.getId())) waiting++;
+            }
             // Under the same number, it takes the place of the one before.
             if (!agreed.equals(job.getExtras().getString(NETWORK))) jobs.schedule(transfer(ours, job.getId(), agreed));
         }
@@ -214,7 +228,10 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private static JobInfo transfer(ComponentName ours, int id, String agreed) {
         PersistableBundle extras = new PersistableBundle();
         extras.putString(NETWORK, agreed);
-        JobInfo.Builder job = new JobInfo.Builder(id, ours).setUserInitiated(true).setPersisted(true).setExtras(extras);
+        JobInfo.Builder job = new JobInfo.Builder(id, ours).setExtras(extras);
+        // The phone restarted, Android starts the others by itself.
+        if (id == RESCUE) job.setMinimumLatency(RESCUE_MS);
+        else job.setUserInitiated(true).setPersisted(true);
         if (agreed.equals(WIFI)) {
             job.setRequiredNetwork(new NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -226,6 +243,14 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
             job.setRequiredNetworkType(agreed.equals(FREE) ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_NOT_ROAMING);
         }
         return job.build();
+    }
+
+    private void putOffRescue() {
+        long now = SystemClock.elapsedRealtime();
+        // At work, it would take its own place, and be stopped.
+        if (hands.containsKey(RESCUE) || putOff != 0 && now - putOff < PUT_OFF_MS) return;
+        putOff = now;
+        app.getSystemService(JobScheduler.class).schedule(transfer(new ComponentName(app, FilmTransfer.class), RESCUE, agreed()));
     }
 
     /** The rule of PhoneNetwork.heavyWaits: his setting, or Android's « Économiseur de données ». Abroad, they always wait. */
@@ -259,8 +284,13 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
 
     private void show() {
         if (hands.isEmpty()) return;
+        putOffRescue();
         shown = card(queue().list());
         NotificationManager cards = app.getSystemService(NotificationManager.class);
+        boolean agreed = cards.areNotificationsEnabled();
+        // Asked with his first film (6.2), he agrees once it comes: Android had thrown its card away.
+        if (agreed && refused) cards.notify(CARD, shown);
+        refused = !agreed;
         // Swiped away, it stays away until another transfer starts.
         for (StatusBarNotification there : cards.getActiveNotifications()) {
             if (there.getId() == CARD) cards.notify(CARD, shown);
@@ -276,6 +306,8 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     /** Android takes it away with the last transfer, but one made meanwhile would stay for ever. */
     private void putAway() {
         if (!hands.isEmpty()) return;
+        putOff = 0;
+        if (queue().missing() == 0) app.getSystemService(JobScheduler.class).cancel(RESCUE);
         shown = null;
         app.getSystemService(NotificationManager.class).cancel(CARD);
     }
@@ -346,6 +378,9 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     public void onActivityResumed(Activity screen) {
         later(() -> seen = true);
         look();
+        later(() -> {
+            if (folder().isDirectory()) queue().bringPictures();
+        });
     }
 
     /** The last one hidden, the page sleeps: nothing would say any more that he has stopped watching. */
