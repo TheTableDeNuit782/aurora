@@ -237,12 +237,12 @@ test('one identifier, the same everywhere, and nothing says what the app is', ()
         assert.ok(file.includes(`${folder}/`), file);
         assert.doesNotMatch(source, /org\.tvshell/, file);
         assert.doesNotMatch(source, /setUserAgentString/, file);
-        // The classes and packages of ours it imports exist.
-        for (const [, member, name] of source.matchAll(
-            /^import (static )?(fr\.aurora\.telephone\.[\w.]+);/gm
+        // The classes and packages of ours it imports exist; one inside another is in the file of that one.
+        for (const [, name] of source.matchAll(
+            /^import (?:static )?(fr\.aurora\.telephone\.[\w.]+);/gm
         )) {
             if (name.endsWith('.R')) continue;
-            const type = member ? name.slice(0, name.lastIndexOf('.')) : name;
+            const type = /^[a-z\d.]+\.[A-Z]\w*/.exec(name)?.[0] ?? name;
             const path = type.replaceAll('.', '/');
             assert.ok(
                 sources.some((other) => other.endsWith(`/${path}.java`)),

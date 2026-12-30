@@ -2,7 +2,8 @@
  * the app installed:
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-films.mjs emulator-5554
  * What only Android can show: ten films come one at a time, the app hidden, killed, off the Wi-Fi, and paused
- * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster. The rest is in
+ * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster; « Faire de la
+ * place » opens Android's own page. The rest is in
  * FilmDownloadsTest.java. Needs 2 GB free on the phone, which the app leaves alone.
  * Takes up to 420 s.
  */
@@ -135,7 +136,8 @@ const jobs = () =>
         .split('\n')
         .filter((line) => /^\s*JOB #.*FilmTransfer/.test(line)).length;
 
-/** Presses a button of the card, opened first when Android shows it folded. */
+/** Presses a button of the card, opened first when Android shows it folded: at the height of its film, for the
+ * others on the screen (a missed call, a keyboard) open too. */
 async function press(label) {
     let words = [];
     try {
@@ -149,7 +151,11 @@ async function press(label) {
                 shell('input', 'tap', ...button.at);
                 return words;
             }
-            const folded = nodes.findLast(({ opens }) => opens);
+            const film = nodes.find(({ text }) => /^Film \d+$/.test(text));
+            const far = ({ at }) => Math.abs(at[1] - film.at[1]);
+            const [folded] = nodes
+                .filter(({ opens }) => opens && film)
+                .sort((one, other) => far(one) - far(other));
             if (folded) shell('input', 'tap', ...folded.at);
         }
     } finally {
@@ -396,6 +402,19 @@ try {
     await until(card, (there) => !there, 'Their card must go with the last.');
     await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
     said('nine films are whole on the phone, and there never were two at once');
+
+    // -------------------------------------------------------------- some room
+    await page.evaluate(() => window.AuroraPhone.tell('makeRoom', 5e9));
+    const shown = await until(
+        () =>
+            /topResumedActivity=ActivityRecord\{\S+ \S+ ([^\s}]+)/.exec(
+                shell('dumpsys', 'activity', 'activities')
+            )?.[1] ?? '',
+        (name) => name && !name.startsWith('aurora.app/'),
+        'Android must show where to make room.'
+    );
+    await openApp();
+    said(`« Faire de la place » opens Android's own page: ${shown}`);
 
     // ------------------------------------------------------- without internet
     internet(false);
