@@ -780,18 +780,6 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
         });
         await page.reload();
         await expect(lire).toBeVisible({ timeout: 20_000 });
-        // For one run only: the sheets' buttons in the phone app.
-        const ficheFilm = page.url();
-        await importFini(page);
-        await pictureForCase(page, 'tel-autre-lecteur-film');
-        await page.goto(`${ficheFilm.replace(/\/vod.*$/, '')}/series`);
-        await page.locator('app-grid-list mat-card').first().click();
-        await expect(page.getByTestId('series-quick-start')).toBeVisible({
-            timeout: 20_000,
-        });
-        await pictureForCase(page, 'tel-autre-lecteur-serie');
-        await page.goto(ficheFilm);
-        await expect(lire).toBeVisible({ timeout: 20_000 });
         await lire.click();
         const erreur = page.getByTestId('playback-diagnostic-banner');
         await expect(erreur).toBeVisible({ timeout: 20_000 });
@@ -801,19 +789,39 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
         await expect(erreur).not.toContainText(/navigateur|CORS|URL/);
         await expect(page.getByTestId('playback-copy-url')).toHaveCount(0);
         await page.getByTestId('playback-other-player').tap();
-        const partis = await page.evaluate(() =>
-            (window as unknown as { dits: unknown[][] }).dits.filter(
-                ([ordre]) => ordre === 'openExternal'
-            )
+        const dits = await page.evaluate(
+            () => (window as unknown as { dits: unknown[][] }).dits
         );
+        const partis = dits.filter(([ordre]) => ordre === 'openExternal');
         expect(partis).toEqual([
             [
                 'openExternal',
                 expect.stringContaining('/movie/'),
                 expect.any(String),
                 expect.any(Number),
+                expect.any(String),
             ],
         ]);
+
+        // C745 B (Hugo, 29 déc. 2026 à 19:31) : VLC fermé, Aurora reprend sa
+        // place. L'app la dit à la page qui l'écoute ; notre lecteur fermé,
+        // la fiche la montre.
+        expect(dits.map(([ordre]) => ordre)).toContain('hearsOtherPlayer');
+        await page.evaluate(
+            ([film, at]) =>
+                window.dispatchEvent(
+                    new CustomEvent('aurora:app', {
+                        detail: {
+                            order: 'otherPlayerClosed',
+                            args: [film, 3000, 7200, at, at],
+                        },
+                    })
+                ),
+            [partis[0][4], Date.now()] as const
+        );
+        await retour(page).tap();
+        await expect(lecteur(page)).toHaveCount(0);
+        await expect(lire).toContainText('50:00');
     });
 
     // La 5, 8 déc. 2026 à 06:36 : la liste des épisodes de la fiche passait

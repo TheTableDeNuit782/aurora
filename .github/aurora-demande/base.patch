@@ -1,23 +1,776 @@
 diff --git a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
-index e9a5a7fe8..ccaec46d3 100644
+index cfbf5ce40..ccaec46d3 100644
 --- a/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
 +++ b/apps/web-e2e/src/aurora-telephone-lecteur.e2e.ts
-@@ -780,18 +780,6 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
-         });
-         await page.reload();
-         await expect(lire).toBeVisible({ timeout: 20_000 });
--        // For one run only: the sheets' buttons in the phone app.
--        const ficheFilm = page.url();
--        await importFini(page);
--        await pictureForCase(page, 'tel-autre-lecteur-film');
--        await page.goto(`${ficheFilm.replace(/\/vod.*$/, '')}/series`);
--        await page.locator('app-grid-list mat-card').first().click();
--        await expect(page.getByTestId('series-quick-start')).toBeVisible({
--            timeout: 20_000,
+@@ -789,39 +789,19 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
+         await expect(erreur).not.toContainText(/navigateur|CORS|URL/);
+         await expect(page.getByTestId('playback-copy-url')).toHaveCount(0);
+         await page.getByTestId('playback-other-player').tap();
+-        const dits = await page.evaluate(
+-            () => (window as unknown as { dits: unknown[][] }).dits
++        const partis = await page.evaluate(() =>
++            (window as unknown as { dits: unknown[][] }).dits.filter(
++                ([ordre]) => ordre === 'openExternal'
++            )
+         );
+-        const partis = dits.filter(([ordre]) => ordre === 'openExternal');
+         expect(partis).toEqual([
+             [
+                 'openExternal',
+                 expect.stringContaining('/movie/'),
+                 expect.any(String),
+                 expect.any(Number),
+-                expect.any(String),
+             ],
+         ]);
+-
+-        // C745 B (Hugo, 29 déc. 2026 à 19:31) : VLC fermé, Aurora reprend sa
+-        // place. L'app la dit à la page qui l'écoute ; notre lecteur fermé,
+-        // la fiche la montre.
+-        expect(dits.map(([ordre]) => ordre)).toContain('hearsOtherPlayer');
+-        await page.evaluate(
+-            ([film, at]) =>
+-                window.dispatchEvent(
+-                    new CustomEvent('aurora:app', {
+-                        detail: {
+-                            order: 'otherPlayerClosed',
+-                            args: [film, 3000, 7200, at, at],
+-                        },
+-                    })
+-                ),
+-            [partis[0][4], Date.now()] as const
+-        );
+-        await retour(page).tap();
+-        await expect(lecteur(page)).toHaveCount(0);
+-        await expect(lire).toContainText('50:00');
+     });
+ 
+     // La 5, 8 déc. 2026 à 06:36 : la liste des épisodes de la fiche passait
+diff --git a/apps/web/src/main.ts b/apps/web/src/main.ts
+index 5f7f9d62e..ca39ccc53 100644
+--- a/apps/web/src/main.ts
++++ b/apps/web/src/main.ts
+@@ -116,12 +116,6 @@ Promise.all([
+         // Favourites, history and Continue watching with the PC (C238 a).
+         if (pcPage && localStorage.getItem(QR_SYNC_PENDING_KEY))
+             void enableSyncAfterQr(localStorage, syncLoaders(appRef.injector));
+-        // Where VLC left a film the phone app handed it (`OtherPlayer.java`).
+-        if ('AuroraPhone' in window)
+-            void import('@iptvnator/portal/xtream/phone-other-player-return').then(
+-                ({ hearOtherPlayer }) =>
+-                    hearOtherPlayer(window, appRef.injector)
+-            );
+         // The mobile app linked before 4.52: what it shared stays with it.
+         if (leftSourceConnection())
+             void import('./app/leave-pc').then(({ leavePc }) =>
+diff --git a/libs/portal/shared/util/src/lib/phone-film.ts b/libs/portal/shared/util/src/lib/phone-film.ts
+index 0c6742dbe..535d26b0f 100644
+--- a/libs/portal/shared/util/src/lib/phone-film.ts
++++ b/libs/portal/shared/util/src/lib/phone-film.ts
+@@ -27,16 +27,12 @@ export function filmSheetState(state: unknown): Record<string, unknown> {
+ 
+ /**
+  * The film's second written, for its sheet to play from it: a film the phone
+- * app opens again (3.14), one taken from the PC (idea 174), or one VLC gives
+- * back. A newer second, the PC's for instance, stays.
++ * app opens again (3.14), or one taken from the PC (idea 174). A newer
++ * second, the PC's for instance, stays.
+  */
+ export function keepFilmSecond(
+     positions: PortalPlaybackPositions,
+-    {
+-        playlistId,
+-        position,
+-        at,
+-    }: Pick<PhoneAppFilm, 'playlistId' | 'position' | 'at'>
++    { playlistId, position, at }: PhoneAppFilm
+ ): Promise<void> {
+     const write = async () => {
+         try {
+diff --git a/libs/portal/xtream/feature/src/lib/other-player/other-player.service.ts b/libs/portal/xtream/feature/src/lib/other-player/other-player.service.ts
+index 11af677f2..48ec1c964 100644
+--- a/libs/portal/xtream/feature/src/lib/other-player/other-player.service.ts
++++ b/libs/portal/xtream/feature/src/lib/other-player/other-player.service.ts
+@@ -4,7 +4,6 @@ import { MatSnackBar } from '@angular/material/snack-bar';
+ import {
+     type OtherPlayer,
+     phoneApp,
+-    phoneHandedFilm,
+     type ResolvedPortalPlayback,
+ } from '@iptvnator/shared/interfaces';
+ import { DIALOG_CLOSES_AT_ONCE } from '@iptvnator/ui/components/dialog-size';
+@@ -15,14 +14,12 @@ import {
+     AccountFullCheckService,
+     type AccountFullPlaylist,
+ } from '../account-full/account-full-check.service';
+-import type { xtreamSeen } from '../xtream-recent-history';
+ 
+ /**
+  * « Lire dans un autre lecteur » on a film's and a series' sheet (Hugo,
+  * 29 Dec 2026 at 16:27). On the phone, the title goes to the player chosen in
+  * Settings, or to the one he picks in Android's own list when none is; the
+- * phone app finds them by itself (`ExternalPlayer.java`), and says where the
+- * title stopped there (`phone-other-player-return.ts`). On his PC, Windows
++ * phone app finds them by itself (`ExternalPlayer.java`). On his PC, Windows
+  * says which ones are installed: the only one opens, several are offered.
+  */
+ @Injectable({ providedIn: 'root' })
+@@ -43,20 +40,14 @@ export class OtherPlayerService {
+      * place of the account as ours would: « Compte plein » is asked the same
+      * way, then what plays here lets its own go.
+      *
+-     * @param seen what the history keeps of it, once it comes back from there.
+      * @returns whether the title left for the other player.
+      */
+     async open(
+         playlist: AccountFullPlaylist | null | undefined,
+         playback: Pick<
+             ResolvedPortalPlayback,
+-            | 'streamUrl'
+-            | 'title'
+-            | 'startTime'
+-            | 'contentInfo'
+-            | 'knownDurationSeconds'
++            'streamUrl' | 'title' | 'startTime'
+         >,
+-        seen: ReturnType<typeof xtreamSeen>,
+         still: () => boolean
+     ): Promise<boolean> {
+         if (!this.available || this.opening()) return false;
+@@ -89,8 +80,7 @@ export class OtherPlayerService {
+                 'openExternal',
+                 playback.streamUrl,
+                 playback.title ?? '',
+-                playback.startTime ?? 0,
+-                phoneHandedFilm(playback, seen)
++                playback.startTime ?? 0
+             );
+             return true;
+         } finally {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.spec.ts
+index a651a5c2c..678542932 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.spec.ts
+@@ -401,7 +401,6 @@ describe('SerialDetailsMenuService', () => {
+                         contentXtreamId: 1002,
+                         contentType: 'episode',
+                         positionSeconds: 640,
+-                        durationSeconds: 2600,
+                     },
+                 })
+             );
+@@ -412,28 +411,10 @@ describe('SerialDetailsMenuService', () => {
+         } finally {
+             delete app.AuroraPhone;
+         }
+-        const film = expect.any(String);
+         expect(tell.mock.calls).toEqual([
+-            ['openExternal', address, 'La Série S01E02', 0, film],
+-            ['openExternal', address, 'La Série S01E02', 640, film],
++            ['openExternal', address, 'La Série S01E02', 0],
++            ['openExternal', address, 'La Série S01E02', 640],
+         ]);
+-        // What VLC's closing brings back: the episode's place, the series seen.
+-        expect(JSON.parse(tell.mock.calls[1][4])).toEqual({
+-            url: address,
+-            content: {
+-                playlistId: 'xtream-1',
+-                contentXtreamId: 1002,
+-                contentType: 'episode',
+-                seriesXtreamId: 103,
+-                seasonNumber: 1,
+-                episodeNumber: 2,
+-            },
+-            startSeconds: 640,
+-            durationSeconds: 2600,
+-            seen: {
+-                playedContent: expect.objectContaining({ title: 'La Série' }),
+-            },
 -        });
--        await pictureForCase(page, 'tel-autre-lecteur-serie');
--        await page.goto(ficheFilm);
--        await expect(lire).toBeVisible({ timeout: 20_000 });
-         await lire.click();
-         const erreur = page.getByTestId('playback-diagnostic-banner');
-         await expect(erreur).toBeVisible({ timeout: 20_000 });
+     });
+ 
+     it('starts nothing for the old MPV/VLC action', async () => {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.ts
+index 36526df6f..c554a5929 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-menu.service.ts
+@@ -39,8 +39,6 @@ import {
+     type VodMoreMenuSection,
+ } from '@iptvnator/ui/components';
+ import { OtherPlayerService } from '../other-player/other-player.service';
+-import { knownDurationOf } from '../xtream-known-duration';
+-import { xtreamSeen } from '../xtream-recent-history';
+ import type { XtreamSerieDetailsView } from './serial-details-playback.service';
+ 
+ interface SerialDetailsMenuBindings {
+@@ -294,10 +292,6 @@ export class SerialDetailsMenuService {
+             quickStart.kind === 'resume'
+                 ? { startTime: quickStart.position.positionSeconds }
+                 : {}),
+-            ...knownDurationOf(
+-                quickStart.position?.durationSeconds,
+-                episode.info
+-            ),
+             contentInfo,
+         };
+     }
+@@ -316,8 +310,7 @@ export class SerialDetailsMenuService {
+             episode.season,
+             episode.episode_num
+         );
+-        const info = this.bindings()?.selectedItem()?.info;
+-        const series = info?.name?.trim();
++        const series = this.bindings()?.selectedItem()?.info?.name?.trim();
+         return this.otherPlayer.open(
+             this.xtreamStore.currentPlaylist(),
+             {
+@@ -326,7 +319,6 @@ export class SerialDetailsMenuService {
+                     ? [series, code].filter(Boolean).join(' ')
+                     : playback.title,
+             },
+-            xtreamSeen(info),
+             () => !this.gone && this.seriesId() === seriesId
+         );
+     }
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+index ddd548e7e..938521a74 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+@@ -46,7 +46,7 @@ import {
+ import { AccountPlaceGate } from '../account-full/account-place-gate';
+ import {
+     injectXtreamRecentHistory,
+-    xtreamSeen,
++    xtreamPlayedDetail,
+ } from '../xtream-recent-history';
+ import { SerialDetailsEpisodeStart } from './serial-details-episode-start';
+ import { SerialDetailsLocalEpisodes } from './serial-details-local-episodes';
+@@ -378,7 +378,8 @@ export class SerialDetailsPlaybackService {
+         this.recordRecentItem(streamUrl, {
+             xtreamId: this.route.snapshot.params['serialId'],
+             contentType: 'series',
+-            ...xtreamSeen(selectedItem.info),
++            backdropUrl: selectedItem.info?.backdrop_path?.[0],
++            playedContent: xtreamPlayedDetail(selectedItem.info),
+         });
+     }
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback-start.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback-start.spec.ts
+index fcf6c0170..2ba2a482c 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback-start.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback-start.spec.ts
+@@ -262,14 +262,10 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
+         });
+         afterEach(() => delete app.AuroraPhone);
+ 
+-        it('hands the film over under its sheet name, from where it was left, with what it takes to come back, once what plays here let its place go', async () => {
++        it('hands the film over under its sheet name, from where it was left, once what plays here let its place go', async () => {
+             service.bind({
+                 vodId: routeVodId,
+-                vodInfo: signal({
+-                    name: 'Film',
+-                    backdrop_path: ['http://img/back.jpg'],
+-                    movie_image: 'http://img/poster.jpg',
+-                } as never),
++                vodInfo: signal(null),
+                 activeSource,
+                 sheetTitle: signal('Le Film'),
+             });
+@@ -279,9 +275,8 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
+             await expect(service.openInOtherPlayer(routeMovie)).resolves.toBe(
+                 true
+             );
+-            const film = expect.any(String);
+             expect(tell.mock.calls).toEqual([
+-                ['openExternal', ROUTE_STREAM, 'Le Film', 0, film],
++                ['openExternal', ROUTE_STREAM, 'Le Film', 0],
+             ]);
+ 
+             service.routePlaybackPosition.set({
+@@ -293,27 +288,9 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
+             tell.mockReset();
+             await service.openInOtherPlayer(routeMovie);
+             expect(tell.mock.calls).toEqual([
+-                ['openExternal', ROUTE_STREAM, 'Le Film', 1980, film],
++                ['openExternal', ROUTE_STREAM, 'Le Film', 1980],
+             ]);
+-            // What VLC's closing brings back (`phone-other-player-return.ts`).
+-            expect(JSON.parse(tell.mock.calls[0][4])).toEqual({
+-                url: ROUTE_STREAM,
+-                content: {
+-                    playlistId: ROUTE_PLAYLIST,
+-                    contentXtreamId: ROUTE_VOD_ID,
+-                    contentType: 'vod',
+-                },
+-                startSeconds: 1980,
+-                durationSeconds: 7200,
+-                seen: {
+-                    backdropUrl: 'http://img/back.jpg',
+-                    playedContent: expect.objectContaining({
+-                        title: 'Film',
+-                        posterUrl: 'http://img/poster.jpg',
+-                    }),
+-                },
+-            });
+-            // Nothing plays here, and no view of this app's before it is back.
++            // Nothing plays here, and it is no view of this app's.
+             expect(service.inlinePlayback()).toBeNull();
+             expect(startFilm).not.toHaveBeenCalled();
+             expect(addRecentItem).not.toHaveBeenCalled();
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
+index 5fd9e94d3..43b446411 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.spec.ts
+@@ -19,7 +19,6 @@ import {
+     RuntimeCapabilitiesService,
+     TvCastService,
+ } from '@iptvnator/services';
+-import { announceActivityChange } from '@iptvnator/services/activity-changes';
+ import { PlaybackHistoryGate } from '@iptvnator/playback/data-access';
+ import type {
+     PlaybackPositionData,
+@@ -790,25 +789,6 @@ describe('VodDetailsPlaybackService — external session ownership', () => {
+         }
+     });
+ 
+-    // C745 B: VLC, opened from the error screen of our player, gave its place back.
+-    it('a place that moved while the player was open is read once it closes, and once only', async () => {
+-        const moved = positionFor(ROUTE_PLAYLIST, ROUTE_VOD_ID, 3000);
+-        getPlaybackPosition.mockResolvedValue(moved);
+-        service.inlinePlayback.set({
+-            streamUrl: 'https://example.com/full.mkv',
+-            title: 'Example Movie',
+-        });
+-
+-        announceActivityChange();
+-        expect(getPlaybackPosition).not.toHaveBeenCalled();
+-        service.closeInlinePlayer();
+-        await Promise.resolve();
+-        expect(service.routePlaybackPosition()).toEqual(moved);
+-
+-        service.closeInlinePlayer();
+-        expect(getPlaybackPosition).toHaveBeenCalledTimes(1);
+-    });
+-
+     // 3R-POSITION-ARRET (Hugo, 30 Nov 2026 at 20:04: « au moment où je quitte
+     // la série ou le film, ça doit bien enregistrer la dernière position »).
+     it('the end of the film is written there and then, once', () => {
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.ts
+index 317a1fe59..95a717602 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-playback.service.ts
+@@ -39,7 +39,7 @@ import {
+ import { ownedExternalSession } from './vod-details-external-session';
+ import {
+     injectXtreamRecentHistory,
+-    xtreamSeen,
++    xtreamPlayedDetail,
+ } from '../xtream-recent-history';
+ import { buildXtreamVodPlayback } from './vod-details-build-playback';
+ import { VodDetailsPositionState } from './vod-details-position-state';
+@@ -130,8 +130,10 @@ export class VodDetailsPlaybackService {
+ 
+     constructor() {
+         const stopActivityUpdates = observeActivityChanges(() => {
+-            if (this.inlinePlayback()) this.changedMeanwhile = true;
+-            else this.readPositionAgain();
++            const id = this.xtreamStore.currentPlaylist()?.id;
++            const contentId = this.bindings()?.vodId();
++            if (id && contentId && !this.inlinePlayback())
++                void this.loadPosition(id, contentId).catch(() => undefined);
+         });
+         const unsubscribePositionUpdates =
+             this.playbackPositionBridge.onPlaybackPositionUpdate(
+@@ -189,14 +191,15 @@ export class VodDetailsPlaybackService {
+         this.recordRecentItem(playback.streamUrl, {
+             xtreamId: this.bindings()?.vodId() ?? NaN,
+             contentType: 'movie',
+-            ...this.seen(playback),
++            backdropUrl: this.bindings()?.vodInfo()?.backdrop_path?.[0],
++            playedContent: xtreamPlayedDetail(
++                this.bindings()?.vodInfo(),
++                playback.title,
++                playback.thumbnail
++            ),
+         });
+     }
+ 
+-    private seen({ title, thumbnail }: ResolvedPortalPlayback) {
+-        return xtreamSeen(this.bindings()?.vodInfo(), title, thumbnail);
+-    }
+-
+     /** The start is route-owned: the page moving on drops it. */
+     async playVod(vodItem: XtreamVodDetails | null): Promise<boolean> {
+         const playback = this.buildVodPlayback(vodItem, false);
+@@ -225,7 +228,6 @@ export class VodDetailsPlaybackService {
+             this.otherPlayer.open(
+                 this.xtreamStore.currentPlaylist(),
+                 this.titled(playback),
+-                this.seen(playback),
+                 isCurrent
+             )
+         );
+@@ -265,21 +267,6 @@ export class VodDetailsPlaybackService {
+         this.positionWriter.flush();
+         this.inlinePlayback.set(null);
+         this.positionWriter.reset();
+-        if (this.changedMeanwhile) this.readPositionAgain();
+-    }
+-
+-    /**
+-     * The film's place moved while its player was open: VLC, opened from its
+-     * error screen, was closed further on. Read once the player is gone.
+-     */
+-    private changedMeanwhile = false;
+-
+-    private readPositionAgain(): void {
+-        this.changedMeanwhile = false;
+-        const id = this.xtreamStore.currentPlaylist()?.id;
+-        const contentId = this.bindings()?.vodId();
+-        if (id && contentId)
+-            void this.loadPosition(id, contentId).catch(() => undefined);
+     }
+ 
+     private readonly positionWriter = createInlinePlaybackPositionWriter({
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts b/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
+index a6b0a1bf4..78c166dbc 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-recent-history.ts
+@@ -127,20 +127,8 @@ async function saveWithoutListRefresh(
+     }
+ }
+ 
+-/** What the history keeps of the title on a sheet, played here or in another player. */
+-export function xtreamSeen(
+-    info: Parameters<typeof xtreamPlayedDetail>[0],
+-    fallbackTitle?: string,
+-    fallbackPoster?: string | null
+-): Pick<XtreamRecentItemRequest, 'backdropUrl' | 'playedContent'> {
+-    return {
+-        backdropUrl: info?.backdrop_path?.[0],
+-        playedContent: xtreamPlayedDetail(info, fallbackTitle, fallbackPoster),
+-    };
+-}
+-
+ /** Capture displayed detail metadata before playback confirmation or navigation. */
+-function xtreamPlayedDetail(
++export function xtreamPlayedDetail(
+     info:
+         | (XtreamDetailMetadataSource & {
+               name?: string;
+diff --git a/libs/shared/interfaces/src/index.ts b/libs/shared/interfaces/src/index.ts
+index fd0f40efd..b9ee5a7f2 100644
+--- a/libs/shared/interfaces/src/index.ts
++++ b/libs/shared/interfaces/src/index.ts
+@@ -165,7 +165,6 @@ export * from './lib/phone-app';
+ export * from './lib/phone-app-back';
+ export * from './lib/phone-app-film';
+ export * from './lib/phone-app-place';
+-export * from './lib/phone-other-player';
+ export * from './lib/keep-scroll-on-back';
+ export * from './lib/phone-database';
+ export * from './lib/phone-network';
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+index 7b2c49902..d23f6a54a 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.spec.ts
+@@ -728,7 +728,7 @@ describe('PlaybackDiagnosticPanelComponent', () => {
+         TestBed.tick();
+         const { code } = DIAGNOSTIC;
+         const { streamUrl: url, title } = PLAYBACK;
+-        const issue = { code, url, title, startTime: 754.2, film: null };
++        const issue = { code, url, title, startTime: 754.2 };
+         expect(events).toEqual([issue]);
+         // The next video, before it has failed: the issue shown is not its own.
+         const next = {
+@@ -748,7 +748,7 @@ describe('PlaybackDiagnosticPanelComponent', () => {
+         TestBed.tick();
+         expect(events).toEqual([
+             issue,
+-            { ...issue, url: next.streamUrl, title: next.title, startTime: 0 },
++            { code, url: next.streamUrl, title: next.title, startTime: 0 },
+         ]);
+     });
+ 
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+index ba08adbbc..65dc21d33 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
+@@ -48,7 +48,6 @@ import {
+     internetWorks,
+     pcLibraryFileId,
+     phoneApp,
+-    phoneHandedFilm,
+     type ResolvedPortalPlayback,
+     type VodSourceDescriptor,
+ } from '@iptvnator/shared/interfaces';
+@@ -243,12 +242,10 @@ export class PlaybackDiagnosticPanelComponent {
+     private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+     constructor() {
+         // The phone app offers the video to another player (mobile-shell, phone.js):
+-        // it opens this address, under this title, where this one had stopped, and
+-        // says where that one did (`film`).
++        // it opens this address, under this title, where this one had stopped.
+         afterRenderEffect(() => {
+             const { code } = this.diagnostic();
+             const { streamUrl, title } = untracked(this.playback);
+-            const film = untracked(() => this.handedFilm());
+             this.host.dispatchEvent(
+                 new CustomEvent('iptvnator:playback-issue', {
+                     bubbles: true,
+@@ -257,7 +254,6 @@ export class PlaybackDiagnosticPanelComponent {
+                         url: streamUrl,
+                         title,
+                         startTime: untracked(this.startTime),
+-                        film,
+                     },
+                 })
+             );
+@@ -308,16 +304,10 @@ export class PlaybackDiagnosticPanelComponent {
+             'openExternal',
+             streamUrl,
+             title ?? '',
+-            this.startTime(),
+-            this.handedFilm()
++            this.startTime()
+         );
+     }
+ 
+-    private handedFilm(): string | null {
+-        const startTime = this.startTime();
+-        return phoneHandedFilm({ ...this.playback(), startTime });
+-    }
+-
+     openOutside(localFile: string): void {
+         const id = pcLibraryFileId(localFile);
+         if (id === null) {
+diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
+index b889902f7..48be2746e 100644
+--- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
++++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.phone-probe.spec.ts
+@@ -272,44 +272,12 @@ describe('PlaybackDiagnosticPanelComponent on the phone (C510 B)', () => {
+             }
+         );
+ 
+-        it('hands the video to another player where it was, for its place there to come back, and never copies its address', () => {
+-            const contentInfo = {
+-                playlistId: 'a',
+-                contentXtreamId: 7,
+-                contentType: 'vod' as const,
+-            };
+-            const knownDurationSeconds = 6200;
+-            openPanel({
+-                playback: { ...PLAYBACK, contentInfo, knownDurationSeconds },
+-            });
+-            expect(button('playback-copy-url')).toBeNull();
+-            button('playback-other-player')?.click();
+-            const url = PLAYBACK.streamUrl;
+-            const film = JSON.stringify({
+-                url,
+-                content: contentInfo,
+-                startSeconds: 754.2,
+-                durationSeconds: knownDurationSeconds,
+-            });
+-            expect(tell.mock.calls).toEqual([
+-                ['openExternal', url, 'Brothers', 754.2, film],
+-            ]);
+-            tell.mockClear();
+-            // The phone app's own window, once a video fails, hands over the same.
+-            const offered: unknown[] = [];
+-            fixture.nativeElement.addEventListener(
+-                'iptvnator:playback-issue',
+-                ({ detail }: CustomEvent) => offered.push(detail.film)
+-            );
+-            fixture.componentRef.setInput('diagnostic', { ...FAILED });
+-            fixture.detectChanges();
+-            TestBed.tick();
+-            expect(offered).toEqual([film]);
+-            // No place of its own (a channel): nothing is awaited back.
++        it('hands the video to another player where it was, and never copies its address', () => {
+             openPanel();
++            expect(button('playback-copy-url')).toBeNull();
+             button('playback-other-player')?.click();
+             expect(tell.mock.calls).toEqual([
+-                ['openExternal', url, 'Brothers', 754.2, null],
++                ['openExternal', PLAYBACK.streamUrl, 'Brothers', 754.2],
+             ]);
+ 
+             // A protected one, or a film its PC sends: nobody else can open it.
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-resume.ts b/libs/ui/playback/src/lib/player-controls/controls-resume.ts
+index bbd3701c3..93f1ff48f 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-resume.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-resume.ts
+@@ -1,5 +1,4 @@
+ import {
+-    DestroyRef,
+     InjectionToken,
+     Signal,
+     computed,
+@@ -8,11 +7,7 @@ import {
+     signal,
+     untracked,
+ } from '@angular/core';
+-import {
+-    phoneApp,
+-    phoneFilmBack,
+-    phoneHandedFilm,
+-} from '@iptvnator/shared/interfaces';
++import { phoneApp } from '@iptvnator/shared/interfaces';
+ import { formatTime } from './controls-format.utils';
+ import { PLAYER_TITLE_SOURCE } from './controls-title-memory';
+ import type { PlayerControlsState } from './player-controls.model';
+@@ -21,8 +16,6 @@ import type { PlayerControlsState } from './player-controls.model';
+ export const RESUME_OFFER_MIN_SECONDS = 10;
+ /** How long « Recommencer à 0:00 » stays once it shows. */
+ export const RESUME_OFFER_SECONDS = 10;
+-/** « Vu » starts at 0.9 of a film, the next episode's card 30 s before its end. */
+-const PLAYED_ELSEWHERE_MAX = 0.95;
+ 
+ /**
+  * « Tu reprends à 1:23:45 — Recommencer à 0:00 » (C143 a; each part names its
+@@ -201,9 +194,6 @@ export class ControlsResume {
+             );
+             onCleanup(() => clearTimeout(timer));
+         });
+-        inject(DestroyRef).onDestroy(() =>
+-            window.removeEventListener('aurora:app', this.goOnFromThere)
+-        );
+     }
+ 
+     /** « Recommencer à 0:00 »: back to 0, and the bandeau goes. */
+@@ -217,35 +207,14 @@ export class ControlsResume {
+         const film = this.title?.resolvedPlayback?.();
+         this.close();
+         if (!film) return;
+-        const { positionSeconds: startTime, durationSeconds } =
+-            this.deps.state();
+-        const knownDurationSeconds =
+-            film.knownDurationSeconds ?? durationSeconds ?? undefined;
+         phoneApp()?.tell(
+             'openExternal',
+             film.streamUrl,
+             film.title,
+-            startTime,
+-            phoneHandedFilm({ ...film, startTime, knownDurationSeconds })
++            this.deps.state().positionSeconds
+         );
+-        window.addEventListener('aurora:app', this.goOnFromThere);
+     }
+ 
+-    /**
+-     * That player closed, this one goes on from where it left the film: its
+-     * own older second would be written over that one. A film played to its
+-     * end there is « Vu » here too, short of what starts the next episode.
+-     */
+-    private readonly goOnFromThere = (event: Event): void => {
+-        const back = phoneFilmBack(event);
+-        const playing = this.title?.resolvedPlayback?.()?.streamUrl;
+-        if (!back || back.film.url !== playing) return;
+-        const { positionSeconds, durationSeconds = Infinity } = back.position;
+-        this.deps.seekTo(
+-            Math.min(positionSeconds, durationSeconds * PLAYED_ELSEWHERE_MAX)
+-        );
+-    };
+-
+     /** The ×: the bandeau goes, the playback stays where it resumed. */
+     close(): void {
+         // What it covered shows then, its own 10 s whole.
+diff --git a/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts b/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
+index eaac7237c..630f77e00 100644
+--- a/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
++++ b/libs/ui/playback/src/lib/player-controls/controls-title-memory.ts
+@@ -10,7 +10,6 @@ import {
+     signal,
+     untracked,
+ } from '@angular/core';
+-import type { ResolvedPortalPlayback } from '@iptvnator/shared/interfaces';
+ import { channelTunedAgain } from './channel-tuned-again';
+ import {
+     PLAYER_PREFERRED_LANGUAGES,
+@@ -39,12 +38,10 @@ export interface PlayerTitleSource {
+     /** `createPlaybackSessionKey` of the content: source and content scoped. */
+     readonly playbackSessionKey: Signal<string>;
+     /** What it reads: tells an M3U film from a channel (idea 4). */
+-    readonly resolvedPlayback?: Signal<
+-        Pick<
+-            ResolvedPortalPlayback,
+-            'streamUrl' | 'title' | 'contentInfo' | 'knownDurationSeconds'
+-        >
+-    >;
++    readonly resolvedPlayback?: Signal<{
++        readonly streamUrl: string;
++        readonly title: string;
++    }>;
+ }
+ 
+ /** Provided by the player view; absent, the controls remember nothing. */
+diff --git a/libs/ui/playback/src/lib/player-controls/player-controls.component.resume.spec.ts b/libs/ui/playback/src/lib/player-controls/player-controls.component.resume.spec.ts
+index 9b07aa85c..eeee6581c 100644
+--- a/libs/ui/playback/src/lib/player-controls/player-controls.component.resume.spec.ts
++++ b/libs/ui/playback/src/lib/player-controls/player-controls.component.resume.spec.ts
+@@ -254,11 +254,6 @@ describe('PlayerControlsComponent — « Recommencer depuis le début » (C143 a
+         };
+         const originalResizeObserver = page.ResizeObserver;
+         const FILM = 'http://provider.test/movie/film.mkv';
+-        const CONTENT = {
+-            playlistId: 'a',
+-            contentXtreamId: 42,
+-            contentType: 'vod' as const,
+-        };
+         const tell = jest.fn();
+ 
+         beforeEach(() => {
+@@ -287,7 +282,6 @@ describe('PlayerControlsComponent — « Recommencer depuis le début » (C143 a
+                         resolvedPlayback: signal({
+                             streamUrl: FILM,
+                             title: 'Fight Club',
+-                            contentInfo: CONTENT,
+                         }),
+                     },
+                 },
+@@ -340,42 +334,15 @@ describe('PlayerControlsComponent — « Recommencer depuis le début » (C143 a
+             expect(find('player-sound-unread')).not.toBeNull();
+         });
+ 
+-        it('« Ouvrir dans un autre lecteur »: its address, its title, its second; that player closed, this one goes on from there', async () => {
+-            const { find, play, refresh, commands, fixture } =
+-                await silentFilm();
++        it('« Ouvrir dans un autre lecteur »: its address, its title, its second', async () => {
++            const { find, play, refresh } = await silentFilm();
+             play();
+             find('player-open-elsewhere')?.click();
+             refresh();
+-            const handed = {
+-                url: FILM,
+-                content: CONTENT,
+-                startSeconds: 5025,
+-                durationSeconds: 7200,
+-            };
+-            const said = JSON.stringify(handed);
+             expect(
+                 tell.mock.calls.filter(([order]) => order === 'openExternal')
+-            ).toEqual([['openExternal', FILM, 'Fight Club', 5025, said]]);
++            ).toEqual([['openExternal', FILM, 'Fight Club', 5025]]);
+             expect(find('player-sound-unread')).toBeNull();
+-
+-            const closed = (film: string, seconds: number, openMs = 0) =>
+-                window.dispatchEvent(
+-                    new CustomEvent('aurora:app', {
+-                        detail: {
+-                            order: 'otherPlayerClosed',
+-                            args: [film, seconds, 0, 0, openMs],
+-                        },
+-                    })
+-                );
+-            closed(JSON.stringify({ ...handed, url: 'http://other' }), 6000);
+-            expect(commands.seekTo).not.toHaveBeenCalled();
+-            closed(said, 6000);
+-            // Played to its end there: « Vu », and nothing that follows starts.
+-            closed(said, 0, 7_200_000);
+-            expect(commands.seekTo.mock.calls).toEqual([[6000], [6840]]);
+-            fixture.destroy();
+-            closed(said, 6100);
+-            expect(commands.seekTo).toHaveBeenCalledTimes(2);
+         });
+     });
+ 

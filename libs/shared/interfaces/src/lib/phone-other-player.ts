@@ -1,0 +1,108 @@
+import type { PlaybackPositionData } from './playback-position.interface';
+import type {
+    PlayerContentInfo,
+    ResolvedPortalPlayback,
+} from './portal-playback.interface';
+import { isRefusalClip, leastTitleSeconds } from './refusal-clip';
+
+/**
+ * A title handed to the phone's other player (VLC), as the app keeps it until
+ * that player is closed, then says it again with where it stopped
+ * (`OtherPlayer.java`): the page may have been closed meanwhile.
+ */
+export interface PhoneHandedFilm {
+    readonly url: string;
+    readonly content: PlayerContentInfo;
+    /** Where it was handed over from. */
+    readonly startSeconds: number;
+    /** Its length, by what is known before it plays; 0: nobody knows. */
+    readonly durationSeconds: number;
+    /**
+     * What the history keeps of it, by the sheet it left from. None from our
+     * own player: its start holds it (`PlaybackHistoryGate`).
+     */
+    readonly seen?: unknown;
+}
+
+/** That title back, at the place to write. */
+export interface PhoneFilmBack {
+    readonly film: PhoneHandedFilm;
+    readonly position: PlaybackPositionData;
+    /** When the other player was closed (`Date.now()`). */
+    readonly at: number;
+}
+
+/**
+ * The words the app keeps for the page; null: nothing is awaited back, the
+ * title has no place of its own (a live channel, a file).
+ */
+export function phoneHandedFilm(
+    {
+        streamUrl,
+        startTime,
+        contentInfo,
+        knownDurationSeconds,
+    }: Pick<
+        ResolvedPortalPlayback,
+        'streamUrl' | 'startTime' | 'contentInfo' | 'knownDurationSeconds'
+    >,
+    seen?: unknown
+): string | null {
+    if (!contentInfo) return null;
+    const film: PhoneHandedFilm = {
+        url: streamUrl,
+        content: contentInfo,
+        startSeconds: startTime ?? 0,
+        durationSeconds: knownDurationSeconds ?? 0,
+        seen,
+    };
+    return JSON.stringify(film);
+}
+
+/**
+ * What an `aurora:app` event says of it. Null: it is another order, or there
+ * is nothing to write and the place the title had stays.
+ */
+export function phoneFilmBack(event: Event): PhoneFilmBack | null {
+    const { order, args } = (
+        event as CustomEvent<{ order: string; args: unknown[] }>
+    ).detail;
+    if (order !== 'otherPlayerClosed') return null;
+    // The file's own length, 0 when that player does not say it; when the
+    // title left for it, and when it was closed.
+    const [said, seconds, fileSeconds, since, at] = args as [
+        string,
+        number,
+        number,
+        number,
+        number,
+    ];
+    const film = JSON.parse(said) as PhoneHandedFilm;
+    const { content, startSeconds, durationSeconds } = film;
+    const least = leastTitleSeconds({
+        knownDurationSeconds: durationSeconds,
+        startTime: startSeconds,
+    });
+    if (isRefusalClip(fileSeconds, least)) return null;
+    if (seconds > 0) {
+        const position = {
+            ...content,
+            positionSeconds: seconds,
+            durationSeconds: fileSeconds || durationSeconds || undefined,
+        };
+        return { film, position, at };
+    }
+    // VLC says zero of a film that never began, and of one played to its end
+    // (it forgets both before it closes): that one was open for as long as
+    // was left of it.
+    const left = durationSeconds - startSeconds;
+    if (durationSeconds <= 0 || left <= 0 || at - since < left * 1000) {
+        return null;
+    }
+    const position = {
+        ...content,
+        positionSeconds: durationSeconds,
+        durationSeconds,
+    };
+    return { film, position, at };
+}
