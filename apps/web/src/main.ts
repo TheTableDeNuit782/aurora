@@ -51,12 +51,31 @@ const rendererRecovery =
         : import('./renderer-reload').then(({ prepareRendererReload }) =>
               prepareRendererReload(window, restoredHref)
           );
-// What the phone app does before anything opens; a failure here must never
-// keep the page from opening.
-const phoneStart = inPhoneApp
-    ? import('./app/phone-start')
-          .then(({ startInPhoneApp }) => startInPhoneApp(window))
-          .catch(() => [])
+// Where the page was when the phone app was closed, its steps back included
+// (`Reopen.java`), then the film that played over them; a failure here must
+// never keep the page from opening.
+const phoneSteps = inPhoneApp
+    ? import('./app/phone-steps')
+          .then(({ keepPhoneSteps }) => keepPhoneSteps(window))
+          .catch(() => undefined)
+    : undefined;
+const phoneFilm =
+    'AuroraReopenFilm' in window
+        ? Promise.all([import('./app/phone-reopen'), phoneSteps])
+              .then(([{ reopenPhoneFilm }]) => reopenPhoneFilm(window))
+              .catch(() => [])
+        : undefined;
+
+// The phone app's copy of what the page keeps (`SettingsCopy.java`): put back
+// before anything opens a database, when Android emptied the page. With it, the
+// pictures whose site moved (4.66), before the first one is asked.
+const phoneCopy = inPhoneApp
+    ? import('./app/phone-copy')
+          .then(({ openPhoneCopy, showMovedPictures }) => {
+              showMovedPictures(window);
+              return openPhoneCopy(window);
+          })
+          .catch(() => undefined)
     : undefined;
 
 // Angular ships only English locale data; the preferred language's data is a
@@ -64,7 +83,9 @@ const phoneStart = inPhoneApp
 // renders dates with that locale, and a locale without data throws. English
 // (the default) resolves immediately.
 Promise.all([
-    phoneStart,
+    phoneFilm,
+    phoneSteps,
+    phoneCopy,
     preparePlayerLoading(),
     rendererRecovery,
     registerAppDateLocale(getInitialLanguage()),
