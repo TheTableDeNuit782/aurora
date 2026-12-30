@@ -96,8 +96,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private long putOff;
     /** He had not agreed to cards when the last one was made. */
     private boolean refused;
-    /** What his card says. Given again, Android makes its buttons anew, and a finger on one of them is lost. */
-    private String told;
 
     private final AtomicBoolean asked = new AtomicBoolean();
     /** The last card made, for the next transfer that starts. */
@@ -182,8 +180,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
                     });
                 }
             }, "film-" + job).start();
-            // Android has put up the last one made, maybe an older one.
-            told = null;
             show();
         });
     }
@@ -333,14 +329,9 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         // Asked with his first film (6.2), he agrees once it comes: Android had thrown its card away.
         if (agreed && refused) cards.notify(CARD, shown);
         refused = !agreed;
-        String says = says(shown);
-        if (!says.equals(told)) {
-            // Swiped away, it stays away until another transfer starts.
-            for (StatusBarNotification there : cards.getActiveNotifications()) {
-                if (there.getId() != CARD) continue;
-                cards.notify(CARD, shown);
-                told = says;
-            }
+        // Swiped away, it stays away until another transfer starts.
+        for (StatusBarNotification there : cards.getActiveNotifications()) {
+            if (there.getId() == CARD) cards.notify(CARD, shown);
         }
         if (ticking) return;
         ticking = true;
@@ -360,7 +351,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
             jobs.cancel(RESCUE);
         }
         shown = null;
-        told = null;
         app.getSystemService(NotificationManager.class).cancel(CARD);
     }
 
@@ -385,7 +375,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         if (waiting > 0) card.setSubText(app.getString(R.string.films_waiting, waiting));
         if (comes == null) return card.build();
 
-        card.getExtras().putLong(ID, bytes(comes, ID));
         long here = bytes(comes, "bytesDownloaded");
         long total = bytes(comes, "totalBytes");
         String came = Formatter.formatShortFileSize(app, here);
@@ -394,14 +383,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         card.addAction(button(PAUSE, R.string.films_pause, bytes(comes, ID)));
         if (waiting > 0) card.addAction(button(PAUSE_ALL, R.string.films_pause_all, 0));
         return card.build();
-    }
-
-    /** Its film, how many wait, and how far it is, to the nearest hundredth. */
-    private static String says(Notification card) {
-        Bundle is = card.extras;
-        String far = is.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
-            ? String.valueOf(is.getCharSequence(Notification.EXTRA_TEXT)) : String.valueOf(is.getInt(Notification.EXTRA_PROGRESS) / 10);
-        return is.getLong(ID) + "|" + is.getCharSequence(Notification.EXTRA_TITLE) + "|" + is.getCharSequence(Notification.EXTRA_SUB_TEXT) + "|" + far;
     }
 
     private Notification.Action button(String order, int label, long id) {
