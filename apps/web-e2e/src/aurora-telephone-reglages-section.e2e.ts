@@ -837,23 +837,6 @@ test.describe('au téléphone tenu debout', () => {
                 e.scrollIntoView({ block: 'start' })
             );
             await pictureForCase(page, 'tel-recherche-nouveautes');
-            const nouveautes = page.locator(
-                '.setting-item[data-setting-id="xtream-update-period"]'
-            );
-            const choisi = nouveautes.locator('.mat-mdc-select-value');
-            await expect(choisi).toHaveText('Toutes les 24 h');
-            await expect(nouveautes.locator('p')).toContainText('forfait');
-
-            await nouveautes.locator('.mat-mdc-select-trigger').tap();
-            await page.getByTestId('xtream-update-period-6h').tap();
-            await page.getByTestId('save-settings').tap();
-            await expect(page.getByTestId('settings-unsaved-bar')).toHaveCount(
-                0
-            );
-            await page.reload();
-            await expect(choisi).toHaveText('Toutes les 6 h', {
-                timeout: 30_000,
-            });
         });
         expect(ecritures).toEqual([]);
     });

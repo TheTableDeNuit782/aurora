@@ -112,10 +112,9 @@ describe('SettingsComponent — the French-only switch on a phone', () => {
         answer(shown(1));
         await flush();
 
-        expect((phoneSwitch.show as jest.Mock).mock.calls).toEqual([
-            [false],
-            [true],
-        ]);
+        expect(
+            (phoneSwitch.show as jest.Mock).mock.calls
+        ).toEqual([[false], [true]]);
         expect(snackBar.open).toHaveBeenLastCalledWith(
             'SETTINGS.FRENCH_SWITCH_SHOWN_ONE',
             'SETTINGS.FRENCH_SWITCH_UNDO',
