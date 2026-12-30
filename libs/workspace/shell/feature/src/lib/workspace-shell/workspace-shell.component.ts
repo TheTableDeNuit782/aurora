@@ -44,6 +44,7 @@ import { WorkspaceShellXtreamImportService } from './services/workspace-shell-xt
 import { WorkspaceShellHeaderService } from './services/workspace-shell-header.service';
 import {
     afterPhoneRests,
+    columnLines,
     warmBarPages,
     warmPlayerChunk,
     warmPlayerPicture,
@@ -306,6 +307,7 @@ export class WorkspaceShellComponent {
         if (showcase) {
             warmPlayerChunk(router, showcase);
         }
+        warmPlayerChunk(router, columnLines);
         warmBarPages(router, inject(Injector));
 
         // The pages scroll in this shell's scroller, which stays from one page
