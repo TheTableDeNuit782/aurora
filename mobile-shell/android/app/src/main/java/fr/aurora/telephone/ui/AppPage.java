@@ -203,7 +203,7 @@ final class AppPage extends PhonePart {
         Intent samsung = new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
             .setPackage("com.samsung.android.lool").putExtra("activity_type", 2);
         Intent own = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.getPackageName(), null));
-        for (Intent page : new Intent[] {samsung}) {
+        for (Intent page : new Intent[] {samsung, own}) {
             try {
                 app.startActivity(page);
                 return;
