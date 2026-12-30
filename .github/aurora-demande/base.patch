@@ -1,1161 +1,271 @@
-diff --git a/apps/electron-backend/src/app/database/operations/series-episode-renumber.ts b/apps/electron-backend/src/app/database/operations/series-episode-renumber.ts
-index 6e25a8b9b..deeec4b6b 100644
---- a/apps/electron-backend/src/app/database/operations/series-episode-renumber.ts
-+++ b/apps/electron-backend/src/app/database/operations/series-episode-renumber.ts
-@@ -1,6 +1,5 @@
- import { and, eq } from 'drizzle-orm';
- import * as schema from '@iptvnator/shared/database/schema';
--import { answerEpisodes } from '@iptvnator/shared/interfaces/replaced-titles';
- import type { AppDatabase } from '../database.types';
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-kept.ts b/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-kept.ts
+index 7c9a3d010..52645f9b6 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-kept.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-kept.ts
+@@ -10,28 +10,42 @@ import {
+ import { keepPhoneMovedPictures } from '@iptvnator/shared/interfaces/moved-picture-sites';
+ import type { XtreamCredentials } from '../services/xtream-api.service';
+ import { forgetInTheBase, keepInTheBase } from './provider-catalog-base';
+-import { dropKeptLists } from './provider-catalog-forget';
+ import {
++    asHead,
+     categoryTypeOf,
+     credentialsOf,
+     keyOf,
+     PROVIDER_LISTS_DAY_MS,
+     sourceOf,
++    type KeptHead,
+ } from './provider-catalog-head';
+-import { readProviderLists, writeKept } from './provider-catalog-parts';
++import {
++    readKept,
++    writeKept,
++    type TakeKeptRows,
++} from './provider-catalog-parts';
+ import { sharedAsk, untouched } from './provider-catalog-quiet';
+-import { keepProviderRecent } from './provider-recent';
++import {
++    PROVIDER_RECENT_TYPES,
++    keepProviderRecent,
++    providerRecentKey,
++} from './provider-recent';
+ import { sameAsKept } from './provider-catalog-same';
+ import { refuseShorter } from './provider-catalog-shorter';
+ import { forgetHeardTitles } from './provider-heard-rows';
+-import { lookForMovedPictures } from './provider-moved-pictures';
++import { searchMovedPictures } from './provider-moved-pictures';
+ import {
+     announceReplacedTitles,
+     followReplacedTitles,
+     planReplacedTitles,
+ } from './provider-replaced-titles';
+ import type { XtreamCachedContentItem } from './pwa-cached-content';
+-import type { PwaCatalogLists, PwaCatalogStore } from './pwa-catalog-cache';
++import {
++    PWA_CATALOG_OBJECT_STORE,
++    notePwaCatalogWritten,
++    type PwaCatalogLists,
++    type PwaCatalogStore,
++} from './pwa-catalog-cache';
+ import { normalizePwaCatalogContent } from './pwa-content-metadata';
+ import type { PwaXtreamDataSource } from './pwa-xtream-data-source';
+ import {
+@@ -40,7 +54,6 @@ import {
+ } from './xtream-data-source.interface';
+ 
+ export { asHead, keyOf, sourceOf } from './provider-catalog-head';
+-export { readProviderLists } from './provider-catalog-parts';
+ export { UNTOUCHED_MS } from './provider-catalog-quiet';
  
  /**
-@@ -10,7 +9,6 @@ import type { AppDatabase } from '../database.types';
-  * the same season and number. Its date stays, so « Continuer à regarder »
-  * keeps its order. Never a guess: two episodes of the same number, or one
-  * already begun under its new number, and the position waits as it is.
-- * The phone does the same (`PwaPlaybackPositions.renumberEpisodes`).
-  */
- export function renumberEpisodePositions(
-     db: AppDatabase,
-@@ -34,7 +32,7 @@ export function renumberEpisodePositions(
-         .where(and(episodeOf, eq(table.seriesXtreamId, seriesXtreamId)))
-         .all();
-     if (positions.length === 0) return 0;
--    const { ids, byNumber } = answerEpisodes(answer);
-+    const { ids, byNumber } = sheetEpisodes(answer);
-     if (ids.size === 0) return 0;
-     const lost = positions.filter(({ episode }) => !ids.has(episode));
-     if (lost.length === 0) return 0;
-@@ -59,3 +57,31 @@ export function renumberEpisodePositions(
-     });
-     return renumbered;
+@@ -135,6 +148,17 @@ function follow(
+     lookForMovedPictures(owner, store, lists.playlistId);
  }
-+
-+/** The sheet's episodes: their numbers, and each season's (null: two share it). */
-+function sheetEpisodes(answer: string): {
-+    ids: Set<number>;
-+    byNumber: Map<string, number | null>;
-+} {
-+    const ids = new Set<number>();
-+    const byNumber = new Map<string, number | null>();
-+    let seasons: unknown;
-+    try {
-+        seasons = (JSON.parse(answer) as { episodes?: unknown } | null)
-+            ?.episodes;
-+    } catch {
-+        seasons = undefined;
-+    }
-+    // Some providers send a list of seasons in place of the record.
-+    for (const season of Object.values((seasons ?? {}) as object)) {
-+        if (!Array.isArray(season)) continue;
-+        for (const episode of season as Array<Record<string, unknown>>) {
-+            const id = Number(episode?.['id']);
-+            if (!Number.isSafeInteger(id) || id <= 0) continue;
-+            ids.add(id);
-+            const key = `${Number(episode['season'])}:${Number(episode['episode_num'])}`;
-+            byNumber.set(key, byNumber.has(key) ? null : id);
-+        }
-+    }
-+    return { ids, byNumber };
+ 
++/** 4.66, behind what they show; whatever fails, the next lists search again. */
++function lookForMovedPictures(
++    owner: ProviderListsOwner,
++    store: PwaCatalogStore,
++    playlistId: string
++): void {
++    searchMovedPictures(owner, playlistId, (type, take) =>
++        readProviderLists(owner, store, playlistId, type, take)
++    ).catch(() => undefined);
 +}
-diff --git a/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts b/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
-index 7c2b60a2f..79e6616ce 100644
---- a/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
-+++ b/apps/web-e2e/src/aurora-telephone-direct-lecteur.e2e.ts
-@@ -1,5 +1,4 @@
- import type { Locator, Page } from '@playwright/test';
--import { pictureForCase } from './case-picture.helpers';
- import { expect, test } from './fixtures';
- import { chainesQuiJouent } from './live-channels-playing.fixture';
- import { configureMockProviderBackend } from './provider-target-route';
-@@ -17,8 +16,7 @@ import {
-  * lecteur) ; ‹ la met en petit sur les chaînes, avec la pastille « Direct »
-  * et sans −10 s ni +10 s (`mini-lecteur.html:151`) ; ✕ l'arrête. Le PC ne
-  * change pas. Une chaîne tombée (3R-TEL-MINI-ERREUR-DEBORDE-F5) : le mini le
-- * dit en une ligne, sa carte entière revient « en grand » ; la chaîne d'avant
-- * et celle d'après y restent, de chaque côté de « Réessayer » (4.25).
-+ * dit en une ligne, sa carte entière revient « en grand ».
-  *
-  * Lancer : `pnpm nx run web-e2e:e2e -- --project=chromium aurora-telephone-direct-lecteur`
-  * (avec `PLAYWRIGHT_BROWSERS_PATH=.outils/ms-playwright` sur ce PC).
-@@ -115,37 +113,6 @@ async function changerDeChaine(
-     }).toPass({ timeout: 15_000 });
++
+ /** One list after the other, each tried once: a failure waits for the next time. */
+ async function askDueAgain(
+     owner: ProviderListsOwner,
+@@ -303,6 +327,25 @@ async function keep(
+     return true;
  }
  
--/**
-- * Sur la carte d'une chaîne tombée : la chaîne d'avant, « Réessayer », celle
-- * d'après, sur une ligne, tout entières dans l'écran, à la taille d'un doigt.
-- */
--async function deChaqueCote(
--    carte: Locator,
--    ecran: { width: number; height: number }
--) {
--    const avant = await boite(carte.getByTestId('playback-channel-before'));
--    const apres = await boite(carte.getByTestId('playback-channel-after'));
--    const offre = await boite(
--        carte
--            .getByTestId('playback-retry')
--            .locator('.web-player-diagnostic__player-pill')
--    );
--    for (const bouton of [avant, apres]) {
--        expect(Math.round(bouton.width)).toBe(48);
--        expect(Math.round(bouton.height)).toBe(48);
--        expect(
--            Math.abs(
--                bouton.y + bouton.height / 2 - (offre.y + offre.height / 2)
--            )
--        ).toBeLessThan(2);
--    }
--    expect(avant.x).toBeGreaterThanOrEqual(0);
--    expect(avant.x + avant.width).toBeLessThanOrEqual(offre.x);
--    expect(offre.x + offre.width).toBeLessThanOrEqual(apres.x);
--    expect(apres.x + apres.width).toBeLessThanOrEqual(ecran.width);
--    expect(apres.y + apres.height).toBeLessThanOrEqual(ecran.height);
--}
--
- /** Les boutons du mini : montrés d'un toucher s'ils ne le sont pas. */
- async function boutonDuMini(page: Page, testId: string): Promise<Locator> {
-     const bouton = page.locator(`[data-testid="${testId}"]`);
-@@ -499,43 +466,12 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
-         test('une chaîne tombée : le mini le dit en une ligne, sans pause, jusqu’au plus petit ; en grand, la carte entière', async ({
-             page,
-         }, testInfo) => {
--            test.setTimeout(150_000);
-             await leDirect(page);
-             await jouer(page, 0);
-             // Le faux serveur renvoie la chaîne vers une adresse que l'essai
-             // coupe : la carte d'erreur, en grand.
-             const carte = page.getByTestId('playback-diagnostic-banner');
-             await expect(carte).toBeVisible({ timeout: 30_000 });
--
--            // La chaîne d'avant et celle d'après restent sous le doigt, sans
--            // repasser par les chaînes (4.25). Les deux images d'abord : le
--            // code d'avant y arrive aussi, puis tombe.
--            const tenues = [
--                [COUCHE, 'tel-chaine-tombee-couche'],
--                [DEBOUT, 'tel-chaine-tombee'],
--            ] as const;
--            for (const [ecran, image] of tenues) {
--                await page.setViewportSize(ecran);
--                await toutLEcran(page, ecran);
--                await pictureForCase(page, image);
--            }
--            const dAvant = carte.getByTestId('playback-channel-before');
--            await expect(dAvant).toBeVisible();
--            for (const [ecran] of tenues) {
--                await page.setViewportSize(ecran);
--                await toutLEcran(page, ecran);
--                await deChaqueCote(carte, ecran);
--            }
--            const nom = page.locator('.live-player-phone__title');
--            const tombee = await nom.innerText();
--            await carte.getByTestId('playback-channel-after').tap();
--            await expect(nom).not.toHaveText(tombee);
--            // Tombée elle aussi : il continue depuis sa carte.
--            await expect(carte).toBeVisible({ timeout: 30_000 });
--            await dAvant.tap();
--            await expect(nom).toHaveText(tombee);
--            await expect(carte).toBeVisible({ timeout: 30_000 });
--
-             await retour(page).click();
-             await expect(mini(page)).toBeVisible();
- 
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
-index 9190f1c13..2d9bd78ac 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
-@@ -1,12 +1,7 @@
--import { announceActivityChange } from '@iptvnator/services/activity-changes';
- import type { PlaybackPositionData } from '@iptvnator/shared/interfaces';
--import { answerEpisodes } from '@iptvnator/shared/interfaces/replaced-titles';
- 
- type Positions = Record<string, PlaybackPositionData[]>;
- 
--const savedAt = ({ updatedAt }: PlaybackPositionData): number =>
--    Date.parse(updatedAt ?? '') || 0;
--
- /** Loaded on demand. Every mutation reads fresh storage after loading the module. */
- export class PwaPlaybackPositions {
-     constructor(
-@@ -167,54 +162,4 @@ export class PwaPlaybackPositions {
- 
-         this.savePlaybackPositionsToStorage(allPositions);
-     }
--
--    /**
--     * 4.25: the rule of the PC's base (`series-episode-renumber.ts`). A
--     * series' fresh sheet says the numbers its episodes have now: a position
--     * whose episode is not in it goes on under the episode of the same season
--     * and number, at its date. Never a guess: two episodes of the same number,
--     * or one already begun under its new number, and it waits as it is. Two
--     * for the same episode: the last one watched.
--     */
--    renumberEpisodes(
--        playlistId: string,
--        seriesXtreamId: number,
--        answer: string
--    ): void {
--        const allPositions = this.getPlaybackPositionsFromStorage();
--        const episodes = (allPositions[playlistId] ?? []).filter(
--            (p) => p.contentType === 'episode'
--        );
--        const his = episodes.filter((p) => p.seriesXtreamId === seriesXtreamId);
--        // Most sheets opened were never begun: theirs is not even read.
--        if (his.length === 0) return;
--
--        const { ids, byNumber } = answerEpisodes(answer);
--        const begun = new Set(episodes.map((p) => p.contentXtreamId));
--        const moved = new Map<PlaybackPositionData, PlaybackPositionData>();
--        const lost = his
--            .filter((p) => !ids.has(p.contentXtreamId))
--            .sort((a, b) => savedAt(b) - savedAt(a));
--        for (const position of lost) {
--            const episode = byNumber.get(
--                `${position.seasonNumber}:${position.episodeNumber}`
--            );
--            if (!episode || begun.has(episode)) continue;
--            begun.add(episode);
--            moved.set(position, {
--                ...position,
--                contentXtreamId: episode,
--                // It names the old number too; the next one saved says its own.
--                activityIdentity: undefined,
--            });
--        }
--        if (moved.size === 0) return;
--
--        allPositions[playlistId] = allPositions[playlistId].map(
--            (p) => moved.get(p) ?? p
--        );
--        this.savePlaybackPositionsToStorage(allPositions);
--        // The open screens read his positions again.
--        announceActivityChange();
--    }
- }
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.spec.ts
-index 04f37d774..db174f375 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.spec.ts
-@@ -1,5 +1,6 @@
- import { signal } from '@angular/core';
- import { TestBed } from '@angular/core/testing';
-+import { PlaybackPositionData } from '@iptvnator/shared/interfaces';
- import { PwaXtreamDataSource } from './pwa-xtream-data-source';
- import type { XtreamContentItem } from './xtream-data-source.interface';
- import {
-@@ -1090,4 +1091,185 @@ describe('PwaXtreamDataSource', () => {
-         ]);
-         expect(apiService.getStreams).not.toHaveBeenCalled();
-     });
++/**
++ * The lists kept on this phone, part by part, for who keeps none of their rows
++ * (3.51, `pwa-kept-title-match`). `null`: none, or another provider's.
++ */
++export async function readProviderLists(
++    owner: Pick<ProviderListsOwner, 'getPlaylist'>,
++    store: PwaCatalogStore,
++    playlistId: string,
++    type: AuroraCatalogType,
++    take: TakeKeptRows
++): Promise<Pick<KeptHead, 'savedAt' | 'categories'> | null> {
++    const [database, playlist] = await Promise.all([
++        store.open?.(),
++        owner.getPlaylist(playlistId),
++    ]);
++    if (!database || !playlist) return null;
++    return readKept(database, playlistId, type, sourceOf(playlist), take);
++}
 +
-+    describe('playback position batches', () => {
-+        const storageKey = 'xtream-playback-positions';
-+
-+        const position = (
-+            overrides: Partial<PlaybackPositionData> = {}
-+        ): PlaybackPositionData => ({
-+            contentXtreamId: 100,
-+            contentType: 'vod',
-+            positionSeconds: 42,
-+            durationSeconds: 5400,
-+            playlistId: 'playlist-1',
-+            ...overrides,
-+        });
-+
-+        it('retains concurrent single and batch saves across playlists', async () => {
-+            await Promise.all([
-+                dataSource.savePlaybackPosition('playlist-1', position()),
-+                dataSource.savePlaybackPositionsBatch('playlist-1', [
-+                    position({
-+                        contentXtreamId: 101,
-+                        contentType: 'episode',
-+                        seriesXtreamId: 9,
-+                    }),
-+                ]),
-+                dataSource.savePlaybackPosition(
-+                    'playlist-2',
-+                    position({ playlistId: 'playlist-2' })
-+                ),
-+            ]);
-+
-+            expect(
-+                await dataSource.getAllPlaybackPositions('playlist-1')
-+            ).toHaveLength(2);
-+            expect(
-+                await dataSource.getAllPlaybackPositions('playlist-2')
-+            ).toHaveLength(1);
-+            expect(
-+                await dataSource.getSeriesPlaybackPositions('playlist-1', 9)
-+            ).toEqual([expect.objectContaining({ contentXtreamId: 101 })]);
-+            await dataSource.clearPlaybackPosition('playlist-1', 100, 'vod');
-+            expect(
-+                await dataSource.getPlaybackPosition('playlist-1', 100, 'vod')
-+            ).toBeNull();
-+            expect(
-+                await dataSource.getRecentPlaybackPositions('playlist-1', 1)
-+            ).toEqual([expect.objectContaining({ contentXtreamId: 101 })]);
-+            expect(
-+                await dataSource.getPlaybackPosition('playlist-2', 100, 'vod')
-+            ).not.toBeNull();
-+        });
-+
-+        it('writes a playback-position batch save as one storage write with upsert semantics', async () => {
-+            localStorage.setItem(
-+                storageKey,
-+                JSON.stringify({
-+                    'playlist-1': [
-+                        position({
-+                            contentXtreamId: 100,
-+                            contentType: 'episode',
-+                            positionSeconds: 10,
-+                            updatedAt: '2026-01-01T00:00:00.000Z',
-+                        }),
-+                    ],
-+                    'playlist-2': [
-+                        position({
-+                            playlistId: 'playlist-2',
-+                            contentXtreamId: 900,
-+                            updatedAt: '2026-01-01T00:00:00.000Z',
-+                        }),
-+                    ],
-+                })
-+            );
-+            const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
-+
-+            await dataSource.savePlaybackPositionsBatch('playlist-1', [
-+                position({
-+                    contentXtreamId: 100,
-+                    contentType: 'episode',
-+                    positionSeconds: 1200,
-+                }),
-+                position({
-+                    contentXtreamId: 101,
-+                    contentType: 'episode',
-+                    positionSeconds: 1300,
-+                }),
-+            ]);
-+
-+            expect(setItemSpy).toHaveBeenCalledTimes(1);
-+            setItemSpy.mockRestore();
-+
-+            const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
-+            const playlistRows = stored['playlist-1'] as PlaybackPositionData[];
-+            expect(playlistRows).toHaveLength(2);
-+
-+            const replaced = playlistRows.find(
-+                (row) => row.contentXtreamId === 100
-+            );
-+            const appended = playlistRows.find(
-+                (row) => row.contentXtreamId === 101
-+            );
-+            expect(replaced).toEqual(
-+                expect.objectContaining({
-+                    contentType: 'episode',
-+                    positionSeconds: 1200,
-+                })
-+            );
-+            expect(replaced?.updatedAt).not.toBe('2026-01-01T00:00:00.000Z');
-+            // The whole batch is stamped with one shared timestamp.
-+            expect(appended?.updatedAt).toBe(replaced?.updatedAt);
-+            expect(stored['playlist-2']).toEqual([
-+                expect.objectContaining({
-+                    contentXtreamId: 900,
-+                    updatedAt: '2026-01-01T00:00:00.000Z',
-+                }),
-+            ]);
-+        });
-+
-+        it('removes only the named rows in a single write on batch clear', async () => {
-+            localStorage.setItem(
-+                storageKey,
-+                JSON.stringify({
-+                    'playlist-1': [
-+                        position({
-+                            contentXtreamId: 100,
-+                            contentType: 'episode',
-+                        }),
-+                        position({
-+                            contentXtreamId: 101,
-+                            contentType: 'episode',
-+                        }),
-+                        position({ contentXtreamId: 202 }),
-+                    ],
-+                    'playlist-2': [
-+                        position({
-+                            playlistId: 'playlist-2',
-+                            contentXtreamId: 100,
-+                            contentType: 'episode',
-+                        }),
-+                    ],
-+                })
-+            );
-+            const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
-+
-+            await dataSource.clearPlaybackPositionsBatch('playlist-1', [
-+                { contentXtreamId: 100, contentType: 'episode' },
-+                { contentXtreamId: 101, contentType: 'episode' },
-+            ]);
-+
-+            expect(setItemSpy).toHaveBeenCalledTimes(1);
-+            setItemSpy.mockRestore();
-+
-+            const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
-+            expect(stored['playlist-1']).toEqual([
-+                expect.objectContaining({
-+                    contentXtreamId: 202,
-+                    contentType: 'vod',
-+                }),
-+            ]);
-+            // Another playlist's row with the same episode key survives.
-+            expect(stored['playlist-2']).toEqual([
-+                expect.objectContaining({
-+                    contentXtreamId: 100,
-+                    contentType: 'episode',
-+                }),
-+            ]);
-+        });
-+
-+        it('skips storage writes for empty batches and missing playlist buckets', async () => {
-+            const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
-+
-+            await dataSource.savePlaybackPositionsBatch('playlist-1', []);
-+            await dataSource.clearPlaybackPositionsBatch('playlist-1', []);
-+            await dataSource.clearPlaybackPositionsBatch('playlist-1', [
-+                { contentXtreamId: 100, contentType: 'vod' },
-+            ]);
-+
-+            expect(setItemSpy).not.toHaveBeenCalled();
-+            setItemSpy.mockRestore();
-+        });
-+    });
- });
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
-index 745081f05..fa337692f 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
-@@ -18,7 +18,6 @@ import {
-     PlaybackPositionData,
-     XtreamPendingRestoreState,
-     XtreamCategory,
--    XtreamDetailAnswerWrite,
-     XtreamLiveStream,
-     XtreamSerieItem,
-     XtreamVodStream,
-@@ -1077,33 +1076,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
-         );
-     }
- 
--    /**
--     * 4.25: no sheet is kept on this device, but a series' fresh one says the
--     * numbers its episodes have now, and where he stopped follows them.
--     */
--    keepDetailAnswer(entry: XtreamDetailAnswerWrite): void {
--        const { kind, playlistId, itemId, answer } = entry;
--        if (kind !== 'series' || answer === undefined) return;
--        this.renumberEpisodes(playlistId, Number(itemId), answer).catch(
--            (error) => this.logger.warn('Episodes keep their numbers', error)
--        );
--    }
--
--    /** In an idle moment: a long series' answer, 2 MB, is read once more. */
--    private async renumberEpisodes(
--        playlistId: string,
--        seriesXtreamId: number,
--        answer: string
--    ): Promise<void> {
--        const [positions, { whenIdle }] = await Promise.all([
--            this.playbackPositions(),
--            import('../streaming-platforms.util'),
--            this.userDataRead(),
--        ]);
--        await new Promise<void>((idle) => whenIdle(() => idle()));
--        positions.renumberEpisodes(playlistId, seriesXtreamId, answer);
--    }
--
-     /** See `IXtreamDataSource.warmPlaybackPositions`: the module, unread. */
-     warmPlaybackPositions(): Promise<unknown> {
-         return import('./pwa-playback-positions');
-diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-index 5ee7aa280..bbbfbcac1 100644
---- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-+++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
-@@ -639,10 +639,7 @@ export interface IXtreamDataSource {
-         playlistId: string
-     ): Promise<KeptXtreamDetailAnswer[]>;
- 
--    /**
--     * C145 d1: keeps a sheet's answer, its TMDB merge, or an opening. The page
--     * keeps none: a series' answer renumbers its episodes begun (4.25).
--     */
-+    /** C145 d1: keeps a sheet's answer, its TMDB merge, or an opening. */
-     keepDetailAnswer?(entry: XtreamDetailAnswerWrite): void;
- 
-     /**
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets-disk.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets-disk.ts
-index 1dbeca330..48d934502 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets-disk.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets-disk.ts
-@@ -35,8 +35,7 @@ export function parseXtreamDetailsAnswerKey(key: string): SheetOnDisk | null {
  /**
-  * The cache, each change also kept on disk: a new value of `field` (never the
-  * same one twice), and — for the answers — each opening of a kept sheet.
-- * The page has no disk: its `keep` only hears of them. Without one, the cache
-- * itself.
-+ * Without a disk (the PWA), the cache itself.
-  */
- export function keptOnDisk(
-     cache: XtreamDetailsAnswerCache,
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.spec.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.spec.ts
-index a57c1b448..95cf19bdc 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.spec.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.spec.ts
-@@ -151,10 +151,6 @@ describe('XtreamKeptSheets (C145 d1, after a restart)', () => {
-         const key = xtreamDetailsAnswerKey('series', 'p', '7');
-         expect(setUp({}).answers.ready?.(key)).toBeUndefined();
-         TestBed.resetTestingModule();
--        // The page hears of each answer, and keeps none (4.25).
--        const page = setUp({ keepDetailAnswer: jest.fn() });
--        expect(page.answers.ready?.(key)).toBeUndefined();
--        TestBed.resetTestingModule();
- 
-         const warn = jest
-             .spyOn(console, 'warn')
-diff --git a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.ts b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.ts
-index 979d44f34..d19681bef 100644
---- a/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.ts
-+++ b/libs/portal/xtream/data-access/src/lib/stores/xtream-kept-sheets.ts
-@@ -161,18 +161,10 @@ export class XtreamKeptSheets {
-         return reading;
-     }
- 
--    /**
--     * While the sheet's playlist is not read back yet, its reading. Nothing to
--     * wait for in the page: it hears of each answer (`keepDetailAnswer`), and
--     * keeps none.
--     */
-+    /** While the sheet's playlist is not read back yet, its reading. */
-     restored(key: string): Promise<void> | undefined {
-         const playlistId = parseXtreamDetailsAnswerKey(key)?.playlistId;
--        if (
--            !playlistId ||
--            !this.dataSource.getKeptDetailAnswers ||
--            this.read.has(playlistId)
--        )
-+        if (!playlistId || !this.keep || this.read.has(playlistId))
-             return undefined;
-         return this.restore(playlistId);
-     }
-diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-renumbered-episodes.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-renumbered-episodes.ts
-index e6c5459ab..0e1c64275 100644
---- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-renumbered-episodes.ts
-+++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-renumbered-episodes.ts
-@@ -2,7 +2,6 @@ import type {
-     PlaybackPositionData,
-     XtreamSerieEpisode,
- } from '@iptvnator/shared/interfaces';
--import { sheetEpisodes } from '@iptvnator/shared/interfaces/replaced-titles';
- 
- /** The series on screen: its number, and its episodes by season. */
- export interface SeriesEpisodes {
-@@ -13,17 +12,25 @@ export interface SeriesEpisodes {
- /**
-  * Ideas 126 and 159: the positions of a series found again under another
-  * number still name its old episodes. Shown on the episode of the same season
-- * and number from the first opening; the new numbers are written once the
-- * fresh sheet is here (`keepDetailAnswer`: the PC's base, the phone's
-- * storage). The same map when every position has its episode: nothing is
-- * drawn again.
-+ * and number from the first opening; the PC writes the new numbers once the
-+ * sheet is kept (`series-episode-renumber.ts`). The same map when every
-+ * position has its episode: nothing is drawn again.
-  */
- export function positionsOnEpisodes(
-     positions: Map<number, PlaybackPositionData>,
-     series: SeriesEpisodes | null | undefined
- ): Map<number, PlaybackPositionData> {
-     if (positions.size === 0 || !series?.episodes) return positions;
--    const { ids, byNumber } = sheetEpisodes(series.episodes);
-+    const ids = new Set<number>();
-+    const byNumber = new Map<string, number | null>();
-+    for (const episodes of Object.values(series.episodes)) {
-+        for (const episode of episodes) {
-+            const id = Number(episode.id);
-+            const key = `${Number(episode.season)}:${Number(episode.episode_num)}`;
-+            ids.add(id);
-+            byNumber.set(key, byNumber.has(key) ? null : id);
+  * The lists kept on this phone, into the session's; asked again behind when
+  * they are a day old. `false`: none, or another provider's.
+@@ -380,7 +423,30 @@ export async function forgetProviderLists(
+     const following = followings.get(owner);
+     const database = await store.open?.();
+     if (!database) return;
+-    for (const type of XTREAM_CONTENT_TYPES)
+-        following?.lists.delete(keyOf(playlistId, type));
+-    await dropKeptLists(database, playlistId);
++    await new Promise<void>((resolve) => {
++        const transaction = database.transaction(
++            PWA_CATALOG_OBJECT_STORE,
++            'readwrite'
++        );
++        transaction.oncomplete = () => {
++            notePwaCatalogWritten();
++            resolve();
++        };
++        transaction.onerror = () => resolve();
++        transaction.onabort = () => resolve();
++        const kept = transaction.objectStore(PWA_CATALOG_OBJECT_STORE);
++        for (const type of XTREAM_CONTENT_TYPES) {
++            const key = keyOf(playlistId, type);
++            following?.lists.delete(key);
++            const request = kept.get(key);
++            request.onsuccess = () => {
++                const parts = asHead(request.result)?.parts ?? 0;
++                for (let part = 0; part < parts; part++)
++                    kept.delete(`${key}:${part}`);
++                kept.delete(key);
++            };
 +        }
-+    }
- 
-     let shown = positions;
-     for (const [id, position] of positions) {
-diff --git a/libs/shared/interfaces/src/lib/replaced-titles.ts b/libs/shared/interfaces/src/lib/replaced-titles.ts
-index fb6372721..ec1a6fc90 100644
---- a/libs/shared/interfaces/src/lib/replaced-titles.ts
-+++ b/libs/shared/interfaces/src/lib/replaced-titles.ts
-@@ -145,42 +145,3 @@ export class LostTitles<His extends { readonly title: string }> {
-         return { replaced, found, missing };
-     }
++        for (const type of PROVIDER_RECENT_TYPES)
++            kept.delete(providerRecentKey(playlistId, type));
++    });
  }
--
--/** A series' episodes, as its sheet numbers them. */
--export interface SheetEpisodes {
--    readonly ids: ReadonlySet<number>;
--    /** Under `season:number`; null: two episodes share it. */
--    readonly byNumber: ReadonlyMap<string, number | null>;
--}
--
--/**
-- * Ideas 126 and 159: a series found again has other episode numbers too, that
-- * only its sheet says. An episode is the same under the same season and number.
-- */
--export function sheetEpisodes(seasons: unknown): SheetEpisodes {
--    const ids = new Set<number>();
--    const byNumber = new Map<string, number | null>();
--    // Some providers send a list of seasons in place of the record.
--    for (const season of Object.values((seasons ?? {}) as object)) {
--        if (!Array.isArray(season)) continue;
--        for (const episode of season as Array<Record<string, unknown>>) {
--            const id = Number(episode?.['id']);
--            if (!Number.isSafeInteger(id) || id <= 0) continue;
--            ids.add(id);
--            const key = `${Number(episode['season'])}:${Number(episode['episode_num'])}`;
--            byNumber.set(key, byNumber.has(key) ? null : id);
--        }
--    }
--    return { ids, byNumber };
--}
--
--/** The same from the provider's answer; one that cannot be read has none. */
--export function answerEpisodes(answer: string): SheetEpisodes {
--    let sheet: { readonly episodes?: unknown } | null = null;
--    try {
--        sheet = JSON.parse(answer);
--    } catch {
--        // None.
--    }
--    return sheetEpisodes(sheet?.episodes);
--}
-diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-index f65866672..891f85ed5 100644
---- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-+++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.html
-@@ -38,181 +38,140 @@
-         }
- 
-         <div
--            class="web-player-diagnostic__offers"
--            [class.web-player-diagnostic__offers--channels]="channels.shown()"
-+            class="web-player-diagnostic__recommendations"
-+            role="group"
-+            [attr.aria-label]="
-+                'PLAYBACK_DIAGNOSTICS.RECOMMENDATIONS_LABEL' | translate
-+            "
-         >
--            @if (channels.shown()) {
--                <button
--                    type="button"
--                    class="web-player-diagnostic__channel"
--                    data-test-id="playback-channel-before"
--                    [disabled]="channels.alone()"
--                    (click)="channels.zap('previous')"
--                    [attr.aria-label]="
--                        'EMBEDDED_MPV.PLAYER.CHANNEL_BEFORE' | translate
--                    "
--                >
--                    <mat-icon aria-hidden="true" svgIcon="skip_previous" />
--                </button>
--            }
--            <div
--                class="web-player-diagnostic__recommendations"
--                role="group"
--                [attr.aria-label]="
--                    'PLAYBACK_DIAGNOSTICS.RECOMMENDATIONS_LABEL' | translate
--                "
--            >
--                @for (
--                    recommendation of shownRecommendations();
--                    track recommendation.action
--                ) {
--                    @if (recommendation.action === 'alternative-source') {
--                        <fieldset
--                            class="web-player-diagnostic__alternatives dark-theme"
--                            [class.web-player-diagnostic__alternatives--primary]="
--                                recommendation.priority === 'primary'
--                            "
--                            [disabled]="pending()"
--                            data-test-id="playback-alternative-sources"
--                        >
--                            <legend
--                                class="web-player-diagnostic__alternatives-title"
--                            >
--                                {{
--                                    'PORTALS.MULTI_SOURCE.TRY_ANOTHER_SOURCE'
--                                        | translate
--                                }}
--                            </legend>
--                            @for (
--                                source of visibleAlternatives();
--                                track source.id
--                            ) {
--                                <app-vod-source-row
--                                    [source]="source"
--                                    [showPin]="false"
--                                    (playRequested)="
--                                        alternativeSourceRequested.emit($event)
--                                    "
--                                    (checkRequested)="
--                                        sourceCheckRequested.emit($event)
--                                    "
--                                />
--                            }
--                            @if (hiddenAlternativeCount() > 0) {
--                                <p
--                                    class="web-player-diagnostic__alternatives-more"
--                                >
--                                    {{
--                                        'PORTALS.MULTI_SOURCE.MORE_SOURCES'
--                                            | translate
--                                                : {
--                                                      count: hiddenAlternativeCount(),
--                                                  }
--                                    }}
--                                </p>
--                            }
--                        </fieldset>
--                    } @else {
--                        <button
--                            type="button"
--                            class="web-player-diagnostic__player-card"
--                            [class.web-player-diagnostic__player-card--primary]="
--                                recommendation.priority === 'primary'
--                            "
--                            [attr.data-test-id]="
--                                getRecommendationTestId(recommendation)
--                            "
--                            [class.web-player-diagnostic__player-card--disabled]="
--                                pending()
--                            "
--                            [disabled]="pending()"
--                            [attr.aria-disabled]="pending() ? 'true' : null"
--                            (click)="activate(recommendation)"
-+            @for (
-+                recommendation of shownRecommendations();
-+                track recommendation.action
-+            ) {
-+                @if (recommendation.action === 'alternative-source') {
-+                    <fieldset
-+                        class="web-player-diagnostic__alternatives dark-theme"
-+                        [class.web-player-diagnostic__alternatives--primary]="
-+                            recommendation.priority === 'primary'
-+                        "
-+                        [disabled]="pending()"
-+                        data-test-id="playback-alternative-sources"
-+                    >
-+                        <legend
-+                            class="web-player-diagnostic__alternatives-title"
-                         >
--                            <span class="web-player-diagnostic__player-pill">
--                                <mat-icon
--                                    aria-hidden="true"
--                                    [svgIcon]="
--                                        getRecommendationIcon(recommendation)
--                                    "
--                                />
--                                <span
--                                    class="web-player-diagnostic__player-label"
--                                >
--                                    {{
--                                        getRecommendationLabelKey(
--                                            recommendation
--                                        ) | translate
--                                    }}
--                                </span>
--                            </span>
--                            <span class="web-player-diagnostic__player-hint">
-+                            {{
-+                                'PORTALS.MULTI_SOURCE.TRY_ANOTHER_SOURCE'
-+                                    | translate
-+                            }}
-+                        </legend>
-+                        @for (
-+                            source of visibleAlternatives();
-+                            track source.id
-+                        ) {
-+                            <app-vod-source-row
-+                                [source]="source"
-+                                [showPin]="false"
-+                                (playRequested)="
-+                                    alternativeSourceRequested.emit($event)
-+                                "
-+                                (checkRequested)="
-+                                    sourceCheckRequested.emit($event)
-+                                "
-+                            />
-+                        }
-+                        @if (hiddenAlternativeCount() > 0) {
-+                            <p class="web-player-diagnostic__alternatives-more">
-                                 {{
--                                    wordsFor(reasonKeyFor(recommendation))
-+                                    'PORTALS.MULTI_SOURCE.MORE_SOURCES'
-                                         | translate
-+                                            : {
-+                                                  count: hiddenAlternativeCount(),
-+                                              }
-                                 }}
--                            </span>
--                        </button>
--                    }
--                }
--                @if (localFile(); as filePath) {
-+                            </p>
-+                        }
-+                    </fieldset>
-+                } @else {
-                     <button
-                         type="button"
-                         class="web-player-diagnostic__player-card"
--                        data-test-id="playback-open-outside"
--                        (click)="openOutside(filePath)"
-+                        [class.web-player-diagnostic__player-card--primary]="
-+                            recommendation.priority === 'primary'
-+                        "
-+                        [attr.data-test-id]="
-+                            getRecommendationTestId(recommendation)
-+                        "
-+                        [class.web-player-diagnostic__player-card--disabled]="
-+                            pending()
-+                        "
-+                        [disabled]="pending()"
-+                        [attr.aria-disabled]="pending() ? 'true' : null"
-+                        (click)="activate(recommendation)"
-                     >
-                         <span class="web-player-diagnostic__player-pill">
-                             <mat-icon
-                                 aria-hidden="true"
--                                svgIcon="open_in_new"
-+                                [svgIcon]="
-+                                    getRecommendationIcon(recommendation)
-+                                "
-                             />
--                            <span class="web-player-diagnostic__player-label">
--                                {{ 'DOWNLOADS.OPEN_IN_SYSTEM' | translate }}
--                            </span>
--                        </span>
--                        <span class="web-player-diagnostic__player-hint">
--                            {{ 'DOWNLOADS.OPEN_IN_SYSTEM_HINT' | translate }}
--                        </span>
--                    </button>
--                }
--                @if (offersDownloads()) {
--                    <button
--                        type="button"
--                        class="web-player-diagnostic__player-card"
--                        data-test-id="playback-offline-downloads"
--                        (click)="openDownloads()"
--                    >
--                        <span class="web-player-diagnostic__player-pill">
--                            <mat-icon aria-hidden="true" svgIcon="download" />
-                             <span class="web-player-diagnostic__player-label">
-                                 {{
--                                    'PLAYBACK_DIAGNOSTICS.OFFLINE.DOWNLOADS'
-+                                    getRecommendationLabelKey(recommendation)
-                                         | translate
-                                 }}
-                             </span>
-                         </span>
-                         <span class="web-player-diagnostic__player-hint">
-                             {{
--                                'PLAYBACK_DIAGNOSTICS.OFFLINE.DOWNLOADS_HINT'
-+                                wordsFor(reasonKeyFor(recommendation))
-                                     | translate
-                             }}
-                         </span>
-                     </button>
-                 }
--            </div>
--            @if (channels.shown()) {
-+            }
-+            @if (localFile(); as filePath) {
-                 <button
-                     type="button"
--                    class="web-player-diagnostic__channel"
--                    data-test-id="playback-channel-after"
--                    [disabled]="channels.alone()"
--                    (click)="channels.zap('next')"
--                    [attr.aria-label]="
--                        'EMBEDDED_MPV.PLAYER.CHANNEL_AFTER' | translate
--                    "
-+                    class="web-player-diagnostic__player-card"
-+                    data-test-id="playback-open-outside"
-+                    (click)="openOutside(filePath)"
-+                >
-+                    <span class="web-player-diagnostic__player-pill">
-+                        <mat-icon aria-hidden="true" svgIcon="open_in_new" />
-+                        <span class="web-player-diagnostic__player-label">
-+                            {{ 'DOWNLOADS.OPEN_IN_SYSTEM' | translate }}
-+                        </span>
-+                    </span>
-+                    <span class="web-player-diagnostic__player-hint">
-+                        {{ 'DOWNLOADS.OPEN_IN_SYSTEM_HINT' | translate }}
-+                    </span>
-+                </button>
-+            }
-+            @if (offersDownloads()) {
-+                <button
-+                    type="button"
-+                    class="web-player-diagnostic__player-card"
-+                    data-test-id="playback-offline-downloads"
-+                    (click)="openDownloads()"
-                 >
--                    <mat-icon aria-hidden="true" svgIcon="skip_next" />
-+                    <span class="web-player-diagnostic__player-pill">
-+                        <mat-icon aria-hidden="true" svgIcon="download" />
-+                        <span class="web-player-diagnostic__player-label">
-+                            {{
-+                                'PLAYBACK_DIAGNOSTICS.OFFLINE.DOWNLOADS'
-+                                    | translate
-+                            }}
-+                        </span>
-+                    </span>
-+                    <span class="web-player-diagnostic__player-hint">
-+                        {{
-+                            'PLAYBACK_DIAGNOSTICS.OFFLINE.DOWNLOADS_HINT'
-+                                | translate
-+                        }}
-+                    </span>
-                 </button>
-             }
-         </div>
-diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.scss b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.scss
-index 88e21ef0b..5eb5c77f9 100644
---- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.scss
-+++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.scss
-@@ -121,61 +121,6 @@
-     display: none;
- }
- 
--/* 4.25: a phone's dead channel, the one before and the one after each side of
-- * the offer, as each side of Play. As close to it as its words allow: at the
-- * card's edges, a phone on its side would hold them 300px away. */
--.web-player-diagnostic__offers--channels {
--    display: grid;
--    grid-template-columns: 48px minmax(0, max-content) 48px;
--    align-items: start;
--    justify-content: center;
--    gap: 8px;
--    margin-top: 20px;
--}
--
--.web-player-diagnostic__offers--channels
--    .web-player-diagnostic__recommendations {
--    grid-column: 2;
--    margin-top: 0;
--}
--
--/* 48px for a finger, centred on the 44px of the pill beside it. */
--.web-player-diagnostic__channel {
--    display: inline-flex;
--    width: 48px;
--    height: 48px;
--    grid-row: 1;
--    align-items: center;
--    justify-content: center;
--    margin: -2px 0 0;
--    padding: 0;
--    border: 0;
--    border-radius: 50%;
--    background: transparent;
--    color: var(--diagnostic-ink);
--    cursor: pointer;
--}
--
--/* Its own column, even with no offer between the two. */
--.web-player-diagnostic__channel:last-child {
--    grid-column: 3;
--}
--
--.web-player-diagnostic__channel:enabled:active {
--    background: rgb(238 238 242 / 8%);
--}
--
--.web-player-diagnostic__channel:disabled {
--    cursor: default;
--    opacity: 0.38;
--}
--
--.web-player-diagnostic__channel mat-icon {
--    width: 30px;
--    height: 30px;
--    font-size: 30px;
--}
--
- .web-player-diagnostic__alternatives {
-     /* The diagnostic surface is always dark, independent of the application
-      * theme. Map every source-row surface and foreground locally so light-theme
-@@ -350,7 +295,6 @@
- 
- .web-player-diagnostic__player-card:focus-visible
-     .web-player-diagnostic__player-pill,
--.web-player-diagnostic__channel:focus-visible,
- .web-player-diagnostic__utility-button:focus-visible,
- .web-player-diagnostic__details summary:focus-visible {
-     outline: 2px solid var(--app-focus-ring);
-diff --git a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
-index 800f5ed46..65dc21d33 100644
---- a/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
-+++ b/libs/ui/playback/src/lib/playback-diagnostic-panel/playback-diagnostic-panel.component.ts
-@@ -52,8 +52,6 @@ import {
-     type VodSourceDescriptor,
- } from '@iptvnator/shared/interfaces';
- import { VodSourceRowComponent } from '@iptvnator/ui/components';
--import { ControlsChannelButtons } from '../player-controls/controls-channel-buttons';
--import { PLAYER_CHANNEL_ZAP } from '../player-controls/player-channel-zap';
- import { wordsFor } from './playback-diagnostic-app-words.util';
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-parts.ts b/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-parts.ts
+index f9f77f1b3..18d37e835 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-parts.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-parts.ts
+@@ -6,17 +6,14 @@ import {
+     asHead,
+     keyOf,
+     ROWS_PER_PART,
+-    sourceOf,
+     type KeptHead,
+ } from './provider-catalog-head';
+ import type { XtreamCachedContentItem } from './pwa-cached-content';
  import {
-     getDiagnosticCodecHint,
-@@ -140,21 +138,6 @@ export class PlaybackDiagnosticPanelComponent {
-      * 3R-LECTEURS-HTML5-SEUL-F5 no offer names them.)
-      */
-     readonly providerSilent = input(false);
--    /** A channel, never a replay nor a film. */
--    readonly live = input(false);
--    /**
--     * 4.25: on a phone, the channel before and the one after stay under the
--     * finger in front of a dead channel. The controls that hold them leave
--     * with the picture, and this card covers the whole player: he had to make
--     * it small, then find the list again. Same rule, same list, same keys.
--     */
--    readonly channels = new ControlsChannelButtons({
--        channelZap: inject(PLAYER_CHANNEL_ZAP, { optional: true }),
--        state: computed(() => ({ isLive: this.live() })),
--        mediaTitle: computed(() => ({ primary: this.playback().title ?? '' })),
--        controlsAreVisible: signal(true),
--        reveal: () => undefined,
--    });
+     PWA_CATALOG_OBJECT_STORE,
+     notePwaCatalogWritten,
+-    type PwaCatalogStore,
+ } from './pwa-catalog-cache';
+ import { normalizePwaCatalogContent } from './pwa-content-metadata';
+-import type { PwaXtreamDataSource } from './pwa-xtream-data-source';
+ import type { XtreamContentItem } from './xtream-data-source.interface';
  
-     /**
-      * Idea 137: on the phone, a film read from its PC no longer comes: the PC
-diff --git a/libs/ui/playback/src/lib/player-controls/controls-channel-buttons.ts b/libs/ui/playback/src/lib/player-controls/controls-channel-buttons.ts
-index 466683463..84670d0ba 100644
---- a/libs/ui/playback/src/lib/player-controls/controls-channel-buttons.ts
-+++ b/libs/ui/playback/src/lib/player-controls/controls-channel-buttons.ts
-@@ -9,13 +9,10 @@ import type {
- } from './player-controls.model';
- import { isTouchPhone } from './touch-phone';
+ // How the lists kept on the phone are read and written, a head then its parts;
+@@ -76,25 +73,6 @@ export function readKept(
+     });
+ }
  
 -/**
-- * What the buttons read of the player controls, or of the error card that
-- * stands in for them, each time they need it.
+- * The lists kept on this phone, part by part, for who keeps none of their rows
+- * (3.51, `pwa-kept-title-match`). `null`: none, or another provider's.
 - */
-+/** What the buttons read of the player controls, each time they need it. */
- export interface ChannelButtonsControls {
-     readonly channelZap: PlayerChannelZapHost | null;
--    readonly state: Signal<Pick<PlayerControlsState, 'isLive'>>;
-+    readonly state: Signal<PlayerControlsState>;
-     readonly mediaTitle: Signal<PlayerMediaTitle | null>;
-     readonly controlsAreVisible: Signal<boolean>;
-     reveal(): void;
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-index 63e23e61b..9a70c4155 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.html
-@@ -61,7 +61,6 @@
-         [diagnostic]="issue"
-         [recommendations]="recommendations()"
-         [playback]="resolvedPlayback()"
--        [live]="resolvedIsLive()"
-         [startTime]="effectiveStartTime()"
-         [isDesktop]="runtime.isElectron"
-         [playbackExternallyTransferable]="playbackExternallyTransferable()"
-diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
-index 54d4b5b0c..7818594ed 100644
---- a/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
-+++ b/libs/ui/playback/src/lib/web-player-view/web-player-view.component.live-return.spec.ts
-@@ -807,87 +807,3 @@ describe('WebPlayerViewComponent: a channel awaited, the phone app hidden', () =
-         expect(component.reloadToken()).toBe(0);
-     });
- });
+-export async function readProviderLists(
+-    owner: Pick<PwaXtreamDataSource, 'getPlaylist'>,
+-    store: PwaCatalogStore,
+-    playlistId: string,
+-    type: AuroraCatalogType,
+-    take: TakeKeptRows
+-): Promise<Pick<KeptHead, 'savedAt' | 'categories'> | null> {
+-    const [database, playlist] = await Promise.all([
+-        store.open?.(),
+-        owner.getPlaylist(playlistId),
+-    ]);
+-    if (!database || !playlist) return null;
+-    return readKept(database, playlistId, type, sourceOf(playlist), take);
+-}
 -
--// APK-MOBILE.md, 4.25: the card covers the player, whose controls are gone.
--describe('WebPlayerViewComponent: the card of a dead channel', () => {
--    const view = cutFilmView({ phone: true });
--    const { after, cut, show, shown, zaps } = view;
--    const BESIDE = 'https://example.com/live/u/p/8.ts';
--    const matchMedia = window.matchMedia;
--    const onPhone = (phone: boolean) => {
--        window.matchMedia = ((query: string) => ({
--            matches: phone,
--            media: query,
--            addEventListener: jest.fn(),
--            removeEventListener: jest.fn(),
--        })) as unknown as typeof window.matchMedia;
--    };
--    /** Its buttons on the line of the offer, from left to right. */
--    const line = () => [
--        ...(
--            view.fixture.nativeElement as HTMLElement
--        ).querySelectorAll<HTMLButtonElement>(
--            '.web-player-diagnostic__offers button'
--        ),
--    ];
--    const last = () => line()[line().length - 1];
+ /**
+  * One transaction: a page closed midway, or no room left, keeps the lists
+  * that were there. Each part waits for the one before, so the page breathes.
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/provider-moved-pictures.ts b/libs/portal/xtream/data-access/src/lib/data-sources/provider-moved-pictures.ts
+index 80bdd036b..3247f8a81 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/provider-moved-pictures.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/provider-moved-pictures.ts
+@@ -1,4 +1,8 @@
+-import { heavyWaits, lacksInternet } from '@iptvnator/shared/interfaces';
++import {
++    heavyWaits,
++    lacksInternet,
++    type AuroraCatalogType,
++} from '@iptvnator/shared/interfaces';
+ import {
+     findMovedSites,
+     keepPhoneMovedPictures,
+@@ -7,19 +11,13 @@ import {
+     type PictureAnswer,
+ } from '@iptvnator/shared/interfaces/moved-picture-sites';
+ import { PROVIDER_LISTS_DAY_MS } from './provider-catalog-head';
+-import { readProviderLists } from './provider-catalog-parts';
++import type { TakeKeptRows } from './provider-catalog-parts';
+ import { untouched } from './provider-catalog-quiet';
+-import type { PwaCatalogStore } from './pwa-catalog-cache';
+ import type { PwaXtreamDataSource } from './pwa-xtream-data-source';
+ import { XTREAM_CONTENT_TYPES } from './xtream-data-source.interface';
+ 
+ const ANSWER_MS = 6_000;
+ 
+-type MovedPicturesOwner = Pick<
+-    PwaXtreamDataSource,
+-    'catalogReloadGate' | 'getPlaylist'
+->;
 -
--    afterEach(() => {
--        window.matchMedia = matchMedia;
--    });
+ /** The accounts being searched. */
+ const searching = new Set<string>();
+ 
+@@ -28,20 +26,15 @@ const searching = new Set<string>();
+  * from the lists kept on this phone. Once a day, once neither a film nor his
+  * finger is there, never where the big downloads wait. What it finds serves
+  * from the next picture on (`phone-moved-pictures.ts`), and from the first one
+- * of the next opening. Whatever fails, the next lists search again.
++ * of the next opening.
++ *
++ * `read`: the lists of one type, part by part (`readProviderLists`); nothing
++ * when they are not kept.
+  */
+-export function lookForMovedPictures(
+-    owner: MovedPicturesOwner,
+-    store: PwaCatalogStore,
+-    playlistId: string
+-): void {
+-    searchMovedPictures(owner, store, playlistId).catch(() => undefined);
+-}
 -
--    /** It never played: nothing to bring back, the card at once. */
--    async function dies(streamUrl: string, isLive = true): Promise<void> {
--        show(streamUrl, isLive);
--        await after(0);
--        cut({ sourceUrl: streamUrl });
--        expect(shown()).toEqual({ round: false, panel: true });
--    }
--
--    it('on a phone, has the channel before and the one after each side of « Réessayer »', async () => {
--        onPhone(true);
--        zaps.mockImplementation(() => {
--            show(BESIDE, true);
--            return true;
--        });
--        await dies(CHANNEL);
--        expect(line().length).toBeGreaterThan(2);
--        expect(
--            [line()[0], last()].map((one) => one.getAttribute('aria-label'))
--        ).toEqual([
--            'EMBEDDED_MPV.PLAYER.CHANNEL_BEFORE',
--            'EMBEDDED_MPV.PLAYER.CHANNEL_AFTER',
--        ]);
--
--        line()[0].click();
--        await after(1_000);
--        expect(zaps.mock.calls).toEqual([['previous', false]]);
--        expect(shown()).toEqual({ round: false, panel: false });
--
--        // That one is dead too: he goes on from its card.
--        cut({ sourceUrl: BESIDE });
--        last().click();
--        expect(zaps.mock.calls.slice(1)).toEqual([['next', false]]);
--    });
--
--    it('greys both when the list holds no other channel', async () => {
--        onPhone(true);
--        await dies(CHANNEL);
--        expect(last().disabled).toBe(false);
--        last().click();
--        view.fixture.detectChanges();
--        expect([line()[0].disabled, last().disabled]).toEqual([true, true]);
--    });
--
--    it.each([
--        ['a film on a phone', true, false],
--        ['a channel on the PC', false, true],
--    ])('%s: nothing beside « Réessayer »', async (_, phone, isLive) => {
--        onPhone(phone);
--        await dies(CHANNEL, isLive);
--        expect(line().length).toBeGreaterThan(0);
--        expect(
--            line().filter((one) => one.getAttribute('aria-label') !== null)
--        ).toEqual([]);
--    });
--});
+-async function searchMovedPictures(
+-    owner: MovedPicturesOwner,
+-    store: PwaCatalogStore,
+-    playlistId: string
++export async function searchMovedPictures(
++    owner: Pick<PwaXtreamDataSource, 'catalogReloadGate' | 'getPlaylist'>,
++    playlistId: string,
++    read: (type: AuroraCatalogType, take: TakeKeptRows) => Promise<unknown>
+ ): Promise<void> {
+     const last = phoneMovedPictures(localStorage)[playlistId];
+     // A clock set back never puts it off for good.
+@@ -54,16 +47,10 @@ async function searchMovedPictures(
+         const pictures = new PictureSites();
+         let whole = true;
+         for (const type of XTREAM_CONTENT_TYPES) {
+-            const kept = await readProviderLists(
+-                owner,
+-                store,
+-                playlistId,
+-                type,
+-                (rows) => {
+-                    for (const { poster_url } of rows)
+-                        pictures.add(poster_url, type === 'live');
+-                }
+-            );
++            const kept = await read(type, (rows) => {
++                for (const { poster_url } of rows)
++                    pictures.add(poster_url, type === 'live');
++            });
+             if (!kept) whole = false;
+         }
+         let answered = false;
