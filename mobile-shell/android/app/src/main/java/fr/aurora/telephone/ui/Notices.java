@@ -48,14 +48,14 @@ final class Notices extends PhonePart {
     }
 
     private void ask() {
-        
+        if (asked || app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         asked = true;
         app.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, WAITED);
     }
 
     /** [« waited » or « episodes », title, text]. Not allowed, Android shows nothing, and says nothing of it. */
     static void show(Context context, List<?> args) {
-        if (visible || args.size() != 3) return;
+        if (args.size() != 3) return;
         String text = String.valueOf(args.get(2));
         NotificationManager notices = context.getSystemService(NotificationManager.class);
         notices.createNotificationChannel(
