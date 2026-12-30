@@ -87,7 +87,7 @@ public class MainActivity extends ComponentActivity {
         new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), settingsCopy, vault,
         crashScreen, new CalmMode(this), new PhoneNetwork(this), new PosterCache(this), webLinks,
         new Secrets(this), appPage, new TextSize(this), new SpareMemory(this),
-        new SaveFile(this), otherPlayer, sharedList, new Nights(this));
+        new SaveFile(this), otherPlayer, sharedList, new Nights(this), new Notices(this));
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
 
