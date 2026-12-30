@@ -81,7 +81,7 @@ final class CrashScreen extends PhonePart {
     private String report(String figures) {
         String page = app.lastPageError();
         String crash = Crashes.last(app);
-        return Crashes.version(app) + ", " + Crashes.when(System.currentTimeMillis()) + "\n" + app.diagnostics() + "\n" + figures
+        return Crashes.version(app) + ", " + Crashes.when(System.currentTimeMillis()) + "\n" + app.diagnostics()
             + (page == null ? "" : "\n\n" + app.getString(R.string.report_page_error) + "\n" + page)
             + (crash == null ? "" : "\n\n" + app.getString(R.string.report_crash) + "\n" + crash);
     }

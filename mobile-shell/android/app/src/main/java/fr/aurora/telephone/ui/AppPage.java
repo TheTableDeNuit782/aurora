@@ -199,7 +199,7 @@ final class AppPage extends PhonePart {
             // Asked last: what comes in between is counted hidden, never less than nothing.
             long all = bytes(counts.queryDetailsForUid(network, null, month, now, Process.myUid()));
             state.put(name + "Bytes", all);
-            state.put(name + "HiddenBytes", Math.max(0, all - used));
+            state.put(name + "HiddenBytes", Math.max(all, used));
         } catch (RuntimeException e) { // not told on this phone
             Log.w(ShellApp.TAG, name + " not known (" + e.getClass().getSimpleName() + ")");
         }
