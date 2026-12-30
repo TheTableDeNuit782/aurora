@@ -1,0 +1,676 @@
+diff --git a/apps/electron-backend/src/app/api/main.preload.spec-data.ts b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+index dee66b3a3..c6e0154a3 100644
+--- a/apps/electron-backend/src/app/api/main.preload.spec-data.ts
++++ b/apps/electron-backend/src/app/api/main.preload.spec-data.ts
+@@ -505,6 +505,12 @@ export const dbPreloadCases: PreloadInvokeCase[] = [
+         channel: 'DB_GET_SERIES_PLAYBACK_POSITIONS',
+         forwardedArgs: [playlistId, 88],
+     },
++    {
++        method: 'dbGetRecentPlaybackPositions',
++        args: [playlistId, 20],
++        channel: 'DB_GET_RECENT_PLAYBACK_POSITIONS',
++        forwardedArgs: [playlistId, 20],
++    },
+     {
+         method: 'dbGetAllPlaybackPositions',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index 93aff1e0a..6e607fac1 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -1235,6 +1235,12 @@ const electronApi: ElectronBridgeApi = {
+             playlistId,
+             seriesXtreamId
+         ),
++    dbGetRecentPlaybackPositions: (playlistId: string, limit?: number) =>
++        ipcRenderer.invoke(
++            'DB_GET_RECENT_PLAYBACK_POSITIONS',
++            playlistId,
++            limit
++        ),
+     dbGetAllPlaybackPositions: (playlistId: string) =>
+         ipcRenderer.invoke('DB_GET_ALL_PLAYBACK_POSITIONS', playlistId),
+     dbReplaceAllPlaybackPositions: (
+diff --git a/apps/electron-backend/src/app/database/operations/playback-position.operations.spec.ts b/apps/electron-backend/src/app/database/operations/playback-position.operations.spec.ts
+index 8615efb4a..3501889c3 100644
+--- a/apps/electron-backend/src/app/database/operations/playback-position.operations.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/playback-position.operations.spec.ts
+@@ -13,6 +13,7 @@ import {
+     clearPlaybackPositionsBatch,
+     getAllPlaybackPositions,
+     getPlaybackPosition,
++    getRecentPlaybackPositions,
+     getSeriesPlaybackPositions,
+     savePlaybackPosition,
+     savePlaybackPositionsBatch,
+@@ -355,6 +356,28 @@ describe('playback-position.operations', () => {
+             expect(queries[0].limit).not.toHaveBeenCalled();
+         });
+ 
++        it('returns recent positions newest-first with the default limit of 20', async () => {
++            const rows = [{ id: 3 }];
++            const { db, queries } = createDbMock([rows]);
++
++            await expect(
++                getRecentPlaybackPositions(db, 'playlist-1')
++            ).resolves.toEqual(rows);
++
++            expect(mockDrizzle.desc).toHaveBeenCalledWith(
++                schema.playbackPositions.updatedAt
++            );
++            expect(queries[0].limit).toHaveBeenCalledWith(20);
++        });
++
++        it('passes a custom limit through to the recent positions query', async () => {
++            const { db, queries } = createDbMock([[]]);
++
++            await getRecentPlaybackPositions(db, 'playlist-1', 5);
++
++            expect(queries[0].limit).toHaveBeenCalledWith(5);
++        });
++
+         it('returns all playlist positions without ordering or limits', async () => {
+             const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+             const { db, queries } = createDbMock([rows]);
+diff --git a/apps/electron-backend/src/app/database/operations/playback-position.operations.ts b/apps/electron-backend/src/app/database/operations/playback-position.operations.ts
+index 5994256f9..e85495400 100644
+--- a/apps/electron-backend/src/app/database/operations/playback-position.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/playback-position.operations.ts
+@@ -1,4 +1,4 @@
+-import { and, eq, sql } from 'drizzle-orm';
++import { and, desc, eq, sql } from 'drizzle-orm';
+ import * as schema from '@iptvnator/shared/database/schema';
+ import type { AppDatabase } from '../database.types';
+ import {
+@@ -245,6 +245,19 @@ export async function getSeriesPlaybackPositions(
+         );
+ }
+ 
++export async function getRecentPlaybackPositions(
++    db: AppDatabase,
++    playlistId: string,
++    limit = 20
++) {
++    return db
++        .select()
++        .from(schema.playbackPositions)
++        .where(eq(schema.playbackPositions.playlistId, playlistId))
++        .orderBy(desc(schema.playbackPositions.updatedAt))
++        .limit(limit);
++}
++
+ export async function getAllPlaybackPositions(
+     db: AppDatabase,
+     playlistId: string
+diff --git a/apps/electron-backend/src/app/database/operations/playlist.operations.spec.ts b/apps/electron-backend/src/app/database/operations/playlist.operations.spec.ts
+index 01d131279..28c24e024 100644
+--- a/apps/electron-backend/src/app/database/operations/playlist.operations.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/playlist.operations.spec.ts
+@@ -169,7 +169,7 @@ function runPlaylistDeleteScenarios(): PlaylistDeleteScenarios {
+         const { BACKUP_KEY_SEPARATOR, ensureBackupOutbox, readBackupMarks } = await import(${databaseUrl('backup-outbox.ts')});
+         const { applyBackupItems } = await import(${databaseUrl('backup-restore-items.ts')});
+         const { deleteAllPlaylists, deletePlaylist, upsertAppPlaylist } = await import(${moduleUrl('playlist.operations.ts')});
+-        const { getAllPlaybackPositions, getPlaybackPosition, replaceAllPlaybackPositions, savePlaybackPosition } = await import(${moduleUrl('playback-position.operations.ts')});
++        const { getAllPlaybackPositions, getPlaybackPosition, getRecentPlaybackPositions, replaceAllPlaybackPositions, savePlaybackPosition } = await import(${moduleUrl('playback-position.operations.ts')});
+         const { readHistoryRecovery, replayRecoveredHistory } = await import(${moduleUrl('xtream-history-recovery.ts')});
+         const { reconcileCompletedFavoriteCatalog } = await import(${moduleUrl('favorite-catalog.ts')});
+         // [category, watched film, favorite film]: three categories for the
+@@ -310,7 +310,7 @@ function runPlaylistDeleteScenarios(): PlaylistDeleteScenarios {
+             .sort();
+         await replaceAllPlaybackPositions(db, 'p', file);
+         const restored = await positions();
+-        const restoredDates = (await getAllPlaybackPositions(db, 'p')).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map((row) => [row.contentType, row.contentXtreamId, row.updatedAt]);
++        const restoredDates = (await getRecentPlaybackPositions(db, 'p')).map((row) => [row.contentType, row.contentXtreamId, row.updatedAt]);
+         // The account never left since: the same file replaces everything.
+         await replaceAllPlaybackPositions(db, 'p', file);
+         const again = await positions();
+diff --git a/apps/electron-backend/src/app/events/database/playback-position.events.ts b/apps/electron-backend/src/app/events/database/playback-position.events.ts
+index dc8c086fe..cc2fda6c8 100644
+--- a/apps/electron-backend/src/app/events/database/playback-position.events.ts
++++ b/apps/electron-backend/src/app/events/database/playback-position.events.ts
+@@ -45,6 +45,14 @@ handleWorkerRequest(
+     })
+ );
+ 
++handleWorkerRequest(
++    'DB_GET_RECENT_PLAYBACK_POSITIONS',
++    (playlistId: string, limit?: number) => ({
++        playlistId,
++        limit,
++    })
++);
++
+ handleWorkerRequest('DB_GET_ALL_PLAYBACK_POSITIONS', (playlistId: string) => ({
+     playlistId,
+ }));
+diff --git a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+index 8a12b954b..4ad4a051b 100644
+--- a/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
++++ b/apps/electron-backend/src/app/events/database/worker-ipc-contract.spec-data.ts
+@@ -467,6 +467,11 @@ export const workerIpcContractCases: WorkerIpcContractCase[] = [
+         args: [playlistId, 88],
+         payload: { playlistId, seriesXtreamId: 88 },
+     },
++    {
++        operation: 'DB_GET_RECENT_PLAYBACK_POSITIONS',
++        args: [playlistId, 20],
++        payload: { playlistId, limit: 20 },
++    },
+     {
+         operation: 'DB_GET_ALL_PLAYBACK_POSITIONS',
+         args: [playlistId],
+diff --git a/apps/electron-backend/src/app/workers/catalog-revision.ts b/apps/electron-backend/src/app/workers/catalog-revision.ts
+index eced29a0b..d7b578318 100644
+--- a/apps/electron-backend/src/app/workers/catalog-revision.ts
++++ b/apps/electron-backend/src/app/workers/catalog-revision.ts
+@@ -52,6 +52,7 @@ const LEAVES_CATALOG_ALONE: ReadonlySet<WorkerOperation> =
+         'DB_GET_PLAYLIST',
+         'DB_GET_RECENTLY_VIEWED',
+         'DB_GET_RECENT_ITEMS',
++        'DB_GET_RECENT_PLAYBACK_POSITIONS',
+         'DB_GET_SERIES_PLAYBACK_POSITIONS',
+         'DB_GET_TMDB_CACHE_STATS',
+         'DB_GET_TMDB_CARD_POSTERS',
+diff --git a/apps/electron-backend/src/app/workers/database-worker.types.ts b/apps/electron-backend/src/app/workers/database-worker.types.ts
+index 7829b5006..763139d3c 100644
+--- a/apps/electron-backend/src/app/workers/database-worker.types.ts
++++ b/apps/electron-backend/src/app/workers/database-worker.types.ts
+@@ -56,6 +56,7 @@ export const DB_WORKER_OPERATIONS = [
+     'DB_SAVE_PLAYBACK_POSITION',
+     'DB_GET_PLAYBACK_POSITION',
+     'DB_GET_SERIES_PLAYBACK_POSITIONS',
++    'DB_GET_RECENT_PLAYBACK_POSITIONS',
+     'DB_GET_ALL_PLAYBACK_POSITIONS',
+     'DB_REPLACE_ALL_PLAYBACK_POSITIONS',
+     'DB_CLEAR_PLAYBACK_POSITION',
+diff --git a/apps/electron-backend/src/app/workers/database.worker.ts b/apps/electron-backend/src/app/workers/database.worker.ts
+index f0d90f8eb..63a51e197 100644
+--- a/apps/electron-backend/src/app/workers/database.worker.ts
++++ b/apps/electron-backend/src/app/workers/database.worker.ts
+@@ -98,6 +98,7 @@ import {
+     clearPlaybackPositionsBatch,
+     getAllPlaybackPositions,
+     getPlaybackPosition,
++    getRecentPlaybackPositions,
+     getSeriesPlaybackPositions,
+     savePlaybackPosition,
+     savePlaybackPositionsBatch,
+@@ -1651,6 +1652,18 @@ async function executeRequest(
+             );
+         }
+ 
++        case 'DB_GET_RECENT_PLAYBACK_POSITIONS': {
++            const payload = message.payload as {
++                playlistId: string;
++                limit?: number;
++            };
++            return getRecentPlaybackPositions(
++                db,
++                payload.playlistId,
++                payload.limit
++            );
++        }
++
+         case 'DB_GET_ALL_PLAYBACK_POSITIONS': {
+             const payload = message.payload as { playlistId: string };
+             return getAllPlaybackPositions(db, payload.playlistId);
+diff --git a/apps/web/src/app/services/activity-position-adapter.ts b/apps/web/src/app/services/activity-position-adapter.ts
+index 34b573c0c..918806631 100644
+--- a/apps/web/src/app/services/activity-position-adapter.ts
++++ b/apps/web/src/app/services/activity-position-adapter.ts
+@@ -19,6 +19,7 @@ const positionMethods = new Set([
+     'getPlaybackPosition',
+     'getSeriesPlaybackPositions',
+     'getAllPlaybackPositions',
++    'getRecentPlaybackPositions',
+     'clearPlaybackPosition',
+     'savePlaybackPositionsBatch',
+     'clearPlaybackPositionsBatch',
+@@ -159,6 +160,16 @@ export class ActivityPositionAdapter {
+                 (p) =>
+                     p.contentType === 'episode' && p.seriesXtreamId === args[1]
+             );
++        if (method === 'getRecentPlaybackPositions') {
++            positions.sort(
++                (a, b) =>
++                    Date.parse(b.updatedAt ?? '') -
++                    Date.parse(a.updatedAt ?? '')
++            );
++            return args[1] === undefined
++                ? positions
++                : positions.slice(0, args[1] as number);
++        }
+         return positions;
+     }
+ 
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-catalog-facade.service.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-catalog-facade.service.spec.ts
+index 1700446b2..835b133be 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-catalog-facade.service.spec.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-catalog-facade.service.spec.ts
+@@ -44,6 +44,7 @@ describe('StalkerCatalogFacadeService', () => {
+             Promise<PlaybackPositionData[]>,
+             [string, number]
+         >;
++        getRecentPlaybackPositions?: jest.Mock;
+         getAllPlaybackPositions: jest.Mock<
+             Promise<PlaybackPositionData[]>,
+             [string]
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
+index 1965bef87..e593f589c 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.test-helpers.ts
+@@ -87,6 +87,7 @@ export function createPlaybackServiceMock() {
+         savePlaybackPosition: jest.fn().mockResolvedValue(undefined),
+         getPlaybackPosition: jest.fn().mockResolvedValue(null),
+         getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
++        getRecentPlaybackPositions: jest.fn().mockResolvedValue([]),
+         getAllPlaybackPositions: jest.fn().mockResolvedValue([]),
+         getAllPlaybackPositionsOrThrow: jest.fn().mockResolvedValue([]),
+         clearPlaybackPosition: jest.fn().mockResolvedValue(undefined),
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+index 210c5f61a..74e4923a0 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.ts
+@@ -713,6 +713,16 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
+         );
+     }
+ 
++    async getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]> {
++        return this.playbackService.getRecentPlaybackPositions(
++            playlistId,
++            limit
++        );
++    }
++
+     async getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]> {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.user-data.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.user-data.spec.ts
+index cfae8a18f..d4cfc02e2 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.user-data.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/electron-xtream-data-source.user-data.spec.ts
+@@ -192,6 +192,9 @@ describe('ElectronXtreamDataSource (user data delegation)', () => {
+             harness.playbackService.getSeriesPlaybackPositions.mockResolvedValue(
+                 [position]
+             );
++            harness.playbackService.getRecentPlaybackPositions.mockResolvedValue(
++                [position]
++            );
+             harness.playbackService.getAllPlaybackPositionsOrThrow.mockResolvedValue(
+                 [position]
+             );
+@@ -211,6 +214,13 @@ describe('ElectronXtreamDataSource (user data delegation)', () => {
+                 harness.playbackService.getSeriesPlaybackPositions
+             ).toHaveBeenCalledWith(playlistId, 303);
+ 
++            await expect(
++                harness.dataSource.getRecentPlaybackPositions(playlistId, 5)
++            ).resolves.toEqual([position]);
++            expect(
++                harness.playbackService.getRecentPlaybackPositions
++            ).toHaveBeenCalledWith(playlistId, 5);
++
+             // The data source uses the failure-propagating read so cache
+             // refreshes cannot mistake a swallowed error for an empty list.
+             await expect(
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.spec.ts
+index ccf9757ee..07603a432 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.spec.ts
+@@ -75,7 +75,7 @@ describe('PwaXtreamDataSource', () => {
+                 await dataSource.getPlaybackPosition('playlist-1', 100, 'vod')
+             ).toBeNull();
+             expect(
+-                await dataSource.getAllPlaybackPositions('playlist-1')
++                await dataSource.getRecentPlaybackPositions('playlist-1', 1)
+             ).toEqual([expect.objectContaining({ contentXtreamId: 101 })]);
+             expect(
+                 await dataSource.getPlaybackPosition('playlist-2', 100, 'vod')
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
+index 079542345..9190f1c13 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-playback-positions.ts
+@@ -73,6 +73,23 @@ export class PwaPlaybackPositions {
+         );
+     }
+ 
++    async getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]> {
++        const allPositions = this.getPlaybackPositionsFromStorage();
++        const playlistPositions = allPositions[playlistId] || [];
++
++        // Sort by updatedAt descending
++        playlistPositions.sort(
++            (a, b) =>
++                new Date(b.updatedAt ?? 0).getTime() -
++                new Date(a.updatedAt ?? 0).getTime()
++        );
++
++        return limit ? playlistPositions.slice(0, limit) : playlistPositions;
++    }
++
+     async getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]> {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+index af0b04490..034c63c01 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+@@ -1029,6 +1029,17 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+         );
+     }
+ 
++    async getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]> {
++        await this.userDataRead();
++        return (await this.playbackPositions()).getRecentPlaybackPositions(
++            playlistId,
++            limit
++        );
++    }
++
+     async getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]> {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+index d91699e87..757617c12 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+@@ -586,6 +586,14 @@ export interface IXtreamDataSource {
+         seriesXtreamId: number
+     ): Promise<PlaybackPositionData[]>;
+ 
++    /**
++     * Get recently watched items with positions (for "Continue Watching" section)
++     */
++    getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]>;
++
+     /**
+      * Get all playback positions for a playlist (for grid view)
+      */
+diff --git a/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts b/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
+index f638885cf..b98c19d4c 100644
+--- a/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
++++ b/libs/services/src/lib/playback-position-runtime-bridge.service.spec.ts
+@@ -155,6 +155,7 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         });
+         const dbGetPlaybackPosition = jest.fn().mockResolvedValue(null);
+         const dbGetSeriesPlaybackPositions = jest.fn().mockResolvedValue([]);
++        const dbGetRecentPlaybackPositions = jest.fn().mockResolvedValue([]);
+         const dbGetAllPlaybackPositions = jest.fn().mockResolvedValue([]);
+         const dbClearPlaybackPosition = jest.fn().mockResolvedValue({
+             success: true,
+@@ -164,6 +165,7 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+             dbSavePlaybackPosition,
+             dbGetPlaybackPosition,
+             dbGetSeriesPlaybackPositions,
++            dbGetRecentPlaybackPositions,
+             dbGetAllPlaybackPositions,
+             dbClearPlaybackPosition,
+         } as unknown as typeof window.electron;
+@@ -179,6 +181,9 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         await expect(
+             service.getSeriesPlaybackPositions('playlist-1', 200)
+         ).resolves.toEqual([]);
++        await expect(
++            service.getRecentPlaybackPositions('playlist-1', 5)
++        ).resolves.toEqual([]);
+         await expect(
+             service.getAllPlaybackPositions('playlist-1')
+         ).resolves.toEqual([]);
+@@ -189,6 +194,7 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         expect(dbSavePlaybackPosition).not.toHaveBeenCalled();
+         expect(dbGetPlaybackPosition).not.toHaveBeenCalled();
+         expect(dbGetSeriesPlaybackPositions).not.toHaveBeenCalled();
++        expect(dbGetRecentPlaybackPositions).not.toHaveBeenCalled();
+         expect(dbGetAllPlaybackPositions).not.toHaveBeenCalled();
+         expect(dbClearPlaybackPosition).not.toHaveBeenCalled();
+     });
+@@ -207,6 +213,9 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         const dbGetSeriesPlaybackPositions = jest
+             .fn()
+             .mockResolvedValue([episodePosition]);
++        const dbGetRecentPlaybackPositions = jest
++            .fn()
++            .mockResolvedValue([position]);
+         const dbGetAllPlaybackPositions = jest
+             .fn()
+             .mockResolvedValue([position, episodePosition]);
+@@ -218,6 +227,7 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+             dbSavePlaybackPosition,
+             dbGetPlaybackPosition,
+             dbGetSeriesPlaybackPositions,
++            dbGetRecentPlaybackPositions,
+             dbGetAllPlaybackPositions,
+             dbClearPlaybackPosition,
+         } as unknown as typeof window.electron;
+@@ -230,6 +240,9 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+         await expect(
+             service.getSeriesPlaybackPositions('playlist-1', 200)
+         ).resolves.toEqual([episodePosition]);
++        await expect(
++            service.getRecentPlaybackPositions('playlist-1', 5)
++        ).resolves.toEqual([position]);
+         await expect(
+             service.getAllPlaybackPositions('playlist-1')
+         ).resolves.toEqual([position, episodePosition]);
+@@ -248,6 +261,10 @@ describe('PlaybackPositionRuntimeBridgeService', () => {
+             'playlist-1',
+             200
+         );
++        expect(dbGetRecentPlaybackPositions).toHaveBeenCalledWith(
++            'playlist-1',
++            5
++        );
+         expect(dbGetAllPlaybackPositions).toHaveBeenCalledWith('playlist-1');
+         expect(dbClearPlaybackPosition).toHaveBeenCalledWith(
+             'playlist-1',
+diff --git a/libs/services/src/lib/playback-position-runtime-bridge.service.ts b/libs/services/src/lib/playback-position-runtime-bridge.service.ts
+index 71b11e966..e6b23fcb9 100644
+--- a/libs/services/src/lib/playback-position-runtime-bridge.service.ts
++++ b/libs/services/src/lib/playback-position-runtime-bridge.service.ts
+@@ -19,6 +19,10 @@ type PlaybackPositionElectronBridge = Partial<{
+         playlistId: string,
+         seriesXtreamId: number
+     ) => Promise<PlaybackPositionData[]>;
++    dbGetRecentPlaybackPositions: (
++        playlistId: string,
++        limit?: number
++    ) => Promise<PlaybackPositionData[]>;
+     dbGetAllPlaybackPositions: (
+         playlistId: string
+     ) => Promise<PlaybackPositionData[]>;
+@@ -133,6 +137,20 @@ export class PlaybackPositionRuntimeBridgeService {
+         );
+     }
+ 
++    getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]> {
++        if (!this.supportsStorage) {
++            return Promise.resolve([]);
++        }
++
++        return (
++            this.bridge?.dbGetRecentPlaybackPositions?.(playlistId, limit) ??
++            Promise.resolve([])
++        );
++    }
++
+     getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]> {
+diff --git a/libs/services/src/lib/playback-position.service.spec.ts b/libs/services/src/lib/playback-position.service.spec.ts
+index fd33318e9..15aff4045 100644
+--- a/libs/services/src/lib/playback-position.service.spec.ts
++++ b/libs/services/src/lib/playback-position.service.spec.ts
+@@ -20,6 +20,7 @@ describe('PlaybackPositionService', () => {
+             | 'savePlaybackPositionOrThrow'
+             | 'getPlaybackPosition'
+             | 'getSeriesPlaybackPositions'
++            | 'getRecentPlaybackPositions'
+             | 'getAllPlaybackPositions'
+             | 'getAllPlaybackPositionsOrThrow'
+             | 'replaceAllPlaybackPositions'
+@@ -40,6 +41,7 @@ describe('PlaybackPositionService', () => {
+             savePlaybackPositionOrThrow: jest.fn().mockResolvedValue(undefined),
+             getPlaybackPosition: jest.fn().mockResolvedValue(null),
+             getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
++            getRecentPlaybackPositions: jest.fn().mockResolvedValue([]),
+             getAllPlaybackPositions: jest.fn().mockResolvedValue([]),
+             getAllPlaybackPositionsOrThrow: jest.fn().mockResolvedValue([]),
+             replaceAllPlaybackPositions: jest.fn().mockResolvedValue(undefined),
+@@ -104,6 +106,7 @@ describe('PlaybackPositionService', () => {
+ 
+         bridge.getPlaybackPosition.mockResolvedValue(position);
+         bridge.getSeriesPlaybackPositions.mockResolvedValue([position]);
++        bridge.getRecentPlaybackPositions.mockResolvedValue([position]);
+         bridge.getAllPlaybackPositions.mockResolvedValue([position]);
+ 
+         await service.savePlaybackPosition('playlist-1', position);
+@@ -113,6 +116,9 @@ describe('PlaybackPositionService', () => {
+         await expect(
+             service.getSeriesPlaybackPositions('playlist-1', 200)
+         ).resolves.toEqual([position]);
++        await expect(
++            service.getRecentPlaybackPositions('playlist-1', 5)
++        ).resolves.toEqual([position]);
+         await expect(
+             service.getAllPlaybackPositions('playlist-1')
+         ).resolves.toEqual([position]);
+@@ -132,6 +138,10 @@ describe('PlaybackPositionService', () => {
+             'playlist-1',
+             200
+         );
++        expect(bridge.getRecentPlaybackPositions).toHaveBeenCalledWith(
++            'playlist-1',
++            5
++        );
+         expect(bridge.getAllPlaybackPositions).toHaveBeenCalledWith(
+             'playlist-1'
+         );
+@@ -152,6 +162,9 @@ describe('PlaybackPositionService', () => {
+         bridge.getSeriesPlaybackPositions.mockRejectedValue(
+             new Error('series failed')
+         );
++        bridge.getRecentPlaybackPositions.mockRejectedValue(
++            new Error('recent failed')
++        );
+         bridge.getAllPlaybackPositions.mockRejectedValue(
+             new Error('all failed')
+         );
+@@ -168,6 +181,9 @@ describe('PlaybackPositionService', () => {
+         await expect(
+             service.getSeriesPlaybackPositions('playlist-1', 200)
+         ).resolves.toEqual([]);
++        await expect(
++            service.getRecentPlaybackPositions('playlist-1', 5)
++        ).resolves.toEqual([]);
+         await expect(
+             service.getAllPlaybackPositions('playlist-1')
+         ).resolves.toEqual([]);
+diff --git a/libs/services/src/lib/playback-position.service.ts b/libs/services/src/lib/playback-position.service.ts
+index 652060f19..8366248a0 100644
+--- a/libs/services/src/lib/playback-position.service.ts
++++ b/libs/services/src/lib/playback-position.service.ts
+@@ -98,6 +98,21 @@ export class PlaybackPositionService {
+         }
+     }
+ 
++    async getRecentPlaybackPositions(
++        playlistId: string,
++        limit?: number
++    ): Promise<PlaybackPositionData[]> {
++        try {
++            return await this.playbackPositionBridge.getRecentPlaybackPositions(
++                playlistId,
++                limit
++            );
++        } catch (error) {
++            console.error('Error getting recent playback positions:', error);
++            return [];
++        }
++    }
++
+     async getAllPlaybackPositions(
+         playlistId: string
+     ): Promise<PlaybackPositionData[]> {
+diff --git a/libs/services/src/lib/runtime-capabilities.service.spec.ts b/libs/services/src/lib/runtime-capabilities.service.spec.ts
+index 4adacca18..638620631 100644
+--- a/libs/services/src/lib/runtime-capabilities.service.spec.ts
++++ b/libs/services/src/lib/runtime-capabilities.service.spec.ts
+@@ -134,6 +134,7 @@ describe('RuntimeCapabilitiesService', () => {
+             dbSavePlaybackPosition: jest.fn(),
+             dbGetPlaybackPosition: jest.fn(),
+             dbGetSeriesPlaybackPositions: jest.fn(),
++            dbGetRecentPlaybackPositions: jest.fn(),
+             dbGetAllPlaybackPositions: jest.fn(),
+             dbClearPlaybackPosition: jest.fn(),
+             dbSavePlaybackPositionsBatch: jest.fn(),
+@@ -635,6 +636,7 @@ describe('RuntimeCapabilitiesService', () => {
+             dbSavePlaybackPosition: jest.fn(),
+             dbGetPlaybackPosition: jest.fn(),
+             dbGetSeriesPlaybackPositions: jest.fn(),
++            dbGetRecentPlaybackPositions: jest.fn(),
+             dbGetAllPlaybackPositions: jest.fn(),
+         };
+ 
+@@ -751,6 +753,7 @@ function createXtreamSqliteBridge(): Record<string, jest.Mock> {
+         dbGetPlaylist: jest.fn(),
+         dbGetPlaybackPosition: jest.fn(),
+         dbGetRecentItems: jest.fn(),
++        dbGetRecentPlaybackPositions: jest.fn(),
+         dbGetSeriesPlaybackPositions: jest.fn(),
+         dbHasCategories: jest.fn(),
+         dbHasContent: jest.fn(),
+diff --git a/libs/services/src/lib/runtime-capabilities.service.ts b/libs/services/src/lib/runtime-capabilities.service.ts
+index 089516c7b..74e495253 100644
+--- a/libs/services/src/lib/runtime-capabilities.service.ts
++++ b/libs/services/src/lib/runtime-capabilities.service.ts
+@@ -12,6 +12,7 @@ const playbackPositionStorageMethods = [
+     'dbSavePlaybackPosition',
+     'dbGetPlaybackPosition',
+     'dbGetSeriesPlaybackPositions',
++    'dbGetRecentPlaybackPositions',
+     'dbGetAllPlaybackPositions',
+     'dbClearPlaybackPosition',
+     'dbSavePlaybackPositionsBatch',
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index eeab59922..f6c32e82d 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -1806,6 +1806,10 @@ export interface ElectronBridgeApi
+         playlistId: string,
+         seriesXtreamId: number
+     ) => Promise<PlaybackPositionData[]>;
++    dbGetRecentPlaybackPositions: (
++        playlistId: string,
++        limit?: number
++    ) => Promise<PlaybackPositionData[]>;
+     dbGetAllPlaybackPositions: (
+         playlistId: string
+     ) => Promise<PlaybackPositionData[]>;
+diff --git a/libs/shared/interfaces/src/lib/phone-database.ts b/libs/shared/interfaces/src/lib/phone-database.ts
+index f6a145056..c7b76f42d 100644
+--- a/libs/shared/interfaces/src/lib/phone-database.ts
++++ b/libs/shared/interfaces/src/lib/phone-database.ts
+@@ -107,6 +107,7 @@ export const PHONE_DATABASE_REQUESTS = [
+     'dbGetPlaybackPosition',
+     'dbGetPlaylist',
+     'dbGetRecentItems',
++    'dbGetRecentPlaybackPositions',
+     'dbGetRecentlyViewed',
+     'dbGetSeriesPlaybackPositions',
+     'dbGetXtreamDetailAnswers',

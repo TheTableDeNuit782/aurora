@@ -98,7 +98,6 @@ import {
     clearPlaybackPositionsBatch,
     getAllPlaybackPositions,
     getPlaybackPosition,
-    getRecentPlaybackPositions,
     getSeriesPlaybackPositions,
     savePlaybackPosition,
     savePlaybackPositionsBatch,
@@ -1649,18 +1648,6 @@ async function executeRequest(
                 db,
                 payload.playlistId,
                 payload.seriesXtreamId
-            );
-        }
-
-        case 'DB_GET_RECENT_PLAYBACK_POSITIONS': {
-            const payload = message.payload as {
-                playlistId: string;
-                limit?: number;
-            };
-            return getRecentPlaybackPositions(
-                db,
-                payload.playlistId,
-                payload.limit
             );
         }
 

@@ -87,7 +87,6 @@ export function createPlaybackServiceMock() {
         savePlaybackPosition: jest.fn().mockResolvedValue(undefined),
         getPlaybackPosition: jest.fn().mockResolvedValue(null),
         getSeriesPlaybackPositions: jest.fn().mockResolvedValue([]),
-        getRecentPlaybackPositions: jest.fn().mockResolvedValue([]),
         getAllPlaybackPositions: jest.fn().mockResolvedValue([]),
         getAllPlaybackPositionsOrThrow: jest.fn().mockResolvedValue([]),
         clearPlaybackPosition: jest.fn().mockResolvedValue(undefined),

@@ -192,9 +192,6 @@ describe('ElectronXtreamDataSource (user data delegation)', () => {
             harness.playbackService.getSeriesPlaybackPositions.mockResolvedValue(
                 [position]
             );
-            harness.playbackService.getRecentPlaybackPositions.mockResolvedValue(
-                [position]
-            );
             harness.playbackService.getAllPlaybackPositionsOrThrow.mockResolvedValue(
                 [position]
             );
@@ -213,13 +210,6 @@ describe('ElectronXtreamDataSource (user data delegation)', () => {
             expect(
                 harness.playbackService.getSeriesPlaybackPositions
             ).toHaveBeenCalledWith(playlistId, 303);
-
-            await expect(
-                harness.dataSource.getRecentPlaybackPositions(playlistId, 5)
-            ).resolves.toEqual([position]);
-            expect(
-                harness.playbackService.getRecentPlaybackPositions
-            ).toHaveBeenCalledWith(playlistId, 5);
 
             // The data source uses the failure-propagating read so cache
             // refreshes cannot mistake a swallowed error for an empty list.
