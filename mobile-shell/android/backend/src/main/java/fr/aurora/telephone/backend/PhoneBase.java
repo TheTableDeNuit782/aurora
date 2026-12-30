@@ -102,8 +102,7 @@ public final class PhoneBase {
 
     /** The file itself last: an app killed before it still has a damaged one to say, never a new one beside old writes. */
     private WebBackend.Response takenAway() {
-        close();
-        for (String beside : new String[] {"-wal", "-shm", "-journal", ""}) {
+        for (String beside : new String[] {"-shm", "-journal", ""}) {
             File file = new File(path + beside);
             if (!file.delete() && file.exists()) return refused(500, "The database cannot be taken away");
         }
