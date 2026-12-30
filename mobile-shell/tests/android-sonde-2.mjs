@@ -1,7 +1,7 @@
 /** A probe, never for master: whom Android gives the buttons to after a long pause, and what keeps the app once its film is
  * gone. It judges nothing: each turn says what it saw, and what Android wrote down when a turn goes wrong.
- * android-sonde-N: the app under test ends its buttons after 15 s (photo.cjs), and so does Android, a little before, together
- * or a little after. android-sonde-real-N: the app as it is, ten real minutes, one turn. Asleep, the phone is asked nothing.
+ * The app under test ends its buttons after 15 s (photo.cjs), then sleeps long enough for Android to call it idle: seen
+ * again, may it start its service at once? Asleep, the phone is asked nothing.
  * Takes up to 990 s.
  */
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _android } from '@playwright/test';
 
-const REAL = /-real-/.test(import.meta.url);
+const REAL = false;
 const serial = process.argv[2];
 const adb = (...args) =>
     execFileSync(join(process.env.ANDROID_HOME, 'platform-tools/adb'), ['-s', serial, ...args], {
@@ -37,6 +37,10 @@ const localNetwork = (verb) =>
     Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 37 &&
     adb('shell', 'pm', verb, 'aurora.app', 'android.permission.ACCESS_LOCAL_NETWORK');
 const TIMER = 'media_session_temp_user_engaged_duration_ms';
+const uid = /uid:(\d+)/.exec(adb('shell', 'pm', 'list', 'packages', '-U', 'aurora.app'))?.[1];
+assert.ok(uid, 'The app is not installed.');
+const IDLE = new RegExp(`am_uid_\\w+.*\\b${uid}\\b`);
+const REFUSED = /media buttons not started/;
 
 /** The time it took, or null: nothing is thrown. */
 async function wait(read, seconds) {
@@ -65,9 +69,10 @@ const written = (since) =>
         .filter(
             (line) =>
                 /MediaSession(Service|Stack|Record)|AudioPlayerStateMonitor|MediaButton|TvShell/.test(line) ||
+                IDLE.test(line) ||
                 (/aurora\.app/.test(line) && /\/(am_|wm_|ActivityManager|ActivityTaskManager|NotificationService)|freez/i.test(line))
         );
-const SHORT = /MediaSessionStack|setFgs(In)?[aA]ctiveLocked|am_(un)?freeze|am_(create|destroy|stop)_service|am_foreground_service/;
+const SHORT = /MediaSessionStack|setFgs(In)?[aA]ctiveLocked|am_(un)?freeze|am_(create|destroy|stop)_service|am_foreground_service|am_uid_|am_stop_idle_service|not started|Background start not allowed/;
 
 /** The film's sound: Android hands the buttons to whoever was heard last. */
 function silence() {
@@ -133,7 +138,7 @@ function buttonsLost(since) {
 }
 
 async function turn(number, android) {
-    const night = REAL || number > 1;
+    const night = number % 2 === 0;
     key(WAKE);
     adb('shell', 'wm', 'dismiss-keyguard');
     adb('shell', 'am', 'force-stop', 'aurora.app');
@@ -186,7 +191,7 @@ async function turn(number, android) {
     device = undefined;
     key(SLEEP);
     // Asked nothing meanwhile: a question may wake what Android froze.
-    await delay(REAL ? 660_000 : 32_000);
+    await delay(110_000);
     const gone = !service();
     let slept = 'no night';
     if (night) {
@@ -201,6 +206,7 @@ async function turn(number, android) {
     adb('shell', 'wm', 'dismiss-keyguard');
     const back = await wait(service, 10);
     const given = await wait(() => buttonsGoTo().startsWith('aurora.app'), 15);
+    const refused = written(since).filter((line) => REFUSED.test(line)).length;
     if (given === null) buttonsLost(since);
     else seen(`turn ${number}, all well, in Android's words:`, written(since).filter((line) => SHORT.test(line)), 14);
 
@@ -231,7 +237,7 @@ async function turn(number, android) {
     }
     console.log(
         `SEEN turn ${number}${REAL ? ', ten real minutes' : ''} (Android's timer ${timer}): paused ${stopped}, small ${small}, ` +
-            `buttons ${gone ? 'gone' : 'STILL THERE'}, ${slept}, service back ${back}, buttons ${given === null ? 'NEVER' : given}, ` +
+            `buttons ${gone ? 'gone' : 'STILL THERE'}, ${slept}, service back ${back}, refused ${refused} times, buttons ${given === null ? 'NEVER' : given}, ` +
             `plays ${plays}, app closed ${closed === null ? 'NEVER' : closed}`
     );
 }
@@ -240,7 +246,7 @@ try {
     adb('logcat', '-G', '8M');
     adb('shell', 'dumpsys', 'battery', 'unplug');
     adb('shell', 'dumpsys', 'batterystats', '--reset');
-    const turns = REAL ? [0] : [15_000, 12_000, 18_000];
+    const turns = [0, 0, 0, 0, 0];
     for (const [index, android] of turns.entries()) {
         try {
             await turn(index + 1, android);
