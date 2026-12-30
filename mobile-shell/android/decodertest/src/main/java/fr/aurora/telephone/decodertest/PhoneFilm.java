@@ -186,7 +186,7 @@ public final class PhoneFilm implements Player.Listener {
 
     /** Media3 knows a list by the end of its address (« .m3u8 », « .mpd »), which some hide: the page says it. Null: none. */
     private static String list(Map<?, ?> said) {
-        if (Boolean.TRUE.equals(said.get("dash"))) return MimeTypes.APPLICATION_MPD;
+        if (Boolean.TRUE.equals(said.get("dash"))) return null;
         return Boolean.TRUE.equals(said.get("list")) ? MimeTypes.APPLICATION_M3U8 : null;
     }
 

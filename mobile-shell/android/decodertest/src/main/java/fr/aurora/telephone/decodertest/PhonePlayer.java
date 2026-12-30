@@ -141,7 +141,7 @@ final class PhonePlayer {
         List<String> each = new ArrayList<>();
         for (Map.Entry<String, String> key : keys.entrySet()) {
             String id = base64(key.getKey());
-            String value = base64(key.getKey());
+            String value = base64(key.getValue());
             if (id != null && value != null) each.add("{\"kty\":\"oct\",\"kid\":\"" + id + "\",\"k\":\"" + value + "\"}");
         }
         String said = "{\"keys\":[" + String.join(",", each) + "],\"type\":\"temporary\"}";
