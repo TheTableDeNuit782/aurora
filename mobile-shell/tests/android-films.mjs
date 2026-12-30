@@ -131,10 +131,26 @@ const written = () => {
 };
 const card = () =>
     shell('cmd', 'notification', 'list').includes('|aurora.app|2|');
-const jobs = () =>
+/** What the app asked of Android, by number: 0 wakes it, -1 rescues it (Films.java), the others are its transfers. */
+const transfers = () =>
     shell('dumpsys', 'jobscheduler', 'aurora.app')
         .split('\n')
-        .filter((line) => /^\s*JOB #.*FilmTransfer/.test(line)).length;
+        .map(
+            (line) =>
+                /^\s*JOB #[^/\s]+\/(-?\d+)\b.*FilmTransfer/.exec(line)?.[1]
+        )
+        .filter(Boolean)
+        .map(Number);
+const jobs = () => transfers().length;
+/** Killed, and forgotten by Android, which starts its transfers again only when it looks at them: about two times out of three. */
+const kill = () => {
+    // By its number: under its name, Android takes the last process of the app, the page's own.
+    shell('am', 'crash', shell('pidof', '-s', 'aurora.app').trim());
+    const left = transfers().filter((number) => number > 0);
+    for (const number of left)
+        shell('cmd', 'jobscheduler', 'cancel', 'aurora.app', String(number));
+    return left.length;
+};
 
 /** Presses a button of the card, opened first when Android shows it folded: at the height of its film, for the
  * others on the screen (a missed call, a keyboard) open too. */
@@ -282,16 +298,25 @@ try {
     said('the app hidden, the first is here and the second comes');
 
     // ---------------------------------------------------------------- killed
-    // By its number: under its name, Android takes the last process of the app, the page's own.
+    // By the mobile data, where Android is the slowest to start anything.
+    await delay(2000);
+    wifi(false);
+    await until(
+        () => asks(2).length,
+        (count) => count > 1,
+        'The Wi-Fi lost, the film must go on by the mobile data.'
+    );
     await delay(2000);
     const before = asks(2).length;
-    shell('am', 'crash', shell('pidof', '-s', 'aurora.app').trim());
+    const forgotten = kill();
     const again = await until(
         () => asks(2)[before],
         Boolean,
-        'The app killed, Android must start it again for the film.',
+        'The app killed, and its transfers forgotten, the film must come.',
         100
     );
+    wifi(true);
+    console.log(`SEEN ${forgotten} transfers forgotten`);
     assert.ok(
         again.from >= HELD / 2 && again.from < HELD,
         `It must go on from 40 %, not from ${again.from}.`

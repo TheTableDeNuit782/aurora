@@ -5,7 +5,7 @@
  * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster; « Faire de la
  * place » opens Android's own page. The rest is in
  * FilmDownloadsTest.java. Needs 2 GB free on the phone, which the app leaves alone.
- * Takes up to 420 s.
+ * Takes up to 900 s.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -99,9 +99,17 @@ const provider = createServer((req, res) => {
         Connection: 'close',
         ...(from && { 'Content-Range': `bytes ${from}-${SIZE - 1}/${SIZE}` }),
     });
-    const held = Math.max(from, HELD);
+    let held = Math.max(from, HELD);
     res.write(Buffer.alloc(held - from, film));
-    const rest = () => res.end(Buffer.alloc(SIZE - held, film));
+    const drip = setInterval(() => {
+        res.write(Buffer.alloc(500, film));
+        held += 500;
+    }, 10_000);
+    res.on('close', () => clearInterval(drip));
+    const rest = () => {
+        clearInterval(drip);
+        res.end(Buffer.alloc(SIZE - held, film));
+    };
     if (free.has(film)) rest();
     else waiting.set(film, [...(waiting.get(film) ?? []), rest]);
 });
@@ -131,10 +139,26 @@ const written = () => {
 };
 const card = () =>
     shell('cmd', 'notification', 'list').includes('|aurora.app|2|');
-const jobs = () =>
+/** What the app asked of Android, by number: 0 wakes it, -1 rescues it (Films.java), the others are its transfers. */
+const transfers = () =>
     shell('dumpsys', 'jobscheduler', 'aurora.app')
         .split('\n')
-        .filter((line) => /^\s*JOB #.*FilmTransfer/.test(line)).length;
+        .map(
+            (line) =>
+                /^\s*JOB #[^/\s]+\/(-?\d+)\b.*FilmTransfer/.exec(line)?.[1]
+        )
+        .filter(Boolean)
+        .map(Number);
+const jobs = () => transfers().length;
+/** Killed, and forgotten by Android, which starts its transfers again only when it looks at them: about two times out of three. */
+const kill = () => {
+    // By its number: under its name, Android takes the last process of the app, the page's own.
+    shell('am', 'crash', shell('pidof', '-s', 'aurora.app').trim());
+    const left = transfers().filter((number) => number > 0);
+    for (const number of left)
+        shell('cmd', 'jobscheduler', 'cancel', 'aurora.app', String(number));
+    return left.length;
+};
 
 /** Presses a button of the card, opened first when Android shows it folded: at the height of its film, for the
  * others on the screen (a missed call, a keyboard) open too. */
@@ -281,177 +305,109 @@ try {
     );
     said('the app hidden, the first is here and the second comes');
 
-    // ---------------------------------------------------------------- killed
-    // By its number: under its name, Android takes the last process of the app, the page's own.
+    // ------------------------------------------------------------ the rescue
+    let killed = 0;
+    /** Two crashes within two minutes, and Android takes the app for broken: it would start nothing of its own. */
+    const calm = () => delay(Math.max(0, killed + 130_000 - Date.now()));
+    const rescued = async (how, forget = []) => {
+        await calm();
+        const before = asks(2).length;
+        const there = transfers().join(' ');
+        killed = Date.now();
+        kill();
+        for (const number of forget)
+            shell('cmd', 'jobscheduler', 'cancel', 'aurora.app', number);
+        const again = await until(
+            () => asks(2)[before],
+            Boolean,
+            `${how}, the film must come.`,
+            100
+        );
+        console.log(
+            `SEEN ${how}: ${there} asked of Android before; the film in ${Date.now() - killed} ms, from ${again.from}; then ${transfers().join(' ')}`
+        );
+        assert.ok(again.from >= HELD / 2, `Not from ${again.from}.`);
+        said(how);
+    };
     await delay(2000);
-    const before = asks(2).length;
-    shell('am', 'crash', shell('pidof', '-s', 'aurora.app').trim());
-    const again = await until(
-        () => asks(2)[before],
-        Boolean,
-        'The app killed, Android must start it again for the film.',
-        100
-    );
-    assert.ok(
-        again.from >= HELD / 2 && again.from < HELD,
-        `It must go on from 40 %, not from ${again.from}.`
-    );
-    said(`the app killed at ${HELD}, the film goes on from ${again.from}`);
+    await rescued('killed on the Wi-Fi');
+    assert.ok(transfers().includes(-1), 'The rescue alone can bring it.');
+    await rescued('killed while the rescue works', ['-1']);
 
+    await calm();
     await openApp();
-    assert.equal((await film(1)).status, 'completed');
-    assert.equal((await film(1)).bytesDownloaded, SIZE);
-    finish(2);
-    const refused = await becomes(REFUSED, 'failed');
-    assert.equal(refused.errorMessage, 'DOWNLOAD_REFUSED (403)');
-    await halfway(4);
-    said('the third is refused, and says it; the fourth comes');
-
-    // -------------------------------------------------------- the Wi-Fi alone
     await wifiOnly(true);
-    // Android starts them again for the networks he agrees to.
-    await until(
-        () => asks(4).length,
-        (count) => count > 1,
-        'On the Wi-Fi, it must go on.',
-        60
-    );
-    await halfway(4);
-    // Hidden, Android alone starts them again: seen, the app asks for those that are missing.
+    await halfway(2, 60);
     shell('input', 'keyevent', HOME);
     await delay(1500);
     wifi(false);
+    await delay(3000);
     const quiet = asked.length;
-    await delay(15000);
+    killed = Date.now();
+    kill();
+    await delay(100_000);
+    console.log(
+        `SEEN « Wi-Fi only », killed off the Wi-Fi: ${transfers().join(' ')} asked of Android`
+    );
     assert.equal(asked.length, quiet, 'Nothing by the mobile data.');
+    assert.ok(
+        transfers().includes(-1),
+        'Its time come, the rescue waits for the Wi-Fi.'
+    );
     wifi(true);
     const back = await until(
         () => asked[quiet],
         Boolean,
-        'The Wi-Fi back, it must go on.',
-        90
+        'The Wi-Fi back, the film must come.',
+        60
     );
-    assert.equal(back.film, 4);
-    assert.ok(back.from > 0, 'From where it was.');
+    assert.equal(back.film, 2);
+    said('« Wi-Fi only », killed: nothing by the mobile data, then the film');
+
+    // ------------------------------------------------- stopped, or swiped away
+    const forget = () => {
+        for (const number of transfers().filter((one) => one > 0))
+            shell('cmd', 'jobscheduler', 'cancel', 'aurora.app', String(number));
+    };
+    const why = () =>
+        /reason=[^\n]*/.exec(
+            shell('dumpsys', 'activity', 'exit-info', 'aurora.app')
+        )?.[0];
     await openApp();
     await wifiOnly(false);
-    await halfway(4, 60);
-    said('« Wi-Fi only »: nothing by the mobile data, then from where it was');
+    await halfway(2, 60);
+    shell('input', 'keyevent', HOME);
+    await delay(3000);
+    console.log(`SEEN before he stops it: ${transfers().join(' ')}`);
+    // What the « Stop » of Android's own list does: the app stopped, the transfers he asked for dropped.
+    shell('am', 'stop-app', 'aurora.app');
+    forget();
+    await delay(3000);
+    const still = asked.length;
+    await delay(70_000);
+    console.log(`SEEN stopped by him: ${why()}; ${transfers().join(' ')} left`);
+    assert.equal(asked.length, still, 'Stopped by him, nothing comes.');
+    assert.deepEqual(transfers(), [], 'Nor is anything asked of Android.');
+    said('stopped from the list of Android, it stays stopped');
 
-    // -------------------------------------------------------------- its card
-    const words = await press(/^Pause$/i);
-    assert.ok(
-        words.some((word) => word.includes('Film 4')),
-        `The card must name the film: ${words}`
-    );
-    await becomes(4, 'paused');
-    await halfway(5);
-    said('« Pause » on the card: that film alone, the next one comes');
-    // The page tries the refused one again, a minute later, after all the others (download-retries.ts).
-    await becomes(REFUSED, 'queued', 100);
-    await press(/^(Pause them all|Tout mettre en pause)$/i);
-    await until(
-        states,
-        (all) =>
-            !/queued|downloading/.test(all) &&
-            all.match(/paused/g)?.length === FILMS - 2,
-        'All of them must be paused, the one refused too.'
-    );
-    await until(card, (there) => !there, 'Their card must go.');
-    await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
-    said('« Pause them all »: no card is left, nor anything asked of Android');
-
-    // ------------------------------------------------------------------- the end
-    for (let number = REFUSED; number <= FILMS; number++) {
-        finish(number);
-        assert.ok((await order({ do: 'resume', id: ids[number] })).success);
-    }
-    const end = await until(
-        list,
-        (all) => all.every(({ status }) => /completed|failed/.test(status)),
-        'They must all come.',
-        90
-    );
-    for (const [at, one] of end.entries()) {
-        const whole = at + 1 !== REFUSED;
-        assert.equal(one.status, whole ? 'completed' : 'failed', one.title);
-        if (!whole) continue;
-        assert.equal(one.bytesDownloaded, SIZE, one.title);
-        assert.equal(one.fileAvailability, 'available', one.title);
-    }
-    assert.equal(most, 1, 'Never two at once: an account has a single place.');
-    const { url } = await order({ do: 'open', id: ids[1] });
-    const read = await page.evaluate(async (address) => {
-        const ask = async (where) => {
-            const answer = await fetch(where, {
-                credentials: 'omit',
-                headers: { Range: 'bytes=1199998-1200001' },
-            });
-            return [
-                answer.status,
-                [...new Uint8Array(await answer.arrayBuffer())],
-            ];
-        };
-        return [
-            await ask(address),
-            await ask(address.replace(/[0-9a-f]{32}/, '0'.repeat(32))),
-        ];
-    }, url);
-    assert.deepEqual(
-        read,
-        [
-            [206, [1, 1, 1, 1]],
-            [404, []],
-        ],
-        'A film kept is read by its key alone, without the cookie of the page.'
-    );
-    said('a film kept is read from the phone, by its key alone');
-    await until(card, (there) => !there, 'Their card must go with the last.');
-    await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
-    said('nine films are whole on the phone, and there never were two at once');
-
-    // -------------------------------------------------------------- some room
-    await page.evaluate(() => window.AuroraPhone.tell('makeRoom', 5e9));
-    const shown = await until(
-        () =>
-            /topResumedActivity=ActivityRecord\{\S+ \S+ ([^\s}]+)/.exec(
-                shell('dumpsys', 'activity', 'activities')
-            )?.[1] ?? '',
-        (name) => name && !name.startsWith('aurora.app/'),
-        'Android must show where to make room.'
-    );
     await openApp();
-    said(`« Faire de la place » opens Android's own page: ${shown}`);
-
-    // ------------------------------------------------------- without internet
-    internet(false);
-    const [size, whole, poster] = await page.evaluate(
-        async (path) => {
-            const { downloads } = window.AuroraPhone;
-            const { url } = await downloads.downloadsOpenFileHere(path);
-            const film = await (await fetch(url)).arrayBuffer();
-            const bytes = new Uint8Array(film);
-            const { posterUrl, keptImages } = (
-                await downloads.downloadsGetList()
-            ).find(({ filePath }) => filePath === path);
-            const picture = new Image();
-            picture.src = keptImages?.[posterUrl];
-            const seen = picture.decode().then(
-                () => picture.naturalWidth,
-                (error) => String(error)
-            );
-            return [
-                bytes.length,
-                bytes.every((byte) => byte === 1),
-                await seen,
-            ];
-        },
-        (await film(1)).filePath
+    await halfway(2, 60);
+    shell('input', 'keyevent', HOME);
+    await delay(3000);
+    const swiped = asks(2).length;
+    const task = /taskId=(\d+): aurora\.app\//.exec(shell('am', 'stack', 'list'))?.[1];
+    assert.ok(task, 'The app has a task.');
+    shell('am', 'stack', 'remove', task);
+    forget();
+    await until(
+        () => asks(2)[swiped],
+        Boolean,
+        'Swiped away, the film must come.',
+        100
     );
-    assert.equal(size, SIZE, 'A film kept is read without internet.');
-    assert.ok(whole, 'It is the one he asked for.');
-    assert.equal(poster, 1, 'Its poster is seen without internet.');
-    said('without internet, a film kept is read whole, and has its poster');
+    console.log(`SEEN swiped away: ${why()}`);
+    said('swiped away, the film goes on');
+    await openApp();
 } catch (error) {
     // The page of a run shows the last lines only: what tells the most comes last.
     try {
