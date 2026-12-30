@@ -16,9 +16,14 @@ import {
     listsOwnAudioTracks,
     rememberedFilmAudio,
 } from '../html-video-player/html-video-audio-relay-tracks';
-import { isAndroidsToOpen } from '../phone-player/phone-films';
+import {
+    headersOf,
+    isAndroidsToOpen,
+    isToCount,
+} from '../phone-player/phone-films';
 import { ElectronStreamHeadersService } from '../web-player-view/electron-stream-headers.service';
 import { PlayingStreamsService } from '../web-player-view/playing-streams.service';
+import { createWebPlayerChannel } from '../web-player-view/web-player-playback-state';
 import { FilmLeft, readsAsItIs } from './film-left';
 import {
     clearNativeVideoSources,
@@ -160,11 +165,15 @@ export class FilmAhead {
         if (this.left?.url !== replaced) this.putBack();
         if (!this.canAsk(playback, replaced)) return null;
         const video = document.createElement('video');
-        const film = { ...playback, url };
+        // As its player will know them: never the Cookie a portal adds.
+        const headers = headersOf(createWebPlayerChannel(playback).http);
+        const film = { ...playback, url, headers };
         if (mayStartInRelay(playback, video) || isAndroidsToOpen(film, video))
             return null;
         // Its sounds first: only its player knows the one wanted.
         if (phoneListsSounds(url, audioCodec ?? null)) return null;
+        // Counted first: Android's player may be the one to open it.
+        if (isToCount(url)) return null;
         if (free && !free()) return null;
         const streams = this.injector.get(PlayingStreamsService);
         const held = free ? streams.beginAhead(url) : null;
