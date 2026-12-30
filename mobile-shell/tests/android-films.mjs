@@ -163,6 +163,8 @@ async function press(label) {
             const button = nodes.find(({ text }) => label.test(text));
             if (button) {
                 shell('input', 'tap', ...button.at);
+                // Shut at once, the shade takes the touch back before the button has it.
+                await delay(1000);
                 return words;
             }
             const film = nodes.find(({ text }) => /^Film \d+$/.test(text));
