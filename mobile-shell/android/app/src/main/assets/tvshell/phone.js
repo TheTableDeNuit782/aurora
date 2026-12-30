@@ -8,7 +8,7 @@
  *   AuroraPhone.film(url, sound, track) where the player asks for a film (TvShellServer.java, /film)
  *   AuroraPhone.filmTracks(url)        the sounds of a film the app reads, said before it loads
  *   AuroraPhone.filmSubtitles(url, after) its subtitles, read as it goes by; their pictures: /film/subtitle/<number>.png
- *   AuroraPhone.films                  what downloads films to the phone (Films.java); the page does not use it yet
+ *   AuroraPhone.downloads              what downloads films to the phone (Films.java), as the PC does (downloader.ts)
  *   AuroraPhone.player                 the app plays films itself, under the page (FilmPlayer.java)
  *   AuroraPhone.small                  the page is in Android's small window
  *   AuroraPhone.photograph(place)      a photo of that place of the page; without one, of the film the
@@ -687,6 +687,8 @@
     /** The list as it was last said, and its revision. */
     var kept = [];
     var keptSeen = 0;
+    /** Their pictures come after them. */
+    var picturesCome = false;
     var followers = [];
     var nextLook = 0;
     /** The accounts his own films leave no place on. */
@@ -721,7 +723,7 @@
         if (!keptSeen) sayWatched().catch(function () {});
         return askFilms('list', { seen: keptSeen }).then(
             function (said) {
-                if (said.films) kept = said.films;
+                if (said.films) kept = said.films.map(withPictures);
                 else if (said.id)
                     kept = kept.map(function (film) {
                         return film.id === said.id
@@ -731,6 +733,7 @@
                             : film;
                     });
                 keptSeen = said.revision;
+                picturesCome = !!said.pictures;
                 lookLater();
                 return kept;
             },
@@ -741,12 +744,24 @@
         );
     }
 
+    /** Each picture kept at its whole address, as the PC says its own. */
+    function withPictures(film) {
+        for (var address in film.keptImages)
+            film.keptImages[address] =
+                location.origin + film.keptImages[address];
+        return film;
+    }
+
     /** What comes or waits moves by itself; nothing else does. */
     function lookLater() {
         clearTimeout(nextLook);
-        var moves = kept.some(function (film) {
-            return film.status === 'queued' || film.status === 'downloading';
-        });
+        var moves =
+            picturesCome ||
+            kept.some(function (film) {
+                return (
+                    film.status === 'queued' || film.status === 'downloading'
+                );
+            });
         if (moves && followers.length)
             nextLook = setTimeout(look, FILMS_EVERY_MS);
     }
@@ -766,6 +781,21 @@
         hidden = false;
         if (watched.length) sayWatched().catch(function () {});
         look();
+    }
+
+    /** The picture sites that moved, as the page found them (moved-picture-sites.ts): the phone asks the new ones. */
+    function movedSites() {
+        var sites = {};
+        try {
+            var found = JSON.parse(
+                localStorage.getItem('aurora.moved-pictures')
+            );
+            for (var account in found)
+                Object.assign(sites, found[account].sites);
+        } catch (e) {
+            /* none: the pictures are asked where they were */
+        }
+        return sites;
     }
 
     /** One by one: { id, deleted, bytes } as the PC says it. */
@@ -800,7 +830,9 @@
     var films = {
         downloadsGetList: listFilms,
         downloadsStart: function (film) {
-            return order('start', { film: film });
+            return order('start', {
+                film: Object.assign({}, film, { movedSites: movedSites() }),
+            });
         },
         downloadsCancel: orderOne('cancel'),
         downloadsPause: orderOne('pause'),
@@ -932,8 +964,8 @@
     window.AuroraPhone.film = film;
     window.AuroraPhone.filmTracks = filmTracks;
     window.AuroraPhone.filmSubtitles = filmSubtitles;
-    // « downloads » once its screen is ready: the page looks for that name (downloader.ts).
-    window.AuroraPhone.films = films;
+    // The page looks for that name (downloader.ts).
+    window.AuroraPhone.downloads = films;
     if (document.body) init();
     else document.addEventListener('DOMContentLoaded', init);
 })();
