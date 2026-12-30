@@ -55,7 +55,6 @@ final class SmallWindow extends PhonePart {
                 return true;
             case "smallWindowEmpty":
                 // As if the user had put it away: the app stays, out of sight.
-                if (app.isInPictureInPictureMode()) app.moveTaskToBack(true);
                 return true;
             case "smallWindowAuto":
                 prefs.setSmallWindowAuto(Boolean.TRUE.equals(said));
