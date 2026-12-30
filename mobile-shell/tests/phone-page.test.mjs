@@ -10,9 +10,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const SCRIPT = read('../android/app/src/main/assets/tvshell/phone.js');
 const HOME = 'http://127.0.0.1:43330/';
 
-/** A page with this body, the script run in it; `told`: what the app heard; `engine.hidden`: what the
- * engine says of it (jsdom's says « hidden », always). */
-function open(body, { inApp = true, copied = [], engine } = {}) {
+/** A page with this body, the script run in it; `told`: what the app heard. */
+function open(body, { inApp = true, copied = [] } = {}) {
     const told = [];
     const { window } = new JSDOM(`<!doctype html><body>${body}</body>`, {
         url: HOME,
@@ -23,11 +22,6 @@ function open(body, { inApp = true, copied = [], engine } = {}) {
             postMessage: (message) => told.push(JSON.parse(message)),
         };
     }
-    if (engine)
-        Object.defineProperty(window.Document.prototype, 'hidden', {
-            configurable: true,
-            get: () => engine.hidden,
-        });
     // jsdom plays nothing: what a browser does, the events included.
     const media = window.HTMLMediaElement.prototype;
     Object.defineProperty(media, 'paused', {
@@ -239,48 +233,6 @@ test('hidden: everything is cut at once, and « quiet » waits for what must be 
     written();
     await delay(0);
     assert.deepEqual(page.told, []);
-});
-
-test('at night the engine sees the page, which hears of it in the morning only', () => {
-    const engine = { hidden: false };
-    const page = open('', { engine });
-    const { document, Event } = page.window;
-    const heard = [];
-    document.addEventListener('visibilitychange', () =>
-        heard.push([document.hidden, document.visibilityState])
-    );
-    const says = (hidden) => {
-        engine.hidden = hidden;
-        document.dispatchEvent(
-            new Event('visibilitychange', { bubbles: true })
-        );
-    };
-    const leave = () => {
-        page.app('leave', 1);
-        says(true);
-        assert.deepEqual(heard.splice(0), [[true, 'hidden']]);
-    };
-
-    leave();
-    page.app('night');
-    says(false);
-    assert.deepEqual(
-        [document.hidden, document.visibilityState],
-        [true, 'hidden']
-    );
-    page.app('nightStop');
-    says(true);
-    page.app('back');
-    assert.deepEqual(heard, [], 'the engine does not see it yet');
-    says(false);
-    assert.deepEqual(heard.splice(0), [[false, 'visible']]);
-
-    // Opened in the middle of a night, or seen just before « back »: said all the same, and once.
-    leave();
-    says(false);
-    assert.deepEqual(heard, []);
-    page.app('back');
-    assert.deepEqual(heard, [[false, 'visible']]);
 });
 
 test('Back leaves the full screen, unless the page has another use for it', () => {

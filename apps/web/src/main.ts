@@ -126,11 +126,6 @@ Promise.all([
                 ({ hearOtherPlayer }) =>
                     hearOtherPlayer(window, appRef.injector)
             );
-        // Its catalog asked again at night (6.4, `NightUpdate.java`).
-        if ('AuroraPhone' in window)
-            void import('./app/phone-night').then(({ hearNight }) =>
-                hearNight(window, appRef.injector)
-            );
         // The mobile app linked before 4.52: what it shared stays with it.
         if (leftSourceConnection())
             void import('./app/leave-pc').then(({ leavePc }) =>

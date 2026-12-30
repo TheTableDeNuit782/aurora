@@ -103,11 +103,6 @@ test('opens to other apps by its icon alone', () => {
 
     const service = declared('service', '.ui.MediaButtonsService');
     assert.match(service, /android:foregroundServiceType="mediaPlayback"/);
-    // Android refuses a job whose service others could start.
-    assert.match(
-        declared('service', '.ui.NightUpdate'),
-        /android:permission="android\.permission\.BIND_JOB_SERVICE"/
-    );
     const space = declared('activity-alias', '.ui.ManageSpace');
     assert.match(space, /android:targetActivity="\.ui\.MainActivity"/);
     // In full: the build leaves this one as it is, and Android reads « .ui » under APP_ID.
@@ -208,7 +203,7 @@ test('the trial app alone closes when its screen waits, from its first moment', 
     // Once a crash is written down, and before anything else is started.
     assert.match(
         created,
-        /Crashes\.watch\(this\);\s+if \(BuildConfig\.TRIAL\) ScreenThread\.watch\(\);\s+beside\./
+        /Crashes\.watch\(this\);\s+if \(BuildConfig\.TRIAL\) ScreenThread\.watch\(\);\s+diesAtStart = /
     );
 });
 
