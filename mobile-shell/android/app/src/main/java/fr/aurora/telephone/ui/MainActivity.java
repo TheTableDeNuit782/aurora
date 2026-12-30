@@ -386,6 +386,10 @@ public class MainActivity extends ComponentActivity {
         asleep = true;
     }
 
+    boolean seen() {
+        return visible;
+    }
+
     /**
      * At night ({@link Nights}): its code runs again, until {@link #sleepAgain()}. The engine is told that the
      * page is seen: Chromium freezes one hidden for a minute, and neither the network nor its storage answers it
@@ -510,10 +514,6 @@ public class MainActivity extends ComponentActivity {
 
     boolean pageReady() {
         return pageReady && webView != null && !errorShown();
-    }
-
-    boolean visible() {
-        return visible;
     }
 
     /** The page being opened has no step of the user's yet ({@link Reopen}). */

@@ -28,16 +28,7 @@ import fr.aurora.telephone.ShellApp;
 final class MediaButtons extends PhonePart {
     /** The card was touched: the app opens, and the film goes on. */
     static final String RESUME = "fr.aurora.telephone.RESUME";
-    static final long LONGEST_PAUSE_MS = 60_000;
-
-    private static boolean probeWithout() {
-        try (java.io.BufferedReader said = new java.io.BufferedReader(new java.io.InputStreamReader(
-            Runtime.getRuntime().exec("getprop debug.aurora.sans").getInputStream()))) {
-            return "1".equals(said.readLine());
-        } catch (java.io.IOException e) {
-            return false;
-        }
-    }
+    static final long LONGEST_PAUSE_MS = 10 * 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable rest = this::rest;
@@ -96,7 +87,7 @@ final class MediaButtons extends PhonePart {
     private void follow() {
         if (player == null) return;
         if (visible) handler.removeCallbacks(rest);
-        else if (!probeWithout() && !handler.hasCallbacks(rest)) handler.postDelayed(rest, LONGEST_PAUSE_MS);
+        else if (!handler.hasCallbacks(rest)) handler.postDelayed(rest, LONGEST_PAUSE_MS);
         if (player.playing()) start();
     }
 
