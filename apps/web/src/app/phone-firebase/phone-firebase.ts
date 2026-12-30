@@ -4,8 +4,8 @@
  * mobile passe par le PC. »): signed in, read whole, joined with what the
  * phone already holds, then taken back by the import a backup file goes
  * through. What this finds newer on the phone, or not in the backup at all,
- * waits to leave (`phone-backup-gestures`, `phone-lists`); `phone-outgoing`
- * alone writes in Firebase (5.1).
+ * waits to leave (`phone-backup-gestures`); `phone-outgoing` alone writes in
+ * Firebase (5.1).
  *
  * Loaded on demand by its card in Settings (`settings-firebase-phone`), and a
  * few seconds after each opening (4.65, `phone-heard-start`): scrypt and the
@@ -57,11 +57,9 @@ import {
     datedFavorites,
     gesturesOwner,
     noteLater,
-    noteLists,
     waitingGestures,
 } from './phone-gestures';
 import { forgetHeardPlaces, rememberHeardPlaces } from './phone-heard-places';
-import { listsSayingMore } from './phone-lists';
 
 /** A whole branch in one answer, on a slow mobile network. */
 const READ_TIMEOUT_MS = 60_000;
@@ -150,8 +148,7 @@ export function rereadPhoneFirebase(
             await client.fresh(session),
             await phoneKeyFrom(key),
             gesturesOwner(project),
-            mayTake,
-            reading?.kept
+            mayTake
         );
         // An account refused too: it would be read again every minute.
         if (answer.ok) reading?.taken();
@@ -182,14 +179,12 @@ async function readInto(
     session: FirebaseSession,
     opener: string | CryptoKey,
     owner: string,
-    mayTake?: MayTake,
-    kept = false
+    mayTake?: MayTake
 ): Promise<PhoneFirebaseAnswer> {
     const backup = await readPhoneBackup(client, session, opener);
     if (backup === null) return { ok: false, error: 'no-backup' };
     if (mayTake && !(await mayTake())) return { ok: false, error: 'not-taken' };
-    const { uid } = session;
-    const outcome = await takeBackup(injector, backup, uid, owner, kept);
+    const outcome = await takeBackup(injector, backup, session.uid, owner);
     return {
         ok: true,
         outcome,
@@ -197,13 +192,11 @@ async function readInto(
     };
 }
 
-/** @param kept its settings are those of the reading before. */
 async function takeBackup(
     injector: Injector,
     backup: PhoneBackup,
     uid: string,
-    owner: string,
-    kept: boolean
+    owner: string
 ): Promise<PhoneFirebaseOutcome> {
     const before = readPhoneMemory(localStorage, uid);
     const { manifest: held } = await exportAppBackup(
@@ -248,11 +241,7 @@ async function takeBackup(
             positions: true,
         });
     }
-    // Against lists read before his last change left, it would leave again at
-    // each news of a PC.
-    const more = kept ? [] : listsSayingMore(settings.lists);
     takeBackupLists({ storage: localStorage, window }, settings.lists);
-    noteLists(owner, more, Date.now());
     // One account refused: the next reading starts again from the memory of
     // before, or it would take what is missing for a title taken off here.
     if (failed === 0) {
@@ -261,11 +250,7 @@ async function takeBackup(
             settings: settings.seen,
         });
         await rememberHeardPlaces(uid, backup.accounts);
-        const { later, dated } = comparePhoneTitles(
-            twins,
-            before.accounts,
-            Date.now()
-        );
+        const { later, dated } = comparePhoneTitles(twins, Date.now());
         dateFavorites(owner, dated);
         noteLater(owner, later);
     }

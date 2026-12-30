@@ -1,16 +1,12 @@
 /**
  * What Hugo did on the phone, waiting to leave for his Firebase backup (the
- * mobile app, 5.1): a favourite, a title watched, a place in a film, a
- * category hidden or shown again, one of his lists. The phone's
- * `backup_outbox`: one mark per title, the last gesture alone, kept from one
- * start to the next until Firebase has it.
+ * mobile app, 5.1): a favourite, a title watched, a place in a film. The
+ * phone's `backup_outbox`: one mark per title, the last gesture alone, kept
+ * from one start to the next until Firebase has it.
  *
  * - An absence is not a deletion: only a write that takes titles off, and adds
  *   none, deletes. The 51st title watched falls off the phone's list when
  *   another one comes; it stays on the PC.
- * - A category is never deleted: shown again, it is said so, as on the PC.
- * - A list (`phone-lists`) is one mark, whatever changed in it: it leaves
- *   joined with the one there (`phone-send-lists`).
  * - The marks are those of one backup (`owner`); connected to another, they go.
  *   Never connected, nothing is noted: what was taken off the phone before
  *   that is not to leave the PC too.
@@ -21,7 +17,6 @@ import {
     XTREAM_USER_DATA_KEYS,
     type XtreamUserDataEdit,
 } from '@iptvnator/services';
-import { PHONE_CATEGORIES_KEY } from '@iptvnator/services/xtream-phone-categories';
 import type { PhoneMarkKind } from '@iptvnator/shared/firebase-backup/phone';
 import type { PlaylistBackupEntry } from '@iptvnator/shared/interfaces';
 import { timeOf } from './phone-dates';
@@ -41,17 +36,12 @@ export const gesturesOwner = (project: {
         project.databaseUrl.trim().replace(/\/+$/, '').toLowerCase(),
     ]);
 
-/** A title of an account of this phone; or one of his lists, of no account. */
+/** A title of an account of this phone. */
 export interface PhoneTitle {
-    readonly kind: PhoneMarkKind | 'list';
-    /** Of a list, `''`, and so is its `type`. */
+    readonly kind: PhoneMarkKind;
     readonly playlistId: string;
-    /**
-     * `live`, `movie` or `series`; of a place in a film, `vod` or `episode`;
-     * of a category, `live`, `movies` or `series`.
-     */
+    /** `live`, `movie` or `series`; of a place in a film, `vod` or `episode`. */
     readonly type: string;
-    /** Of a list, its name (`homeHidden`). */
     readonly id: string;
 }
 
@@ -158,17 +148,6 @@ const LISTS: Readonly<
                 : null;
         },
     },
-    [PHONE_CATEGORIES_KEY]: {
-        kind: 'category',
-        read: (item) => {
-            if (!isRecord(item)) return null;
-            const title = {
-                type: String(item['categoryType']),
-                id: String(item['xtreamId']),
-            };
-            return { title, date: undefined };
-        },
-    },
 };
 
 /** What a write did, title by title; `now` dates what has no date of its own. */
@@ -201,15 +180,14 @@ export function notesOf(
                 op: 'put',
                 at: timeOf(date) ?? now,
             });
-        const shown = kind === 'category';
-        if (put.length > 0 && !shown) continue;
+        if (put.length > 0) continue;
         for (const [name, { title }] of had)
             if (!has.has(name))
                 notes.push({
                     kind,
                     playlistId,
                     ...title,
-                    op: shown ? 'put' : 'delete',
+                    op: 'delete',
                     at: now,
                 });
     }
@@ -231,26 +209,6 @@ export function noteGestures(
         if (note.op === 'put') kept.addedAt[titleKey(note)] = note.at;
         else delete kept.addedAt[titleKey(note)];
     }
-    return keep(kept);
-}
-
-/** These lists changed here, or say more than the backup's (`phone-lists`). */
-export function noteLists(
-    owner: string,
-    names: readonly string[],
-    now: number
-): boolean {
-    if (names.length === 0) return false;
-    const kept = readKept(owner);
-    for (const id of names)
-        mark(kept, {
-            kind: 'list',
-            playlistId: '',
-            type: '',
-            id,
-            op: 'put',
-            at: now,
-        });
     return keep(kept);
 }
 

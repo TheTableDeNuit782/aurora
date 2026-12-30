@@ -50,8 +50,6 @@ export interface PhoneListenDeps extends Omit<
 export interface PhoneReading {
     /** Its reads of the four branches are what was heard, once caught up. */
     readonly client: PhoneReader;
-    /** Its settings may be those of the reading before (`reading`). */
-    readonly kept?: boolean;
     /** The app holds what it read: it is no news any more. */
     readonly taken: () => void;
 }
@@ -148,7 +146,6 @@ export class PhoneListen {
         };
         return {
             client: { read },
-            kept,
             taken: () => {
                 this.taken = Math.max(this.taken, upTo);
             },
