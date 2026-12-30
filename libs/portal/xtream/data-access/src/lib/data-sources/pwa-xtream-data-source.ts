@@ -18,6 +18,7 @@ import {
     PlaybackPositionData,
     XtreamPendingRestoreState,
     XtreamCategory,
+    XtreamDetailAnswerWrite,
     XtreamLiveStream,
     XtreamSerieItem,
     XtreamVodStream,
@@ -1074,6 +1075,33 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
             playlistId,
             items
         );
+    }
+
+    /**
+     * 4.25: no sheet is kept on this device, but a series' fresh one says the
+     * numbers its episodes have now, and where he stopped follows them.
+     */
+    keepDetailAnswer(entry: XtreamDetailAnswerWrite): void {
+        const { kind, playlistId, itemId, answer } = entry;
+        if (kind !== 'series' || answer === undefined) return;
+        this.renumberEpisodes(playlistId, Number(itemId), answer).catch(
+            (error) => this.logger.warn('Episodes keep their numbers', error)
+        );
+    }
+
+    /** In an idle moment: a long series' answer, 2 MB, is read once more. */
+    private async renumberEpisodes(
+        playlistId: string,
+        seriesXtreamId: number,
+        answer: string
+    ): Promise<void> {
+        const [positions, { whenIdle }] = await Promise.all([
+            this.playbackPositions(),
+            import('../streaming-platforms.util'),
+            this.userDataRead(),
+        ]);
+        await new Promise<void>((idle) => whenIdle(() => idle()));
+        positions.renumberEpisodes(playlistId, seriesXtreamId, answer);
     }
 
     /** See `IXtreamDataSource.warmPlaybackPositions`: the module, unread. */
