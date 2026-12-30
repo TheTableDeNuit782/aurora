@@ -108,6 +108,10 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         this.app = app;
     }
 
+    private boolean fault(int number) {
+        return android.provider.Settings.Global.getInt(app.getContentResolver(), "aurora_fault", 0) == number;
+    }
+
     /** The films asked for; read from the storage the first time, hence never on the screen's thread. */
     public synchronized FilmDownloads queue() {
         if (queue == null) queue = new FilmDownloads(folder(), new Phone());
@@ -265,7 +269,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         NotificationManager cards = app.getSystemService(NotificationManager.class);
         boolean agreed = cards.areNotificationsEnabled();
         // Asked with his first film (6.2), he agrees once it comes: Android had thrown its card away.
-        if (agreed && refused) cards.notify(CARD, shown);
+        if (agreed && refused && !fault(8)) cards.notify(CARD, shown);
         refused = !agreed;
         // Swiped away, it stays away until another transfer starts.
         for (StatusBarNotification there : cards.getActiveNotifications()) {
