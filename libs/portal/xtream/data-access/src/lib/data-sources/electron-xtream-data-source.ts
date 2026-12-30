@@ -636,10 +636,6 @@ export class ElectronXtreamDataSource implements IXtreamDataSource {
         );
     }
 
-    async clearRecentItems(playlistId: string): Promise<void> {
-        await this.dbService.clearPlaylistRecentItems(playlistId);
-    }
-
     // =========================================================================
     // Content Lookup
     // =========================================================================

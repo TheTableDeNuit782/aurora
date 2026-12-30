@@ -1223,10 +1223,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
         );
     }
 
-    async clearRecentItems(playlistId: string): Promise<void> {
-        this.collectionStorage.clearRecentItemsForPlaylist(playlistId);
-    }
-
     /** Match original keys even when optional migration could not fit in storage. */
     private getMatchingCollectionKeys(
         playlistId: string,

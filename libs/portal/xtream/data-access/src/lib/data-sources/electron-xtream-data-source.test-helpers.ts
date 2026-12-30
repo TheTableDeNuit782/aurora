@@ -58,7 +58,6 @@ export function createDbServiceMock() {
         getRecentItemsOrThrow: jest.fn().mockResolvedValue([]),
         addRecentItem: jest.fn().mockResolvedValue(undefined),
         removeRecentItem: jest.fn().mockResolvedValue(true),
-        clearPlaylistRecentItems: jest.fn().mockResolvedValue(undefined),
         getContentByXtreamId: jest.fn().mockResolvedValue(null),
         setContentMetadataIfMissing: jest.fn().mockResolvedValue(undefined),
         setXtreamPlaylistServerTimezone: jest.fn().mockResolvedValue(true),

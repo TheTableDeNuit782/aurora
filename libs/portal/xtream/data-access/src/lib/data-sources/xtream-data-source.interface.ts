@@ -514,11 +514,6 @@ export interface IXtreamDataSource {
         playlistId: string
     ): Promise<void>;
 
-    /**
-     * Clear recently viewed for a playlist
-     */
-    clearRecentItems(playlistId: string): Promise<void>;
-
     // =========================================================================
     // Content Lookup
     // =========================================================================

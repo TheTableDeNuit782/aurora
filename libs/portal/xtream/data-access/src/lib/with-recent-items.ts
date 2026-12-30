@@ -132,14 +132,6 @@ export const withRecentItems = function () {
                         current
                     );
                 },
-                clearRecentItems: rxMethod<{ id: string }>(
-                    pipe(
-                        switchMap(async (playlist) => {
-                            await dataSource.clearRecentItems(playlist.id);
-                            patchState(store, { recentItems: [] });
-                        })
-                    )
-                ),
                 removeRecentItem: rxMethod<{
                     itemId: number;
                     contentType?: 'live' | 'movie' | 'series';
