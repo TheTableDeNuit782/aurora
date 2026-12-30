@@ -62,12 +62,7 @@ export const withRecentItems = function () {
                     })
                 )
             );
-            return {
-                loadRecentItems,
-                async prepareRecentActions(): Promise<void> {
-                    await recentOperations();
-                },
-            };
+            return { loadRecentItems };
         }),
         withMethods(
             (
