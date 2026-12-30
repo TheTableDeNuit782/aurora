@@ -11,7 +11,8 @@ const PAUSES_MAX_SECONDS = 600;
 /**
  * A title handed to the phone's other player (VLC), as the app keeps it until
  * that player is closed, then says it again with where it stopped
- * (`OtherPlayer.java`): the page may have been closed meanwhile.
+ * (`OtherPlayer.java`): the page may have been closed meanwhile. The PC's app
+ * says it the same way (`vlc-place.ts`).
  */
 export interface PhoneHandedFilm {
     readonly url: string;
@@ -62,6 +63,24 @@ export function phoneHandedFilm(
     return JSON.stringify(film);
 }
 
+/** Where a title handed over is, in the player it went to. */
+export interface HandedFilmPlace {
+    /** The words given with it (`phoneHandedFilm`). */
+    readonly film: string;
+    readonly seconds: number;
+    /** The file's own length; 0: that player does not say it. */
+    readonly fileSeconds: number;
+    /** Since when the title was there: the time its device slept left out. */
+    readonly since: number;
+    readonly at: number;
+}
+
+/** The same on his PC, said while the player is open too. */
+export interface OtherPlayerPlace extends HandedFilmPlace {
+    /** Still there, and already said once. */
+    readonly goesOn: boolean;
+}
+
 /**
  * What an `aurora:app` event says of it. Null: it is another order, or there
  * is nothing to write and the place the title had stays.
@@ -71,15 +90,24 @@ export function phoneFilmBack(event: Event): PhoneFilmBack | null {
         event as CustomEvent<{ order: string; args: unknown[] }>
     ).detail;
     if (order !== 'otherPlayerClosed') return null;
-    // The file's own length, 0 when that player does not say it; when it was
-    // closed, and for how long before that the title was there, the phone awake.
-    const [said, seconds, fileSeconds, since, at] = args as [
+    const [film, seconds, fileSeconds, since, at] = args as [
         string,
         number,
         number,
         number,
         number,
     ];
+    return handedFilmBack({ film, seconds, fileSeconds, since, at });
+}
+
+/** That title, at the place to write; null: the one it had stays. */
+export function handedFilmBack({
+    film: said,
+    seconds,
+    fileSeconds,
+    since,
+    at,
+}: HandedFilmPlace): PhoneFilmBack | null {
     const film = JSON.parse(said) as PhoneHandedFilm;
     const { content, startSeconds, durationSeconds } = film;
     const least = leastTitleSeconds({

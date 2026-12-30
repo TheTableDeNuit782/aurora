@@ -370,6 +370,7 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
             const mpv = { id: 'mpv', name: 'mpv' };
             const listOtherPlayers = jest.fn();
             const openInOtherPlayer = jest.fn();
+            const onOtherPlayerPlace = jest.fn();
             let said: jest.SpyInstance;
             let offered: jest.SpyInstance;
 
@@ -383,6 +384,7 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
                     openInOtherPlayer: openInOtherPlayer
                         .mockReset()
                         .mockResolvedValue({ success: true }),
+                    onOtherPlayerPlace: onOtherPlayerPlace.mockReset(),
                 };
                 said = jest
                     .spyOn(TestBed.inject(MatSnackBar), 'open')
@@ -414,12 +416,26 @@ describe('VodDetailsPlaybackService — the start handoff', () => {
                             playerId: 'vlc',
                             url: ROUTE_STREAM,
                             startTime: 1980,
+                            film: expect.any(String),
                         }),
                     ],
                 ]);
                 expect(beforeStart).toHaveBeenCalledTimes(1);
                 expect(offered).not.toHaveBeenCalled();
                 expect(said).not.toHaveBeenCalled();
+
+                // What VLC says comes back once for each film, never twice.
+                const [[{ film }]] = openInOtherPlayer.mock.calls;
+                expect(JSON.parse(film)).toMatchObject({
+                    url: ROUTE_STREAM,
+                    content: { contentXtreamId: ROUTE_VOD_ID },
+                    startSeconds: 1980,
+                    durationSeconds: 7200,
+                });
+                openInOtherPlayer.mockResolvedValue({ success: true });
+                await service.openInOtherPlayer(routeMovie);
+                expect(openInOtherPlayer).toHaveBeenCalledTimes(2);
+                expect(onOtherPlayerPlace).toHaveBeenCalledTimes(1);
             });
 
             it('lets him choose between several, and opens nothing when he does not', async () => {

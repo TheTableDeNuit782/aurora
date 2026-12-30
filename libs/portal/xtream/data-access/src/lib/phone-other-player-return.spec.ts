@@ -3,10 +3,12 @@ import { PlaybackHistoryGate } from '@iptvnator/playback/data-access';
 import { PORTAL_PLAYBACK_POSITIONS } from '@iptvnator/portal/shared/util';
 import { RuntimeCapabilitiesService } from '@iptvnator/services';
 import {
+    type OtherPlayerPlace,
     phoneHandedFilm,
     type PlayerContentInfo,
 } from '@iptvnator/shared/interfaces';
 import { XTREAM_DATA_SOURCE } from './data-sources/xtream-data-source.interface';
+import { hearPcOtherPlayer } from './pc-other-player-return';
 import { hearOtherPlayer } from './phone-other-player-return';
 
 const ADDRESS = 'http://provider.test/movie/u/p/41.mkv';
@@ -61,21 +63,19 @@ describe('hearOtherPlayer', () => {
         'iptvnator-activity-changed',
     ];
 
-    const hear = () =>
-        hearOtherPlayer(
-            page as Window,
-            Injector.create({
-                providers: [
-                    { provide: PORTAL_PLAYBACK_POSITIONS, useValue: positions },
-                    { provide: XTREAM_DATA_SOURCE, useValue: history },
-                    {
-                        provide: RuntimeCapabilitiesService,
-                        useValue: { supportsXtreamSqliteDataSource: false },
-                    },
-                    { provide: PlaybackHistoryGate, useValue: { confirm } },
-                ],
-            })
-        );
+    const injector = () =>
+        Injector.create({
+            providers: [
+                { provide: PORTAL_PLAYBACK_POSITIONS, useValue: positions },
+                { provide: XTREAM_DATA_SOURCE, useValue: history },
+                {
+                    provide: RuntimeCapabilitiesService,
+                    useValue: { supportsXtreamSqliteDataSource: false },
+                },
+                { provide: PlaybackHistoryGate, useValue: { confirm } },
+            ],
+        });
+    const hear = () => hearOtherPlayer(page as Window, injector());
     const says = (order: string, args: unknown[]) =>
         page.dispatchEvent(
             new CustomEvent('aurora:app', { detail: { order, args } })
@@ -261,5 +261,43 @@ describe('hearOtherPlayer', () => {
         await closes({ seconds: 3000 });
         expect(positions.savePlaybackPosition).toHaveBeenCalledTimes(1);
         expect(announced).toEqual(ANNOUNCES);
+    });
+
+    it('writes each place his PC says, and enters the film in the history at the first and the last', async () => {
+        let places!: (place: OtherPlayerPlace) => void;
+        hearPcOtherPlayer((callback) => {
+            places = callback;
+            return () => undefined;
+        }, injector());
+        const film = phoneHandedFilm(
+            { streamUrl: ADDRESS, startTime: START, contentInfo: FILM },
+            SEEN
+        ) as string;
+        const kept = async (seconds: number, goesOn: boolean) => {
+            positions.savePlaybackPosition.mockClear();
+            history.addRecentItem.mockClear();
+            announced.length = 0;
+            places({
+                film,
+                seconds,
+                fileSeconds: 5990,
+                since: LEFT_AT,
+                at: LEFT_AT + 60_000,
+                goesOn,
+            });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            return [
+                positions.savePlaybackPosition.mock.calls,
+                history.addRecentItem.mock.calls.length,
+                announced,
+            ];
+        };
+        const at = (positionSeconds: number) => [
+            ['a', { ...FILM, positionSeconds, durationSeconds: 5990 }],
+        ];
+
+        expect(await kept(1230, false)).toEqual([at(1230), 1, ANNOUNCES]);
+        expect(await kept(1260, true)).toEqual([at(1260), 0, []]);
+        expect(await kept(1285, false)).toEqual([at(1285), 1, ANNOUNCES]);
     });
 });

@@ -7,6 +7,7 @@ import {
     phoneHandedFilm,
     type ResolvedPortalPlayback,
 } from '@iptvnator/shared/interfaces';
+import { hearPcOtherPlayer } from '@iptvnator/portal/xtream/data-access';
 import { DIALOG_CLOSES_AT_ONCE } from '@iptvnator/ui/components/dialog-size';
 import { MiniPlayerService } from '@iptvnator/ui/playback';
 import { TranslateService } from '@ngx-translate/core';
@@ -23,12 +24,14 @@ import type { xtreamSeen } from '../xtream-recent-history';
  * Settings, or to the one he picks in Android's own list when none is; the
  * phone app finds them by itself (`ExternalPlayer.java`), and says where the
  * title stopped there (`phone-other-player-return.ts`). On his PC, Windows
- * says which ones are installed: the only one opens, several are offered.
+ * says which ones are installed: the only one opens, several are offered; VLC
+ * says where the title is while it plays (`vlc-place.ts`).
  */
 @Injectable({ providedIn: 'root' })
 export class OtherPlayerService {
     /** Asked for at the press alone: a sheet that never opens one pays nothing. */
     private readonly injector = inject(Injector);
+    private hearing = false;
 
     /** Whether this app can hand a title over: the phone's, and the PC's. */
     get available(): boolean {
@@ -73,13 +76,16 @@ export class OtherPlayerService {
             // The answer was a round-trip: he may have left the sheet.
             if (!still()) return false;
             this.injector.get(MiniPlayerService).close();
+            const film = phoneHandedFilm(playback, seen);
             if (pc && player) {
+                this.hearPlaces(pc);
                 const { success } = await pc
                     .openInOtherPlayer({
                         playerId: player.id,
                         url: playback.streamUrl,
                         title: playback.title ?? '',
                         startTime: playback.startTime ?? 0,
+                        film,
                     })
                     .catch(() => ({ success: false }));
                 if (!success) this.say('OTHER_PLAYER_FAILED');
@@ -90,12 +96,19 @@ export class OtherPlayerService {
                 playback.streamUrl,
                 playback.title ?? '',
                 playback.startTime ?? 0,
-                phoneHandedFilm(playback, seen)
+                film
             );
             return true;
         } finally {
             this.opening.set(false);
         }
+    }
+
+    /** From the first film on, once: where each one is over there. */
+    private hearPlaces({ onOtherPlayerPlace }: PcPlayers): void {
+        if (this.hearing || !onOtherPlayerPlace) return;
+        this.hearing = true;
+        hearPcOtherPlayer(onOtherPlayerPlace, this.injector);
     }
 
     /** The player of this PC to open; `null` when there is none, or no choice. */
@@ -130,13 +143,18 @@ export class OtherPlayerService {
 
 type PcPlayers = Required<
     Pick<Window['electron'], 'listOtherPlayers' | 'openInOtherPlayer'>
->;
+> &
+    Pick<Window['electron'], 'onOtherPlayerPlace'>;
 
 /** What opens the players of his PC: the app on Windows, and it alone. */
 function pcPlayers(): PcPlayers | null {
-    const { platform, listOtherPlayers, openInOtherPlayer } =
-        window.electron ?? {};
+    const {
+        platform,
+        listOtherPlayers,
+        openInOtherPlayer,
+        onOtherPlayerPlace,
+    } = window.electron ?? {};
     return platform === 'win32' && listOtherPlayers && openInOtherPlayer
-        ? { listOtherPlayers, openInOtherPlayer }
+        ? { listOtherPlayers, openInOtherPlayer, onOtherPlayerPlace }
         : null;
 }

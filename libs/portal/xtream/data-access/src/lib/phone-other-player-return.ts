@@ -9,6 +9,8 @@ import { announceActivityChange } from '@iptvnator/services/activity-changes';
 import { captureHistoryOwner } from '@iptvnator/services/history-events';
 import { sourceProfileId } from '@iptvnator/services/source-sync/connection';
 import {
+    handedFilmBack,
+    type OtherPlayerPlace,
     phoneApp,
     type PhoneFilmBack,
     phoneFilmBack,
@@ -37,13 +39,25 @@ export function hearOtherPlayer(page: Window, injector: Injector): void {
     phoneApp()?.tell('hearsOtherPlayer');
 }
 
+/** The same from his PC's app, which says it on the way too. */
+export async function keepPcPlace(
+    injector: Injector,
+    place: OtherPlayerPlace
+): Promise<void> {
+    const back = handedFilmBack(place);
+    if (back) await keepWhereItStopped(injector, back, place.goesOn);
+}
+
+/** @param goesOn the place alone: the film entered the history already. */
 async function keepWhereItStopped(
     injector: Injector,
-    { film, position, at }: PhoneFilmBack
+    { film, position, at }: PhoneFilmBack,
+    goesOn = false
 ): Promise<void> {
     const { playlistId } = film.content;
     const positions = injector.get(PORTAL_PLAYBACK_POSITIONS);
     await keepFilmSecond(positions, { playlistId, position, at });
+    if (goesOn) return;
     // Its place is kept, history or not.
     await enterHistory(injector, film).catch(() => undefined);
     window.dispatchEvent(new Event('iptvnator-history-changed'));

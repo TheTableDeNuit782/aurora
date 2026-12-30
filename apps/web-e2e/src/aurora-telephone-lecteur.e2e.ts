@@ -105,6 +105,18 @@ async function reduire(page: Page): Promise<void> {
     }).toPass({ timeout: 15_000 });
 }
 
+/** ✕ du mini le ferme ; caché, un toucher sur le mini le montre d'abord. */
+async function fermerLeMini(page: Page): Promise<void> {
+    const mini = page.locator('[data-testid="mini-player"]');
+    const fermer = page.locator('[data-testid="mini-close"]');
+    await expect(mini).toBeVisible();
+    if (!(await fermer.isVisible())) {
+        await mini.click();
+    }
+    await fermer.click();
+    await expect(lecteur(page)).toHaveCount(0);
+}
+
 /**
  * 4.49 : les boutons partis, le film avance de 3 s sans que la page change ni
  * refasse un style ou une mise en page ; avant, la barre cachée la redessinait
@@ -612,12 +624,7 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
         await expect(mini).toBeVisible();
 
         // ✕ du mini le ferme ; « Lire » le rouvre en plein écran.
-        const fermer = page.locator('[data-testid="mini-close"]');
-        if (!(await fermer.isVisible())) {
-            await mini.click();
-        }
-        await fermer.click();
-        await expect(lecteur(page)).toHaveCount(0);
+        await fermerLeMini(page);
         const lire = page.locator('[data-testid="vod-primary-action"]');
         await expect(lire).toBeVisible();
         await lire.click();
@@ -804,8 +811,8 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
         ]);
 
         // C745 B (Hugo, 29 déc. 2026 à 19:31) : VLC fermé, Aurora reprend sa
-        // place. L'app la dit à la page qui l'écoute ; notre lecteur fermé,
-        // la fiche la montre.
+        // place. L'app la dit à la page qui l'écoute ; notre lecteur fermé (le
+        // ‹ le met en mini, ✕ le ferme), la fiche la montre.
         expect(dits.map(([ordre]) => ordre)).toContain('hearsOtherPlayer');
         await page.evaluate(
             ([film, at]) =>
@@ -820,7 +827,7 @@ test.describe('@telephone le lecteur des fiches au téléphone', () => {
             [partis[0][4], Date.now()] as const
         );
         await retour(page).tap();
-        await expect(lecteur(page)).toHaveCount(0);
+        await fermerLeMini(page);
         await expect(lire).toContainText('50:00');
     });
 
