@@ -122,7 +122,7 @@ final class PhonePlayer {
         DefaultMediaSourceFactory sources = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(
             context, new ResolvingDataSource.Factory(http, asking)), new Containers())
             .setLoadErrorHandlingPolicy(onCut);
-        if (!keys.isEmpty()) {
+        if (keys.containsKey("")) {
             DrmSessionManager opened = openedBy(keys);
             sources.setDrmSessionManagerProvider(item -> opened);
         }
