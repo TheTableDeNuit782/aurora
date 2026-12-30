@@ -177,7 +177,7 @@ public final class PhoneFilm implements Player.Listener {
         long at = milliseconds(said, "at");
         // Media3 knows a list by the end of its address (« .m3u8 »), which some hide: the page says it.
         boolean list = Boolean.TRUE.equals(said.get("list"));
-        MediaItem item = new MediaItem.Builder().setUri(uri).setMimeType(list ? MimeTypes.APPLICATION_M3U8 : null).build();
+        MediaItem item = new MediaItem.Builder().setUri(uri).setMimeType(null).build();
         // Unset, a channel starts at its present, and a film at its beginning.
         player.setMediaItem(item, at > 0 ? at : C.TIME_UNSET);
         // Out of sight, it would hold the account's only place in his pocket: show() opens it.

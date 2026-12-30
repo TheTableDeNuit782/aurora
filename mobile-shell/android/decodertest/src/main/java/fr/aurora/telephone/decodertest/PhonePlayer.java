@@ -93,7 +93,7 @@ final class PhonePlayer {
         // pieces and its subtitles, and wherever it is sent on to.
         Map<String, String> others = new HashMap<>(headers);
         String said = others.remove("User-Agent");
-        String agent = WebSettings.getDefaultUserAgent(context);
+        String agent = said == null ? WebSettings.getDefaultUserAgent(context) : said;
         DataSource.Factory http = () -> new RefusedWhenRead(new HttpEngineDataSource.Factory(engine(context), Runnable::run)
             .setUserAgent(agent)
             .setDefaultRequestProperties(others)
