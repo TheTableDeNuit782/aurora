@@ -289,15 +289,11 @@
         if (!held() || !current.videoWidth) return null;
         var frame = current.getBoundingClientRect();
         var size = drawnIn(frame);
-        // Seen through a hole that a finger drags (phone-video-window.ts): the picture goes with it, as exactly.
-        var mini =
-            document.documentElement.getAttribute('data-phone-film') === 'mini';
-        var whole = placed(frame, size.width, size.height, mini);
+        var whole = placed(frame, size.width, size.height);
         var seen = placed(
             frame,
             Math.min(size.width, frame.width),
-            Math.min(size.height, frame.height),
-            mini
+            Math.min(size.height, frame.height)
         );
         var now = {
             width: current.videoWidth,
@@ -309,7 +305,6 @@
             playing: isPlaying(current),
         };
         if (whole.w > seen.w || whole.h > seen.h) now.whole = whole;
-        if (mini) now.mini = true;
         return now;
     }
 
@@ -334,17 +329,13 @@
         return 1 - (2 * (cut || 0)) / 100;
     }
 
-    /** In the middle of the frame: to the point, or to its hundredth. */
-    function placed(frame, width, height, fine) {
-        var parts = fine ? 100 : 1;
-        function near(value) {
-            return Math.round(value * parts) / parts;
-        }
+    /** In the middle of the frame. */
+    function placed(frame, width, height) {
         return {
-            x: near(frame.left + (frame.width - width) / 2),
-            y: near(frame.top + (frame.height - height) / 2),
-            w: near(width),
-            h: near(height),
+            x: Math.round(frame.left + (frame.width - width) / 2),
+            y: Math.round(frame.top + (frame.height - height) / 2),
+            w: Math.round(width),
+            h: Math.round(height),
         };
     }
 
@@ -354,7 +345,7 @@
         if (small) {
             // The next video gives the window its shape; the place stays the one to go back to.
             if (!now || !saidPicture) return;
-            ['x', 'y', 'w', 'h', 'whole', 'mini'].forEach(function (name) {
+            ['x', 'y', 'w', 'h', 'whole'].forEach(function (name) {
                 now[name] = saidPicture[name];
             });
         }
