@@ -1,5 +1,5 @@
 /** Hidden, screen off, a film paused: the app costs nothing (APK-MOBILE.md, 3.24). On a test emulator
- * with the app installed:
+ * with the app installed (Takes up to 960 s.):
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-asleep.mjs emulator-5554
  * ASLEEP_SECONDS=660 (60 when not given) leaves the film paused in the small window: after ten minutes its
  * buttons must be gone, and be back with the screen.
@@ -22,7 +22,7 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
-const seconds = Number(process.env.ASLEEP_SECONDS ?? 60);
+const seconds = Number(process.env.ASLEEP_SECONDS ?? 660);
 assert.ok(seconds >= 30, 'ASLEEP_SECONDS: 30 at least.');
 /** MediaButtons.LONGEST_PAUSE_MS, and a minute for Android to take the service away. */
 const BUTTONS_GONE_SECONDS = 660;
@@ -56,6 +56,25 @@ const WAKE = 224;
 /** One of the film's buttons, outside the app. */
 const press = (button) =>
     adb('shell', 'cmd', 'media_session', 'dispatch', button);
+
+/** A second of silence, a WAV file: Android hands those buttons to whoever was heard last, and a film without
+ * a sound never was. */
+function silence() {
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0);
+    header.writeUInt32LE(36 + 16000, 4);
+    header.write('WAVEfmt ', 8);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(8000, 24);
+    header.writeUInt32LE(16000, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36);
+    header.writeUInt32LE(16000, 40);
+    return Buffer.concat([header, Buffer.alloc(16000)]).toString('base64');
+}
 
 /** Polls until `right(value)`, and says the last value otherwise. */
 async function until(read, right, message, tries = 40) {
@@ -166,19 +185,34 @@ try {
     // ------------------------------------------------- open: the counters see
     const page = await openPage();
     await page.evaluate(
-        async ({ clip, port }) => {
-            const bytes = Uint8Array.from(atob(clip), (letter) =>
-                letter.charCodeAt(0)
-            );
+        async ({ clip, heard, port }) => {
+            const file = (base64, type) =>
+                URL.createObjectURL(
+                    new Blob(
+                        [
+                            Uint8Array.from(atob(base64), (letter) =>
+                                letter.charCodeAt(0)
+                            ),
+                        ],
+                        { type }
+                    )
+                );
+            if (heard) {
+                const sound = new Audio(file(heard, 'audio/wav'));
+                const over = new Promise((done) => (sound.onended = done));
+                await sound.play();
+                await over;
+                // Let go at once: kept, it would hold Android's sound a while longer, in the count.
+                sound.removeAttribute('src');
+                sound.load();
+            }
             const video = document.createElement('video');
             video.id = 'synthetic-video';
             video.muted = true;
             video.loop = true;
             video.style.cssText =
                 'position:fixed;top:120px;left:0;width:100%;height:220px;z-index:2147483647;background:#000';
-            video.src = URL.createObjectURL(
-                new Blob([bytes], { type: 'video/webm' })
-            );
+            video.src = file(clip, 'video/webm');
             document.body.append(video);
             const { mediaSession } = navigator;
             mediaSession.setActionHandler('play', () => video.play());
@@ -198,6 +232,7 @@ try {
             clip: readFileSync(
                 new URL('../devserver/clip.webm', import.meta.url)
             ).toString('base64'),
+            heard: buttonsGo ? silence() : null,
             port: site.address().port,
         }
     );
@@ -219,6 +254,14 @@ try {
     // ----------------------------------------------- screen off: it falls asleep
     if (buttonsGo) {
         press('pause');
+        await until(
+            () =>
+                page.evaluate(
+                    () => document.getElementById('synthetic-video').paused
+                ),
+            Boolean,
+            'Android’s button must pause the film.'
+        );
         key(HOME);
         await until(
             () =>

@@ -98,6 +98,10 @@ export class PlayingStreamsService {
     private downloadEnds: DownloadsJustEndedService | null = null;
     /** One more at each stop counted (C407 D: the PC tells its server). */
     private readonly stopCount = signal(0);
+    /** Changes with {@link stopsWithin}: a phone tells them by his backup. */
+    readonly stopsSoFar = computed(
+        () => this.stopCount() + this.probes.streamsOpened()
+    );
     private nextId = 0;
     /** On the PC alone: gives its server its stops ({@link tellStopsNow}). */
     private sendStops: (() => Promise<void>) | null = null;
