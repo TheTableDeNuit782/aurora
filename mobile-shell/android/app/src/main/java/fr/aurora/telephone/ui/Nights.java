@@ -43,12 +43,11 @@ final class Nights extends PhonePart {
             .build());
     }
 
-    /** Null once the page is asked; else why not: in front of the user, not opened yet, or one that would not understand. */
-    String lendPage() {
-        if (app.seen()) return app.getString(R.string.night_opened);
-        if (!hears || !app.wakeHidden()) return app.getString(R.string.night_page);
+    /** False: in front of the user, not opened yet, or a page that would not understand. */
+    boolean lendPage() {
+        if (!hears || !app.wakeHidden()) return false;
         app.tell("night");
-        return null;
+        return true;
     }
 
     void takePageBack() {

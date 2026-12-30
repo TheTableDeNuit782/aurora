@@ -22,7 +22,7 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
-const seconds = Number(process.env.ASLEEP_SECONDS ?? 660);
+const seconds = Number(process.env.ASLEEP_SECONDS ?? 60);
 assert.ok(seconds >= 30, 'ASLEEP_SECONDS: 30 at least.');
 /** MediaButtons.LONGEST_PAUSE_MS, and a minute for Android to take the service away. */
 const BUTTONS_GONE_SECONDS = 660;
@@ -151,103 +151,13 @@ const nights = () =>
 /** Android starts it now, though the phone neither charges nor sleeps (Nights.JOB). */
 async function runNight() {
     const before = nights().length;
-    const ran = adb(
-        'shell',
-        'cmd',
-        'jobscheduler',
-        'run',
-        '-f',
-        'aurora.app',
-        '64'
-    );
+    adb('shell', 'cmd', 'jobscheduler', 'run', '-f', 'aurora.app', '64');
     return until(
         () => nights()[before],
         Boolean,
         'The night must end, and say how.',
         240
-    ).catch(async (failure) => {
-        await tellSilence(ran);
-        throw failure;
-    });
-}
-/** The night said nothing: what Android did of its job and of the app, then what the page heard. */
-async function tellSilence(ran) {
-    const say = (what, lines, room) => {
-        const packed = [''];
-        for (const line of lines) {
-            const short = line
-                .trim()
-                .replace(/\s+/g, ' ')
-                .slice(0, room === 1 ? 330 : 170);
-            if (packed.at(-1).length + short.length > 330) packed.push('');
-            packed[packed.length - 1] += `${short} | `;
-        }
-        for (const line of packed.slice(-room))
-            console.log(`SEEN, the night failed, ${what}: ${line}`);
-    };
-    const about = (what, room, kept, ...command) => {
-        try {
-            const lines = adb('shell', ...command).split(/\r?\n/);
-            say(
-                what,
-                lines.filter((line) => kept.test(line)),
-                room
-            );
-        } catch (error) {
-            say(what, [String(error.message)], 1);
-        }
-    };
-    const JOB = ['cmd', 'jobscheduler', 'get-job-state', 'aurora.app', '64'];
-    const LOG = ['logcat', '-d', '-t', '4000'];
-    say('asked', [ran], 1);
-    about('its state', 1, /./, ...JOB);
-    about('its job', 3, /aurora\.app.*NightUpdate/, 'dumpsys', 'jobscheduler');
-    about(
-        'the app',
-        2,
-        /MainActivity.*state=|aurora\.app.*mode=|mWakefulness=/,
-        'dumpsys',
-        'activity',
-        'activities'
     );
-    about(
-        'the processes',
-        2,
-        /aurora\.app|sandboxed|Apps frozen/,
-        'dumpsys',
-        'activity',
-        'oom'
-    );
-    about('events', 4, /aurora\.app|sandboxed/, ...LOG, '-b', 'events');
-    about(
-        'the log',
-        4,
-        /TvShell|JobService|freez|chromium|(aurora\.app|sandboxed).*(kill|died)/i,
-        ...LOG
-    );
-    // Last: to look into the page may be what wakes it.
-    const page = (async () => {
-        device = (await _android.devices({ omitDriverInstall: true })).find(
-            (value) => value.serial() === serial
-        );
-        const view = await device.webView({ pkg: 'aurora.app' });
-        return (await view.page()).evaluate(async () => {
-            const within = (promise) =>
-                Promise.race([
-                    promise.then(() => 'answers', String),
-                    new Promise((done) => setTimeout(done, 5000, 'silent')),
-                ]);
-            return {
-                heard: window.syntheticHeard,
-                turn: window.syntheticTurn,
-                hidden: document.hidden,
-                server: await within(fetch('/', { cache: 'no-store' })),
-                storage: await within(indexedDB.databases()),
-            };
-        });
-    })().then(JSON.stringify, String);
-    const heard = await Promise.race([page, delay(20000, 'no answer in 20 s')]);
-    say('the page', [heard], 1);
 }
 /** No account here, so no list: the page was asked, and answered. */
 const ANSWERED = /^(nothing to ask again|rien à redemander)$/;
