@@ -1,5 +1,5 @@
 /** Hidden, screen off, a film paused: the app costs nothing (APK-MOBILE.md, 3.24). On a test emulator
- * with the app installed (Takes up to 960 s.):
+ * with the app installed:
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-asleep.mjs emulator-5554
  * ASLEEP_SECONDS=660 (60 when not given) leaves the film paused in the small window: after ten minutes its
  * buttons must be gone, and be back with the screen.
@@ -22,7 +22,7 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
-const seconds = Number(process.env.ASLEEP_SECONDS ?? 30);
+const seconds = Number(process.env.ASLEEP_SECONDS ?? 60);
 assert.ok(seconds >= 30, 'ASLEEP_SECONDS: 30 at least.');
 /** MediaButtons.LONGEST_PAUSE_MS, and a minute for Android to take the service away. */
 const BUTTONS_GONE_SECONDS = 660;
@@ -250,7 +250,7 @@ try {
 
     // ------------------------------------------------- open: the counters see
     const page = await openPage();
-    const putFilm = (on) => on.evaluate(
+    await page.evaluate(
         async ({ clip, heard, port }) => {
             const file = (base64, type) =>
                 URL.createObjectURL(
@@ -311,7 +311,6 @@ try {
             port: site.address().port,
         }
     );
-    await putFilm(page);
     await until(
         () => asked,
         (count) => count >= 5,
@@ -471,72 +470,27 @@ try {
         'PASS open in front of the user, the night leaves, and says why'
     );
 
-    // ------------------------------------------------- the probe: what keeps the app
-    const tried = (...args) => {
-        try {
-            return adb(...args);
-        } catch (failure) {
-            return 'refused: ' + String(failure.message).split('\n')[0];
-        }
-    };
-    const seen = (what, lines, most) =>
-        lines.slice(0, most).forEach((line) => console.log('SEEN kept, ' + what + ' ' + line.trim().slice(0, 220)));
-    const kept = () => {
-        const ranks = tried('shell', 'dumpsys', 'activity', 'oom').split(/^(?=\s*(?:Proc|PERS|Pers) ?#)/m);
-        seen('its rank:', ranks.filter((one) => /:aurora\.app\//.test(one.split('\n')[0])).flatMap((one) => one.split('\n').slice(0, 5)), 10);
-        seen('its process:', tried('shell', 'dumpsys', 'activity', 'processes', 'aurora.app').split('\n')
-            .filter((line) => /adj=|ProcState|[fF]rozen|[fF]oregroundServices|hasShownUi|mHasTopUi|connections|bound/i.test(line)), 14);
-        seen('its screen:', tried('shell', 'dumpsys', 'activity', 'activities').split('\n')
-            .filter((line) => /aurora\.app/.test(line) && /pinned|esumed|state=|Task\{/i.test(line)), 6);
-        seen('its services:', tried('shell', 'dumpsys', 'activity', 'services', 'aurora.app').split('\n').filter(Boolean), 16);
-        seen('the phone:', tried('shell', 'dumpsys', 'power').split('\n').filter((line) => /mWakefulness=|mIsPowered=|mStayOn=/.test(line)), 4);
-    };
-    let view = again;
-    for (let turn = 0; turn < 12; turn++) {
-        const plugged = turn % 2 === 0;
-        const night = turn % 4 < 2;
-        if (!device) view = await openPage();
-        adb('shell', 'dumpsys', 'battery', ...(plugged ? ['set', 'ac', '1'] : ['unplug']));
-        await putFilm(view);
-        await delay(1500);
-        let said = 'no night';
-        if (night) {
-            await device.close();
-            device = undefined;
-            key(SLEEP);
-            await delay(3000);
-            const before = nights().length;
-            adb('shell', 'cmd', 'jobscheduler', 'run', '-f', 'aurora.app', '64');
-            said = 'a night, ' + (await until(() => nights()[before], Boolean, 'silent', 80).catch(() => 'SILENT'));
-            key(WAKE);
-            adb('shell', 'wm', 'dismiss-keyguard');
-            view = await openPage();
-        }
-        await view.evaluate(() => {
-            clearInterval(window.syntheticTimer);
-            document.getElementById('synthetic-video')?.remove();
-        });
-        await device.close();
-        device = undefined;
-        key(HOME);
-        const from = Date.now();
-        let pid = '';
-        for (let once = 0; once < 60; once++) {
-            tried('shell', 'am', 'kill', 'aurora.app');
-            pid = tried('shell', 'pidof aurora.app || true').trim();
-            if (!pid) break;
-            await delay(250);
-        }
-        console.log(
-            'SEEN turn ' + turn + ', ' + (plugged ? 'plugged' : 'unplugged') + ', ' + said + ': ' +
-                (pid ? 'STAYS' : 'closed') + ' after ' + ((Date.now() - from) / 1000).toFixed(1) + ' s'
-        );
-        if (pid) {
-            kept();
-            tried('shell', 'am', 'force-stop', 'aurora.app');
-        }
-    }
-    console.log('PASS the probe, to its end');
+    // --------------------------------- at night, closed: a page that nobody sees
+    await device.close();
+    device = undefined;
+    key(HOME);
+    await until(
+        () => {
+            adb('shell', 'am', 'kill', 'aurora.app');
+            return adb('shell', 'pidof aurora.app || true').trim();
+        },
+        (pid) => !pid,
+        'Hidden, with no film, Android must be able to close the app.',
+        120
+    );
+    assert.match(await runNight(), ANSWERED);
+    const morning = await openPage();
+    assert.doesNotMatch(
+        morning.url(),
+        /night/,
+        "In the morning, the app must open on the user's screens."
+    );
+    console.log('PASS closed, a page nobody sees works for the night');
 } finally {
     site.close();
     key(WAKE);
