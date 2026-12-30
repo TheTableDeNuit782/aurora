@@ -174,7 +174,10 @@ async function firstOpening() {
     const close = await until(() => middle(`${VLC}:id/close`), yes, 'VLC must show its advice.', 60);
     shot('00 les conseils de VLC');
     adb('shell', 'input', 'tap', ...close.map(String));
-    await until(vlcPlays, (one) => one?.state === 3 && one.at > 0, 'VLC must play once its advice is closed.', 40);
+    // Its very first film sometimes never starts there (state 0, seen on 36 and 37), Aurora not being in it: `handOver` judges the next ones.
+    let plays = null;
+    for (const end = Date.now() + 20000; Date.now() < end && plays?.state !== 3; await delay(500)) plays = vlcPlays();
+    seen('first film', { plays, advice: Boolean(middle(`${VLC}:id/close`)) });
     await delay(3000);
     adb('shell', 'am', 'force-stop', VLC);
 }
