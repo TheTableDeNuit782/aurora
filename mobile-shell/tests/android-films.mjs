@@ -347,20 +347,22 @@ try {
     await becomes(4, 'paused');
     await halfway(5);
     said('« Pause » on the card: that film alone, the next one comes');
+    // The page tries the refused one again, a minute later, after all the others (download-retries.ts).
+    await becomes(REFUSED, 'queued', 100);
     await press(/^(Pause them all|Tout mettre en pause)$/i);
     await until(
         states,
         (all) =>
             !/queued|downloading/.test(all) &&
-            all.match(/paused/g)?.length === 7,
-        'All of them must be paused.'
+            all.match(/paused/g)?.length === FILMS - 2,
+        'All of them must be paused, the one refused too.'
     );
     await until(card, (there) => !there, 'Their card must go.');
     await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
     said('« Pause them all »: no card is left, nor anything asked of Android');
 
     // ------------------------------------------------------------------- the end
-    for (let number = 4; number <= FILMS; number++) {
+    for (let number = REFUSED; number <= FILMS; number++) {
         finish(number);
         assert.ok((await order({ do: 'resume', id: ids[number] })).success);
     }
