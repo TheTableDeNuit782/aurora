@@ -87,7 +87,7 @@ final class MediaButtons extends PhonePart {
     private void follow() {
         if (player == null) return;
         if (visible) handler.removeCallbacks(rest);
-        else if (!handler.hasCallbacks(rest)) handler.postDelayed(rest, LONGEST_PAUSE_MS);
+        else if (!handler.hasCallbacks(rest)) handler.removeCallbacks(rest);
         if (player.playing()) start();
     }
 
