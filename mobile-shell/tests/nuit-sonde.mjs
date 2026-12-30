@@ -67,6 +67,22 @@ function programs() {
         .join(' ; ');
 }
 
+/** Pourquoi Android les garde là : « fg-service », « top-activity », « previous »… */
+const reasons = () =>
+    shell('dumpsys activity oom')
+        .split('\n')
+        .filter((line) => /aurora\.app|webview:sandboxed/.test(line))
+        .map((line) => line.trim().replace(/\s+/g, ' ').replace(/com\.google\.android\.webview:sandboxed_process\S*/, 'LA PAGE').slice(0, 110))
+        .join(' ; ');
+/** À qui Android donnerait un bouton, et pourquoi : qui a été entendu en dernier, et les sessions qu'il connaît. */
+function media() {
+    const lines = shell('dumpsys media_session').split('\n').map((line) => line.trim());
+    const heard = lines.findIndex((line) => /^Audio playback/.test(line));
+    const last = heard < 0 ? '?' : lines.slice(heard + 1, heard + 6).join(', ');
+    const sessions = lines.filter((line) => /Sessions Stack|^active=|state=PlaybackState|^package=/.test(line));
+    return `entendus ${last.slice(0, 220)} ; ${sessions.join(' / ').slice(0, 420)}`;
+}
+
 let device;
 async function attach() {
     device = (await _android.devices({ omitDriverInstall: true })).find((value) => value.serial() === serial);
@@ -150,6 +166,7 @@ export async function passage(sans, wait) {
                 .split('\n')
                 .map((line) => line.trim())
                 .filter((line) => /^JOB #|Required|Satisfied|Unsatisfied|bucket|^Ready|Running for|Pending|overrid|Restrict/i.test(line));
+            say(`pourquoi là : ${reasons()}`);
             say(`le travail : ${job.join(' / ').slice(0, 700)}`);
         }
 
@@ -167,6 +184,7 @@ export async function passage(sans, wait) {
             await delay(200);
         }
         say(`LE CASQUE : service ${at.service ?? 'JAMAIS'} ms, boutons au film ${at.film ?? 'JAMAIS'} ms (dernier : « ${at.last} »)`);
+        if (!at.film) say(`ce qu'Android en sait : ${media()}`);
         const back = await openPage();
         const heard = await back.evaluate(() => window.heardAt ?? null);
         say(`la page a entendu : ${heard ? heard.map(([what, when]) => `${what} ${(when - t0).toFixed(1)}`).join(', ') : "UNE AUTRE PAGE"}`);
@@ -184,17 +202,17 @@ export async function passage(sans, wait) {
             80,
             250
         );
-        say(`L'APP APRÈS LE FILM : ${closed ? `fermée en ${Date.now() - left} ms` : `RESTE ; ${programs()} ; service ${service()}`}`);
+        say(`L'APP APRÈS LE FILM : ${closed ? `fermée en ${Date.now() - left} ms` : `RESTE ; ${programs()} ; ${reasons()} ; service ${service()}`}`);
 
         // ------------------------------------------------ le journal d'Android
         const kept = adb('logcat', '-d', '-b', 'main,system,events', '-v', 'epoch')
             .split('\n')
-            .filter((line) => /PROBE|night update|media buttons not|am_(freeze|unfreeze|stop_idle_service|kill).*(aurora|sandboxed)|(JobScheduler|JobService|ActivityManager).*aurora\.app/.test(line))
+            .filter((line) => /PROBE|night update|media buttons not|Media button session is changed|am_(freeze|unfreeze|stop_idle_service|kill).*(aurora|sandboxed)|(JobScheduler|JobService|ActivityManager).*aurora\.app/.test(line))
             .map((line) => /^\s*(\d+\.\d+)\s+\d+\s+\d+\s+\w\s+(.*)$/.exec(line))
             .filter(Boolean)
             .map(([, when, what]) => [Number(when) - t0, what.replace(/\s+/g, ' ').replace(/com\.google\.android\.webview:sandboxed_process\S*/g, 'LA PAGE').slice(0, 120)])
             .filter(([when]) => when > -75);
-        say(`le journal : ${kept.map(([when, what]) => `[${when.toFixed(1)}] ${what}`).join(' ').slice(0, 2000)}`);
+        say(`le journal : ${kept.map(([when, what]) => `[${when.toFixed(1)}] ${what}`).join(' ').slice(0, 1700)}`);
         console.log(`PASS lu (${sans ? 'SANS' : 'AVEC'} notre minuterie, ${wait} s d'attente)`);
     } catch (error) {
         say(`PANNE DE LA SONDE : ${String(error?.stack ?? error).slice(0, 900)}`);
