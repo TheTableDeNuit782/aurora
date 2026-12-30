@@ -133,6 +133,12 @@ const service = () =>
     adb('shell', 'dumpsys', 'activity', 'services', 'aurora.app').includes(
         'MediaButtonsService'
     );
+/** Whom Android gives a button to. Its list has the service a moment before the film's buttons are there. */
+const buttonsGoTo = () =>
+    /Media button session is (.*)/
+        .exec(adb('shell', 'dumpsys', 'media_session'))?.[1]
+        .trim() ?? 'not said';
+const toTheFilm = (name) => name.startsWith('aurora.app');
 
 // ----------------------------------- a site the page never stops asking
 let asked = 0;
@@ -320,7 +326,10 @@ try {
         await nothingFor(CARD_GOES_SECONDS, [
             'NotificationManagerService:post:aurora.app',
         ]);
-        assert.ok(!service(), 'After ten minutes, its buttons must be gone.');
+        assert.ok(
+            !service() && !toTheFilm(buttonsGoTo()),
+            'After ten minutes, its buttons must be gone.'
+        );
         console.log(
             'PASS after ten minutes, nothing keeps the app from being frozen'
         );
@@ -332,6 +341,17 @@ try {
     if (buttonsGo) {
         // The app is not opened: the small window alone is on the screen.
         await until(service, Boolean, 'Its buttons must be back with it.');
+        // Pressed before they are there, a button goes nowhere: nobody sees one to press either.
+        const listed = Date.now();
+        const first = buttonsGoTo();
+        await until(
+            buttonsGoTo,
+            toTheFilm,
+            'Android must give the buttons to the film again.'
+        );
+        console.log(
+            `SEEN the service listed, a button went to « ${first} »; to the film ${Date.now() - listed} ms later`
+        );
         press('play');
     }
     const again = await openPage();

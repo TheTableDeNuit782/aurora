@@ -27,6 +27,16 @@ const sheetAsked = () =>
     activities().some(
         (line) => line.includes(' Hist ') && line.includes('Chooser')
     );
+/** The window Android hands its keys to: a screen is in front a moment before it is that one. */
+async function keysGoTo(name) {
+    let said = '';
+    for (let attempt = 0; attempt < 50; attempt++) {
+        said = adb('shell', 'dumpsys window | grep mCurrentFocus || true');
+        if (said.includes(name)) return;
+        await delay(100);
+    }
+    assert.fail(`The keys must go to ${name}. Last read: ${said.trim()}`);
+}
 const device = (await _android.devices({ omitDriverInstall: true })).find(
     (value) => value.serial() === serial
 );
@@ -99,16 +109,13 @@ try {
         /Chooser/,
         'The trusted main frame must reach the app.'
     );
+    // Too early, Back would go to the app under the sheet, and leave it.
+    await keysGoTo('Chooser');
     adb('shell', 'input', 'keyevent', '4');
     console.log('PASS bridge is restricted to the trusted main frame');
 
     // 6.8: held back by the phone, the app says so, and leads to the setting that frees it.
-    for (
-        let attempt = 0;
-        attempt < 50 && !activity().includes('.ui.MainActivity');
-        attempt++
-    )
-        await delay(100);
+    await keysGoTo('.ui.MainActivity');
     const heldBack = () =>
         page.evaluate(
             () =>
@@ -161,6 +168,7 @@ try {
     } finally {
         background('allow');
     }
+    await keysGoTo('com.android.settings');
     adb('shell', 'input', 'keyevent', '4');
     console.log(
         'PASS held back by the phone, the app says it and leads to the setting'
