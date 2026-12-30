@@ -41,40 +41,25 @@ type Positions = Record<string, PlaybackPositionData[]>;
 /** 107,000 rows named in one go would hold the page. */
 const ROWS_PER_TURN = 2_000;
 
-/** Also what `provider-account-takeover` reads and writes, as all below. */
-export const hisCollections = () =>
+const hisCollections = () =>
     new PwaCollectionStorage(() => new Map(), createBrowserUserDataStorage());
 
-export function hisPositions(): Positions {
+function hisPositions(): Positions {
     const kept = createBrowserUserDataStorage().getItem(
         XTREAM_USER_DATA_KEYS.playbackPositions
     );
     return kept ? JSON.parse(kept) : {};
 }
 
-export function saveHisPositions(positions: Positions): void {
-    writeXtreamUserDataMap(
-        createBrowserUserDataStorage(),
-        XTREAM_USER_DATA_KEYS.playbackPositions,
-        positions
-    );
-}
-
-/** The title a key of his lists names; an old key has only its photo. */
-export const collectionRefOf = (
-    key: CollectionKey,
-    photo: XtreamContentItem | undefined
-) =>
-    typedCollectionRef(key) ??
-    typedCollectionRef({ type: photo?.type, id: photo?.xtream_id });
-
-/** The number a key bears, if it is of this type. */
+/** The number a key bears, if it is of this type; an old key has only its photo. */
 function numberOf(
     key: CollectionKey,
     type: AuroraCatalogType,
     photo: XtreamContentItem | undefined
 ): number | undefined {
-    const ref = collectionRefOf(key, photo);
+    const ref =
+        typedCollectionRef(key) ??
+        typedCollectionRef({ type: photo?.type, id: photo?.xtream_id });
     return ref?.type === type ? ref.id : undefined;
 }
 
@@ -89,7 +74,7 @@ function positionNumber(
 }
 
 /** One whose number names another film already keeps its own way back. */
-export const inConflict = (photo: XtreamContentItem | undefined): boolean =>
+const inConflict = (photo: XtreamContentItem | undefined): boolean =>
     photo?.catalog_missing_reason === 'identity_conflict';
 
 /** The numbers he has something on, and the name of each photo, or ''. */
@@ -195,7 +180,7 @@ function renumbered(photo: XtreamContentItem, id: number): XtreamContentItem {
 }
 
 /** Two on the same title: where he stopped last. */
-export function latestPositions(
+function latestPositions(
     positions: readonly PlaybackPositionData[]
 ): PlaybackPositionData[] {
     const latest = new Map<string, PlaybackPositionData>();
@@ -207,24 +192,6 @@ export function latestPositions(
         if (!other || at(position) > at(other)) latest.set(key, position);
     }
     return [...latest.values()];
-}
-
-/** All of `write` in his storage, or nothing. `false`: nothing. */
-export function allOrNothing(write: () => void): boolean {
-    const storage = createBrowserUserDataStorage();
-    const before = new Map<string, string | null>();
-    try {
-        for (const key of Object.values(XTREAM_USER_DATA_KEYS))
-            before.set(key, storage.getItem(key));
-        write();
-        return true;
-    } catch {
-        // No room: as he had it.
-        for (const [key, text] of before)
-            if (text === null) storage.removeItem(key);
-            else storage.setItem(key, text);
-        return false;
-    }
 }
 
 /**
@@ -239,11 +206,22 @@ export function followReplacedTitles(
     replaced: readonly ReplacedTitle[]
 ): boolean {
     if (replaced.length === 0) return false;
-    return allOrNothing(() => {
+    const storage = createBrowserUserDataStorage();
+    const before = new Map<string, string | null>();
+    try {
+        for (const key of Object.values(XTREAM_USER_DATA_KEYS))
+            before.set(key, storage.getItem(key));
         const to = new Map(replaced.map((title) => [title.from, title.to]));
         moveCollections(playlistId, type, to);
         movePositions(playlistId, type, to);
-    });
+        return true;
+    } catch {
+        // No room: as he had it.
+        for (const [key, text] of before)
+            if (text === null) storage.removeItem(key);
+            else storage.setItem(key, text);
+        return false;
+    }
 }
 
 function moveCollections(
@@ -333,7 +311,11 @@ function movePositions(
                 : { seriesXtreamId: id }),
         };
     });
-    saveHisPositions({ ...all, [playlistId]: latestPositions(moved) });
+    writeXtreamUserDataMap(
+        createBrowserUserDataStorage(),
+        XTREAM_USER_DATA_KEYS.playbackPositions,
+        { ...all, [playlistId]: latestPositions(moved) }
+    );
 }
 
 /** The open screens read his lists again. */

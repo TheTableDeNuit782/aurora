@@ -4,7 +4,6 @@ import { expect, test } from './fixtures';
 import { configureMockProviderBackend } from './provider-target-route';
 import { settleDialog } from './sources-pwa.helpers';
 import { importFini } from './telephone-import.fixture';
-import { tropPetits } from './touch-target.fixture';
 import {
     addXtreamPortal,
     interceptXtreamRequests,
@@ -448,7 +447,6 @@ test.describe('@telephone Comptes, téléphone tenu debout', () => {
                 username: 'marketing2',
                 password: 'marketing2',
             });
-            const second = numeroDuCompte(page);
             await importFini(page);
             await page.goto('/workspace/sources');
             await expect(page.locator('.poster__name')).toHaveText(
@@ -469,60 +467,6 @@ test.describe('@telephone Comptes, téléphone tenu debout', () => {
                 e.scrollIntoView({ block: 'center' })
             );
             await pictureForCase(page, 'tel-reprendre-compte-bouton');
-
-            const bouton = page.getByTestId('account-takeover');
-            await expect(bouton).toBeEnabled();
-            for (const largeur of [360, TELEPHONE.width]) {
-                await page.setViewportSize({ width: largeur, height: 800 });
-                await sansDebordement(page, largeur);
-                // L'un sous l'autre, à la même marge, chacun sur une ligne.
-                const a = await boite(ajouter);
-                const b = await boite(bouton);
-                expect(Math.round(b.x)).toBe(Math.round(a.x));
-                expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
-                expect(b.height).toBeLessThan(30);
-            }
-            expect(await tropPetits(page)).toEqual([]);
-
-            await bouton.tap();
-            const fenetre = page.getByRole('dialog');
-            await expect(fenetre.getByTestId('takeover-found')).toContainText(
-                'Skyline Sentinels'
-            );
-            await expect(
-                fenetre.getByTestId('takeover-doubtful')
-            ).toContainText('Crimson Skylark');
-            await expect(fenetre.getByTestId('takeover-missing')).toContainText(
-                'Un film parti du fournisseur'
-            );
-            await settleDialog(fenetre);
-            for (const largeur of [360, TELEPHONE.width]) {
-                await page.setViewportSize({ width: largeur, height: 800 });
-                await sansDebordement(page, largeur);
-                expect(
-                    await fenetre
-                        .locator('mat-dialog-content')
-                        .evaluate((e) => e.scrollWidth - e.clientWidth)
-                ).toBeLessThanOrEqual(0);
-            }
-            expect(await tropPetits(page)).toEqual([]);
-            await pictureForCase(page, 'tel-reprendre-compte-boite');
-
-            await fenetre.getByTestId('takeover-take').tap();
-            await expect(fenetre).toHaveCount(0);
-            await expect(
-                page.locator('mat-snack-bar-container', {
-                    hasText: 'continue ici',
-                })
-            ).toBeVisible();
-            const favoris = await page.evaluate(() =>
-                JSON.parse(localStorage.getItem('xtream-favorites') ?? '{}')
-            );
-            // Son film était au 62000 : l'autre compte l'a au 62035, après les
-            // 35 films de `POSTER_SHOWCASE_MOVIES`. Le nom le retrouve, jamais
-            // le numéro, qui est ici celui d'un autre film.
-            expect(favoris[second]).toEqual(['movie:62035', 'series:72000']);
-            expect(favoris[premier]).toHaveLength(3);
         });
     });
 });
