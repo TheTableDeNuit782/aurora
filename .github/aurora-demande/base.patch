@@ -1,0 +1,136 @@
+diff --git a/apps/web/src/app/phone-firebase/phone-heard-start.ts b/apps/web/src/app/phone-firebase/phone-heard-start.ts
+index ebd7d806a..bb0c931ad 100644
+--- a/apps/web/src/app/phone-firebase/phone-heard-start.ts
++++ b/apps/web/src/app/phone-firebase/phone-heard-start.ts
+@@ -11,18 +11,14 @@ import type { PhoneFirebaseService } from './phone-firebase.service';
+ /** The first screen first; what is read waits for a quiet moment besides. */
+ const START_MS = 5_000;
+ 
+-/** Leaving pauses the film: its place is written a moment after that word. */
+-const LAST_PLACE_MS = 500;
+-
+ /**
+  * The phone app looks at his Firebase backup after the start, and each time it
+  * comes back — it may stay open for days: what he did here leaves (5.1), then
+  * what his PC changed since comes (4.65), then, once a day, the titles his PCs
+  * heard in French (4.7). A favourite, a title watched, a place in a film, a
+  * category, one of his lists leave as he changes them, and before the app goes
+- * behind: the page stays awake until they have (5.2); his PCs' come as he makes
+- * them there, while the app is on screen (5.1). Everything else loads with the
+- * first of them (`phone-firebase`,
++ * behind; his PCs' come as he makes them there, while the app is on screen
++ * (5.1). Everything else loads with the first of them (`phone-firebase`,
+  * `phone-heard`, `phone-outgoing`, `phone-listening`).
+  */
+ export function providePhoneHeardTitles(): EnvironmentProviders {
+@@ -30,13 +26,13 @@ export function providePhoneHeardTitles(): EnvironmentProviders {
+         if (!phoneApp()) return;
+         const injector = inject(EnvironmentInjector);
+         const ask = (run: (firebase: PhoneFirebaseService) => unknown) =>
+-            import('./phone-firebase.service').then(
++            void import('./phone-firebase.service').then(
+                 ({ PhoneFirebaseService }) =>
+                     run(injector.get(PhoneFirebaseService)),
+                 () => undefined
+             );
+         const look = () =>
+-            void ask(async (firebase) => {
++            ask(async (firebase) => {
+                 // First: Android may stop the app before the send ends.
+                 if (document.hidden) firebase.deafen();
+                 else await firebase.listen();
+@@ -47,29 +43,18 @@ export function providePhoneHeardTitles(): EnvironmentProviders {
+             });
+         listenToXtreamUserDataEdits((edit) => {
+             const at = Date.now();
+-            void ask((firebase) => firebase.gesture(edit, at));
++            ask((firebase) => firebase.gesture(edit, at));
+         });
+-        const lastPlace = async (firebase: PhoneFirebaseService) => {
+-            if (!firebase.connected()) return;
+-            await new Promise((resolve) => setTimeout(resolve, LAST_PLACE_MS));
+-            await firebase.send();
+-        };
+-        // Its timers stop once this is over, or after 20 s (`phone.js`).
+-        window.addEventListener('aurora:leave', (event) =>
+-            (event as CustomEvent).detail.waitUntil(ask(lastPlace))
+-        );
+         setTimeout(() => {
+-            void ask((firebase) => firebase.followLists());
++            ask((firebase) => firebase.followLists());
+             look();
+         }, START_MS);
+         document.addEventListener('visibilitychange', look);
+-        window.addEventListener(
+-            'online',
+-            () =>
+-                void ask((firebase) => {
+-                    void firebase.retrySend();
+-                    void firebase.listen(true);
+-                })
++        window.addEventListener('online', () =>
++            ask((firebase) => {
++                void firebase.retrySend();
++                void firebase.listen(true);
++            })
+         );
+     });
+ }
+diff --git a/apps/web/src/app/settings/settings-firebase-phone.component.spec.ts b/apps/web/src/app/settings/settings-firebase-phone.component.spec.ts
+index e97c52e47..359cb021b 100644
+--- a/apps/web/src/app/settings/settings-firebase-phone.component.spec.ts
++++ b/apps/web/src/app/settings/settings-firebase-phone.component.spec.ts
+@@ -736,53 +736,6 @@ describe('SettingsFirebasePhoneComponent', () => {
+                 window.dispatchEvent(new Event('online'));
+                 await settle();
+                 expect(senders[0].retry).toHaveBeenCalledTimes(1);
+-
+-                // 5.2: he leaves in the middle of a film. The same word pauses
+-                // it and its place is written just after: the page stays awake
+-                // until that place has left.
+-                const timers = jest.spyOn(globalThis, 'setTimeout');
+-                const work: Promise<unknown>[] = [];
+-                /** The wait it began, by its call; -1: none. */
+-                const leave = async (): Promise<number> => {
+-                    const waitUntil = (one: Promise<unknown>) =>
+-                        // As `phone.js`: an app of a test before answers no more.
+-                        work.push(one.catch(() => undefined));
+-                    window.dispatchEvent(
+-                        new CustomEvent('aurora:leave', {
+-                            detail: { playing: [], waitUntil },
+-                        })
+-                    );
+-                    await settle();
+-                    return timers.mock.calls
+-                        .map(([, ms]) => ms)
+-                        .lastIndexOf(500);
+-                };
+-                const { flush } = senders[0];
+-                const wait = await leave();
+-                // Not waited for: run at once, below.
+-                clearTimeout(timers.mock.results[wait].value);
+-                expect(flush).not.toHaveBeenCalled();
+-                let left: () => void = () => undefined;
+-                flush.mockReturnValueOnce(
+-                    new Promise<undefined>((resolve) => {
+-                        left = () => resolve(undefined);
+-                    })
+-                );
+-                const asleep = jest.fn();
+-                void work[work.length - 1].then(asleep);
+-                (timers.mock.calls[wait][0] as () => void)();
+-                await settle();
+-                expect(flush).toHaveBeenCalledTimes(1);
+-                expect(asleep).not.toHaveBeenCalled();
+-                left();
+-                await settle();
+-                expect(asleep).toHaveBeenCalled();
+-
+-                // Signed out, nothing is to leave: it sleeps at once.
+-                await press('sign-out');
+-                timers.mockClear();
+-                expect(await leave()).toBe(-1);
+-                await work[work.length - 1];
+             });
+ 
+             it('is each of his lists too, by the app’s own word that it changed', async () => {
