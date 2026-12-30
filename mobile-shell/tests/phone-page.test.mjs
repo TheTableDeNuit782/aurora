@@ -235,7 +235,7 @@ test('hidden: everything is cut at once, and « quiet » waits for what must be 
     assert.deepEqual(page.told, []);
 });
 
-test('the films kept on the phone answer under the names of the PC', async () => {
+test('the films kept on the phone answer under the names of the PC', async (t) => {
     const page = open('');
     const asked = [];
     let revision = 5;
@@ -267,6 +267,8 @@ test('the films kept on the phone answer under the names of the PC', async () =>
         looked++;
         void films.downloadsGetList();
     });
+    // Fallen half way, the page would look for ever, and this file never end.
+    t.after(() => leave());
 
     assert.deepEqual([...(await films.downloadsGetList())], rows);
     const next = await films.downloadsGetList();
@@ -337,6 +339,7 @@ test('the films kept on the phone answer under the names of the PC', async () =>
     assert.equal(whole.keptImages[poster], `${HOME}kept/key/2/0.jpg`);
     await delay(1100);
     assert.equal(looked, 1, 'its pictures come: looked at again by itself');
+    looked = 0;
     leave();
     await films.downloadsPause(1);
     assert.equal(looked, 0, 'nobody follows any more');

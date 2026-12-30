@@ -24,7 +24,6 @@ import {
     type FormattedAmount,
 } from '@iptvnator/services';
 import {
-    phoneApp,
     spaceNeeded,
     type ElectronDownloadMovePlacement,
 } from '@iptvnator/shared/interfaces';
@@ -269,11 +268,6 @@ export class DownloadQueueComponent {
     spaceWaitedFor(item: DownloadItem): string | null {
         const needed = spaceNeeded(item);
         return needed === null ? null : this.sizeText(needed);
-    }
-
-    /** On the phone: Android's own page, for as much room as it waits for (6.3). */
-    makeRoom(item: DownloadItem): void {
-        phoneApp()?.tell('makeRoom', spaceNeeded(item));
     }
 
     /** Why it failed, and when the app tries again on its own (idea 136). */
