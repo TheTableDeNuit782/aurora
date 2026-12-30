@@ -84,7 +84,7 @@ final class SharedList extends PhonePart {
 
     /** A page asleep, or not read yet, hears nothing. */
     private void tell() {
-        if (!seen || (text == null && name == null)) return;
+        if (!heard || !seen || (text == null && name == null)) return;
         app.tell("sharedList", text, name);
         text = null;
         name = null;

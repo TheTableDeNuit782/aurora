@@ -612,7 +612,7 @@ public class MainActivity extends ComponentActivity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            return sharedList.answer(request.getUrl());
+            return null;
         }
 
         @Override

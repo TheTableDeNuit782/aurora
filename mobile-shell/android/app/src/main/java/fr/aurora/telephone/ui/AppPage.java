@@ -138,7 +138,7 @@ final class AppPage extends PhonePart {
         state.put("memory", Debug.getPss() * 1024);
         state.put("diagnostics", app.diagnostics());
         state.put("pageBefore", ShellApp.pages().hasBefore());
-        state.put("heldBack", false);
+        state.put("heldBack", heldBack());
         putSpace(state);
         putNetwork(state, "wifiBytes", ConnectivityManager.TYPE_WIFI);
         putNetwork(state, "mobileBytes", ConnectivityManager.TYPE_MOBILE);
@@ -203,7 +203,7 @@ final class AppPage extends PhonePart {
         Intent samsung = new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
             .setPackage("com.samsung.android.lool").putExtra("activity_type", 2);
         Intent own = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.getPackageName(), null));
-        for (Intent page : new Intent[] {samsung, own}) {
+        for (Intent page : new Intent[] {samsung}) {
             try {
                 app.startActivity(page);
                 return;

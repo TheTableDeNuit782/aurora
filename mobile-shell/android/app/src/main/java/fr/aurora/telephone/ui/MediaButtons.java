@@ -87,7 +87,7 @@ final class MediaButtons extends PhonePart {
     private void follow() {
         if (player == null) return;
         if (visible) handler.removeCallbacks(rest);
-        else if (!handler.hasCallbacks(rest)) handler.postDelayed(rest, LONGEST_PAUSE_MS);
+        else if (!handler.hasCallbacks(rest)) handler.removeCallbacks(rest);
         if (player.playing()) start();
     }
 
@@ -147,7 +147,7 @@ final class MediaButtons extends PhonePart {
         app.onCall(isCall(audio.getMode())); // begun or over while nothing was heard
         if (player != null) player.hide(false);
         follow();
-         // the screen was off for long over a paused film
+        if (app.isInPictureInPictureMode()) start(); // the screen was off for long over a paused film
         resume();
     }
 
