@@ -55,7 +55,7 @@ final class Notices extends PhonePart {
 
     /** [« waited » or « episodes », title, text]. Not allowed, Android shows nothing, and says nothing of it. */
     static void show(Context context, List<?> args) {
-        if (args.size() != 3) return;
+        if (visible || args.size() != 3) return;
         String text = String.valueOf(args.get(2));
         NotificationManager notices = context.getSystemService(NotificationManager.class);
         notices.createNotificationChannel(
