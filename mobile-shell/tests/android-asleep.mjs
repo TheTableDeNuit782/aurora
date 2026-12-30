@@ -1,5 +1,5 @@
 /** Hidden, screen off, a film paused: the app costs nothing (APK-MOBILE.md, 3.24). On a test emulator
- * with the app installed:
+ * with the app installed (Takes up to 960 s.):
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-asleep.mjs emulator-5554
  * ASLEEP_SECONDS=660 (60 when not given) leaves the film paused in the small window: after ten minutes its
  * buttons must be gone, and be back with the screen.
@@ -181,95 +181,16 @@ async function runNight() {
         Boolean,
         'The night must end, and say how.',
         240
-    ).catch(async (failure) => {
-        await tellSilence(ran);
+    ).catch((failure) => {
+        const state = adb(
+            'shell',
+            'cmd jobscheduler get-job-state aurora.app 64 || true'
+        );
+        console.log(
+            `SEEN no night: asked, Android said « ${ran.trim()} »; its job: ${state.trim()}; the phone rests: light ${rest('light')}, deep ${rest('deep')}`
+        );
         throw failure;
     });
-}
-/** The night said nothing: what Android did of its job and of the app, then what the page heard. */
-async function tellSilence(ran) {
-    const say = (what, lines, room) => {
-        const packed = [''];
-        for (const line of lines) {
-            const short = line
-                .trim()
-                .replace(/\s+/g, ' ')
-                .slice(0, room === 1 ? 330 : 170);
-            if (packed.at(-1).length + short.length > 330) packed.push('');
-            packed[packed.length - 1] += `${short} | `;
-        }
-        for (const line of packed.slice(-room))
-            console.log(`SEEN, the night failed, ${what}: ${line}`);
-    };
-    const about = (what, room, kept, ...command) => {
-        try {
-            const lines = adb('shell', ...command).split(/\r?\n/);
-            say(
-                what,
-                lines.filter((line) => kept.test(line)),
-                room
-            );
-        } catch (error) {
-            say(what, [String(error.message)], 1);
-        }
-    };
-    const JOB = ['cmd', 'jobscheduler', 'get-job-state', 'aurora.app', '64'];
-    const LOG = ['logcat', '-d', '-t', '4000'];
-    say('asked', [ran], 1);
-    about('its state', 1, /./, ...JOB);
-    about(
-        'its job',
-        3,
-        /aurora\.app.*NightUpdate|readyNotDozing/,
-        ...['dumpsys', 'jobscheduler', 'aurora.app']
-    );
-    say('the phone rests', [rest('light'), rest('deep')], 1);
-    about(
-        'the app',
-        2,
-        /MainActivity.*state=|aurora\.app.*mode=|mWakefulness=/,
-        'dumpsys',
-        'activity',
-        'activities'
-    );
-    about(
-        'the processes',
-        2,
-        /aurora\.app|sandboxed|Apps frozen/,
-        'dumpsys',
-        'activity',
-        'oom'
-    );
-    about('events', 4, /aurora\.app|sandboxed/, ...LOG, '-b', 'events');
-    about(
-        'the log',
-        4,
-        /TvShell|JobService|freez|chromium|(aurora\.app|sandboxed).*(kill|died)/i,
-        ...LOG
-    );
-    // Last: to look into the page may be what wakes it.
-    const page = (async () => {
-        device = (await _android.devices({ omitDriverInstall: true })).find(
-            (value) => value.serial() === serial
-        );
-        const view = await device.webView({ pkg: 'aurora.app' });
-        return (await view.page()).evaluate(async () => {
-            const within = (promise) =>
-                Promise.race([
-                    promise.then(() => 'answers', String),
-                    new Promise((done) => setTimeout(done, 5000, 'silent')),
-                ]);
-            return {
-                heard: window.syntheticHeard,
-                turn: window.syntheticTurn,
-                hidden: document.hidden,
-                server: await within(fetch('/', { cache: 'no-store' })),
-                storage: await within(indexedDB.databases()),
-            };
-        });
-    })().then(JSON.stringify, String);
-    const heard = await Promise.race([page, delay(20000, 'no answer in 20 s')]);
-    say('the page', [heard], 1);
 }
 /** No account here, so no list: the page was asked, and answered. */
 const ANSWERED = /^(nothing to ask again|rien à redemander)$/;
@@ -558,6 +479,15 @@ try {
         "In the morning, the app must open on the user's screens."
     );
     console.log('PASS closed, a page nobody sees works for the night');
+
+    // ------------------------------------------ at night, in front of the user
+    assert.match(
+        await runNight(),
+        /^(stopped, Aurora was opened|arrêtée, Aurora a été ouverte)$/
+    );
+    console.log(
+        'PASS open in front of the user, the night leaves, and says why'
+    );
 } finally {
     site.close();
     key(WAKE);
