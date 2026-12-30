@@ -68,7 +68,7 @@ final class Secrets extends PhonePart {
         blank = secret;
         // The frame, not the page: Android's web engine says it of its own view, for the fields it knows.
         View frame = app.findViewById(R.id.page);
-        frame.setContentSensitivity(View.CONTENT_SENSITIVITY_AUTO);
+        frame.setContentSensitivity(secret ? View.CONTENT_SENSITIVITY_SENSITIVE : View.CONTENT_SENSITIVITY_AUTO);
         Log.i(ShellApp.TAG, "blank on a shared screen: " + frame.isContentSensitive());
     }
 }

@@ -197,9 +197,9 @@ final class AppPage extends PhonePart {
             long used = bytes(counts.queryDetailsForUidTagState(network, null, month, Long.MAX_VALUE, Process.myUid(),
                 NetworkStats.Bucket.TAG_NONE, NetworkStats.Bucket.STATE_FOREGROUND));
             // Asked last: what comes in between is counted hidden, never less than nothing.
-            long all = bytes(counts.queryDetailsForUid(network, null, month, network == ConnectivityManager.TYPE_MOBILE ? System.currentTimeMillis() : Long.MAX_VALUE, Process.myUid()));
+            long all = bytes(counts.queryDetailsForUid(network, null, month, Long.MAX_VALUE, Process.myUid()));
             state.put(name + "Bytes", all);
-            state.put(name + "HiddenBytes", Math.max(all, used));
+            state.put(name + "HiddenBytes", Math.max(0, all - used));
         } catch (RuntimeException e) { // not told on this phone
             Log.w(ShellApp.TAG, name + " not known (" + e.getClass().getSimpleName() + ")");
         }

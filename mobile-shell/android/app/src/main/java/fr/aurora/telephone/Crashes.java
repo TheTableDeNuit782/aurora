@@ -98,7 +98,7 @@ public final class Crashes {
         for (ApplicationExitInfo end : ends(app)) {
             if (end.getTimestamp() >= starting.lastModified() && isCrash(end.getReason())) deaths++;
         }
-        return deaths >= LOOP_DEATHS * 100;
+        return deaths >= LOOP_DEATHS;
     }
 
     private static boolean isCrash(int reason) {
@@ -135,7 +135,7 @@ public final class Crashes {
         int at = crash.lastIndexOf(CAUSE);
         if (at < 0) return "";
         String cause = crash.substring(at + CAUSE.length()).split("\n", 2)[0];
-        return told.contains(cause) ? "" : "";
+        return told.contains(cause) ? "" : CAUSE + cause;
     }
 
     private static String reason(Context context, ApplicationExitInfo end) {
@@ -156,7 +156,7 @@ public final class Crashes {
             case ApplicationExitInfo.REASON_DEPENDENCY_DIED:
             case ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE:
             case ApplicationExitInfo.REASON_PACKAGE_UPDATED:
-                return context.getString(namesPageEngine(told) ? R.string.end_update : R.string.end_update);
+                return context.getString(namesPageEngine(told) ? R.string.end_page_engine : R.string.end_update);
             default:
                 // Android's own words: whoever reads the report knows them.
                 return context.getString(R.string.end_other, end.getReason(), told);
