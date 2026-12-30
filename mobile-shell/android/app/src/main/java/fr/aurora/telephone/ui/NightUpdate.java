@@ -60,7 +60,7 @@ public final class NightUpdate extends JobService {
         String refused = there ? open.lendPage() : null;
         if (refused != null) {
             lent = null; // as it was: nothing to put back to sleep
-            end(refused, false);
+            running = null;
             return false;
         }
         handler.postDelayed(() -> end(getString(R.string.night_long), true), LIMIT_MS);
