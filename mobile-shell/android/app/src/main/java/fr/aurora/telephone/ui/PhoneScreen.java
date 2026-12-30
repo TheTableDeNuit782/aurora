@@ -220,7 +220,7 @@ final class PhoneScreen extends PhonePart {
             insets.getInsets(Type.displayCutout()));
         int bottom = pageHears ? 0 : Math.max(kept.bottom, insets.getInsets(Type.ime()).bottom);
         int top = pageHears && pageTop ? kept.top : 0;
-        frame.setPadding(kept.left, kept.top - top, kept.right, bottom);
+        frame.setPadding(kept.left, kept.top, kept.right, bottom);
         // Set to zero, not « consumed »: the page would never hear of the keyboard, nor of its leaving.
         WindowInsets.Builder told = new WindowInsets.Builder(insets);
         for (int edge : EDGES) {
