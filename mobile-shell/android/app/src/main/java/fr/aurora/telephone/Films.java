@@ -198,8 +198,11 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     void rescue(Runnable finished) {
         later(() -> {
             try {
-                if (!hands.isEmpty() || queue().missing() == 0 || stopped()) return;
-                app.getSystemService(JobScheduler.class).schedule(transfer(new ComponentName(app, FilmTransfer.class), RESCUE, agreed()));
+                if (!hands.isEmpty() || queue().missing() == 0) return;
+                JobScheduler jobs = app.getSystemService(JobScheduler.class);
+                // It was working: left in Android's list, it would start later, once the app has ended for another reason.
+                if (stopped()) jobs.cancel(RESCUE);
+                else jobs.schedule(transfer(new ComponentName(app, FilmTransfer.class), RESCUE, agreed()));
             } finally {
                 finished.run();
             }
