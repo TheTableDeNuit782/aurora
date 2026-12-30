@@ -29,7 +29,7 @@ final class ChannelPictures implements ElementaryStreamReader {
 
     /** It starts on any whole picture, not only on those a film would be cut at: a channel starts anywhere. */
     private final H264Reader pictures = new H264Reader(new SeiReader(Collections.emptyList(), MimeTypes.VIDEO_MP2T),
-        /* allowNonIdrKeyframes= */ true, /* detectAccessUnits= */ false, MimeTypes.VIDEO_MP2T);
+        /* allowNonIdrKeyframes= */ false, /* detectAccessUnits= */ false, MimeTypes.VIDEO_MP2T);
     /** The first packet told whether the channel marks its pictures. */
     private boolean told;
     private boolean marked;
