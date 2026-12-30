@@ -753,9 +753,9 @@ describe('« Préparer » in the phone app (provider-catalog-now)', () => {
                 expect(await live).toHaveLength(2);
             });
 
-            it('the app asleep: its own lists change, its screens read them again once, after the film left open; the way back asks nothing', async () => {
+            it('the app asleep: its own lists change, its screens read them again once, after the film left open; the way back asks nothing but the list that film held', async () => {
                 let over: () => void = () => undefined;
-                const film = new Promise<void>((resolve) => (over = resolve));
+                let film = new Promise<void>((resolve) => (over = resolve));
                 reopen(() => film);
                 const mine = openCatalog(ACCOUNT);
                 TestBed.inject(XTREAM_OPEN_CATALOGS).add(mine);
@@ -774,6 +774,35 @@ describe('« Préparer » in the phone app (provider-catalog-now)', () => {
                 expect(asked()).toHaveLength(3);
                 expect(looked().at(-1)).toEqual(['movie', 'series']);
                 expect(await list('movie')).toHaveLength(3);
+
+                // Another film left open, and his favourite channel under
+                // another number: that list alone is the day's to take.
+                const favorites = () =>
+                    JSON.parse(
+                        localStorage.getItem(XTREAM_USER_DATA_KEYS.favorites) ??
+                            '{}'
+                    )[ACCOUNT];
+                const adding = dataSource.addFavorite(
+                    { id: 1, type: 'live' },
+                    ACCOUNT
+                );
+                await pass(200);
+                await adding;
+                film = new Promise<void>((resolve) => (over = resolve));
+                later(24);
+                apiService.getStreams.mockClear();
+                given.live = [row('live', 9, { name: 'live 1' })];
+                const longer = night();
+                await pass(6_000);
+                expect(await longer).toEqual({ due: 3, came: 2, silent: 0 });
+                expect(asked()).toEqual([...TYPES]);
+                expect(favorites()).toEqual(['live:1']);
+
+                over();
+                document.dispatchEvent(new Event('visibilitychange'));
+                await pass(LOOKED_MS * 2);
+                expect(asked()).toEqual([...TYPES, 'live']);
+                expect(favorites()).toEqual(['live:9']);
             });
         });
     });
