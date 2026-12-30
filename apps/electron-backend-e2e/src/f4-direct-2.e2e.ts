@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    appendFileSync,
     cpSync,
     existsSync,
     mkdirSync,
@@ -12,7 +13,6 @@ import {
 } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { cpus } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import sharp = require('sharp');
@@ -34,26 +34,30 @@ import {
 } from './xtream-import-wait';
 
 // ---------------------------------------------------------------------------
-// The speed race of the three short passes of the PC's probe, and of the
-// app's launch, on GitHub's machines (window 4, 29 Dec 2026, C731; made from
-// its race of Direct): the probe itself, tools/aurora-speed/measure.cjs,
-// untouched, on the real app opened in turn with each side, over a made-up
-// catalog of the size of a real one. A measure played once, never committed.
+// The speed race of Direct and the TV guide on GitHub's machines (window 4,
+// 28 Dec 2026, C731; made from window 1's race of the other screens): the PC's
+// own probe, tools/aurora-speed/measure-direct-guide.cjs, untouched, on the
+// real app opened in turn with each side, over a made-up catalog and a made-up
+// TV guide of the size of real ones. A measure played once, never committed.
 //
-// One build, three copies: C, the app; D, the same files; L, the app slowed on
-// purpose, 40 ms of work at a time: at every click, and once as its main
-// script is read, for the launch has no click. The judge (juger.cjs) wants
-// nothing slower in D, and names what L slows. It reads the numbers of the six
-// machines together; a machine is green when it has made them.
+// One build, three copies: C, the app; D, the same files; L, the app with
+// 40 ms of work added to every click, choice, letter, key and scroll. The
+// judge (juger.cjs) wants nothing slower in D, and names what L slows. It
+// reads the numbers of the six machines together; a machine is green when it
+// has made them.
 //
-// With f4-courts-avant.json beside it, the race judges A PAIR the PC has
+// With f4-direct-avant.json beside it, the race judges A PAIR the PC has
 // already judged: A, the app before the change, takes the place of L; C is the
 // app with the change, D the same files again.
+//
+// The file's name says the mode and the machine: f4-direct-3 plays without the
+// app's animations, f4-direct-normal-3 with them (29 Dec 2026). The passes that
+// only warm the profiles up are the same in both, without them.
 // ---------------------------------------------------------------------------
 
 type Side = 'A' | 'C' | 'D' | 'L';
 /** The files as the app before had them; null: it did not have the file. */
-const BEFORE_FILE = join(__dirname, 'f4-courts-avant.json');
+const BEFORE_FILE = join(__dirname, 'f4-direct-avant.json');
 const BEFORE = existsSync(BEFORE_FILE)
     ? (JSON.parse(readFileSync(BEFORE_FILE, 'utf8')) as {
           backend: boolean;
@@ -63,38 +67,20 @@ const BEFORE = existsSync(BEFORE_FILE)
 const THIRD: Side = BEFORE ? 'A' : 'L';
 /** Every order once over the six machines, each then played backwards. */
 const ORDERS = ['CDL', 'LDC', 'DLC', 'CLD', 'LCD', 'DCL'];
-const MACHINE = Number(/-(\d)\.e2e\./.exec(basename(__filename))?.[1] ?? 1);
+const [, WITH_ANIMATIONS, NUMBER = '1'] =
+    /-(normal-)?(\d)\.e2e\./.exec(basename(__filename)) ?? [];
+/** As the PC's two series: « reduit », without the animations; « normal », with them. */
+const MODE = WITH_ANIMATIONS ? 'normal' : 'reduit';
+const MACHINE = Number(NUMBER);
 const ORDER = ORDERS[(MACHINE - 1) % ORDERS.length]
     .replace('L', THIRD)
     .split('') as Side[];
-const ROUNDS: Side[][] = [ORDER, [...ORDER].reverse()];
-
-/** One launch of the probe: `option`, its environment word; `still`, without animations. */
-interface Part {
-    name: string;
-    option?: string;
-    still: boolean;
-}
-/**
- * The five launches of a side in each round, as run-speed-locks.sh plays them
- * on the PC: Series first, without the animations; Live first, then Series
- * after a change of the catalog seen from Favorites, with and without. The
- * judge reads the name in front of each gesture.
- */
-const PARTS: Part[] = [
-    { name: 'S', option: 'MESURE_SERIES_D_ABORD', still: true },
-    { name: 'dN', option: 'MESURE_DIRECT_D_ABORD', still: false },
-    { name: 'dR', option: 'MESURE_DIRECT_D_ABORD', still: true },
-    { name: 'hN', option: 'MESURE_HORS_ACCUEIL', still: false },
-    { name: 'hR', option: 'MESURE_HORS_ACCUEIL', still: true },
-];
-
-/** A launch is 4 min at most: the last one still ends inside the test's own time. */
-const PASS_MS = 240_000;
-const LAST_START_MS = 35 * 60_000;
+const PASSES: Side[] = [...ORDER, ...[...ORDER].reverse()];
+/** A pass is 5 min at most: the last one still ends inside the test's own time. */
+const PASS_MS = 330_000;
+const LAST_START_MS = 33 * 60_000;
 const SLOWER_MS = 40;
-/** What L does more, in front of its main script. */
-const SLOWED = `{const w=()=>{const t=performance.now();while(performance.now()-t<${SLOWER_MS});};w();addEventListener('click',w,true);}\n`;
+const SLOWED = ['click', 'change', 'input', 'keydown', 'scroll'];
 const WEB = join(workspaceRoot, 'dist/apps/web');
 const SIDES = join(workspaceRoot, 'dist/course');
 const TOOLS = join(workspaceRoot, 'tools/aurora-speed');
@@ -110,30 +96,185 @@ const ELECTRON = join(
     'node_modules/electron/dist',
     process.platform === 'win32' ? 'electron.exe' : 'electron'
 );
-/** The place where the probe looks for the profile of its pass. */
+/** The only place where the probe looks for the profile of its pass. */
 const PROFILE = join(workspaceRoot, '.aurora/profil-mesure-speed-f4');
+const GUIDE = join(workspaceRoot, '.aurora/guide-fabrique.db');
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-const MEASURES = [
-    'contenu',
-    'complet',
-    'accueilContenu',
-    'introPartie',
-] as const;
-type Times = Partial<Record<(typeof MEASURES)[number], number | null>>;
-interface Step extends Times {
+/**
+ * Counted on a real catalog and its imported guide: sizes only.
+ * `imported`, `provider` and `withZ` are channels per thousand: covered by the
+ * imported guide, known by the provider alone, with a « z » in their name (the
+ * probe types that letter in the guide). `withText` is programmes per
+ * thousand, `text` the length of their texts.
+ */
+const COUNTED = {
+    film: 261,
+    guideChannels: 2836,
+    imported: 177,
+    journal: 238,
+    minutes: 48,
+    programmes: 168953,
+    provider: 75,
+    text: 160,
+    withText: 886,
+    withZ: 75,
+};
+/** The provider's own delay before each answer about programmes. */
+const PROVIDER_MS = 100;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+interface Step {
     ecran: string;
-    erreur?: string;
     tour: number;
+    contenu?: number | null;
+    complet?: number | null;
+    duPC?: number | null;
+    perdu1000?: number | null;
+    erreur?: string;
+    passe?: string;
 }
 interface Report {
-    demarrage: Times & Record<string, unknown>;
     etapes: Step[];
-    prepare?: object;
-    vue: object;
+    guideImporte?: unknown;
+    tas?: object[];
+    vue?: object;
 }
 
-/** A provider with the catalog of chargement-serveur.cjs, and its posters. */
+/** chargement-serveur.cjs puts channel n in category 1 + (n % 365). */
+const CATEGORIES = 365;
+/**
+ * Which of the three kinds of channels this one is; the kinds are mixed, but
+ * in the first category, the one the guide opens on. On a real account the
+ * guide of the PC knows nearly all of it: two of its first four rows stay
+ * empty, and a search has no other row to ask the provider for. With one
+ * channel in six, the first screen had no programme at all: five gestures of
+ * the guide had nothing to show (the race of 28 Dec 2026, 21:07).
+ */
+function kindOf(channel: number): 'imported' | 'provider' | 'nobody' {
+    if (channel % CATEGORIES === 0)
+        return [2, 3].includes(channel / CATEGORIES) ? 'nobody' : 'imported';
+    const place = (channel * 7919) % 1000;
+    // Two per thousand less elsewhere: the whole list keeps the share counted.
+    const imported = COUNTED.imported - 2;
+    if (place < imported) return 'imported';
+    return place < imported + COUNTED.provider ? 'provider' : 'nobody';
+}
+const guideId = (rank: number) =>
+    `mesure-${String(rank).padStart(5, '0')}.guide`;
+
+/** The live list of chargement-serveur.cjs, with guide numbers and a few « z ». */
+function withGuide(list: Buffer): Buffer {
+    const channels = JSON.parse(list.toString()) as {
+        epg_channel_id: string | null;
+        name: string;
+        stream_id: number;
+    }[];
+    for (const channel of channels) {
+        const id = channel.stream_id;
+        const kind = kindOf(id);
+        // Several channels share one guide number: the same one in HD, in 4K.
+        if (kind === 'imported')
+            channel.epg_channel_id = guideId(id % COUNTED.guideChannels);
+        if (kind === 'provider')
+            channel.epg_channel_id = `fournisseur-${id}.guide`;
+        if ((id * 6101) % 1000 < COUNTED.withZ)
+            channel.name = channel.name.replace('mesure', 'jazz');
+    }
+    return Buffer.from(JSON.stringify(channels));
+}
+
+/** What the provider says of one channel: twelve programmes from now on. */
+function shortGuide(id: number): object[] {
+    if (kindOf(id) === 'nobody') return [];
+    const long = (30 + (id % 4) * 15) * MINUTE;
+    const first = Math.floor(Date.now() / long) * long;
+    const text = (value: string) => Buffer.from(value).toString('base64');
+    const date = (time: number) =>
+        new Date(time).toISOString().replace('T', ' ').slice(0, 19);
+    return Array.from({ length: 12 }, (_, index) => {
+        const start = first + index * long;
+        return {
+            channel_id: `fournisseur-${id}.guide`,
+            description: text(`Le programme ${index + 1} de la chaîne ${id}.`),
+            end: date(start + long),
+            epg_id: String(id),
+            id: String(id * 100 + index),
+            lang: 'fr',
+            start: date(start),
+            start_timestamp: String(start / 1000),
+            stop_timestamp: String((start + long) / 1000),
+            title: text(`Programme ${index + 1} du fournisseur`),
+        };
+    });
+}
+
+/** A guide of the size of a real one, in the shape guide-importe.cjs seeds. */
+function makeGuide(now: number): object {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DatabaseSync } = require('node:sqlite') as {
+        DatabaseSync: new (path: string) => {
+            close(): void;
+            exec(sql: string): void;
+            prepare(sql: string): { run(...values: unknown[]): void };
+        };
+    };
+    rmSync(GUIDE, { force: true });
+    const base = new DatabaseSync(GUIDE);
+    base.exec(`CREATE TABLE info (importe TEXT NOT NULL);
+        CREATE TABLE chaines (id TEXT PRIMARY KEY, nom TEXT NOT NULL);
+        CREATE TABLE programmes (chaine TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, titre TEXT NOT NULL, texte TEXT, genre TEXT)`);
+    base.prepare('INSERT INTO info VALUES (?)').run(
+        new Date(now).toISOString()
+    );
+    const channel = base.prepare('INSERT INTO chaines VALUES (?, ?)');
+    const programme = base.prepare(
+        'INSERT INTO programmes VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const { guideChannels, minutes, programmes } = COUNTED;
+    // The searched words come as often as in a real guide, spread over it.
+    const every = (count: number) => Math.max(1, Math.round(programmes / count));
+    const [journal, film] = [every(COUNTED.journal), every(COUNTED.film)];
+    const text = 'Un programme fabriqué pour mesurer le guide. '
+        .repeat(Math.ceil(COUNTED.text / 45))
+        .slice(0, COUNTED.text);
+    const lengths = [0.4, 0.7, 1, 1.3, 1.6].map(
+        (share) => Math.max(5, Math.round((minutes * share) / 5) * 5) * MINUTE
+    );
+    let written = 0;
+    base.exec('BEGIN');
+    for (let rank = 0; rank < guideChannels; rank++) {
+        channel.run(guideId(rank), `Guide de mesure ${rank}`);
+        let start =
+            Math.floor((now - DAY) / (5 * MINUTE)) * 5 * MINUTE -
+            (rank % 12) * 5 * MINUTE;
+        const last = Math.round(((rank + 1) * programmes) / guideChannels);
+        for (; written < last; written++) {
+            const end = start + lengths[(written + rank) % lengths.length];
+            const word =
+                written % journal === 0
+                    ? 'Journal'
+                    : written % film === 1
+                      ? 'Film'
+                      : 'Émission';
+            programme.run(
+                guideId(rank),
+                new Date(start).toISOString(),
+                new Date(end).toISOString(),
+                `${word} numéro ${written}`,
+                (written * 7919) % 1000 < COUNTED.withText ? text : null,
+                null
+            );
+            start = end;
+        }
+    }
+    base.exec('COMMIT');
+    base.close();
+    return { chaines: guideChannels, programmes: written };
+}
+
+/** A provider with the catalog of chargement-serveur.cjs, its posters, its guide. */
 async function serveCatalog(): Promise<{ origin: string; server: Server }> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { preparer } = require(join(TOOLS, 'chargement-serveur.cjs')) as {
@@ -185,7 +326,14 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
         if (list) return send(response, 'application/json', list);
         if (action === 'get_series_info')
             return json(series(url.searchParams.get('series_id') ?? '1'));
-        if (/epg|table/.test(action)) return json({ epg_listings: [] });
+        if (/epg|table/.test(action)) {
+            const id = Number(url.searchParams.get('stream_id'));
+            setTimeout(
+                () => json({ epg_listings: shortGuide(id) }),
+                PROVIDER_MS
+            );
+            return;
+        }
         const answer = repondre(
             action,
             url.searchParams.get('vod_id') ?? '1',
@@ -208,6 +356,7 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
     );
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     lists = preparer(origin);
+    lists['get_live_streams'] = withGuide(lists['get_live_streams']);
     return { origin, server };
 }
 
@@ -318,10 +467,27 @@ function digest(side: Side): string {
     return hash.digest('hex');
 }
 
-/** The app moves, as on his PC, whatever this machine's Windows asks for. */
-const MOVES = '--force-prefers-no-reduced-motion';
-/** One launch of the app, and what ends it. */
-function launch(port: number, asked: string[] = [MOVES]) {
+/** What a probe is asked: measure.cjs only warms a profile up, never with the animations. */
+const asked = (tool: string, port: number, result: string): string[] => [
+    join(TOOLS, tool),
+    String(port),
+    result,
+    ...(MODE === 'reduit' || tool === 'measure.cjs'
+        ? ['--sans-animations']
+        : []),
+];
+
+/**
+ * One of the PC's probes on one launch of the app; it closes the app itself.
+ * The probe of Direct ends with code 1 when a single gesture failed, its report
+ * written all the same: the report is kept, the gesture says its error.
+ */
+async function probe(
+    tool: string,
+    port: number,
+    more: Record<string, string> = {}
+): Promise<Report> {
+    const result = join(SIDES, `passage-${port}.json`);
     const app = spawn(
         ELECTRON,
         buildElectronLaunchArgs([
@@ -330,49 +496,27 @@ function launch(port: number, asked: string[] = [MOVES]) {
             // Material reads this wish once, as the app opens, before the probe is
             // there: a server's Windows has none, the PC's asks for animations.
             '--force-prefers-no-reduced-motion',
-            ...asked,
+            // As pass.sh opens the app for this probe.
+            '--enable-automation',
         ]),
         {
             cwd: workspaceRoot,
-            // The app's intro plays, as pass.sh leaves it to this probe: a
-            // launch is timed up to it.
-            env: buildElectronLaunchEnvironment(PROFILE, {
-                env: { IPTVNATOR_E2E_INTRO: 'play' },
-            }),
+            env: buildElectronLaunchEnvironment(PROFILE),
             stdio: 'ignore',
         }
     );
     const exited = new Promise<void>((done) => app.once('exit', () => done()));
-    return async () => {
-        await Promise.race([exited, pause(15_000)]);
-        if (app.exitCode === null && app.pid)
-            spawnSync('taskkill', ['/F', '/T', '/PID', String(app.pid)]);
-    };
-}
-
-/** The PC's probe on one launch of the app; it closes the app itself. */
-async function probe(
-    port: number,
-    { option, still }: Omit<Part, 'name'>
-): Promise<Report> {
-    const result = join(SIDES, `passage-${port}.json`);
-    const over = launch(port);
     try {
         const measure = spawn(
             process.execPath,
-            [
-                join(TOOLS, 'measure.cjs'),
-                String(port),
-                result,
-                ...(still ? ['--sans-animations'] : []),
-            ],
+            asked(tool, port, result),
             {
                 cwd: workspaceRoot,
                 env: {
                     ...process.env,
                     AURORA_MAIN: workspaceRoot,
                     SPEED_WINDOW: 'f4',
-                    ...(option ? { [option]: '1' } : {}),
+                    ...more,
                 },
                 stdio: ['ignore', 'pipe', 'pipe'],
             }
@@ -383,39 +527,23 @@ async function probe(
         const tooLong = setTimeout(() => measure.kill(), PASS_MS);
         const code = await new Promise((done) => measure.once('exit', done));
         clearTimeout(tooLong);
-        if (code !== 0)
-            throw new Error(`measure.cjs, code ${code}: ${said.slice(-400)}`);
+        if (!existsSync(result) || (code !== 0 && tool === 'measure.cjs'))
+            throw new Error(`${tool}, code ${code}: ${said.slice(-400)}`);
         return JSON.parse(readFileSync(result, 'utf8'));
     } finally {
-        await over();
+        await Promise.race([exited, pause(15_000)]);
+        if (app.exitCode === null && app.pid)
+            spawnSync('taskkill', ['/F', '/T', '/PID', String(app.pid)]);
     }
 }
 
-/**
- * The steps of one launch under its part's name. Live first, with animations,
- * gives the app's launch too: before its first click it is like any other.
- */
-function named(
-    part: string,
-    { demarrage, etapes }: Pick<Report, 'demarrage' | 'etapes'>
-): Step[] {
-    const { accueilContenu, introPartie } = demarrage;
-    return [
-        ...(part === 'dN'
-            ? [{ accueilContenu, ecran: 'demarrage', introPartie, tour: 1 }]
-            : []),
-        ...etapes,
-    ].map((step) => ({ ...step, ecran: `${part} ${step.ecran}` }));
-}
-
-interface Pass {
-    cote: Side;
-    etapes: Step[];
-    tour: number;
-}
+const MEASURES = ['contenu', 'complet', 'duPC', 'perdu1000'] as const;
 
 /** Every pass, its times in columns, in the order of one list of gestures. */
-function report(passes: Pass[], errorLength: number): string[] {
+function report(
+    passes: { cote: Side; etapes: Step[]; tour: number }[],
+    errorLength: number
+): string[] {
     const nameOf = (step: Step) => `${step.ecran} ${step.tour}`;
     const names = [
         ...new Set(passes.flatMap(({ etapes }) => etapes.map(nameOf))),
@@ -429,16 +557,12 @@ function report(passes: Pass[], errorLength: number): string[] {
                 // Written short: « 17,,34 », the second gesture has no time.
                 names.map((name) => steps.get(name)?.[measure] ?? '').join(),
             ]);
-            const errors = etapes.flatMap((step) =>
-                step.erreur
-                    ? [
-                          [
-                              names.indexOf(nameOf(step)),
-                              step.erreur.slice(0, errorLength),
-                          ],
-                      ]
-                    : []
-            );
+            const errors = etapes.flatMap((step) => {
+                const error = step.erreur ?? step.passe;
+                return error
+                    ? [[names.indexOf(nameOf(step)), error.slice(0, errorLength)]]
+                    : [];
+            });
             return `PASSE ${JSON.stringify({ cote, tour, ...Object.fromEntries(columns), erreurs: errors })}`;
         }),
     ];
@@ -474,18 +598,20 @@ async function draw(path: string, packed: Buffer): Promise<void> {
         .toFile(path);
 }
 
-test(`@electron @aurora la course des passages courts et du lancement, la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'} (la 4, une mesure)`, async () => {
+test(`@electron @aurora la course du Direct et du Guide, la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}, ${MODE} (la 4, une mesure)`, async ({
+    dataDir,
+}) => {
     test.setTimeout(40 * 60_000);
     const started = Date.now();
     const seconds = () => Math.round((Date.now() - started) / 1000);
     const lines = [
-        `COURSE ${JSON.stringify({ machine: MACHINE, paire: !!BEFORE, partie: 'courts', processeur: cpus()[0]?.model, ROUNDS })}`,
+        `COURSE ${JSON.stringify({ machine: MACHINE, mode: MODE, paire: !!BEFORE, partie: `direct-${MODE}`, PASSES })}`,
     ];
-    const played: Pass[] = [];
+    const played: { cote: Side; etapes: Step[]; tour: number }[] = [];
     const missed: string[] = [];
     const note = (what: string) => lines.push(`${seconds()} s : ${what}`);
     const { origin, server } = await serveCatalog();
-    const kept = (name: string) => `${PROFILE}-${name}`;
+    const kept = (name: string) => `${dataDir}-${name}`;
     const copy = (from: string, to: string) => {
         rmSync(to, {
             force: true,
@@ -495,47 +621,8 @@ test(`@electron @aurora la course des passages courts et du lancement, la même 
         });
         cpSync(from, to, { recursive: true });
     };
-    /** The app built and copied, one folder for each side. */
-    const makeSides = async () => {
-        buildApp();
-        for (const side of BEFORE ? ['D'] : ['D', 'L'])
-            for (const [part, folder] of Object.entries(BUILT))
-                cpSync(folder, join(SIDES, side, part), { recursive: true });
-        await place('C', false);
-        if (BEFORE) {
-            const comeBack = goBack(BEFORE.files);
-            try {
-                buildApp();
-            } finally {
-                comeBack();
-            }
-            await place('A', false);
-            expect(digest('D'), 'D is C').toBe(digest('C'));
-            expect(digest('A'), 'A is another app').not.toBe(digest('C'));
-            note('bâties, la paire');
-            return;
-        }
-        const web = join(SIDES, 'L', 'web');
-        const mains = readdirSync(web).filter((file) =>
-            /^main[.-].*\.js$/.test(file)
-        );
-        expect(mains, 'the page has one main script').toHaveLength(1);
-        const main = join(web, mains[0]);
-        writeFileSync(main, SLOWED + readFileSync(main, 'utf8'));
-        note('bâtie, trois copies');
-    };
     try {
-        for (const folder of [PROFILE, SIDES]) {
-            rmSync(folder, { force: true, recursive: true });
-            mkdirSync(folder, { recursive: true });
-        }
-        // The profile is born in the app of before: it refuses a base that a
-        // newer one has opened, and the newer one brings the base up to date.
-        if (BEFORE) {
-            await makeSides();
-            await place('A', true);
-        }
-        const app = await launchElectronApp(PROFILE);
+        const app = await launchElectronApp(dataDir);
         const page = app.mainWindow;
         try {
             await addXtreamPortal(page, {
@@ -553,6 +640,8 @@ test(`@electron @aurora la course des passages courts et du lancement, la même 
                 for (const title of [...films.slice(0, 3), ...shows.slice(0, 2)])
                     await window.electron.dbAddFavorite(title.id, id);
                 return {
+                    direct: (await window.electron.dbGetContent(id, 'live'))
+                        .length,
                     favoris: (await window.electron.dbGetAllGlobalFavorites())
                         .length,
                     films: films.length,
@@ -568,65 +657,101 @@ test(`@electron @aurora la course des passages courts et du lancement, la même 
         } finally {
             await closeElectronApp(app);
         }
-        if (BEFORE) await place('A', false);
-        else await makeSides();
+
+        // The guide goes in once, before the copies: 40 s for a real size.
+        const now = Date.now();
+        mkdirSync(join(workspaceRoot, '.aurora'), { recursive: true });
+        copy(dataDir, PROFILE);
+        const made = makeGuide(now);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { semer } = require(join(TOOLS, 'guide-importe.cjs')) as {
+            semer: (profile: string, guide: string, now: number) => object;
+        };
+        note(
+            `guide ${JSON.stringify({ made, seme: semer(PROFILE, GUIDE, now) })}`
+        );
+        copy(PROFILE, kept('importe'));
+
+        buildApp();
+        rmSync(SIDES, { force: true, recursive: true });
+        mkdirSync(SIDES, { recursive: true });
+        for (const side of BEFORE ? ['D'] : ['D', 'L'])
+            for (const [part, folder] of Object.entries(BUILT))
+                cpSync(folder, join(SIDES, side, part), { recursive: true });
+        await place('C', false);
+        if (BEFORE) {
+            const comeBack = goBack(BEFORE.files);
+            try {
+                buildApp();
+            } finally {
+                comeBack();
+            }
+            await place('A', false);
+            expect(digest('D'), 'D is C').toBe(digest('C'));
+            expect(digest('A'), 'A is another app').not.toBe(digest('C'));
+            note('bâties, la paire');
+        } else {
+            const web = join(SIDES, 'L', 'web');
+            const mains = readdirSync(web).filter((file) =>
+                /^main[.-].*\.js$/.test(file)
+            );
+            expect(mains, 'the page has one main script').toHaveLength(1);
+            appendFileSync(
+                join(web, mains[0]),
+                `\n;for(const e of ${JSON.stringify(SLOWED)})addEventListener(e,()=>{const t=performance.now();while(performance.now()-t<${SLOWER_MS});},true);\n`
+            );
+            note('bâtie, trois copies');
+        }
 
         let port = 9400;
         const play = async (
             side: Side,
             from: string,
-            part: Omit<Part, 'name'>
+            tool: string,
+            more?: Record<string, string>
         ) => {
             copy(from, PROFILE);
             await place(side, true);
             try {
-                return await probe(++port, part);
+                return await probe(tool, ++port, more);
             } finally {
                 await place(side, false);
             }
         };
         // What the app does once after an import is done before anything is
         // counted; then each side leaves its own profile, its own script warm.
-        copy(PROFILE, kept('importe'));
-        await play(BEFORE ? 'A' : 'C', kept('importe'), { still: true });
+        await play('C', kept('importe'), 'measure.cjs');
         copy(PROFILE, kept('pret'));
-        for (const side of ORDER) {
-            await play(side, kept('pret'), {
-                option: 'MESURE_DEMARRAGE_SEUL',
-                still: true,
+        for (const side of ['C', 'D', THIRD] as const) {
+            await play(side, kept('pret'), 'measure.cjs', {
+                MESURE_DEMARRAGE_SEUL: '1',
             });
             copy(PROFILE, kept(side));
         }
         note('trois profils prêts');
 
-        for (const [index, order] of ROUNDS.entries()) {
-            const passes = order.map(
-                (cote): Pass => ({ cote, etapes: [], tour: index + 1 })
-            );
-            played.push(...passes);
-            for (const part of PARTS) {
-                const from = Date.now();
-                for (const pass of passes) {
-                    const { cote, etapes, tour } = pass;
-                    if (Date.now() - started > LAST_START_MS) {
-                        missed.push(`${part.name} ${cote}${tour} : plus le temps`);
-                        continue;
-                    }
-                    try {
-                        const read = await play(cote, kept(cote), part);
-                        etapes.push(...named(part.name, read));
-                        if (index === 0 && pass === passes[0])
-                            lines.push(
-                                `VUE ${JSON.stringify({ part: part.name, vue: read.vue, demarrage: read.demarrage, prepare: read.prepare })}`
-                            );
-                    } catch (error) {
-                        missed.push(
-                            `${part.name} ${cote}${tour} : ${String(error).slice(0, 300)}`
-                        );
-                    }
-                }
-                note(
-                    `${part.name}, tour ${index + 1}, en ${Math.round((Date.now() - from) / 1000)} s`
+        for (const [n, side] of PASSES.entries()) {
+            if (Date.now() - started > LAST_START_MS) {
+                missed.push(`${side}${n + 1} : plus le temps`);
+                continue;
+            }
+            const from = Date.now();
+            try {
+                const { etapes, guideImporte, tas, vue } = await play(
+                    side,
+                    kept(side),
+                    'measure-direct-guide.cjs',
+                    { GUIDE_IMPORTE: '1' }
+                );
+                if (n === 0)
+                    lines.push(
+                        `VUE ${JSON.stringify({ guideImporte, tas, vue })}`
+                    );
+                played.push({ cote: side, etapes, tour: n < 3 ? 1 : 2 });
+                note(`${side} en ${Math.round((Date.now() - from) / 1000)} s`);
+            } catch (error) {
+                missed.push(
+                    `${side}${n + 1} : ${String(error).slice(0, 300)}`
                 );
             }
         }
@@ -647,10 +772,9 @@ test(`@electron @aurora la course des passages courts et du lancement, la même 
         );
         server.closeAllConnections();
         server.close();
-        for (const path of [
-            PROFILE,
-            ...['importe', 'pret', 'C', 'D', THIRD].map(kept),
-        ])
+        for (const name of ['importe', 'pret', 'C', 'D', THIRD])
+            rmSync(kept(name), { force: true, recursive: true });
+        for (const path of [PROFILE, GUIDE])
             rmSync(path, { force: true, recursive: true });
     }
 });
