@@ -139,7 +139,7 @@ public final class NightUpdate extends JobService {
         return value instanceof Number ? ((Number) value).intValue() : 0;
     }
 
-    /** @param ours false when Android itself ends it: it already knows. */
+    /** @param ours false when Android already knows: it ends it itself, or is told so as it starts it. */
     void end(String why, boolean ours) {
         if (running != this) return;
         running = null;
