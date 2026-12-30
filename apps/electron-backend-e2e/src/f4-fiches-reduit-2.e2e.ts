@@ -1,7 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-    appendFileSync,
     cpSync,
     existsSync,
     mkdirSync,
@@ -13,6 +12,7 @@ import {
 } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { cpus } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import sharp = require('sharp');
@@ -24,6 +24,10 @@ import {
     expect,
     goToDashboard,
     launchElectronApp,
+    openSettings,
+    openSettingsSection,
+    saveSettings,
+    setSwitch,
     test,
     workspaceRoot,
 } from './electron-test-fixtures';
@@ -34,60 +38,59 @@ import {
 } from './xtream-import-wait';
 
 // ---------------------------------------------------------------------------
-// The part « chaine » of the speed locks on GitHub's machines (window 4, 29
-// Dec 2026, C731), born of the player's: Live TV and the TV guide while a
-// channel plays. The PC's own probe, tools/aurora-speed/measure-chaine.cjs,
-// untouched, on the real app opened in turn with each side. A measure played
-// once, never committed.
+// The part « fiches rouvertes » of the speed locks on GitHub's machines (window
+// 4, 29 Dec 2026, C731), after « lecteur »: the PC's own probe,
+// tools/aurora-speed/measure-fiches-rouvertes.cjs, untouched, on the real app
+// opened in turn with each side, always without the animations. A measure
+// played once, never committed.
 //
-// One build, three copies: C, the app; D, the same files; L, the app with 40 ms
-// of work added to every click and key, and to the first picture of a video:
-// the app asks for a channel as the button goes down and the provider takes
-// 150 ms to answer, so work added to the click alone is lost in that wait. The
-// judge (juger.cjs) reads the locks of chaine-ceilings-f5.json over the six
-// machines together. The file's name says the machine and what it plays:
-// « reduit », without animations; « normal », with; « voir », one pass of C and
-// one of L without animations, to see what a machine lacks. With
-// f4-chaine-avant.json beside it, A, the app before a change the PC has already
-// judged, takes the place of L.
+// C, the app; D, the same files; L, the app where every fault these locks hold
+// back is put back on purpose (f4-fiches-causes.json, beside this file): most of
+// these times are zero when all is well, so an app merely slowed would say
+// nothing. With f4-fiches-avant.json instead, A, the app before a change the PC
+// has already judged, takes the place of L. The judge: juger.cjs, notes/. The
+// file's name says the machine and what it plays: « reduit », one pass of each
+// side; « voir », one of C and one of L, to see what a machine lacks.
 //
-// Nothing leaves the machine: a made-up catalog, then the channels that
-// chaine-serveur.cjs plays there, as on the PC (lecteur-brancher.cjs).
+// Nothing leaves the machine: a made-up catalog, then the films that
+// lecteur-serveur.cjs makes there, as on the PC (lecteur-brancher.cjs); the
+// probe brings its own TMDB and its own YouTube for the sheets that need them.
 // ---------------------------------------------------------------------------
 
 type Side = 'A' | 'C' | 'D' | 'L';
-/** The files as the app before had them; null: it did not have the file. */
-const BEFORE_FILE = join(__dirname, 'f4-chaine-avant.json');
-const BEFORE = existsSync(BEFORE_FILE)
-    ? (JSON.parse(readFileSync(BEFORE_FILE, 'utf8')) as {
-          backend: boolean;
-          files: Record<string, string | null>;
-      })
-    : null;
+/** What makes the third side: its own files; null: it does not have the file. */
+interface Other {
+    backend: boolean;
+    files: Record<string, string | null>;
+}
+const beside = (name: string): Other | null => {
+    const file = join(__dirname, name);
+    return existsSync(file)
+        ? (JSON.parse(readFileSync(file, 'utf8')) as Other)
+        : null;
+};
+const BEFORE = beside('f4-fiches-avant.json');
+const OTHER: Other = BEFORE ??
+    beside('f4-fiches-causes.json') ?? { backend: false, files: {} };
 const THIRD: Side = BEFORE ? 'A' : 'L';
-/** Every order once over the six machines, each then played backwards. */
+/** Every order twice over the twelve machines. */
 const ORDERS = ['CDL', 'LDC', 'DLC', 'CLD', 'LCD', 'DCL'];
-const [, KIND = 'normal', NUMBER = '1'] =
-    /-(voir|reduit|normal)-(\d)\.e2e\./.exec(basename(__filename)) ?? [];
-const MODE = KIND === 'normal' ? 'normal' : 'reduit';
+const [, MODE = 'reduit', NUMBER = '1'] =
+    /-fiches-(voir|reduit)-(\d+)\.e2e\./.exec(basename(__filename)) ?? [];
 const MACHINE = Number(NUMBER);
-const ORDER = ORDERS[(MACHINE - 1) % ORDERS.length]
+const PASSES = (MODE === 'voir' ? 'CL' : ORDERS[(MACHINE - 1) % ORDERS.length])
     .replace('L', THIRD)
     .split('') as Side[];
-const PASSES: Side[] =
-    KIND === 'voir' ? ['C', THIRD] : [...ORDER, ...[...ORDER].reverse()];
 const LAST_START_MS = 33 * 60_000;
-const SLOWER_MS = 40;
-const SLOWED = ['click', 'keydown', 'loadeddata'];
 const WEB = join(workspaceRoot, 'dist/apps/web');
-const HOME = join(workspaceRoot, 'dist/course-chaine');
+const HOME = join(workspaceRoot, 'dist/course-fiches');
 const SIDES = join(HOME, 'cotes');
 /** Where the probes look for the profile (AURORA_MAIN, SPEED_WINDOW), under a name lecteur-brancher.cjs takes. */
 const PROFILE = join(HOME, '.aurora/profil-mesure-speed-course');
-/** What a side is made of: the page, and the backend when the pair moves it. */
+/** What a side is made of: the page, and the backend when the third side changes it. */
 const BUILT: Record<string, string> = {
     web: WEB,
-    ...(BEFORE?.backend
+    ...(OTHER.backend
         ? { backend: join(workspaceRoot, 'dist/apps/electron-backend') }
         : {}),
 };
@@ -98,12 +101,16 @@ const ELECTRON = join(
 );
 const TOOLS = join(workspaceRoot, 'tools/aurora-speed');
 const SCREENS = join(TOOLS, 'measure.cjs');
-const SUITE = join(TOOLS, 'measure-chaine.cjs');
+const SUITE = join(TOOLS, 'measure-fiches-rouvertes.cjs');
 const FILMS = join(TOOLS, 'lecteur-serveur.cjs');
-const CHANNELS = join(TOOLS, 'chaine-serveur.cjs');
-/** TMDB's names lead nowhere: nothing may leave the machine. */
+/**
+ * TMDB's names do not exist here: nothing may leave the machine, and the app
+ * hears it at once. Sent to a closed port instead, a series kept its waiting
+ * rows for as long as the app waits for TMDB (4 s), without the bar the probe
+ * reads; on the PC, the real TMDB answers in 30 to 176 ms.
+ */
 const NOWHERE =
-    '--host-resolver-rules=MAP api.themoviedb.org 127.0.0.1:9,MAP image.tmdb.org 127.0.0.1:9';
+    '--host-resolver-rules=MAP api.themoviedb.org ~NOTFOUND,MAP image.tmdb.org ~NOTFOUND';
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** One of the PC's tools; AURORA_MAIN is set before, it says where the films live. */
 function tool<T>(name: string): T {
@@ -111,20 +118,31 @@ function tool<T>(name: string): T {
     return require(join(TOOLS, name)) as T;
 }
 
-interface Step {
+const MEASURES = [
+    'contenu',
+    'figee',
+    'boutonTrompeur',
+    'saisonTrompeur',
+    'imageTard',
+    'resumeTard',
+] as const;
+type Times = Partial<Record<(typeof MEASURES)[number], number | null>>;
+interface Step extends Times {
     ecran: string;
-    tour: number;
-    contenu?: number | null;
-    complet?: number | null;
     erreur?: string;
-    /** The gesture was not there to be played, and may be missing. */
-    passe?: string;
+    /** What each mark showed, image after image: why a gesture failed. */
+    marques?: object;
+    tour: number;
 }
 interface Pass {
     etapes: Step[];
-    guideImporte?: unknown;
     images: string;
     vue?: object;
+}
+interface Played {
+    cote: Side;
+    etapes: Step[];
+    tour: number;
 }
 
 /**
@@ -206,28 +224,7 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
     const { port } = server.address() as AddressInfo;
     pictures = `http://127.0.0.1:${port}`;
     lists = preparer(pictures);
-    lists['get_live_streams'] = twoCountries(lists['get_live_streams']);
     return { origin: `http://localhost:${port}`, server };
-}
-
-/**
- * Every channel in two versions, Belgian and Swiss, side by side in their
- * category: a silent channel offers the version of another country. Never
- * « FR »: a silent Belgian one tries every French one of its guide by itself.
- */
-function twoCountries(channels: Buffer): Buffer {
-    const three = (n: number) => String(n).padStart(3, '0');
-    const renamed = (
-        JSON.parse(channels.toString()) as { category_id: string; num: number }[]
-    ).map((channel) => {
-        const rank = Math.floor((channel.num - 1) / 365);
-        const name = `${three(Number(channel.category_id))}${three(rank >> 1)}`;
-        return {
-            ...channel,
-            name: `${rank % 2 ? 'CH' : 'BE'} - Mesure ${name} HD`,
-        };
-    });
-    return Buffer.from(JSON.stringify(renamed));
 }
 
 /** Two seasons of ten episodes, for the sheet the warming pass opens. */
@@ -289,7 +286,7 @@ async function place(side: Side, inPlace: boolean): Promise<void> {
 function buildApp(): void {
     for (const target of [
         'web:build:production',
-        ...(BEFORE?.backend
+        ...(OTHER.backend
             ? ['electron-backend:build-worker', 'electron-backend:build-e2e']
             : []),
     ])
@@ -368,7 +365,7 @@ async function probe(
                 script,
                 String(port),
                 result,
-                ...(MODE === 'reduit' ? ['--sans-animations'] : []),
+                '--sans-animations',
             ],
             {
                 cwd: workspaceRoot,
@@ -384,10 +381,10 @@ async function probe(
         let said = '';
         for (const stream of [measure.stdout, measure.stderr])
             stream.on('data', (chunk: Buffer) => (said += chunk.toString()));
-        const tooLong = setTimeout(() => measure.kill(), 9 * 60_000);
+        const tooLong = setTimeout(() => measure.kill(), 12 * 60_000);
         const code = await new Promise((done) => measure.once('exit', done));
         clearTimeout(tooLong);
-        // Code 1 of the suite: one of its steps failed; the others are there.
+        // Code 1 of the suite: it stopped at a step that failed; those before are there.
         if (!existsSync(result) || (code !== 0 && script !== SUITE))
             throw new Error(
                 `${basename(script)}, code ${code}: ${said.slice(-400)}`
@@ -403,29 +400,39 @@ async function probe(
     }
 }
 
-const keyOf = (step: Step) => `${step.ecran} ${step.tour}`;
-
-/** Every pass, its times in the order of one list of gestures. */
-function report(
-    passes: { cote: Side; etapes: Step[]; tour: number }[]
-): string[] {
+/** Every pass, its times in columns, in the order of one list of gestures. */
+function report(passes: Played[], errorLength: number): string[] {
+    const nameOf = (step: Step) => `${step.ecran} ${step.tour}`;
     const names = [
-        ...new Set(passes.flatMap(({ etapes }) => etapes.map(keyOf))),
+        ...new Set(passes.flatMap(({ etapes }) => etapes.map(nameOf))),
     ];
-    const round = (ms?: number | null) =>
-        typeof ms === 'number' ? Math.round(ms) : null;
     return [
         `GESTES ${JSON.stringify(names)}`,
         ...passes.map(({ cote, etapes, tour }) => {
-            const byName = new Map(etapes.map((step) => [keyOf(step), step]));
-            return `PASSE ${JSON.stringify({
-                cote,
-                temps: names.map((name) => {
-                    const step = byName.get(name);
-                    return [round(step?.contenu), round(step?.complet)];
-                }),
-                tour,
-            })}`;
+            const steps = new Map(etapes.map((step) => [nameOf(step), step]));
+            const columns = MEASURES.map((measure) => [
+                measure,
+                // Written short: « 17,,34 », the second gesture has no time.
+                names
+                    .map((name) => {
+                        const time = steps.get(name)?.[measure];
+                        return typeof time === 'number'
+                            ? Math.round(time * 10) / 10
+                            : '';
+                    })
+                    .join(),
+            ]);
+            const errors = etapes.flatMap((step) =>
+                step.erreur
+                    ? [
+                          [
+                              names.indexOf(nameOf(step)),
+                              step.erreur.slice(0, errorLength),
+                          ],
+                      ]
+                    : []
+            );
+            return `PASSE ${JSON.stringify({ cote, tour, ...Object.fromEntries(columns), erreurs: errors })}`;
         }),
     ];
 }
@@ -465,7 +472,7 @@ async function drawSheet(
     images: string,
     failed: string[]
 ): Promise<void> {
-    const [columns, rows, width, height] = [4, 6, 318, 152];
+    const [columns, rows, width, height] = [3, 4, 424, 228];
     const folder = join(images, '..');
     const start = basename(images);
     const names = (existsSync(folder) ? readdirSync(folder) : [])
@@ -508,16 +515,15 @@ async function drawSheet(
         .toFile(path);
 }
 
-test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}, ${KIND} (la 4, une mesure)`, async () => {
+test(`@electron @aurora « fiches rouvertes », ${MODE === 'voir' ? 'ce qui manque là-bas' : `la même app deux fois et ${BEFORE ? "celle d'avant" : 'ses défauts remis'}`} (la 4, une mesure)`, async () => {
     test.setTimeout(40 * 60_000);
     const started = Date.now();
     const seconds = () => Math.round((Date.now() - started) / 1000);
     const lines = [
-        `COURSE ${JSON.stringify({ machine: MACHINE, mode: MODE, paire: !!BEFORE, partie: `chaine-${MODE}`, PASSES })}`,
+        `COURSE ${JSON.stringify({ machine: MACHINE, mode: MODE, paire: !!BEFORE, partie: 'fiches-rouvertes', processeur: cpus()[0]?.model, tours: PASSES.join('') })}`,
     ];
-    const played: { cote: Side; etapes: Step[]; tour: number }[] = [];
+    const played: Played[] = [];
     const missed: string[] = [];
-    const errors: string[] = [];
     const note = (what: string) => lines.push(`${seconds()} s : ${what}`);
     const sheet = { failed: [] as string[], images: join(SIDES, 'rien-') };
     rmSync(HOME, { force: true, maxRetries: 20, recursive: true });
@@ -526,9 +532,7 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
     // Read by the PC's tools as they load: the films are made and served there.
     process.env['AURORA_MAIN'] = HOME;
     const { origin, server } = await serveCatalog();
-    let films:
-        | { etat: { muet: boolean }; fermer: () => void; port: number }
-        | undefined;
+    let films: { fermer: () => void; port: number } | undefined;
     const kept = (name: string) => join(HOME, `profil-${name}`);
     const copy = (from: string, to: string) => {
         rmSync(to, {
@@ -542,38 +546,25 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
     /** The app built and copied, one folder for each side. */
     const makeSides = async () => {
         buildApp();
-        for (const side of BEFORE ? ['D'] : ['D', 'L'])
-            for (const [part, folder] of Object.entries(BUILT))
-                cpSync(folder, join(SIDES, side, part), { recursive: true });
+        for (const [part, folder] of Object.entries(BUILT))
+            cpSync(folder, join(SIDES, 'D', part), { recursive: true });
         await place('C', false);
-        if (BEFORE) {
-            const comeBack = goBack(BEFORE.files);
-            try {
-                buildApp();
-            } finally {
-                comeBack();
-            }
-            await place('A', false);
-            expect(digest('D'), 'D is C').toBe(digest('C'));
-            expect(digest('A'), 'A is another app').not.toBe(digest('C'));
-            note('bâties, la paire');
-            return;
+        const comeBack = goBack(OTHER.files);
+        try {
+            buildApp();
+        } finally {
+            comeBack();
         }
-        const web = join(SIDES, 'L', 'web');
-        const mains = readdirSync(web).filter((file) =>
-            /^main[.-].*\.js$/.test(file)
+        await place(THIRD, false);
+        expect(digest('D'), 'D is C').toBe(digest('C'));
+        expect(digest(THIRD), 'the third side is another app').not.toBe(
+            digest('C')
         );
-        expect(mains, 'the page has one main script').toHaveLength(1);
-        appendFileSync(
-            join(web, mains[0]),
-            `\n;for(const e of ${JSON.stringify(SLOWED)})addEventListener(e,()=>{const t=performance.now();while(performance.now()-t<${SLOWER_MS});},true);\n`
-        );
-        note('bâtie, trois copies');
+        note(`bâties, C et ${THIRD}`);
     };
     try {
         // The profile is born in the app of before: it refuses a base that a
-        // newer one has opened, and the newer one brings the base up to date,
-        // as at an update (2dc6c172fd to e5d5e6ea6d: schema 7 to 8).
+        // newer one has opened, and the newer one brings the base up to date.
         if (BEFORE) {
             await makeSides();
             await place('A', true);
@@ -604,6 +595,27 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
             }, playlistId);
             note(`importé ${JSON.stringify(counts)}`);
             expect(counts.favoris).toBe(5);
+            // TMDB on, as in his app: its own answers are the probe's.
+            await openSettings(page);
+            await openSettingsSection(page, 'tmdb');
+            await setSwitch(
+                page.getByTestId('tmdb-enabled').getByRole('switch'),
+                true
+            );
+            await page.getByTestId('tmdb-api-key').fill('fictional-e2e-key');
+            // Five cards a row, as in his app: with four, the grid scrolls to
+            // the fifth series and slides the sixth under the resting pointer,
+            // which asks for its season before the probe listens.
+            await openSettingsSection(page, 'appearance');
+            await page.getByTestId('cover-size-small').click();
+            await saveSettings(page);
+            await expect
+                .poll(() =>
+                    page.evaluate(
+                        () => document.documentElement.dataset['coverSize']
+                    )
+                )
+                .toBe('small');
             await goToDashboard(page);
             await expect(
                 page.locator('.rails-page img').first()
@@ -612,26 +624,19 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
             await closeElectronApp(app);
         }
 
-        // The channels are cut out of the films: the films first.
-        for (const [script, what] of [
-            [FILMS, '--films'],
-            [CHANNELS, '--flux'],
-        ])
-            note(
-                execFileSync(process.execPath, [script, what], {
-                    encoding: 'utf8',
-                    env: { ...process.env, AURORA_MAIN: HOME },
-                })
-                    .trim()
-                    .replace(/\s*\n\s*/g, ' ; ')
-            );
+        note(
+            execFileSync(process.execPath, [FILMS, '--films'], {
+                encoding: 'utf8',
+                env: { ...process.env, AURORA_MAIN: HOME },
+            })
+                .trim()
+                .replace(/\s*\n\s*/g, ' ; ')
+        );
         films = await tool<{
-            servir: (port: number) => Promise<{
-                etat: { muet: boolean };
-                fermer: () => void;
-                port: number;
-            }>;
-        }>('chaine-serveur.cjs').servir(0);
+            servir: (
+                port: number
+            ) => Promise<{ fermer: () => void; port: number }>;
+        }>('lecteur-serveur.cjs').servir(0);
 
         if (BEFORE) await place('A', false);
         else await makeSides();
@@ -658,17 +663,32 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
         // own script warm.
         copy(PROFILE, kept('importe'));
         await play(BEFORE ? 'A' : 'C', kept('importe'), SCREENS);
-        const { archiver, brancher, guider } = tool<{
-            archiver: (profile: string, days: number) => number;
+        // The screens ran against a provider that answers at once, and the app
+        // keeps how quick it was: it would then wait for every hovered series,
+        // as it never does for his, which takes 600 ms.
+        await place(BEFORE ? 'A' : 'C', true);
+        const { electronApp, mainWindow } = await launchElectronApp(PROFILE, {
+            args: [NOWHERE],
+        });
+        try {
+            const known = await mainWindow.evaluate((key) => {
+                const kept = localStorage.getItem(key);
+                localStorage.removeItem(key);
+                return kept;
+            }, 'aurora-sheets-ahead-habits');
+            await electronApp.evaluate(({ BrowserWindow }) => {
+                for (const window of BrowserWindow.getAllWindows())
+                    window.webContents.session.flushStorageData();
+            });
+            note(`habitudes oubliées : ${known}`);
+        } finally {
+            await closeElectronApp({ electronApp, mainWindow });
+            await place(BEFORE ? 'A' : 'C', false);
+        }
+        const { brancher } = tool<{
             brancher: (profile: string, port: number) => object;
-            guider: (profile: string) => number;
         }>('lecteur-brancher.cjs');
         note(`branché ${JSON.stringify(brancher(PROFILE, films.port))}`);
-        // What chaine-passages.sh asks for: three days to look back on, and a
-        // guide already on the PC.
-        note(
-            `archives sur ${archiver(PROFILE, 3)} chaînes, guide sur ${guider(PROFILE)}`
-        );
         copy(PROFILE, kept('pret'));
         const sides = [...new Set(PASSES)];
         for (const side of sides) {
@@ -685,32 +705,36 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
                 continue;
             }
             const from = Date.now();
-            // A pass cut short on a silent channel would leave the next one mute.
-            films.etat.muet = false;
             try {
-                const { etapes, guideImporte, images, vue } = await play(
+                const { etapes, images, vue } = await play(
                     side,
                     kept(side),
                     SUITE,
                     provider
                 );
-                played.push({ cote: side, etapes, tour: n < 3 ? 1 : 2 });
-                note(`${side} en ${Math.round((Date.now() - from) / 1000)} s`);
-                if (n === 0)
-                    lines.push(
-                        `VUE ${JSON.stringify({ guideImporte, serveur: films.etat, vue })}`
-                    );
+                played.push({
+                    cote: side,
+                    // The mode in front of each gesture, as the judge names it.
+                    etapes: etapes.map((step) => ({
+                        ...step,
+                        ecran: `R ${step.ecran}`,
+                    })),
+                    tour: 1,
+                });
                 const wrong = etapes.filter((step) => step.erreur);
-                for (const step of etapes)
-                    if (step.erreur ?? step.passe)
-                        errors.push(
-                            `FAUTE ${side}${n + 1} ${keyOf(step)} : ${String(step.erreur ?? step.passe).slice(0, 140)}`
-                        );
+                note(
+                    `${side} en ${Math.round((Date.now() - from) / 1000)} s, ${etapes.length} gestes${wrong.map(({ ecran, erreur, marques, tour }) => ` ; ${ecran} ${tour} : ${erreur?.slice(0, 200)}${marques ? ` ${JSON.stringify(marques).slice(0, 600)}` : ''}`).join('')}`
+                );
+                if (n === 0) lines.push(`VUE ${JSON.stringify(vue)}`);
                 // The first pass, or the first one where a gesture failed.
                 if (n === 0 || (wrong.length && !sheet.failed.length)) {
                     sheet.images = images;
                     sheet.failed = [
-                        ...new Set(wrong.map(({ ecran }) => ecran)),
+                        ...new Set(
+                            wrong.map(({ ecran }) =>
+                                ecran === 'arrêt' ? 'arret' : ecran
+                            )
+                        ),
                     ];
                 }
             } catch (error) {
@@ -726,27 +750,19 @@ test(`@electron @aurora « chaine », la même app deux fois et ${BEFORE ? "cell
         throw error;
     } finally {
         lines.push(`RATÉS ${JSON.stringify(missed)}`);
-        const numbers = test.info().outputPath('sonde-mesures.png');
-        // Every fault said once, then as many as the picture holds.
-        const once = [
-            ...new Map(
-                errors.map((line) => [line.replace(/^FAUTE \S+ /, ''), line])
-            ).values(),
-        ];
-        for (let left = once.length; ; left = Math.floor(left / 2)) {
+        // The errors are cut before a time is lost: the times always fit.
+        for (const length of [200, 60, 0])
             try {
-                await draw(numbers, [
+                await draw(test.info().outputPath('sonde-mesures.png'), [
                     ...lines,
-                    ...report(played),
-                    ...once.slice(0, left),
+                    ...report(played, length),
                 ]);
                 break;
             } catch (error) {
-                if (left === 0) throw error;
+                if (length === 0) throw error;
             }
-        }
         await drawSheet(
-            test.info().outputPath('chaine-planche.png'),
+            test.info().outputPath('fiches-planche.png'),
             sheet.images,
             sheet.failed
         );
