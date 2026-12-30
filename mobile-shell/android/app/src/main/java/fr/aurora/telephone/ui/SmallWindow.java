@@ -53,9 +53,6 @@ final class SmallWindow extends PhonePart {
             case "smallWindow":
                 open();
                 return true;
-            case "smallWindowEmpty":
-                // As if the user had put it away: the app stays, out of sight.
-                return true;
             case "smallWindowAuto":
                 prefs.setSmallWindowAuto(Boolean.TRUE.equals(said));
                 follow();

@@ -21,10 +21,7 @@ import {
     RuntimeCapabilitiesService,
 } from '@iptvnator/services';
 import { PlaylistMeta } from '@iptvnator/shared/interfaces';
-import {
-    WorkspaceStartupPreferencesService,
-    WORKSPACE_SHELL_ACTIONS,
-} from '@iptvnator/workspace/shell/util';
+import { WorkspaceStartupPreferencesService } from '@iptvnator/workspace/shell/util';
 import { PhonePrepareService } from '../../workspace-sources/phone-prepare.service';
 import { AURORA_LOADING_SCREEN_DELAY_MS } from './helpers/aurora-loading-screen';
 import { WorkspaceShellFacade } from './workspace-shell.facade';
@@ -128,9 +125,6 @@ describe('WorkspaceShellFacade', () => {
         currentNavigation: () => null;
         lastSuccessfulNavigation: () => { trigger: string };
     };
-    let workspaceActions: {
-        openAddPlaylistDialog: jest.Mock;
-    };
     let storeDispatch: jest.Mock;
     let activePlaylistSignal: ReturnType<
         typeof signal<PlaylistSignalMeta | null>
@@ -209,9 +203,6 @@ describe('WorkspaceShellFacade', () => {
                 extras: {},
             }),
         };
-        workspaceActions = {
-            openAddPlaylistDialog: jest.fn(),
-        };
         startupPreferences = {
             getFirstAvailableWorkspacePath: jest.fn((showDashboard: boolean) =>
                 showDashboard ? '/workspace/dashboard' : '/workspace/sources'
@@ -287,10 +278,6 @@ describe('WorkspaceShellFacade', () => {
                             afterClosed: () => of(undefined),
                         }),
                     },
-                },
-                {
-                    provide: WORKSPACE_SHELL_ACTIONS,
-                    useValue: workspaceActions,
                 },
                 {
                     provide: WorkspaceStartupPreferencesService,

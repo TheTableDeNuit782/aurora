@@ -70,7 +70,8 @@ petite fenêtre n'arrêtent rien : la page y est encore visible.
 
 **L'app fermée se rouvre où elle en était** (`Reopen`) : le même écran, ses pas en arrière, la liste à sa place, avec son tri,
 « Non vus » et sa plateforme, et le film en pause à sa seconde, sans aucun son. Fermée par Android une fois cachée, fermée devant toi (une panne, la batterie vide) ou sa page
-morte : le même enregistrement sert aux trois, tenu à jour tant que la page vit (deux fichiers hors de toute sauvegarde). La page dit
+morte : le même enregistrement sert aux trois, tenu à jour tant que la page vit (deux fichiers hors de toute sauvegarde). Une mise à
+jour, de l'app ou du moteur de page d'Android, la rouvre aussi où elle était, et le compte des pannes repart de zéro. La page dit
 ses pas par « steps » (`phone-steps.ts`), le film par « film » (`phone-app-film.ts`) ; la suivante les reçoit avant son premier
 script (`AuroraReopenSteps`, `AuroraReopenFilm`), refait ses pas elle-même, puis reprend le film (`phone-reopen.ts`). Rendus par
 Android (`restoreState`), ils seraient autant de pages à relire : Retour serait lent, et couperait le film en petit. Tant qu'aucun
@@ -183,8 +184,6 @@ une autre app qui prend le son, fait de même sans que l'app le sache : une paus
 La petite fenêtre rétrécit l'app entière ; la page y montre sa vidéo seule, sans la déplacer (elle se rechargerait) : un `popover`
 la dessine par-dessus. « smallWindow » l'ouvre ; « smallWindowAuto » dit si elle s'ouvre seule quand on quitte l'app, film en pause
 compris ; jamais pour un film fini, ni pendant un appel, ni quand l'app ouvre elle-même un choix de fichier sur un film en pause.
-Android l'ouvre d'après la dernière chose dite : le film fermé juste avant de quitter l'app, elle s'ouvrirait vide et y resterait. La
-page le voit et dit « smallWindowEmpty » ; l'app la range aussitôt.
 
 **Un film que la page ne sait pas lire est joué par Android** (`FilmPlayer`, `PhoneFilm` ; dans la page, `phone-player/`) : un son
 DTS ou TrueHD, une image qu'elle refuse. L'image d'Android est une fenêtre à part, SOUS la page, à la place du `<video>` ; la page

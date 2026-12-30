@@ -1,0 +1,820 @@
+diff --git a/libs/m3u-state/src/lib/actions.ts b/libs/m3u-state/src/lib/actions.ts
+index 23fb9ec33..c9064be22 100644
+--- a/libs/m3u-state/src/lib/actions.ts
++++ b/libs/m3u-state/src/lib/actions.ts
+@@ -30,6 +30,7 @@ export const PlaylistActions = createActionGroup({
+              */
+             landing?: 'dashboard';
+         }>(),
++        'Add Many Playlists': props<{ playlists: Playlist[] }>(),
+         'Playlist Removal Committed': props<{ playlistId: string }>(),
+         'Update Playlist Meta': props<{
+             playlist: PlaylistMetaUpdate;
+@@ -84,6 +85,9 @@ export const ChannelActions = createActionGroup({
+         }>(),
+         'Set Active Channel Success': props<{ channel: Channel }>(),
+         'Reset Active Channel': emptyProps(),
++        'Set Adjacent Channel As Active': props<{
++            direction: 'next' | 'previous';
++        }>(),
+     },
+ });
+ 
+@@ -95,6 +99,7 @@ export const EpgActions = createActionGroup({
+             playbackUrl: string;
+             program?: EpgProgram;
+         }>(),
++        'Set Current Epg Program': props<{ program: EpgProgram }>(),
+         'Reset Active Epg Program': emptyProps(),
+         'Return To Live Playback': emptyProps(),
+     },
+diff --git a/libs/m3u-state/src/lib/effects.ts b/libs/m3u-state/src/lib/effects.ts
+index 69ee3acbf..81347911b 100644
+--- a/libs/m3u-state/src/lib/effects.ts
++++ b/libs/m3u-state/src/lib/effects.ts
+@@ -44,6 +44,7 @@ import {
+ import {
+     selectActive,
+     selectActivePlaylistId,
++    selectChannels,
+     selectFavorites,
+ } from './selectors';
+ import { resolveChannelEpgLookupKey } from './channel-epg-lookup.util';
+@@ -389,6 +390,18 @@ export class PlaylistEffects {
+         { dispatch: false }
+     );
+ 
++    addManyPlaylists$ = createEffect(
++        () => {
++            return this.actions$.pipe(
++                ofType(PlaylistActions.addManyPlaylists),
++                switchMap((action) =>
++                    this.playlistsService.addManyPlaylists(action.playlists)
++                )
++            );
++        },
++        { dispatch: false }
++    );
++
+     updateManyPlaylists$ = createEffect(
+         () => {
+             return this.actions$.pipe(
+@@ -409,6 +422,36 @@ export class PlaylistEffects {
+         { dispatch: false }
+     );
+ 
++    setAdjacentChannelAsActive$ = createEffect(() => {
++        return this.actions$.pipe(
++            ofType(ChannelActions.setAdjacentChannelAsActive),
++            withLatestFrom(
++                this.store.select(selectChannels),
++                this.store.select(selectActive)
++            ),
++            map(([action, channels, activeChannel]) => {
++                let adjacentChannel;
++                const index = channels.findIndex(
++                    (channel) => channel.id === activeChannel?.id
++                );
++                if (action.direction === 'next') {
++                    adjacentChannel =
++                        index === channels.length - 1
++                            ? activeChannel
++                            : channels[index + 1];
++                } else if (action.direction === 'previous') {
++                    adjacentChannel =
++                        index === -1 || index === 0
++                            ? activeChannel
++                            : channels[index - 1];
++                }
++                return ChannelActions.setActiveChannelSuccess({
++                    channel: adjacentChannel!,
++                });
++            })
++        );
++    });
++
+     /**
+      * C353 a (Hugo, 4 Dec 2026): an add from the welcome opens the Accueil,
+      * the page every launch opens on; its route is not opened, so it does not
+diff --git a/libs/m3u-state/src/lib/reducers/epg.reducers.ts b/libs/m3u-state/src/lib/reducers/epg.reducers.ts
+index aea60b97c..e2b607bb7 100644
+--- a/libs/m3u-state/src/lib/reducers/epg.reducers.ts
++++ b/libs/m3u-state/src/lib/reducers/epg.reducers.ts
+@@ -39,4 +39,8 @@ export const epgReducers = [
+             };
+         }
+     ),
++    on(EpgActions.setCurrentEpgProgram, (state, action): PlaylistState => ({
++        ...state,
++        currentEpgProgram: action.program,
++    })),
+ ];
+diff --git a/libs/m3u-state/src/lib/reducers/index.ts b/libs/m3u-state/src/lib/reducers/index.ts
+index 69dbc082b..7884fa4a8 100644
+--- a/libs/m3u-state/src/lib/reducers/index.ts
++++ b/libs/m3u-state/src/lib/reducers/index.ts
+@@ -21,6 +21,8 @@ export const selectActivePlaybackUrlReducer = (state: PlaylistState) =>
+     state.activePlaybackUrl;
+ export const selectActiveEpgProgramReducer = (state: PlaylistState) =>
+     state.activeEpgProgram;
++export const selectCurrentEpgProgramReducer = (state: PlaylistState) =>
++    state.currentEpgProgram;
+ export const selectChannelsLoadingReducer = (state: PlaylistState) =>
+     state.channelsLoading;
+ export const selectChannelsReducer = (state: PlaylistState) => state.channels;
+diff --git a/libs/m3u-state/src/lib/reducers/playlist.reducers.spec.ts b/libs/m3u-state/src/lib/reducers/playlist.reducers.spec.ts
+index 4c7fa3e80..9b822f100 100644
+--- a/libs/m3u-state/src/lib/reducers/playlist.reducers.spec.ts
++++ b/libs/m3u-state/src/lib/reducers/playlist.reducers.spec.ts
+@@ -779,8 +779,13 @@ describe('playlistReducers', () => {
+         expect(refreshed.playlists.entities['p1']?.count).toBe(1);
+         expect(payloadOf(refreshed)).toEqual([undefined, undefined, undefined]);
+ 
++        const many = reducer(
++            initialState,
++            PlaylistActions.addManyPlaylists({ playlists: [full] })
++        );
++        expect(payloadOf(many)).toEqual([undefined, undefined, undefined]);
+         const updatedMany = reducer(
+-            added,
++            many,
+             PlaylistActions.updateManyPlaylists({ playlists: [full] })
+         );
+         expect(payloadOf(updatedMany)).toEqual([
+diff --git a/libs/m3u-state/src/lib/reducers/playlist.reducers.ts b/libs/m3u-state/src/lib/reducers/playlist.reducers.ts
+index 103547522..6eabeeaee 100644
+--- a/libs/m3u-state/src/lib/reducers/playlist.reducers.ts
++++ b/libs/m3u-state/src/lib/reducers/playlist.reducers.ts
+@@ -158,6 +158,15 @@ export const playlistReducers = [
+             ),
+         };
+     }),
++    on(PlaylistActions.addManyPlaylists, (state, action): PlaylistState => {
++        return {
++            ...state,
++            playlists: playlistsAdapter.addMany(
++                action.playlists.map(toEntityMeta),
++                state.playlists
++            ),
++        };
++    }),
+     on(PlaylistActions.setActivePlaylist, (state, action): PlaylistState => {
+         return {
+             ...state,
+diff --git a/libs/m3u-state/src/lib/selectors.ts b/libs/m3u-state/src/lib/selectors.ts
+index d4d21bb63..ab30c65c1 100644
+--- a/libs/m3u-state/src/lib/selectors.ts
++++ b/libs/m3u-state/src/lib/selectors.ts
+@@ -21,6 +21,11 @@ export const selectActiveEpgProgram = createSelector(
+     fromPlaylistState.selectActiveEpgProgramReducer
+ );
+ 
++export const selectCurrentEpgProgram = createSelector(
++    selectPlaylistState,
++    fromPlaylistState.selectCurrentEpgProgramReducer
++);
++
+ export const selectChannelsLoading = createSelector(
+     selectPlaylistState,
+     fromPlaylistState.selectChannelsLoadingReducer
+diff --git a/libs/m3u-state/src/lib/state.ts b/libs/m3u-state/src/lib/state.ts
+index 7489906fc..195e499fe 100644
+--- a/libs/m3u-state/src/lib/state.ts
++++ b/libs/m3u-state/src/lib/state.ts
+@@ -7,6 +7,7 @@ export interface PlaylistState {
+     active: Channel | undefined;
+     activePlaybackUrl: string | null;
+     activeEpgProgram: EpgProgram | undefined;
++    currentEpgProgram: EpgProgram | undefined;
+     channelsLoading: boolean;
+     channels: Channel[]; // TODO: use entity store
+     playlists: PlaylistMetaState;
+@@ -16,6 +17,7 @@ export const initialState: PlaylistState = {
+     active: undefined,
+     activePlaybackUrl: null,
+     activeEpgProgram: undefined,
++    currentEpgProgram: undefined,
+     channelsLoading: false,
+     channels: [],
+     playlists: initialPlaylistMetaState,
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+index 2cc406eec..6e9d4ed2a 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-movie-gate.spec.ts
+@@ -14,6 +14,7 @@ import {
+     selectActivePlaybackUrl,
+     selectChannels,
+     selectChannelsLoading,
++    selectCurrentEpgProgram,
+ } from '@iptvnator/m3u-state';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+@@ -49,9 +50,11 @@ describe('VideoPlayerComponent — M3U movie recognition gate', () => {
+     const activePlaybackUrl = signal<string | null>(null);
+     const channels = signal<Channel[]>([]);
+     const channelsLoading = signal(false);
++    const currentEpgProgram = signal<EpgProgram | null>(null);
+     const activeEpgProgram = signal<EpgProgram | null>(null);
+     const channels$ = new BehaviorSubject<Channel[]>([]);
+     const activeChannel$ = new BehaviorSubject<Channel | null>(null);
++    const currentEpgProgram$ = new BehaviorSubject<EpgProgram | null>(null);
+     const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
+ 
+     const player = signal<VideoPlayer>(VideoPlayer.Html5Player);
+@@ -72,6 +75,8 @@ describe('VideoPlayerComponent — M3U movie recognition gate', () => {
+                     return channels;
+                 case selectChannelsLoading:
+                     return channelsLoading;
++                case selectCurrentEpgProgram:
++                    return currentEpgProgram;
+                 case selectActiveEpgProgram:
+                     return activeEpgProgram;
+                 default:
+@@ -84,6 +89,8 @@ describe('VideoPlayerComponent — M3U movie recognition gate', () => {
+                     return channels$.asObservable();
+                 case selectActive:
+                     return activeChannel$.asObservable();
++                case selectCurrentEpgProgram:
++                    return currentEpgProgram$.asObservable();
+                 default:
+                     return of(null);
+             }
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+index 09711993f..3149e758e 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player-sidebar.spec.ts
+@@ -23,6 +23,7 @@ import {
+     selectActivePlaybackUrl,
+     selectChannels,
+     selectChannelsLoading,
++    selectCurrentEpgProgram,
+ } from '@iptvnator/m3u-state';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+@@ -79,6 +80,7 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+     const activePlaybackUrl = signal<string | null>(null);
+     const channels = signal<Channel[]>([]);
+     const channelsLoading = signal(false);
++    const currentEpgProgram = signal<EpgProgram | null>(null);
+     const activeEpgProgram = signal<EpgProgram | null>(null);
+     const routeParams$ = new BehaviorSubject<Record<string, string>>({
+         id: 'playlist-1',
+@@ -88,6 +90,7 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+     const typed = signal('');
+     const channels$ = new BehaviorSubject<Channel[]>([]);
+     const activeChannel$ = new BehaviorSubject<Channel | null>(null);
++    const currentEpgProgram$ = new BehaviorSubject<EpgProgram | null>(null);
+     const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
+ 
+     const player = signal<VideoPlayer>(VideoPlayer.Html5Player);
+@@ -106,6 +109,8 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+                     return channels;
+                 case selectChannelsLoading:
+                     return channelsLoading;
++                case selectCurrentEpgProgram:
++                    return currentEpgProgram;
+                 case selectActiveEpgProgram:
+                     return activeEpgProgram;
+                 default:
+@@ -118,6 +123,8 @@ describe('VideoPlayerComponent — collapsible channels rail', () => {
+                     return channels$.asObservable();
+                 case selectActive:
+                     return activeChannel$.asObservable();
++                case selectCurrentEpgProgram:
++                    return currentEpgProgram$.asObservable();
+                 default:
+                     return of(null);
+             }
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+index cb1c7b427..e3f822990 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.fullscreen-panel.spec.ts
+@@ -11,6 +11,7 @@ import {
+     selectActivePlaylist,
+     selectChannels,
+     selectChannelsLoading,
++    selectCurrentEpgProgram,
+ } from '@iptvnator/m3u-state';
+ import { EpgService } from '@iptvnator/epg/data-access';
+ import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
+@@ -98,6 +99,8 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
+                     return channels$.asObservable();
+                 case selectActive:
+                     return activeChannel$.asObservable();
++                case selectCurrentEpgProgram:
++                    return of(null);
+                 default:
+                     return of(null);
+             }
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+index 92cf52d97..ed10bac50 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.spec.ts
+@@ -40,6 +40,8 @@ import {
+     channels$,
+     activeChannel$,
+     channelsLoading,
++    currentEpgProgram,
++    currentEpgProgram$,
+     dataServiceMock,
+     epgPrograms$,
+     epgProgramsAwaited$,
+@@ -97,7 +99,9 @@ describe('VideoPlayerComponent', () => {
+         stripCountryPrefix.set(false);
+         activePlaybackUrl.set(null);
+         channelsLoading.set(false);
++        currentEpgProgram.set(null);
+         activeEpgProgram.set(null);
++        currentEpgProgram$.next(null);
+         epgPrograms$.next([]);
+         routerMock.currentNavigation.mockReturnValue(null);
+         routerMock.navigate.mockClear();
+@@ -413,6 +417,9 @@ describe('VideoPlayerComponent', () => {
+     });
+ 
+     it('derives the docked strip programme from the active channel schedule', () => {
++        // The NgRx `currentEpgProgram` retains the previous channel's value
++        // across a switch, so the strip must not read it.
++        currentEpgProgram.set(buildAiringProgram('Retained Show'));
+         syncStoreState(sampleChannel);
+         player.set(VideoPlayer.Html5Player);
+         epgPrograms$.next([buildAiringProgram('Sample Now')]);
+@@ -864,9 +871,11 @@ describe('VideoPlayerComponent', () => {
+         );
+     });
+ 
+-    it('sums up the programme on air of the open channel, and waits for its guide', () => {
++    it('sums up the programme on air of the open channel, never the previous one, and waits for its guide', () => {
+         syncStoreState(sampleChannel);
+         player.set(VideoPlayer.Html5Player);
++        // The store keeps the previous channel's across a switch.
++        currentEpgProgram.set(buildAiringProgram('Retained Show'));
+         epgPrograms$.next([buildAiringProgram('Current Show')]);
+         fixture.detectChanges();
+         const panel = fixture.debugElement.query(
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+index e4eb381d6..c62fda77a 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.component.ts
+@@ -340,7 +340,9 @@ export class VideoPlayerComponent
+     /**
+      * Programme shown in the docked strip (catch-up selection wins). The
+      * live fallback is derived from the ACTIVE channel's own schedule and the
+-     * 30 s clock, never kept: a kept one left the strip advertising the
++     * 30 s clock — the NgRx
++     * `currentEpgProgram` keeps its last value across a channel switch and
++     * through EPG gaps, so reading it here left the strip advertising the
+      * previous channel's programme.
+      */
+     readonly guideNowPlayingProgram = computed<EpgProgram | null>(
+@@ -737,12 +739,17 @@ export class VideoPlayerComponent
+             onCleanup(stopTicks);
+         });
+ 
+-        // Clears a programme picked earlier once nothing is on air.
++        // Mirror the legacy uncontrolled epg-list store side effects so the
++        // toolbar, summary and diagnostics keep reflecting the live programme.
+         effect(() => {
+             const channel = this.activeChannel();
+             const nowMs = this.epgNowMs();
+ 
+-            // Without a channel, or without EPG, the EPG state is left alone.
++            // The old uncontrolled <app-epg-list> only existed (and only
++            // dispatched these) while a channel was active and EPG was
++            // supported. Outside that window it dispatched nothing, so the
++            // flag/current-program held their last value. Preserve that to
++            // avoid clobbering EPG state with no channel.
+             if (!channel || !this.supportsEpg) {
+                 return;
+             }
+@@ -754,7 +761,11 @@ export class VideoPlayerComponent
+                 programs,
+                 epgProviderClockMs(nowMs, this.epgOffsetMinutes())
+             );
+-            if (!currentProgram && !this.activePlaybackUrl()) {
++            if (currentProgram) {
++                this.store.dispatch(
++                    EpgActions.setCurrentEpgProgram({ program: currentProgram })
++                );
++            } else if (!this.activePlaybackUrl()) {
+                 // No live programme right now. Only clear stale EPG state when
+                 // NOT in catch-up/timeshift: resetActiveEpgProgram also nulls
+                 // activePlaybackUrl, so firing it on every 30s tick would knock
+diff --git a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+index 93bdad52a..079c37ed2 100644
+--- a/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
++++ b/libs/playlist/m3u/feature-player/src/lib/video-player/video-player.spec-harness.ts
+@@ -7,6 +7,7 @@ import {
+     selectActivePlaylist,
+     selectChannels,
+     selectChannelsLoading,
++    selectCurrentEpgProgram,
+     selectFavorites,
+ } from '@iptvnator/m3u-state';
+ import { Channel, EpgProgram, VideoPlayer } from '@iptvnator/shared/interfaces';
+@@ -24,11 +25,13 @@ export const activePlaybackUrl = signal<string | null>(null);
+ export const activePlaylist = signal<{ epgUrls: string[] } | null>(null);
+ export const channels = signal<Channel[]>([]);
+ export const channelsLoading = signal(false);
++export const currentEpgProgram = signal<EpgProgram | null>(null);
+ export const activeEpgProgram = signal<EpgProgram | null>(null);
+ export const favoriteIds = signal<string[]>([]);
+ 
+ export const channels$ = new BehaviorSubject<Channel[]>([]);
+ export const activeChannel$ = new BehaviorSubject<Channel | null>(null);
++export const currentEpgProgram$ = new BehaviorSubject<EpgProgram | null>(null);
+ export const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
+ export const epgProgramsAwaited$ = new BehaviorSubject(false);
+ export const epgServiceMock = {
+@@ -58,6 +61,8 @@ export const storeMock = {
+                 return channels;
+             case selectChannelsLoading:
+                 return channelsLoading;
++            case selectCurrentEpgProgram:
++                return currentEpgProgram;
+             case selectActiveEpgProgram:
+                 return activeEpgProgram;
+             case selectFavorites:
+@@ -72,6 +77,8 @@ export const storeMock = {
+                 return channels$.asObservable();
+             case selectActive:
+                 return activeChannel$.asObservable();
++            case selectCurrentEpgProgram:
++                return currentEpgProgram$.asObservable();
+             default:
+                 return of(null);
+         }
+diff --git a/libs/playlist/shared/ui/src/lib/recent-playlists/recent-playlists.component.ts b/libs/playlist/shared/ui/src/lib/recent-playlists/recent-playlists.component.ts
+index 2bd8cbed7..62a7f06ed 100644
+--- a/libs/playlist/shared/ui/src/lib/recent-playlists/recent-playlists.component.ts
++++ b/libs/playlist/shared/ui/src/lib/recent-playlists/recent-playlists.component.ts
+@@ -91,6 +91,7 @@ export class RecentPlaylistsComponent {
+     private readonly activity = inject(SourceActivityService);
+ 
+     readonly searchQueryInput = input<string>('');
++    readonly playlistClicked = output<string>();
+     readonly addPlaylistClicked = output<PlaylistType | undefined>();
+ 
+     readonly allPlaylistsLoaded = this.store.selectSignal(
+@@ -207,6 +208,7 @@ export class RecentPlaylistsComponent {
+                 'playlists',
+                 playlist._id,
+             ]);
++            this.playlistClicked.emit(playlist._id);
+         }
+     }
+ 
+diff --git a/libs/playlist/shared/ui/src/lib/source-row/source-row.component.spec.ts b/libs/playlist/shared/ui/src/lib/source-row/source-row.component.spec.ts
+index 7353b662f..85827482d 100644
+--- a/libs/playlist/shared/ui/src/lib/source-row/source-row.component.spec.ts
++++ b/libs/playlist/shared/ui/src/lib/source-row/source-row.component.spec.ts
+@@ -280,6 +280,11 @@ describe('SourceRowComponent', () => {
+         expect((signal as AbortSignal).aborted).toBe(true);
+     });
+ 
++    it('does not check the source when told not to', () => {
++        render(M3U, { checkHealth: false });
++        expect(statusService.ensureChecked).not.toHaveBeenCalled();
++    });
++
+     describe('the old Aurora card on « Playlists M3U » (T18)', () => {
+         const UPDATED: PlaylistMeta = {
+             ...M3U,
+diff --git a/libs/playlist/shared/ui/src/lib/source-row/source-row.component.ts b/libs/playlist/shared/ui/src/lib/source-row/source-row.component.ts
+index 4c627f221..940ba3840 100644
+--- a/libs/playlist/shared/ui/src/lib/source-row/source-row.component.ts
++++ b/libs/playlist/shared/ui/src/lib/source-row/source-row.component.ts
+@@ -71,6 +71,8 @@ export class SourceRowComponent {
+     readonly playlist = input.required<PlaylistMeta>();
+     /** The active playlist: the accent on its line, `aria-current`. */
+     readonly current = input(false);
++    /** Runs a passive reachability check while the row is shown. */
++    readonly checkHealth = input(true);
+     readonly canRefresh = input(false);
+     readonly draggable = input(false);
+     readonly refreshing = input(false);
+@@ -155,9 +157,11 @@ export class SourceRowComponent {
+     });
+ 
+     constructor() {
+-        // A passive reachability check while the row is shown.
+         effect((onCleanup) => {
+             const playlist = this.playlist();
++            if (!this.checkHealth()) {
++                return;
++            }
+             const controller = new AbortController();
+             untracked(() =>
+                 this.statusService.ensureChecked(playlist, controller.signal)
+diff --git a/libs/services/src/lib/playlists.service.spec.ts b/libs/services/src/lib/playlists.service.spec.ts
+index 417df884a..e4f2c0124 100644
+--- a/libs/services/src/lib/playlists.service.spec.ts
++++ b/libs/services/src/lib/playlists.service.spec.ts
+@@ -1666,6 +1666,33 @@ describe('PlaylistsService', () => {
+         );
+     });
+ 
++    it('adds many browser playlists through bulkAdd', async () => {
++        const playlists = [
++            {
++                _id: 'bulk-a',
++                title: 'Bulk A',
++                count: 0,
++                importDate: '2026-04-01T00:00:00.000Z',
++                lastUsage: '2026-04-01T00:00:00.000Z',
++                autoRefresh: false,
++            },
++        ] as Playlist[];
++        const dbService = {
++            bulkAdd: jest.fn(() => of(['bulk-a'])),
++        };
++        testWindow.electron = undefined;
++
++        const service = createService(dbService);
++
++        await expect(
++            firstValueFrom(service.addManyPlaylists(playlists))
++        ).resolves.toEqual(['bulk-a']);
++        expect(dbService.bulkAdd).toHaveBeenCalledWith(
++            DbStores.Playlists,
++            playlists
++        );
++    });
++
+     it('removes multiple recently-viewed identities in a single PWA write', async () => {
+         const existingPlaylist: Playlist = {
+             _id: 'playlist-3',
+diff --git a/libs/services/src/lib/playlists.service.ts b/libs/services/src/lib/playlists.service.ts
+index 3507bfe0d..ff2cbc2d4 100644
+--- a/libs/services/src/lib/playlists.service.ts
++++ b/libs/services/src/lib/playlists.service.ts
+@@ -65,6 +65,8 @@ type PlaylistRawItem = {
+     raw?: string;
+ };
+ 
++type AddManyPlaylistsResult = Playlist[] | IDBValidKey[];
++
+ type PlaylistParserModule = Partial<typeof import('iptv-playlist-parser')> & {
+     default?: Partial<typeof import('iptv-playlist-parser')>;
+ };
+@@ -403,6 +405,25 @@ export class PlaylistsService {
+         });
+     }
+ 
++    private upsertManySqlitePlaylists(playlists: Playlist[]) {
++        return this.runOnSqlite(async () => {
++            const store = this.documentStore;
++            if (!store) {
++                return playlists;
++            }
++
++            this.startupMetas = null;
++            await store.dbUpsertAppPlaylists(playlists);
++            playlists.forEach((playlist) =>
++                this.healthEvidence?.connections.next({
++                    id: playlist._id,
++                    playlist,
++                })
++            );
++            return playlists;
++        });
++    }
++
+     // Every playlist mutation reads the row, patches it in memory, and writes
+     // the whole row back. Overlapping mutations on the same playlist would be
+     // last-write-wins, so all of them are chained per playlist id here.
+@@ -1237,6 +1258,30 @@ export class PlaylistsService {
+         );
+     }
+ 
++    addManyPlaylists(
++        playlists: Playlist[]
++    ): Observable<AddManyPlaylistsResult> {
++        return defer(() =>
++            runWithPlaylistAuthorityMutation(
++                playlists.map((playlist) => playlist._id),
++                async () => {
++                    if (this.usesDocumentStore) {
++                        return firstValueFrom(
++                            this.upsertManySqlitePlaylists(playlists)
++                        );
++                    }
++
++                    return firstValueFrom(
++                        this.dbService.bulkAdd(
++                            DbStores.Playlists,
++                            playlists as unknown as Playlist[]
++                        )
++                    );
++                }
++            )
++        );
++    }
++
+     getRawPlaylistById(id: string) {
+         return this.getPlaylistById(id).pipe(
+             map((playlist) => {
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
+index 1d0f11cc7..d2471e89b 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.spec.ts
+@@ -373,6 +373,7 @@ describe('DashboardDataService', () => {
+         activity.setLeaving('xtream-1', true);
+         expect(ids()).toEqual(['m3u-1']);
+         expect(service.hasXtreamPlaylists()).toBe(false);
++        expect(service.stats().total).toBe(1);
+ 
+         // The last one: the home page is empty at once.
+         activity.setLeaving('m3u-1', true);
+diff --git a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
+index 2dbfafc5f..58e07d02e 100644
+--- a/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
++++ b/libs/workspace/dashboard/data-access/src/lib/dashboard-data.service.ts
+@@ -855,6 +855,17 @@ export class DashboardDataService {
+         });
+     }
+ 
++    readonly stats = computed(() => {
++        const items = this.playlists();
++        return {
++            total: items.length,
++            xtream: items.filter((item) => !!item.serverUrl).length,
++            stalker: items.filter((item) => !!item.macAddress).length,
++            m3u: items.filter((item) => !item.serverUrl && !item.macAddress)
++                .length,
++        };
++    });
++
+     readonly recentPlaylists = computed(() =>
+         [...this.playlists()]
+             .sort((a, b) => {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.html b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.html
+index 02080c943..49a5ca5bf 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.html
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.html
+@@ -51,6 +51,7 @@
+                     [description]="
+                         'PORTALS.EMPTY_LIST_VIEW.NO_SEARCH_RESULTS' | translate
+                     "
++                    [showActionButtons]="false"
+                     [viewType]="'NO_SEARCH_RESULTS'"
+                 />
+             }
+@@ -61,6 +62,7 @@
+         <app-workspace-context-error-view
+             [title]="'PORTALS.NO_CATEGORIES' | translate"
+             [showIllustration]="false"
++            [showActionButtons]="false"
+             [viewType]="'EMPTY_CATEGORY'"
+         />
+     </div>
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-error-view.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-error-view.component.ts
+index 3c2bc638c..8a8aaf85a 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-error-view.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-error-view.component.ts
+@@ -11,6 +11,7 @@ import { MatIcon } from '@angular/material/icon';
+ export class WorkspaceContextErrorViewComponent {
+     readonly description = input<string | undefined>(undefined);
+     readonly showIllustration = input(true);
++    readonly showActionButtons = input(false);
+     readonly title = input<string | undefined>(undefined);
+     readonly viewType = input<'ERROR' | 'EMPTY_CATEGORY' | 'NO_SEARCH_RESULTS'>(
+         'ERROR'
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.html b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.html
+index adcd99315..c35e5373e 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.html
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.html
+@@ -300,6 +300,7 @@
+             <app-workspace-context-error-view
+                 [title]="'WORKSPACE.CONTEXT.LOAD_CATEGORIES_ERROR' | translate"
+                 [description]="stalkerCategoryErrorDescription()"
++                [showActionButtons]="false"
+             />
+         } @else {
+             <app-workspace-context-category-view
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-header.service.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-header.service.ts
+index 1bc10d7dc..f1e1c1b23 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-header.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell-header.service.ts
+@@ -8,6 +8,7 @@ import {
+     WorkspaceHeaderAction,
+     WorkspaceHeaderContextService,
+ } from '@iptvnator/portal/shared/util';
++import { WORKSPACE_SHELL_ACTIONS } from '@iptvnator/workspace/shell/util';
+ import {
+     PhonePrepareService,
+     phonePrepares,
+@@ -17,6 +18,7 @@ import { WorkspaceShellRouteStateService } from './workspace-shell-route-state.s
+ 
+ @Injectable()
+ export class WorkspaceShellHeaderService {
++    private readonly workspaceActions = inject(WORKSPACE_SHELL_ACTIONS);
+     private readonly translate = inject(TranslateService);
+     private readonly routeState = inject(WorkspaceShellRouteStateService);
+     private readonly headerContext = inject(WorkspaceHeaderContextService);
+@@ -102,6 +104,10 @@ export class WorkspaceShellHeaderService {
+             : this.playlistRefreshAction.isRefreshing();
+     });
+ 
++    openAddPlaylistDialog(): void {
++        this.workspaceActions.openAddPlaylistDialog();
++    }
++
+     toggleLiveSidebar(): void {
+         const surface = this.liveSidebarSurface();
+         if (surface) {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.spec.ts
+index 234f59165..040c6f783 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.spec.ts
+@@ -21,7 +21,10 @@ import {
+     RuntimeCapabilitiesService,
+ } from '@iptvnator/services';
+ import { PlaylistMeta } from '@iptvnator/shared/interfaces';
+-import { WorkspaceStartupPreferencesService } from '@iptvnator/workspace/shell/util';
++import {
++    WorkspaceStartupPreferencesService,
++    WORKSPACE_SHELL_ACTIONS,
++} from '@iptvnator/workspace/shell/util';
+ import { PhonePrepareService } from '../../workspace-sources/phone-prepare.service';
+ import { AURORA_LOADING_SCREEN_DELAY_MS } from './helpers/aurora-loading-screen';
+ import { WorkspaceShellFacade } from './workspace-shell.facade';
+@@ -125,6 +128,9 @@ describe('WorkspaceShellFacade', () => {
+         currentNavigation: () => null;
+         lastSuccessfulNavigation: () => { trigger: string };
+     };
++    let workspaceActions: {
++        openAddPlaylistDialog: jest.Mock;
++    };
+     let storeDispatch: jest.Mock;
+     let activePlaylistSignal: ReturnType<
+         typeof signal<PlaylistSignalMeta | null>
+@@ -203,6 +209,9 @@ describe('WorkspaceShellFacade', () => {
+                 extras: {},
+             }),
+         };
++        workspaceActions = {
++            openAddPlaylistDialog: jest.fn(),
++        };
+         startupPreferences = {
+             getFirstAvailableWorkspacePath: jest.fn((showDashboard: boolean) =>
+                 showDashboard ? '/workspace/dashboard' : '/workspace/sources'
+@@ -279,6 +288,10 @@ describe('WorkspaceShellFacade', () => {
+                         }),
+                     },
+                 },
++                {
++                    provide: WORKSPACE_SHELL_ACTIONS,
++                    useValue: workspaceActions,
++                },
+                 {
+                     provide: WorkspaceStartupPreferencesService,
+                     useValue: startupPreferences,
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.ts
+index 4a8289b70..686c74d59 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/services/workspace-shell.facade.ts
+@@ -25,10 +25,12 @@ export class WorkspaceShellFacade {
+     // commands having its door in the app; ⌘P opened the account switcher of
+     // « ⋯ », gone with it (Hugo, 29 Nov 2026 at 20:42, C215 a).
+ 
++    readonly playlists = this.routeState.playlists;
+     readonly hasNoPlaylists = this.routeState.hasNoPlaylists;
+     /** What the bar's field shows: on Films and Series, its own (C61 1 B). */
+     readonly searchQuery = this.search.barQuery;
+     readonly currentUrl = this.routeState.currentUrl;
++    readonly showDashboard = this.routeState.showDashboard;
+     readonly currentContext = this.routeState.currentContext;
+     readonly currentSection = this.routeState.currentSection;
+     readonly isDashboardRoute = this.routeState.isDashboardRoute;
+@@ -75,6 +77,10 @@ export class WorkspaceShellFacade {
+         this.search.onSearchEnter(value);
+     }
+ 
++    openAddPlaylistDialog(): void {
++        this.header.openAddPlaylistDialog();
++    }
++
+     openLoadingScreen(): void {
+         this.xtreamImport.openLoadingScreen();
+     }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
+index ce2381b80..4748d0bf0 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/workspace-shell.component.spec.ts
+@@ -238,6 +238,7 @@ class MockWorkspaceShellFacade {
+ 
+     onSearchInput = jest.fn();
+     onSearchEnter = jest.fn();
++    openAddPlaylistDialog = jest.fn();
+     runHeaderShortcut = jest.fn();
+ }
+ 
+@@ -550,6 +551,7 @@ describe('WorkspaceShellComponent', () => {
+                 fixture.nativeElement.querySelector('app-playlist-switcher')
+             ).toBeNull();
+             expect(rail.querySelector('[railAccount]')).toBeNull();
++            expect(facade.openAddPlaylistDialog).not.toHaveBeenCalled();
+         }
+     );
+ 
