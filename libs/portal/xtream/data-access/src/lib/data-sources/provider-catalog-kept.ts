@@ -11,6 +11,12 @@ import {
     type XtreamCategory,
 } from '@iptvnator/shared/interfaces';
 import type { XtreamCredentials } from '../services/xtream-api.service';
+import type { PcCatalogOwner } from './pc-catalog-language';
+import {
+    forgetArrivalsDue,
+    lookForArrivals,
+    markArrivalsDue,
+} from './provider-arrivals';
 import {
     asHead,
     categoryTypeOf,
@@ -90,7 +96,8 @@ export type ProviderListsOwner = Pick<
     | 'getPlaylist'
     | 'injector'
     | 'reloadOpenCatalogs'
->;
+> &
+    PcCatalogOwner;
 
 /** The lists of this session, asked again once as old as he chose (4.43). */
 interface FollowedLists {
@@ -194,6 +201,8 @@ async function askDueAgain(
     } finally {
         following.asking = false;
         following.arm();
+        // Once for all the lists that came, and those of a closed app (4.47).
+        void lookForArrivals(owner, store);
     }
 }
 
@@ -304,6 +313,8 @@ async function keep(
     const source = sourceOf(asked);
     const playlist = await owner.getPlaylist(playlistId);
     if (!playlist || sourceOf(playlist) !== source) return false;
+    // Before they are written: closed in between, the app still looks (4.47).
+    markArrivalsDue(playlistId, type);
     const database = await store.open?.();
     if (database) {
         await writeKept(
@@ -443,6 +454,7 @@ export async function forgetProviderLists(
     forgetPhoneCategories(storage, playlistId);
     forgetPhoneSourcePins(storage, playlistId);
     forgetHeardTitles(playlistId);
+    forgetArrivalsDue(playlistId);
     const following = followings.get(owner);
     const database = await store.open?.();
     if (!database) return;
