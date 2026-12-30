@@ -86,7 +86,7 @@ public class MainActivity extends ComponentActivity {
         new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), settingsCopy, vault,
         crashScreen, new CalmMode(this), new PhoneNetwork(this), new PosterCache(this), webLinks,
         new Secrets(this), appPage, new TextSize(this), new SpareMemory(this),
-        new SaveFile(this), otherPlayer, new Nights(this));
+        new SaveFile(this), otherPlayer);
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -377,19 +377,11 @@ public class MainActivity extends ComponentActivity {
     }
 
     /** onPause() does not stop a page's code: its timers would go on for as long as the app lives. */
-    void sleep() {
+    private void sleep() {
         handler.removeCallbacks(sleep);
         if (visible || asleep || webView == null) return;
         webView.pauseTimers();
         asleep = true;
-    }
-
-    /** At night ({@link Nights}): its code runs again, still hidden, until {@link #sleep()}. False: not now. */
-    boolean wakeHidden() {
-        if (visible || !pageReady()) return false;
-        handler.removeCallbacks(sleep);
-        asleep = false;
-        return true;
     }
 
     @Override
@@ -588,9 +580,8 @@ public class MainActivity extends ComponentActivity {
         String port = server == null ? "-" : String.valueOf(server.port());
         if (server != null && ShellApp.onFallbackPort()) port += " (temporary, saved data on " + prefs.serverPort() + ")";
         String page = ShellApp.pages() == null ? "-" : String.valueOf(ShellApp.pages().shownVersion());
-        String night = prefs.night();
         return getString(R.string.diagnostics, chrome, webViewPackage, Build.MODEL, Build.VERSION.RELEASE, port, screenInfo(this), page)
-            + Crashes.summary(this) + (night == null ? "" : "\n" + night);
+            + Crashes.summary(this);
     }
 
     /** chrome://inspect, from a PC, by ADB. */
