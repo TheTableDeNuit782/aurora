@@ -1,3 +1,116 @@
+diff --git a/apps/web-e2e/src/aurora-telephone-francais-cachees.e2e.ts b/apps/web-e2e/src/aurora-telephone-francais-cachees.e2e.ts
+index 2da0d62c3..4ee04a554 100644
+--- a/apps/web-e2e/src/aurora-telephone-francais-cachees.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-francais-cachees.e2e.ts
+@@ -1,6 +1,5 @@
+ import { gzipSync } from 'node:zlib';
+ import type { APIRequestContext, Browser, Page, Route } from '@playwright/test';
+-import { pictureForCase } from './case-picture.helpers';
+ import { expect, startInEnglish, test } from './fixtures';
+ import { AURORA_STORAGE_BACKEND_URL } from './aurora-storage-backend.helpers';
+ import { MOCK_SERVER } from './xtream-series-playback.fixture';
+@@ -247,16 +246,11 @@ async function pastilles(page: Page): Promise<string[]> {
+         );
+ }
+ 
+-/** Le téléphone rejoint son PC, puis va aux Films du compte. */
+-async function allerAuxFilms(page: Page): Promise<void> {
++/** Le téléphone rejoint son PC, puis ouvre les Films du compte. */
++async function ouvrirFilms(page: Page): Promise<void> {
+     await page.goto(`/#c=${CODE}`);
+     await expect.poll(() => new URL(page.url()).hash).toBe('');
+     await page.goto(`/workspace/xtreams/${PORTAL.id}/vod`);
+-}
+-
+-/** Les Films, leurs pastilles là. */
+-async function ouvrirFilms(page: Page): Promise<void> {
+-    await allerAuxFilms(page);
+     // Coché (par défaut) : ni les deux cachées, ni l'anglaise.
+     await expect
+         .poll(() => pastilles(page), { timeout: 30_000 })
+@@ -408,82 +402,6 @@ test.describe('@telephone « Français seul » remontre les catégories cachées
+         }
+     });
+ 
+-    // Le mobile, 4.64 : tout le français caché, les Films étaient vides sans
+-    // un mot ; au PC, la colonne le dit en haut (C406 C), et ce téléphone,
+-    // tenu debout, ne la montre pas.
+-    test('tout le français caché : les Films le disent, « Show them » les remontre, « Undo » les recache', async ({
+-        browser,
+-        request,
+-    }) => {
+-        test.setTimeout(120_000);
+-        await putCatalog(request, instanceId, 'v1-4', [201, 202, 203, 204]);
+-        const page = await newPhone(browser);
+-        const pc = await fauxPc(page);
+-        try {
+-            await allerAuxFilms(page);
+-            const rangee = page.getByTestId('catalog-category-pills');
+-            await expect(rangee).toBeVisible({ timeout: 30_000 });
+-            await expect.poll(() => pastilles(page)).toEqual([]);
+-            const avis = page
+-                .locator('app-context-french-hidden-notice.is-on-page')
+-                .getByTestId('context-french-hidden-notice');
+-            await expect(avis).toContainText(
+-                'Your 3 French categories are hidden',
+-                { timeout: 30_000 }
+-            );
+-            // Une ligne à lui, sous les pastilles et avant les outils.
+-            const [haut, mot, bas] = await Promise.all(
+-                [rangee, avis, page.getByTestId('catalog-toolbar-tools')].map(
+-                    (e) => e.boundingBox()
+-                )
+-            );
+-            if (!haut || !mot || !bas) throw new Error('Pas à l’écran');
+-            expect(mot.y).toBeGreaterThanOrEqual(haut.y + haut.height);
+-            expect(bas.y).toBeGreaterThanOrEqual(mot.y + mot.height);
+-            expect(mot.x).toBeGreaterThanOrEqual(0);
+-            expect(mot.x + mot.width).toBeLessThanOrEqual(TELEPHONE.width);
+-            await pictureForCase(page, 'tel-francais-cachees');
+-
+-            await avis.getByRole('button', { name: 'Show them' }).tap();
+-            const demande = await pc.demande(1);
+-            expect(demande).toMatchObject({
+-                account: PORTAL.id,
+-                type: 'movies',
+-                hide: [],
+-                show: [201, 202, 203],
+-            });
+-            expect(demande).not.toHaveProperty('shownByHand');
+-            await putCatalog(request, instanceId, 'v2-4', [204]);
+-            pc.repond(demande, true);
+-            await expect
+-                .poll(() => pastilles(page), { timeout: 30_000 })
+-                .toEqual(['201', '202', '203']);
+-            await expect(avis).toHaveCount(0);
+-
+-            await page
+-                .locator('mat-snack-bar-container', {
+-                    hasText: '3 categories shown again',
+-                })
+-                .getByRole('button', { name: 'Undo' })
+-                .tap({ timeout: 30_000 });
+-            const annulee = await pc.demande(2);
+-            expect(annulee).toMatchObject({
+-                account: PORTAL.id,
+-                type: 'movies',
+-                hide: [201, 202, 203],
+-                show: [],
+-            });
+-            await putCatalog(request, instanceId, 'v3-4', [201, 202, 203, 204]);
+-            pc.repond(annulee, true);
+-            await expect(avis).toBeVisible({ timeout: 30_000 });
+-            await expect
+-                .poll(() => pastilles(page), { timeout: 30_000 })
+-                .toEqual([]);
+-        } finally {
+-            await page.context().close();
+-        }
+-    });
+-
+     test('le PC absent : le téléphone le dit, rien ne change', async ({
+         browser,
+     }) => {
 diff --git a/apps/web-e2e/src/aurora-telephone-reglages-section.e2e.ts b/apps/web-e2e/src/aurora-telephone-reglages-section.e2e.ts
 index 220f9e26e..85b634c46 100644
 --- a/apps/web-e2e/src/aurora-telephone-reglages-section.e2e.ts
@@ -234,7 +347,7 @@ index 8a8e39f08..3226dfe3e 100644
      epgUrl: FormArray,
      epgUrls: string[] | string
 diff --git a/apps/web/src/app/settings/settings-general-section.component.html b/apps/web/src/app/settings/settings-general-section.component.html
-index 64083f4dd..d9ee5309a 100644
+index 15acb2263..d9ee5309a 100644
 --- a/apps/web/src/app/settings/settings-general-section.component.html
 +++ b/apps/web/src/app/settings/settings-general-section.component.html
 @@ -179,9 +179,8 @@
@@ -249,20 +362,21 @@ index 64083f4dd..d9ee5309a 100644
          <section
              class="settings-section"
              data-test-id="xtream-update-period-setting"
-@@ -203,10 +202,8 @@
+@@ -203,11 +202,8 @@
                          </h4>
                          <p id="xtream-update-period-description">
                              {{
--                                (phoneOwnApp
--                                    ? 'SETTINGS.XTREAM_UPDATE_PERIOD_DESCRIPTION_PHONE'
--                                    : 'SETTINGS.XTREAM_UPDATE_PERIOD_DESCRIPTION'
--                                ) | translate
+-                                phoneOwnApp
+-                                    ? ('SETTINGS.XTREAM_UPDATE_PERIOD_DESCRIPTION_PHONE'
+-                                      | translate)
+-                                    : ('SETTINGS.XTREAM_UPDATE_PERIOD_DESCRIPTION'
+-                                      | translate)
 +                                'SETTINGS.XTREAM_UPDATE_PERIOD_DESCRIPTION'
 +                                    | translate
                              }}
                          </p>
                      </div>
-@@ -217,7 +214,7 @@
+@@ -218,7 +214,7 @@
                              subscriptSizing="dynamic"
                          >
                              <mat-select
@@ -352,6 +466,82 @@ index 79f54dca7..a0f54af53 100644
      /** The app on the PC only: the journal of errors is a file of its own. */
      readonly supportsErrorReport = input(false);
      readonly xtreamUpdatePeriodOptions = XTREAM_UPDATE_PERIOD_OPTIONS;
+diff --git a/apps/web/src/app/settings/settings-search-registry.spec.ts b/apps/web/src/app/settings/settings-search-registry.spec.ts
+index ee6477048..800dbcb18 100644
+--- a/apps/web/src/app/settings/settings-search-registry.spec.ts
++++ b/apps/web/src/app/settings/settings-search-registry.spec.ts
+@@ -16,17 +16,16 @@ interface TemplateRow {
+     id: string | null;
+     labelKey: string | null;
+     descriptionKey: string | null;
+-    /** The one shown instead on a phone held upright, or in its app. */
++    /** The one a phone held upright shows instead, when the row has one. */
+     phoneDescriptionKey: string | null;
+ }
+ 
+ /**
+- * A row's description: its key, or `phone() ? (its phone's) : (its key)`,
+- * `phoneOwnApp` where only the phone's app differs (4.43); on the phone
+- * app's page, the line under its name.
++ * A row's description: its key, or `phone() ? (its phone's) : (its key)`;
++ * on the phone app's page, the line under its name.
+  */
+ const DESCRIPTION =
+-    /<(?:p|span class="sync-block__sub")[^>]*>\s*\{\{\s*(?:(?:phone\(\)|phoneOwnApp)\s*\?\s*\(\s*'(SETTINGS\.[A-Z0-9_.]+)'\s*\|\s*translate\s*\)\s*:\s*\(\s*)?'(SETTINGS\.[A-Z0-9_.]+)'/;
++    /<(?:p|span class="sync-block__sub")[^>]*>\s*\{\{\s*(?:phone\(\)\s*\?\s*\(\s*'(SETTINGS\.[A-Z0-9_.]+)'\s*\|\s*translate\s*\)\s*:\s*\(\s*)?'(SETTINGS\.[A-Z0-9_.]+)'/;
+ 
+ // The web jest config runs as ESM, so there is no `__dirname` here.
+ const SETTINGS_DIR = resolve(process.cwd(), 'apps/web/src/app/settings');
+@@ -208,18 +207,13 @@ describe('settings search registry', () => {
+         ).toEqual([]);
+     });
+ 
+-    // 3R-TEL-REGLAGES-MOTS-SOURIS-F1: a phone has no mouse to click with; and
+-    // its app downloads the whole catalog each time (4.43).
+-    it('says these rows in a phone’s own words', () => {
++    // 3R-TEL-REGLAGES-MOTS-SOURIS-F1: a phone has no mouse to click with.
++    it('says these rows in the finger’s words on a phone', () => {
+         expect(
+             titledRows
+                 .filter((row) => row.phoneDescriptionKey !== null)
+                 .map((row) => row.id)
+-        ).toEqual([
+-            'xtream-update-period',
+-            'hidden-titles',
+-            'fullscreen-channel-panel',
+-        ]);
++        ).toEqual(['hidden-titles', 'fullscreen-channel-panel']);
+     });
+ 
+     it('uses translation keys that exist in English', () => {
+diff --git a/apps/web/src/app/settings/settings.component.form.spec.ts b/apps/web/src/app/settings/settings.component.form.spec.ts
+index bb9367ac1..843ab6df2 100644
+--- a/apps/web/src/app/settings/settings.component.form.spec.ts
++++ b/apps/web/src/app/settings/settings.component.form.spec.ts
+@@ -271,13 +271,11 @@ describe('SettingsComponent form', () => {
+             player: VideoPlayer.Html5Player,
+             coverSize: 'large',
+         };
+-        // The phone app's own choice (4.43) is never in the PC's form.
+-        const defaults = { ...DEFAULT_SETTINGS, phoneUpdatePeriod: undefined };
+ 
+         it('should init default settings if previous config was not saved', async () => {
+             await component.ngOnInit();
+ 
+-            expect(component.settingsForm.value).toEqual(defaults);
++            expect(component.settingsForm.value).toEqual(DEFAULT_SETTINGS);
+         });
+ 
+         it('should get and apply custom settings', () => {
+@@ -289,7 +287,7 @@ describe('SettingsComponent form', () => {
+             component.form.hydrateFromStore();
+ 
+             expect(component.settingsForm.value).toEqual({
+-                ...defaults,
++                ...DEFAULT_SETTINGS,
+                 ...settings,
+             });
+         });
 diff --git a/apps/web/src/app/settings/settings.component.html b/apps/web/src/app/settings/settings.component.html
 index 501ea7da9..ff5fc859b 100644
 --- a/apps/web/src/app/settings/settings.component.html
@@ -446,17 +636,143 @@ index b0824edb0..f11b8cc89 100644
          "XTREAM_UPDATE_PERIOD_6H": "Every 6 hours",
          "XTREAM_UPDATE_PERIOD_12H": "Every 12 hours",
 diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
-index ec3590051..40ca238e6 100644
+index 2dd5a64c9..40ca238e6 100644
 --- a/apps/web/src/assets/i18n/fr.json
 +++ b/apps/web/src/assets/i18n/fr.json
 @@ -708,7 +708,6 @@
          "XTREAM_UPDATE_PERIOD": "Nouveautés",
          "XTREAM_UPDATE_PERIOD_LABEL": "Recherche des nouveautés",
          "XTREAM_UPDATE_PERIOD_DESCRIPTION": "Combien de fois l'app regarde s'il y a de nouveaux films et séries",
--        "XTREAM_UPDATE_PERIOD_DESCRIPTION_PHONE": "Combien de fois l'app regarde s'il y a de nouveaux films et séries. Elle relit tout ton catalogue à chaque fois : plus souvent, c'est plus de forfait et de batterie.",
+-        "XTREAM_UPDATE_PERIOD_DESCRIPTION_PHONE": "Combien de fois l'app regarde s'il y a de nouveaux films et séries. Elle relit tout ton catalogue à chaque fois : plus souvent, c'est plus de forfait et de batterie.",
          "XTREAM_UPDATE_PERIOD_1H": "Toutes les heures",
          "XTREAM_UPDATE_PERIOD_6H": "Toutes les 6 h",
          "XTREAM_UPDATE_PERIOD_12H": "Toutes les 12 h",
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.html b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.html
+index 343af1d45..cf29f7019 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.html
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/category-content-view.component.html
+@@ -212,16 +212,6 @@
+                                 </span>
+                             }
+                         </div>
+-                        <!-- Every French category hidden: the column says it
+-                             at its top, which this phone does not show (4.64). -->
+-                        @if (cats.notice?.(); as notice) {
+-                            <ng-container
+-                                *ngComponentOutlet="
+-                                    notice.component;
+-                                    inputs: notice.inputs
+-                                "
+-                            />
+-                        }
+                     }
+                     @if (showcase.mode()) {
+                         <!-- The tools in one box: on the PC it draws no box
+diff --git a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-catalog-category-pills.cases.ts b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-catalog-category-pills.cases.ts
+index f85f3ba83..5aaa19851 100644
+--- a/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-catalog-category-pills.cases.ts
++++ b/libs/portal/catalog/feature/src/lib/category-content-view/testing/category-catalog-category-pills.cases.ts
+@@ -1,29 +1,9 @@
+-import {
+-    ChangeDetectionStrategy,
+-    Component,
+-    computed,
+-    input,
+-    signal,
+-    WritableSignal,
+-} from '@angular/core';
++import { computed, signal, WritableSignal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { TranslateService } from '@ngx-translate/core';
+-import {
+-    CatalogShowcaseLayoutService,
+-    CatalogShowcaseNotice,
+-} from '@iptvnator/portal/shared/util';
++import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
+ import { CategoryContentViewComponent } from '../category-content-view.component';
+ 
+-/** What the workspace lends under the pills (4.64). */
+-@Component({
+-    selector: 'app-lent-notice-stub',
+-    template: '{{ section() }}',
+-    changeDetection: ChangeDetectionStrategy.OnPush,
+-})
+-class LentNoticeStubComponent {
+-    readonly section = input('');
+-}
+-
+ /**
+  * T-CATEGORIES-PASTILLES (Hugo, 7 Dec 2026 at 21:10, #2184: « termine aussi
+  * toute la maquette du téléphone »): on a phone held upright, the workspace
+@@ -55,7 +35,6 @@ export function registerCatalogCategoryPillCases({
+             chosenId: signal<string | null>(chosen),
+             count: computed(() => items().length),
+             choose: jest.fn(),
+-            notice: signal<CatalogShowcaseNotice | null>(null),
+         };
+         // The box, lent with them: the PC's button runs the same command.
+         const manage = { run: jest.fn(), enabled: signal(true) };
+@@ -182,31 +161,6 @@ export function registerCatalogCategoryPillCases({
+         ).toBeNull();
+     });
+ 
+-    it('draws the word lent with them between the pills and the tools (4.64)', async () => {
+-        const { lent, giveBack } = lendCategories(null);
+-        const word = () => query('app-lent-notice-stub');
+-        try {
+-            await render();
+-            expect(word()).toBeNull();
+-            lent.notice.set({
+-                component: LentNoticeStubComponent,
+-                inputs: { section: 'vod' },
+-            });
+-            await render();
+-            expect(word()?.textContent).toBe('vod');
+-            expect(word()?.previousElementSibling).toBe(
+-                query('[data-test-id="catalog-category-pills"]')
+-            );
+-            expect(word()?.nextElementSibling).toBe(
+-                query('[data-test-id="catalog-toolbar-tools"]')
+-            );
+-        } finally {
+-            giveBack();
+-            await render();
+-        }
+-        expect(word()).toBeNull();
+-    });
+-
+     it('names the list after the count while the pills show', async () => {
+         const title = catalog.selectedCategoryTitle();
+         const { giveBack } = lendCategories('2');
+diff --git a/libs/portal/shared/util/src/lib/catalog-showcase.ts b/libs/portal/shared/util/src/lib/catalog-showcase.ts
+index 1b81c64dc..a8b445c64 100644
+--- a/libs/portal/shared/util/src/lib/catalog-showcase.ts
++++ b/libs/portal/shared/util/src/lib/catalog-showcase.ts
+@@ -84,12 +84,6 @@ export interface CatalogShowcaseCategory {
+     readonly label: string;
+ }
+ 
+-/** A component of the workspace the Films page draws without importing it. */
+-export interface CatalogShowcaseNotice {
+-    readonly component: Type<unknown>;
+-    readonly inputs: Record<string, unknown>;
+-}
+-
+ /**
+  * The workspace's categories column, lent to the Films page on a phone held
+  * upright (T-CATEGORIES-PASTILLES; Hugo, 7 Dec 2026 at 21:10, #2184): its
+@@ -109,11 +103,6 @@ export interface CatalogShowcaseCategories {
+     readonly count: Signal<number>;
+     /** Shows a category's titles, as touching it in the column; `null`: all. */
+     choose(id: string | null): void;
+-    /**
+-     * What the column says at its top, under the pills here: every French
+-     * category hidden, and the button that shows them again (4.64).
+-     */
+-    readonly notice?: Signal<CatalogShowcaseNotice | null>;
+ }
+ 
+ /**
 diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-head.ts b/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-head.ts
 index 6235f607c..83f5c491e 100644
 --- a/libs/portal/xtream/data-access/src/lib/data-sources/provider-catalog-head.ts
@@ -1032,7 +1348,7 @@ index 3d50919a0..5b49d6691 100644
                    ]
                  : []),
 diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-pc-recent.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-pc-recent.spec.ts
-index 65b538270..5cfcedaa0 100644
+index 6666d49d1..5cfcedaa0 100644
 --- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-pc-recent.spec.ts
 +++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-pc-recent.spec.ts
 @@ -1,7 +1,5 @@
@@ -1061,7 +1377,7 @@ index 65b538270..5cfcedaa0 100644
  
          /** The little of IndexedDB these lists use, kept from page to page. */
          const database = {
-@@ -355,13 +350,7 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+@@ -355,35 +350,7 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
                      contentCache.set(`${id}-${type}-content`, provider[type]);
                  }
              );
@@ -1069,38 +1385,39 @@ index 65b538270..5cfcedaa0 100644
 -            const getStreams = jest.fn(
 -                async (_: unknown, type: 'movie' | 'series') => provider[type]
 -            );
+-            const injector = Injector.create({
+-                parent: TestBed.inject(Injector),
+-                providers: [
+-                    {
+-                        provide: PlaylistsService,
+-                        useValue: {
+-                            getAllPlaylists: () =>
+-                                of([
+-                                    { _id: 'm3u' },
+-                                    {
+-                                        _id: account.id,
+-                                        serverUrl: account.serverUrl,
+-                                    },
+-                                ]),
+-                        },
+-                    },
+-                    {
+-                        provide: SettingsStore,
+-                        useValue: { phoneUpdatePeriod: period },
+-                    },
+-                ],
+-            });
              const owner = {
 -                apiService: { getCategories: async () => [FRENCH], getStreams },
 -                reloadOpenCatalogs: () => undefined,
                  categoryCache,
                  contentCache,
                  getContent,
-@@ -373,35 +362,28 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+@@ -395,24 +362,33 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
                  getPlaylist: async () => account,
                  catalogReloadGate: async () => playing,
                  auroraCatalogKit: async () => ({ store }),
--                injector: Injector.create({
--                    parent: TestBed.inject(Injector),
--                    providers: [
--                        {
--                            provide: PlaylistsService,
--                            useValue: {
--                                getAllPlaylists: () =>
--                                    of([
--                                        { _id: 'm3u' },
--                                        {
--                                            _id: account.id,
--                                            serverUrl: account.serverUrl,
--                                        },
--                                    ]),
--                            },
--                        },
--                        {
--                            provide: SettingsStore,
--                            useValue: { phoneUpdatePeriod: period },
--                        },
--                    ],
--                }),
+-                injector,
 +                injector: {
 +                    get: (token: unknown) =>
 +                        token === PlaylistsService
@@ -1122,12 +1439,32 @@ index 65b538270..5cfcedaa0 100644
                  await pass(100);
                  return read;
              };
--            return { owner, getContent, getStreams, home };
+-            const close = () => injector.destroy();
+-            return { owner, getContent, getStreams, home, close };
 +            return { owner, getContent, home };
          }
  
-         /** The provider's films just came to a screen, as `getContent` does. */
-@@ -423,7 +405,6 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+-        /**
+-         * The provider's films just came to a screen, as `getContent` does, on
+-         * a page closed since: left open, it would ask them again as well, and
+-         * write what the page under test must be seen to leave alone.
+-         */
++        /** The provider's films just came to a screen, as `getContent` does. */
+         async function filmsCome(rows: object[]): Promise<void> {
+-            const { owner, close } = page();
++            const { owner } = page();
+             void keepProviderLists(
+                 owner,
+                 store,
+@@ -422,7 +398,6 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+                 rows
+             );
+             await pass(100);
+-            close();
+         }
+ 
+         beforeEach(() => {
+@@ -430,7 +405,6 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
              app.AuroraPhone = { tell: jest.fn() };
              records = new Map();
              playing = undefined;
@@ -1135,7 +1472,7 @@ index 65b538270..5cfcedaa0 100644
              provider = { movie: [], series: [] };
              account = {
                  id: 'account',
-@@ -512,18 +493,10 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+@@ -519,18 +493,10 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
                  configurable: true,
                  value: network,
              });
@@ -1157,7 +1494,7 @@ index 65b538270..5cfcedaa0 100644
  
              // Out of the house before anything was asked, then back.
              network.type = 'wifi';
-@@ -531,49 +504,20 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
+@@ -538,49 +504,20 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
              await left.home();
              network.type = 'cellular';
              await pass(UNTOUCHED_MS * 4);
@@ -1270,108 +1607,6 @@ index f3cf0971c..f20d34d5e 100644
              epgOffsetMinutes: normalizeEpgOffsetMinutes(
                  current.epgOffsetMinutes
              ),
-diff --git a/libs/shared/interfaces/src/lib/phone-network.spec.ts b/libs/shared/interfaces/src/lib/phone-network.spec.ts
-index 6a03e47b3..50448a590 100644
---- a/libs/shared/interfaces/src/lib/phone-network.spec.ts
-+++ b/libs/shared/interfaces/src/lib/phone-network.spec.ts
-@@ -1,5 +1,4 @@
- import {
--    dataCosts,
-     internetWorks,
-     lacksInternet,
-     heavyWaits,
-@@ -41,33 +40,15 @@ describe('phone-network', () => {
-     });
- 
-     it.each([
--        ['the Wi-Fi at home', HOME, false, false, false],
--        ['a mobile network', OUTSIDE, true, false, true],
--        ['data saved', { ...OUTSIDE, saving: true }, true, true, true],
--        // 4.62: his lists come over it (C729), a trailer by itself never.
--        [
--            'his mobile data allowed',
--            { ...OUTSIDE, waits: false },
--            false,
--            false,
--            true,
--        ],
--        [
--            'a network abroad',
--            { ...HOME, abroad: true, waits: true },
--            true,
--            false,
--            true,
--        ],
--    ])('in the app, %s: the app’s word', (_, network, waits, saves, costs) => {
--        // Of the first two, the browser's own guess says the opposite.
-+        ['the Wi-Fi at home', HOME, false, false],
-+        ['a mobile network', OUTSIDE, true, false],
-+        ['data saved', { ...OUTSIDE, saving: true }, true, true],
-+        ['his mobile data allowed', { ...OUTSIDE, waits: false }, false, false],
-+    ])('in the app, %s: the app’s word', (_, network, waits, saves) => {
-+        // The browser's own guess says the opposite each time.
-         browserSays({ type: waits ? 'wifi' : 'cellular', saveData: !saves });
-         inTheApp(network);
--        expect([heavyWaits(), savesData(), dataCosts()]).toEqual([
--            waits,
--            saves,
--            costs,
--        ]);
-+        expect([heavyWaits(), savesData()]).toEqual([waits, saves]);
-     });
- 
-     // 4.37: a hotel's Wi-Fi is « online » for the browser, and only Android
-@@ -102,11 +83,10 @@ describe('phone-network', () => {
-         ['mobile data', { type: 'cellular' }, true, false],
-         ['data saved', { type: 'wifi', saveData: true }, true, true],
-     ])('a browser that says %s', (_, connection, counted, saves) => {
--        const says = () => [heavyWaits(), savesData(), dataCosts()];
-         browserSays(connection);
--        expect(says()).toEqual([counted, saves, counted]);
-+        expect([heavyWaits(), savesData()]).toEqual([counted, saves]);
-         // The app, before Android's first word: the same.
-         inTheApp();
--        expect(says()).toEqual([counted, saves, counted]);
-+        expect([heavyWaits(), savesData()]).toEqual([counted, saves]);
-     });
- });
-diff --git a/libs/shared/interfaces/src/lib/phone-network.ts b/libs/shared/interfaces/src/lib/phone-network.ts
-index 05697f9cf..c5956be22 100644
---- a/libs/shared/interfaces/src/lib/phone-network.ts
-+++ b/libs/shared/interfaces/src/lib/phone-network.ts
-@@ -28,11 +28,6 @@ const browser = () =>
- export function heavyWaits(): boolean {
-     const network = phoneApp()?.network;
-     if (network) return network.waits;
--    return browserCosts();
--}
--
--/** The browser's word: a mobile network, or data saved on purpose. */
--function browserCosts(): boolean {
-     const connection = browser()?.connection;
-     return connection?.type === 'cellular' || connection?.saveData === true;
- }
-@@ -55,19 +50,8 @@ export function internetWorks(): boolean {
-     return phoneApp()?.network?.state === 'internet';
- }
- 
--/** Data saved on purpose: nothing goes out by itself, however light. */
-+/** Data saved on purpose: nothing heavy plays by itself. */
- export function savesData(): boolean {
-     const network = phoneApp()?.network;
-     return network ? network.saving : browser()?.connection?.saveData === true;
- }
--
--/**
-- * A film plays by itself, unasked (4.62): never on a network paid by the
-- * gigabyte, abroad, or with data saved. Stricter than `heavyWaits`, which lets
-- * his lists come over such a network (C729).
-- */
--export function dataCosts(): boolean {
--    const network = phoneApp()?.network;
--    if (network) return network.counted || network.abroad;
--    return browserCosts();
--}
 diff --git a/libs/shared/interfaces/src/lib/settings.interface.ts b/libs/shared/interfaces/src/lib/settings.interface.ts
 index 0da4960f8..ada5ab1a1 100644
 --- a/libs/shared/interfaces/src/lib/settings.interface.ts
@@ -1425,412 +1660,558 @@ index 0da4960f8..ada5ab1a1 100644
      /**
       * Show Direct's section titles, the « ##### SPORT ##### » rows a provider
       * files among its channels with nothing to play (idea 7, C104 B; Hugo,
-diff --git a/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.spec.ts b/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.spec.ts
-index 1845106ef..2b0e41f47 100644
---- a/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.spec.ts
-+++ b/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.spec.ts
-@@ -8,8 +8,7 @@ import {
- } from './hero-trailer-backdrop.component';
- import { TrailerDialogState } from './trailer-dialog-state';
- 
--const YOUTUBE = 'https://www.youtube-nocookie.com';
--const EMBED = `${YOUTUBE}/embed/abc123def`;
-+const EMBED = 'https://www.youtube-nocookie.com/embed/abc123def';
- 
- describe('HeroTrailerBackdropComponent', () => {
-     let fixture: ComponentFixture<HeroTrailerBackdropComponent>;
-@@ -24,17 +23,13 @@ describe('HeroTrailerBackdropComponent', () => {
-             addEventListener: jest.fn(),
-             removeEventListener: jest.fn(),
-         }));
--        await create();
--    });
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.scss b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.scss
+index 2873afc99..948c330d4 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.scss
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.scss
+@@ -1,26 +1,10 @@
+ // The column's short word on its French categories, all hidden (C406 C).
+-@use '../../../../../../../ui/styles/touch-zone';
 -
--    async function create(): Promise<void> {
-         await TestBed.configureTestingModule({
-             imports: [HeroTrailerBackdropComponent, TranslateModule.forRoot()],
-         }).compileComponents();
-         fixture = TestBed.createComponent(HeroTrailerBackdropComponent);
-         fixture.componentRef.setInput('embedUrl', EMBED);
-         fixture.componentRef.setInput('title', 'Black Harbor');
--    }
-+    });
+ :host {
+     display: block;
+     // The column is a flex column whose list scrolls: the word keeps its height.
+     flex-shrink: 0;
+ }
  
-     afterEach(() => {
-         jest.useRealTimers();
-@@ -52,13 +47,6 @@ describe('HeroTrailerBackdropComponent', () => {
-         fixture.detectChanges();
+-// Under the pills of Films' page, on a phone held upright (4.64): a line of
+-// its own, gone when it says nothing — an empty one would cost the row's gap.
+-:host(.is-on-page) {
+-    flex: 1 0 100%;
+-
+-    .french-hidden-notice {
+-        margin: 0;
+-    }
+-}
+-
+-:host(.is-on-page.is-silent) {
+-    display: none;
+-}
+-
+ .french-hidden-notice {
+     display: flex;
+     flex-wrap: wrap;
+@@ -56,9 +40,4 @@
+         cursor: progress;
+         opacity: 0.6;
      }
- 
--    /** The idle delay, whole; answers the frame, or null. */
--    function idle(): HTMLIFrameElement | null {
--        jest.advanceTimersByTime(TRAILER_BACKDROP_IDLE_MS);
--        fixture.detectChanges();
--        return host().querySelector('iframe');
+-
+-    @media (pointer: coarse) {
+-        position: relative;
+-        @include touch-zone.zone;
 -    }
--
-     it('starts the muted loop after the idle delay and toggles the sound', () => {
-         renderFocused();
-         expect(host().querySelector('iframe')).toBeNull();
-@@ -70,7 +58,6 @@ describe('HeroTrailerBackdropComponent', () => {
-         expect(frame?.getAttribute('src')).toContain('autoplay=1');
-         expect(frame?.getAttribute('src')).toContain('mute=1');
-         expect(frame?.getAttribute('src')).toContain('playlist=abc123def');
--        expect(frame?.getAttribute('src')).toContain('loop=1');
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
+index 81ea1b686..56807c8df 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.spec.ts
+@@ -11,7 +11,6 @@ import {
+     IXtreamDataSource,
+     XTREAM_DATA_SOURCE,
+     XtreamCategoryFromDb,
+-    XtreamPcCategory,
+     XtreamStore,
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+@@ -19,14 +18,10 @@ import {
+     RuntimeCapabilitiesService,
+     SettingsStore,
+ } from '@iptvnator/services';
+-import { EveryXtreamCategoryService } from '../every-xtream-category.service';
+ import { ContextFrenchHiddenNoticeComponent } from './context-french-hidden-notice.component';
  
-         const postMessage = jest.fn();
-         Object.defineProperty(frame, 'contentWindow', {
-@@ -165,117 +152,6 @@ describe('HeroTrailerBackdropComponent', () => {
-         fixture.detectChanges();
-         expect(host().querySelector('iframe')).toBeNull();
+ type Store = InstanceType<typeof XtreamStore>;
+ type Settings = InstanceType<typeof SettingsStore>;
+-type PcLists = Awaited<
+-    ReturnType<NonNullable<IXtreamDataSource['pcCategoryLists']>>
+->;
+ 
+ const NOTICE = 'WORKSPACE.CONTEXT.FRENCH_HIDDEN.NOTICE';
+ 
+@@ -106,8 +101,6 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
+             readonly provider?: string;
+             readonly sqlite?: boolean;
+             readonly rows?: XtreamCategoryFromDb[];
+-            /** What a phone keeps, or its PC lends it. */
+-            readonly lists?: PcLists;
+         } = {}
+     ): Promise<void> {
+         stored = { p1: options.rows ?? films() };
+@@ -150,13 +143,8 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
+             isLoadingCategories: loading,
+             reloadCategories,
+         };
+-        const { lists } = options;
+-        const dataSource: Pick<
+-            IXtreamDataSource,
+-            'getAllCategories' | 'pcCategoryLists'
+-        > = {
++        const dataSource: Pick<IXtreamDataSource, 'getAllCategories'> = {
+             getAllCategories,
+-            ...(lists ? { pcCategoryLists: async () => lists } : {}),
+         };
+         const db: Pick<DatabaseService, 'updateCategoryVisibility'> = {
+             updateCategoryVisibility,
+@@ -364,99 +352,12 @@ describe('ContextFrenchHiddenNoticeComponent (3R-CATEGORIES-FR-CACHEES C)', () =
+         expect(getAllCategories).not.toHaveBeenCalled();
      });
+ 
+-    it('says nothing with neither a base nor a phone’s lists', async () => {
++    it('says nothing without SQLite (the PWA)', async () => {
+         await setup({ sqlite: false });
+         expect(notice()).toBeNull();
+         expect(getAllCategories).not.toHaveBeenCalled();
+     });
+ 
+-    // The mobile app, 4.64: a phone has no base; the lists it keeps, or its
+-    // PC's, say which ones he hid (4.5), by the provider's own numbers.
+-    describe('on a phone', () => {
+-        let list: XtreamPcCategory[] | null;
+-        let save: jest.Mock<Promise<boolean>, Parameters<PcLists['save']>>;
 -
--    describe('in the phone app (4.62)', () => {
--        const page = globalThis as { AuroraPhone?: unknown };
--        const WIFI = { state: 'internet', counted: false, abroad: false };
--        const MOBILE = { ...WIFI, counted: true };
--        /** Stands for YouTube's window in the frame; jsdom loads nothing. */
--        const youtube = { postMessage: jest.fn() };
--
--        beforeEach(async () => {
--            page.AuroraPhone = { tell: jest.fn(), calm: false, network: WIFI };
--            TestBed.resetTestingModule();
--            await create();
--        });
--
--        afterEach(() => {
--            fixture.destroy();
--            delete page.AuroraPhone;
--            jest.clearAllMocks();
--        });
--
--        /** Android's word: what changed, then the event the app sends. */
--        function appSays(order: string, change: object): void {
--            Object.assign(page.AuroraPhone as object, change);
--            window.dispatchEvent(
--                new CustomEvent('aurora:app', { detail: { order } })
+-        beforeEach(() => {
+-            list = [
+-                { xtreamId: 511, name: 'FR| Action', hidden: true },
+-                { xtreamId: 512, name: 'FR| Comédie', hidden: true },
+-                { xtreamId: 514, name: 'EN| Action', hidden: true },
+-                { xtreamId: 515, name: 'Nouveautés', hidden: false },
+-            ];
+-            save = jest.fn<Promise<boolean>, Parameters<PcLists['save']>>(
+-                async () => true
 -            );
--            fixture.detectChanges();
--        }
--
--        function youtubeSays(said: object, origin = YOUTUBE): void {
--            const message = new MessageEvent('message', {
--                data: JSON.stringify(said),
--                origin,
--            });
--            Object.defineProperty(message, 'source', { value: youtube });
--            window.dispatchEvent(message);
--            fixture.detectChanges();
--        }
--
--        /** The trailer on, its frame's window replaced. */
--        function play(): HTMLIFrameElement {
--            renderFocused();
--            const frame = idle() as HTMLIFrameElement;
--            Object.defineProperty(frame, 'contentWindow', { value: youtube });
--            return frame;
--        }
--
--        it.each([
--            ['on a network paid by the gigabyte', 'network', MOBILE],
--            ['abroad', 'network', { ...WIFI, abroad: true }],
--            ['hot or short of battery', 'calm', true],
--        ])('%s, it waits, or stops at once', (_, order, value) => {
--            const before = { calm: false, network: WIFI };
--            appSays(order, { [order]: value });
--            renderFocused();
--            expect(idle()).toBeNull();
--            // Over: the trailer has its one time.
--            appSays(order, before);
--            expect(idle()).not.toBeNull();
--
--            appSays(order, { [order]: value });
--            expect(host().querySelector('iframe')).toBeNull();
--            appSays(order, before);
--            expect(idle()).toBeNull();
 -        });
 -
--        it.each([
--            ['its state', { event: 'onStateChange', info: 0 }],
--            ['its news', { event: 'infoDelivery', info: { playerState: 0 } }],
--            ['a refusal', { event: 'onError', info: 150 }],
--        ])('plays once, to the end YouTube says by %s', (_, end) => {
--            const { searchParams } = new URL(play().src);
--            expect(searchParams.has('loop')).toBe(false);
--            expect(searchParams.has('playlist')).toBe(false);
--            expect(searchParams.get('mute')).toBe('1');
--            expect(searchParams.get('enablejsapi')).toBe('1');
--            expect(searchParams.get('origin')).toBe(window.location.origin);
--            jest.advanceTimersByTime(1000);
--            expect(youtube.postMessage).toHaveBeenCalledWith(
--                JSON.stringify({ event: 'listening' }),
--                '*'
--            );
+-        const onPhone = () =>
+-            setup({ sqlite: false, lists: { read: async () => list, save } });
 -
--            youtubeSays({ event: 'infoDelivery', info: { playerState: 1 } });
--            youtubeSays({ event: 'infoDelivery', info: null });
--            youtubeSays(end, 'https://example.com');
--            expect(host().querySelector('iframe')).not.toBeNull();
+-        it('says it from its own lists, never from the base; nothing without them', async () => {
+-            await onPhone();
+-            expect(notice()).not.toBeNull();
+-            expect(translateArgs()).toEqual({ count: 2 });
+-            expect(getAllCategories).not.toHaveBeenCalled();
 -
--            youtubeSays(end);
--            expect(host().querySelector('iframe')).toBeNull();
--            expect(fixture.componentInstance.playing()).toBe(false);
--            expect(idle()).toBeNull();
+-            list = null;
+-            storeList.set([]);
+-            await settle();
+-            expect(notice()).toBeNull();
 -        });
 -
--        it('never starts again on a return, another sheet’s does', () => {
--            play();
--            window.dispatchEvent(new Event('blur'));
--            fixture.detectChanges();
--            expect(host().querySelector('iframe')).toBeNull();
--            window.dispatchEvent(new Event('focus'));
--            fixture.detectChanges();
--            expect(idle()).toBeNull();
+-        it('« Les montrer » shows the two there, « Annuler » hides the same two', async () => {
+-            await onPhone();
+-            showButton().click();
+-            await settle();
+-            // Not a word on the foreign ones shown by hand: they stay.
+-            expect(save.mock.calls).toEqual([
+-                ['p1', 'movies', { hide: [], show: [511, 512] }],
+-            ]);
+-            expect(updateCategoryVisibility).not.toHaveBeenCalled();
+-            expect(notice()).toBeNull();
+-            expect(reloadCategories).toHaveBeenCalledTimes(1);
 -
--            fixture.componentRef.setInput(
--                'embedUrl',
--                `${YOUTUBE}/embed/next456`
+-            undo$.next();
+-            await settle();
+-            expect(save.mock.calls.slice(1)).toEqual([
+-                ['p1', 'movies', { hide: [511, 512], show: [] }],
+-            ]);
+-            expect(notice()).not.toBeNull();
+-        });
+-
+-        it('not saved — its PC away —, nothing moves, and it is said', async () => {
+-            await onPhone();
+-            save.mockResolvedValueOnce(false);
+-            showButton().click();
+-            await settle();
+-            expect(notice()).not.toBeNull();
+-            expect(reloadCategories).not.toHaveBeenCalled();
+-            expect(open.mock.calls.map(([message]) => message)).toEqual([
+-                'WORKSPACE.CONTEXT.FRENCH_HIDDEN.FAILED',
+-            ]);
+-        });
+-
+-        it('leaves the number of « Catégories (N) » what the others read', async () => {
+-            await onPhone();
+-            const every = TestBed.inject(EveryXtreamCategoryService);
+-            expect(every.known('p1\nmovies')).toBeNull();
+-            expect(every.known('p1\nmovies\nphone')?.categories).toHaveLength(
+-                4
 -            );
+-        });
+-
+-        it('on Films’ page, takes no place once it has nothing to say', async () => {
+-            await onPhone();
+-            fixture.componentRef.setInput('page', true);
 -            fixture.detectChanges();
--            expect(idle()?.src).toContain('/embed/next456');
+-            const { classList } = fixture.nativeElement as HTMLElement;
+-            expect([...classList]).toEqual(['is-on-page']);
+-
+-            showButton().click();
+-            await settle();
+-            expect([...classList]).toEqual(['is-on-page', 'is-silent']);
 -        });
 -    });
- });
+-
+     it('2. says nothing once « FR| Drame » is shown nor while the categories load, then reads them', async () => {
+         await setup({ rows: films(false) });
+         expect(notice()).toBeNull();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
+index 1a812a1a2..87630f153 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/context-french-hidden-notice.component.ts
+@@ -23,7 +23,6 @@ import {
+     type CategoryListRequest,
+     categoryListRequest,
+     EveryXtreamCategoryService,
+-    phoneListRequest,
+ } from '../every-xtream-category.service';
+ import { hiddenFrenchCategories } from './french-hidden-categories';
  
- describe('trailer backdrop helpers', () => {
-diff --git a/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.ts b/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.ts
-index 84c0c70ea..3f1c83319 100644
---- a/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.ts
-+++ b/libs/ui/components/src/lib/detail-ui/hero-trailer-backdrop.component.ts
-@@ -13,10 +13,8 @@ import {
-     viewChild,
- } from '@angular/core';
- import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
--import { PHONE_CALM } from '@iptvnator/services';
--import { dataCosts, phoneApp } from '@iptvnator/shared/interfaces';
-+import { savesData } from '@iptvnator/shared/interfaces';
- import { TrailerDialogState } from './trailer-dialog-state';
--import { answeringEmbedUrl, onTrailerOver } from './trailer-refusal';
- 
- /** Idle time on the page before the trailer takes over the backdrop. */
- export const TRAILER_BACKDROP_IDLE_MS = 3000;
-@@ -30,11 +28,6 @@ export const TRAILER_BACKDROP_IDLE_MS = 3000;
-  * on a metered connection. `toggleMute()`
-  * drives the sound through the YouTube IFrame API (`enablejsapi`); the hero
-  * renders that control itself, above its content layer.
-- *
-- * In the phone app (4.62) it plays once, then gives the picture back: started
-- * on a sheet, it never starts there again, since each return would load the
-- * same video. It also stops as soon as the phone is on a network paid by the
-- * gigabyte, hot or short of battery.
+@@ -38,8 +37,8 @@ const FAILURE_MS = 3000;
+  * "Show French content only" on and every French category of Films or Séries
+  * hidden, the column says so at its top — « Tes 16 catégories en français
+  * sont cachées » — with one button that shows them again, undoable. Nothing
+- * changes without his click. An Xtream account only: the visibility lives in
+- * the PC's base, or in the lists a phone keeps or its PC lends it (4.64).
++ * changes without his click. An Xtream account on the desktop only: the
++ * visibility lives in its SQLite catalog.
   */
  @Component({
-     selector: 'app-hero-trailer-backdrop',
-@@ -59,18 +52,11 @@ export class HeroTrailerBackdropComponent {
-     private readonly inView = signal(true);
-     private readonly windowFocused = signal(true);
-     private readonly documentVisible = signal(true);
--    private readonly calm = inject(PHONE_CALM);
--    private readonly costs = signal(dataCosts());
--    private readonly once = phoneApp() !== null;
--    /** The trailer that already had its one time (`once`). */
--    private played: string | null = null;
-     private idleTimer: ReturnType<typeof setTimeout> | null = null;
+     selector: 'app-context-french-hidden-notice',
+@@ -47,10 +46,6 @@ const FAILURE_MS = 3000;
+     templateUrl: './context-french-hidden-notice.component.html',
+     styleUrl: './context-french-hidden-notice.component.scss',
+     changeDetection: ChangeDetectionStrategy.OnPush,
+-    host: {
+-        '[class.is-on-page]': 'page()',
+-        '[class.is-silent]': 'count() === 0',
+-    },
+ })
+ export class ContextFrenchHiddenNoticeComponent {
+     private readonly xtreamStore = inject(XtreamStore);
+@@ -68,33 +63,23 @@ export class ContextFrenchHiddenNoticeComponent {
+     readonly provider = input.required<string>();
+     readonly playlistId = input.required<string>();
+     readonly section = input.required<string>();
+-    /**
+-     * Lent to Films' page, under its pills: a phone held upright does not
+-     * show the column (4.64).
+-     */
+-    readonly page = input(false);
  
-     readonly frameUrl = computed<SafeResourceUrl>(() =>
-         this.sanitizer.bypassSecurityTrustResourceUrl(
--            this.once
--                ? buildOnceEmbedUrl(this.embedUrl(), window.location.origin)
--                : buildLoopingEmbedUrl(this.embedUrl())
-+            buildLoopingEmbedUrl(this.embedUrl())
-         )
+     /** "Show French content only", on unless Hugo turned it off. */
+     private readonly frenchOnly = computed(
+-        () => this.settingsStore.showFrenchContentOnly?.() !== false
++        () =>
++            this.runtime.supportsXtreamSqliteDataSource &&
++            this.settingsStore.showFrenchContentOnly?.() !== false
      );
  
-@@ -79,22 +65,17 @@ export class HeroTrailerBackdropComponent {
-             // A new trailer, a hero off screen or a hidden window: the frame
-             // goes away and the idle wait starts over (a mounted frame would
-             // autoplay the next URL at once).
--            const embedUrl = this.embedUrl();
-+            this.embedUrl();
-             const visible =
-                 this.inView() &&
-                 this.windowFocused() &&
-                 this.documentVisible() &&
-                 !this.trailerDialog.dialogOpen();
--            const quiet = this.calm();
--            // Read for its change: `canAutoplayTrailer` asks the network itself.
--            this.costs();
-             untracked(() => {
-                 this.clearIdleTimer();
-                 this.playing.set(false);
--                const had = this.once && this.played === embedUrl;
--                if (visible && !quiet && !had && canAutoplayTrailer()) {
-+                if (visible && canAutoplayTrailer()) {
-                     this.idleTimer = setTimeout(() => {
--                        this.played = embedUrl;
-                         // Every frame mounts with `mute=1`.
-                         this.muted.set(true);
-                         this.playing.set(true);
-@@ -103,17 +84,6 @@ export class HeroTrailerBackdropComponent {
-                 }
-             });
-         });
--        if (this.once) {
--            effect((onCleanup) => {
--                const frame = this.frame()?.nativeElement;
--                if (!frame) return;
--                onCleanup(
--                    onTrailerOver(frame, untracked(this.embedUrl), () =>
--                        this.playing.set(false)
--                    )
--                );
--            });
+     /** Films' or Séries' list of an Xtream account, French only on. */
+-    private readonly request = computed(() => {
+-        const request =
+-            this.section() === 'live' ||
+-            this.provider() !== 'xtreams' ||
+-            !this.dataSource ||
+-            !this.frenchOnly()
+-                ? null
+-                : categoryListRequest(this.playlistId(), this.section());
+-        if (!request || this.runtime.supportsXtreamSqliteDataSource) {
+-            return request;
 -        }
-         afterNextRender(() => this.observe());
-         this.destroyRef.onDestroy(() => this.clearIdleTimer());
-     }
-@@ -148,22 +118,15 @@ export class HeroTrailerBackdropComponent {
-         const onBlur = () => this.windowFocused.set(false);
-         const onVisibility = () =>
-             this.documentVisible.set(document.visibilityState !== 'hidden');
--        const onNetwork = () => this.costs.set(dataCosts());
--        const onApp = (event: Event) => {
--            if ((event as CustomEvent).detail?.order === 'network') onNetwork();
--        };
-         this.windowFocused.set(document.hasFocus());
-         onVisibility();
--        onNetwork();
-         window.addEventListener('focus', onFocus);
-         window.addEventListener('blur', onBlur);
-         document.addEventListener('visibilitychange', onVisibility);
--        window.addEventListener('aurora:app', onApp);
-         this.destroyRef.onDestroy(() => {
-             window.removeEventListener('focus', onFocus);
-             window.removeEventListener('blur', onBlur);
-             document.removeEventListener('visibilitychange', onVisibility);
--            window.removeEventListener('aurora:app', onApp);
-         });
-     }
+-        return this.dataSource?.pcCategoryLists
+-            ? phoneListRequest(request)
+-            : null;
+-    });
++    private readonly request = computed(() =>
++        this.section() === 'live' ||
++        this.provider() !== 'xtreams' ||
++        !this.dataSource ||
++        !this.frenchOnly()
++            ? null
++            : categoryListRequest(this.playlistId(), this.section())
++    );
  
-@@ -175,7 +138,7 @@ export class HeroTrailerBackdropComponent {
+     /** Every French category of the list, when all of them are hidden. */
+     readonly hidden = computed(() => {
+@@ -163,7 +148,12 @@ export class ContextFrenchHiddenNoticeComponent {
+         this.saving.set(true);
+         let saved: boolean;
+         try {
+-            saved = (await this.save(request, ids, hidden)) === true;
++            saved =
++                (await this.dbService.updateCategoryVisibility(
++                    [...ids],
++                    hidden,
++                    true
++                )) === true;
+         } catch {
+             saved = false;
+         } finally {
+@@ -183,27 +173,4 @@ export class ContextFrenchHiddenNoticeComponent {
+         }
+         return true;
      }
- }
- 
--/** Reduced motion and data he pays for keep the backdrop still. */
-+/** Reduced motion and data saved on purpose keep the backdrop still. */
- export function canAutoplayTrailer(): boolean {
-     if (typeof window === 'undefined') {
-         return false;
-@@ -183,21 +146,7 @@ export function canAutoplayTrailer(): boolean {
-     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-         return false;
-     }
--    return !dataCosts();
--}
 -
--/** The phone app's (4.62): no loop, and a frame that tells the page its end. */
--export function buildOnceEmbedUrl(embedUrl: string, origin: string): string {
--    try {
--        const url = new URL(
--            answeringEmbedUrl(buildLoopingEmbedUrl(embedUrl), origin)
--        );
--        url.searchParams.delete('loop');
--        url.searchParams.delete('playlist');
--        return url.toString();
--    } catch {
--        return embedUrl;
+-    /**
+-     * On a phone, as its dialog does, but for the foreign ones shown by hand,
+-     * not said: they stay as they are.
+-     */
+-    private async save(
+-        { playlistId, type, phoneLists }: CategoryListRequest,
+-        ids: readonly number[],
+-        hidden: boolean
+-    ): Promise<boolean | undefined> {
+-        if (!phoneLists) {
+-            return this.dbService.updateCategoryVisibility(
+-                [...ids],
+-                hidden,
+-                true
+-            );
+-        }
+-        const lists = await this.dataSource?.pcCategoryLists?.();
+-        return lists?.save(playlistId, type, {
+-            hide: hidden ? ids : [],
+-            show: hidden ? [] : ids,
+-        });
 -    }
-+    return !savesData();
+ }
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/every-xtream-category.service.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/every-xtream-category.service.ts
+index aa272ffe4..ad91d7776 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/every-xtream-category.service.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/every-xtream-category.service.ts
+@@ -7,7 +7,6 @@ import {
+ } from '@angular/core';
+ import {
+     type DbCategoryType,
+-    type IXtreamDataSource,
+     XTREAM_DATA_SOURCE,
+     type XtreamCategoryFromDb,
+ } from '@iptvnator/portal/xtream/data-access';
+@@ -21,8 +20,6 @@ export interface CategoryListRequest {
+     readonly key: string;
+     readonly playlistId: string;
+     readonly type: DbCategoryType;
+-    /** Read from a phone's lists (`phoneListRequest`), not from the base. */
+-    readonly phoneLists?: true;
  }
  
- /** Autoplay muted, loop the single video, no controls, JS API for the mute toggle. */
-diff --git a/libs/ui/components/src/lib/detail-ui/trailer-refusal.ts b/libs/ui/components/src/lib/detail-ui/trailer-refusal.ts
-index e7edd1cc7..4e2a58c4d 100644
---- a/libs/ui/components/src/lib/detail-ui/trailer-refusal.ts
-+++ b/libs/ui/components/src/lib/detail-ui/trailer-refusal.ts
-@@ -28,55 +28,16 @@ export function youtubeSearchUrl(words: string): string {
-     return `https://www.youtube.com/results?search_query=${encodeURIComponent(words)}`;
+ interface EveryCategory {
+@@ -52,19 +49,6 @@ export function categoryListRequest(
+     return type ? { key: `${playlistId}\n${type}`, playlistId, type } : null;
  }
  
--/** What the frame says: an event, and what it is about. */
--interface Said {
--    readonly event?: unknown;
--    readonly info?: unknown;
--}
--
--const isRefusal = ({ event, info }: Said) =>
--    event === 'onError' && NOT_IN_A_PAGE.includes(info);
--
--/** YouTube's state 0: the video is over, its other videos on the screen. */
--const isEnd = ({ event, info }: Said) =>
--    (event === 'onStateChange' && info === 0) ||
--    (event === 'infoDelivery' &&
--        (info as { playerState?: unknown } | null)?.playerState === 0);
--
--/** Calls `refused` once, when YouTube says the video does not play here. */
--export function onTrailerRefused(
--    frame: HTMLIFrameElement,
--    embedUrl: string,
--    refused: () => void
--): () => void {
--    return onceSaid(frame, embedUrl, isRefusal, refused);
--}
--
--/** Calls `over` once: the video played to its end, or never will here. */
--export function onTrailerOver(
--    frame: HTMLIFrameElement,
--    embedUrl: string,
--    over: () => void
--): () => void {
--    return onceSaid(
--        frame,
--        embedUrl,
--        (said) => isEnd(said) || isRefusal(said),
--        over
--    );
--}
+-/**
+- * The same list on a phone, which has no base: the lists it keeps, or its
+- * PC's (`pcCategoryLists`), alone say there which are hidden (4.64). Known
+- * under a key of its own: « Catégories (N) » counts what the others read.
+- */
+-export const phoneListRequest = (
+-    request: CategoryListRequest
+-): CategoryListRequest => ({
+-    ...request,
+-    key: `${request.key}\nphone`,
+-    phoneLists: true,
+-});
 -
  /**
-- * Calls `heard` once, at the first word of the frame that `counts`. It speaks
-- * to the page that said « listening », as soon as its player is there, and
-- * then says again an error it already had: the page asks until it is answered.
-- * Returns what stops it.
-+ * Calls `refused` once, when YouTube says the video does not play here. The
-+ * frame speaks to the page that said « listening », as soon as its player is
-+ * there, and then says again an error it already had: the page asks until it
-+ * is answered. Returns what stops it.
-  */
--function onceSaid(
-+export function onTrailerRefused(
-     frame: HTMLIFrameElement,
-     embedUrl: string,
--    counts: (said: Said) => boolean,
--    heard: () => void
-+    refused: () => void
- ): () => void {
-     const youtube = new URL(embedUrl).origin;
-     const asking = setInterval(
-@@ -96,9 +57,9 @@ function onceSaid(
-         }
-         clearInterval(asking);
-         const said = parse(message.data);
--        if (said && counts(said)) {
-+        if (said?.event === 'onError' && NOT_IN_A_PAGE.includes(said.info)) {
-             stop();
--            heard();
-+            refused();
-         }
-     };
-     const stop = () => {
-@@ -109,7 +70,7 @@ function onceSaid(
-     return stop;
+  * 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: every category of a list, the
+  * hidden ones too, as the base said last — for the three parts of the column
+@@ -107,26 +91,23 @@ export class EveryXtreamCategoryService {
+      * nothing any more.
+      */
+     read(
+-        request: CategoryListRequest,
++        { key, playlistId, type }: CategoryListRequest,
+         shown: object
+     ): Promise<readonly XtreamCategoryFromDb[]> {
+-        const { key, playlistId, type } = request;
+         const running = this.reads.get(key);
+         if (running?.shown === shown) return running.categories;
+         if (!this.dataSource) return Promise.reject(new Error('No catalog'));
+         const isLast = () => this.reads.get(key)?.categories === categories;
+-        const reading: Promise<readonly XtreamCategoryFromDb[]> =
+-            request.phoneLists
+-                ? phoneCategories(this.dataSource, request)
+-                : this.dataSource.getAllCategories(playlistId, type);
+-        const categories: Promise<readonly XtreamCategoryFromDb[]> = reading
+-            .then((rows) => {
+-                if (isLast()) this.keep(key, { categories: rows, shown });
+-                return rows;
+-            })
+-            .finally(() => {
+-                if (isLast()) this.reads.delete(key);
+-            });
++        const categories: Promise<readonly XtreamCategoryFromDb[]> =
++            this.dataSource
++                .getAllCategories(playlistId, type)
++                .then((rows) => {
++                    if (isLast()) this.keep(key, { categories: rows, shown });
++                    return rows;
++                })
++                .finally(() => {
++                    if (isLast()) this.reads.delete(key);
++                });
+         this.reads.set(key, { shown, categories });
+         return categories;
+     }
+@@ -206,23 +187,6 @@ export class EveryXtreamCategoryService {
+     }
  }
  
--function parse(data: unknown): Said | null {
-+function parse(data: unknown): { event?: unknown; info?: unknown } | null {
-     try {
-         return JSON.parse(String(data));
-     } catch {
+-/** As the base's rows, the provider's number standing for their id. */
+-async function phoneCategories(
+-    dataSource: IXtreamDataSource,
+-    { playlistId, type }: CategoryListRequest
+-): Promise<readonly XtreamCategoryFromDb[]> {
+-    const lists = await dataSource.pcCategoryLists?.();
+-    const rows = (await lists?.read(playlistId, type)) ?? [];
+-    return rows.map(({ xtreamId, name, hidden }) => ({
+-        id: xtreamId,
+-        xtream_id: xtreamId,
+-        name,
+-        hidden,
+-        playlist_id: playlistId,
+-        type,
+-    }));
+-}
+-
+ /** The counts of the last launch; none when they cannot be read. */
+ function readForeignHidden(): Record<string, number> {
+     const counts: Record<string, number> = {};
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.spec.ts
+index 655741fd2..76a6465f9 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.spec.ts
+@@ -63,14 +63,6 @@ class MockWorkspaceContextPanelComponent {
+     readonly showAllCategories = jest.fn();
+ }
+ 
+-/** The column's word on its French categories (its own spec tries it). */
+-@Component({
+-    selector: 'app-french-notice-stub',
+-    template: '',
+-    changeDetection: ChangeDetectionStrategy.OnPush,
+-})
+-class FrenchNoticeStubComponent {}
+-
+ /** The shell's phone query, its answer turned by the test, as a phone turns. */
+ class FakeMediaQueryList extends EventTarget {
+     constructor(
+@@ -410,7 +402,6 @@ describe('WorkspaceShellContextSidebarComponent', () => {
+         );
+         let phoneQuery: FakeMediaQueryList;
+         let layout: CatalogShowcaseLayoutService;
+-        const loadNotice = jest.fn(async () => FrenchNoticeStubComponent);
+ 
+         /** Builds the sidebar again: it reads the phone query once built. */
+         function hold(upright: boolean): void {
+@@ -427,8 +418,6 @@ describe('WorkspaceShellContextSidebarComponent', () => {
+             fixture = TestBed.createComponent(
+                 WorkspaceShellContextSidebarComponent
+             );
+-            loadNotice.mockClear();
+-            fixture.componentInstance.loadFrenchNotice = loadNotice;
+             layout = TestBed.inject(CatalogShowcaseLayoutService);
+         }
+ 
+@@ -522,38 +511,6 @@ describe('WorkspaceShellContextSidebarComponent', () => {
+             expect(layout.manageCategories()?.enabled()).toBe(false);
+         });
+ 
+-        // 4.64: the column says it at its top, which this phone does not show.
+-        it('lends the word on its French categories, all hidden: loaded once, never on the PC', async () => {
+-            hold(false);
+-            openFilms();
+-            expect(loadNotice).not.toHaveBeenCalled();
+-
+-            hold(true);
+-            openFilms();
+-            // The pills do not wait for it.
+-            expect(layout.categories()?.items()).toHaveLength(3);
+-            expect(layout.categories()?.notice?.()).toBeNull();
+-            await new Promise((resolve) => setTimeout(resolve));
+-            const lent = {
+-                component: FrenchNoticeStubComponent,
+-                inputs: {
+-                    provider: 'xtreams',
+-                    playlistId: 'pl-1',
+-                    section: 'vod',
+-                    page: true,
+-                },
+-            };
+-            expect(layout.categories()?.notice?.()).toEqual(lent);
+-
+-            // Turned and back, there at once: the page does not jump.
+-            phoneQuery.turn(false);
+-            fixture.detectChanges();
+-            phoneQuery.turn(true);
+-            fixture.detectChanges();
+-            expect(layout.categories()?.notice?.()).toEqual(lent);
+-            expect(loadNotice).toHaveBeenCalledTimes(1);
+-        });
+-
+         it('takes them back as the phone turns, the showcase leaves or the page goes', () => {
+             hold(true);
+             openFilms();
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
+index 8a14038b0..9c393acff 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component.ts
+@@ -7,8 +7,6 @@ import {
+     ElementRef,
+     inject,
+     input,
+-    signal,
+-    type Type,
+     untracked,
+     viewChild,
+ } from '@angular/core';
+@@ -158,14 +156,6 @@ export class WorkspaceShellContextSidebarComponent {
+     private readonly routePanel = viewChild('routePanel', {
+         read: ElementRef<HTMLElement>,
+     });
+-    /** The column's word on its French categories, once loaded (4.64). */
+-    private readonly frenchNotice = signal<Type<unknown> | null>(null);
+-    /** In a file of its own, as the column loads it. A spec replaces it. */
+-    loadFrenchNotice = (): Promise<Type<unknown>> =>
+-        import('../../../workspace-context-panel/components/context-french-hidden-notice.component').then(
+-            ({ ContextFrenchHiddenNoticeComponent }) =>
+-                ContextFrenchHiddenNoticeComponent
+-        );
+ 
+     constructor() {
+         // Unfolding the rail removes the control the user activated (the
+@@ -232,13 +222,6 @@ export class WorkspaceShellContextSidebarComponent {
+                     this.catalogLayout.lendCategories(this.categoryPills(panel))
+                 )
+             );
+-            if (!untracked(this.frenchNotice)) {
+-                // Not loaded, the pills stand without it.
+-                this.loadFrenchNotice().then(
+-                    (notice) => this.frenchNotice.set(notice),
+-                    () => undefined
+-                );
+-            }
+         });
+     }
+ 
+@@ -265,17 +248,6 @@ export class WorkspaceShellContextSidebarComponent {
+                     panel.onXtreamCategoryClicked({ category_id: id });
+                 }
+             },
+-            notice: computed(() => {
+-                const component = this.frenchNotice();
+-                const context = this.context();
+-                const section = this.section();
+-                if (!component || !context || !section) return null;
+-                const { provider, playlistId } = context;
+-                return {
+-                    component,
+-                    inputs: { provider, playlistId, section, page: true },
+-                };
+-            }),
+         };
+     }
+ }
 diff --git a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts b/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts
 index 22703d58e..8d0f4305e 100644
 --- a/libs/workspace/shell/util/src/lib/settings-search/settings-search-entries-general.ts

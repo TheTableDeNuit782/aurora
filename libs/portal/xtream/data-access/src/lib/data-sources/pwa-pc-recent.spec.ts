@@ -359,6 +359,28 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
             const getStreams = jest.fn(
                 async (_: unknown, type: 'movie' | 'series') => provider[type]
             );
+            const injector = Injector.create({
+                parent: TestBed.inject(Injector),
+                providers: [
+                    {
+                        provide: PlaylistsService,
+                        useValue: {
+                            getAllPlaylists: () =>
+                                of([
+                                    { _id: 'm3u' },
+                                    {
+                                        _id: account.id,
+                                        serverUrl: account.serverUrl,
+                                    },
+                                ]),
+                        },
+                    },
+                    {
+                        provide: SettingsStore,
+                        useValue: { phoneUpdatePeriod: period },
+                    },
+                ],
+            });
             const owner = {
                 apiService: { getCategories: async () => [FRENCH], getStreams },
                 reloadOpenCatalogs: () => undefined,
@@ -373,40 +395,24 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
                 getPlaylist: async () => account,
                 catalogReloadGate: async () => playing,
                 auroraCatalogKit: async () => ({ store }),
-                injector: Injector.create({
-                    parent: TestBed.inject(Injector),
-                    providers: [
-                        {
-                            provide: PlaylistsService,
-                            useValue: {
-                                getAllPlaylists: () =>
-                                    of([
-                                        { _id: 'm3u' },
-                                        {
-                                            _id: account.id,
-                                            serverUrl: account.serverUrl,
-                                        },
-                                    ]),
-                            },
-                        },
-                        {
-                            provide: SettingsStore,
-                            useValue: { phoneUpdatePeriod: period },
-                        },
-                    ],
-                }),
+                injector,
             } as unknown as PhoneRecentOwner;
             const home = async (french = true) => {
                 const read = phoneRecentlyAdded(owner, french);
                 await pass(100);
                 return read;
             };
-            return { owner, getContent, getStreams, home };
+            const close = () => injector.destroy();
+            return { owner, getContent, getStreams, home, close };
         }
 
-        /** The provider's films just came to a screen, as `getContent` does. */
+        /**
+         * The provider's films just came to a screen, as `getContent` does, on
+         * a page closed since: left open, it would ask them again as well, and
+         * write what the page under test must be seen to leave alone.
+         */
         async function filmsCome(rows: object[]): Promise<void> {
-            const { owner } = page();
+            const { owner, close } = page();
             void keepProviderLists(
                 owner,
                 store,
@@ -416,6 +422,7 @@ describe('the provider’s newest titles, for the phone app without a PC (3.42)'
                 rows
             );
             await pass(100);
+            close();
         }
 
         beforeEach(() => {
