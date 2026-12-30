@@ -388,7 +388,6 @@ public class MainActivity extends ComponentActivity {
     boolean wakeHidden() {
         if (visible || !pageReady()) return false;
         handler.removeCallbacks(sleep);
-        if (asleep) webView.resumeTimers();
         asleep = false;
         return true;
     }
