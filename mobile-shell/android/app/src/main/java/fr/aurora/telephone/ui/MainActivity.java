@@ -512,6 +512,10 @@ public class MainActivity extends ComponentActivity {
         return pageReady && webView != null && !errorShown();
     }
 
+    boolean visible() {
+        return visible;
+    }
+
     /** The page being opened has no step of the user's yet ({@link Reopen}). */
     boolean openedByAddress() {
         return reopen.byAddress();

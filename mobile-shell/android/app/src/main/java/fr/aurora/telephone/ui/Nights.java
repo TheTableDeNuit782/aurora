@@ -4,8 +4,10 @@ import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.os.Bundle;
+import android.util.Log;
 
 import fr.aurora.telephone.R;
+import fr.aurora.telephone.ShellApp;
 
 import java.util.List;
 
@@ -43,11 +45,14 @@ final class Nights extends PhonePart {
             .build());
     }
 
-    /** False: in front of the user, not opened yet, or a page that would not understand. */
-    boolean lendPage() {
-        if (!hears || !app.wakeHidden()) return false;
+    /** 0: lent. Else why not: in front of the user; or not opened yet, or a page that would not understand. */
+    int lendPage() {
+        Log.i(ShellApp.TAG, "PROBE lend, visible=" + app.visible() + " hears=" + hears + " ready=" + app.pageReady());
+        if (app.visible()) return R.string.night_opened;
+        if (!hears || !app.wakeHidden()) return R.string.night_page;
         app.tell("night");
-        return true;
+        app.page().evaluateJavascript("document.visibilityState", said -> Log.i(ShellApp.TAG, "PROBE the page answers " + said));
+        return 0;
     }
 
     void takePageBack() {
@@ -81,6 +86,7 @@ final class Nights extends PhonePart {
                 hears = true;
                 return true;
             case "nightDone":
+                Log.i(ShellApp.TAG, "PROBE nightDone");
                 if (lent()) NightUpdate.running.done(args);
                 return true;
             default:

@@ -342,7 +342,8 @@ export async function pageFinie(ouvrirPort, s = 60) {
             for (const p of pages) {
                 const etat = await interroger(adresse(p.id), ETAT);
                 dernier = JSON.stringify({ ...etat, pages: pages.length, fenetre: p.description });
-                if (etat.chargement === 'complete' && !etat.depart && etat.montree === 'visible') return { etat, demander: (e, limite) => interroger(adresse(p.id), e, limite) };
+                // toute neuve, elle est « about:blank », finie et visible, avant l'adresse de l'app (relevé 1340, Android 37)
+                if (/^http/.test(etat.adresse) && etat.chargement === 'complete' && !etat.depart && etat.montree === 'visible') return { etat, demander: (e, limite) => interroger(adresse(p.id), e, limite) };
             }
         } catch (e) {
             dernier = `${e.message} ; avant : ${dernier}`.slice(0, 1500);
@@ -562,7 +563,10 @@ export const ECRIRE_ET_LIRE = String(async (e) => {
 
 /** La mise à jour par-dessus garde tout ; la marche arrière est refusée ; l'ancien code sous un numéro plus haut passe (1.14). */
 async function misesAJour(serie) {
-    const { adb, id, codes, lancer, poser, numero, avecLaPage, photo, essai } = await telephone(serie);
+    const { adb, id, codes, lancer, fermer, poser, numero, avecLaPage, photo, essai } = await telephone(serie);
+    // Fermée comme par l'utilisateur : les essais d'avant la tuent devant lui, et l'app compte ces arrêts (Reopen.java). Avec les deux que laisse
+    // android-reopen.mjs, la mise à jour faisait le troisième : l'écran d'erreur, sans aucune page (la 2, 30 déc. 2026, run 52749026469, sa photo).
+    fermer();
     let port;
     const ouvrirPort = () => {
         if (port) adb('forward', '--remove', `tcp:${port}`);
