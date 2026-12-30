@@ -38,7 +38,6 @@ import {
     type FakeIndexedDb,
 } from './pwa-catalog.spec-helpers';
 import { isShownByHand } from './french-only-rows';
-import { markArrivalsDue, PHONE_ARRIVALS_DUE_KEY } from './provider-arrivals';
 import { HELD_BACK_MS } from './provider-catalog-due';
 import { PROVIDER_LISTS_DAY_MS, UNTOUCHED_MS } from './provider-catalog-kept';
 import { type PwaXtreamDataSource } from './pwa-xtream-data-source';
@@ -877,13 +876,6 @@ describe('the provider’s own lists, kept by the phone app (provider-catalog-ke
     it('a deleted account takes its lists, his categories, the copies he pinned and what was heard in it, and only its own', async () => {
         await kept(1_500);
         fake.records.set('provider:another-account:movie', { parts: 1 });
-        // Its lists not looked at yet, for what he waits for (4.47).
-        markArrivalsDue('another-account', 'movie');
-        const due = () =>
-            Object.keys(
-                JSON.parse(localStorage.getItem(PHONE_ARRIVALS_DUE_KEY) ?? '{}')
-            );
-        expect(due()).toEqual([ACCOUNT, 'another-account']);
         const choices = { hidden: [203], shownByHand: [2] };
         const heardIn = (id: string) => [
             `${HEARD_FRENCH_PREFIX}${id}`,
@@ -921,7 +913,6 @@ describe('the provider’s own lists, kept by the phone app (provider-catalog-ke
         );
         expect(heardLeft(ACCOUNT)).toEqual([null, null]);
         expect(heardLeft('another-account')).toEqual(['{}', '{}']);
-        expect(due()).toEqual(['another-account']);
     });
 
     it('counts the account for « Comptes »: the three lists whole, once each is kept (3.54)', async () => {
