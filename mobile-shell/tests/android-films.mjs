@@ -2,7 +2,8 @@
  * the app installed:
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-films.mjs emulator-5554
  * What only Android can show: ten films come one at a time, the app hidden, killed, off the Wi-Fi, and paused
- * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster. The rest is in
+ * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster; « Faire de la
+ * place » opens Android's own page. The rest is in
  * FilmDownloadsTest.java. Needs 2 GB free on the phone, which the app leaves alone.
  * Takes up to 420 s.
  */
@@ -396,6 +397,19 @@ try {
     await until(card, (there) => !there, 'Their card must go with the last.');
     await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
     said('nine films are whole on the phone, and there never were two at once');
+
+    // -------------------------------------------------------------- some room
+    await page.evaluate(() => window.AuroraPhone.tell('makeRoom', 5e9));
+    const shown = await until(
+        () =>
+            /topResumedActivity=ActivityRecord\{\S+ \S+ ([^\s}]+)/.exec(
+                shell('dumpsys', 'activity', 'activities')
+            )?.[1] ?? '',
+        (name) => name && !name.startsWith('aurora.app/'),
+        'Android must show where to make room.'
+    );
+    await openApp();
+    said(`« Faire de la place » opens Android's own page: ${shown}`);
 
     // ------------------------------------------------------- without internet
     internet(false);
