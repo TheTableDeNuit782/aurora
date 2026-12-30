@@ -2,9 +2,8 @@ import {
     MpegTsPlaybackStage,
     PlaybackDiagnosticCode,
     type PlaybackDiagnostic,
-    SHAKA_ERROR_CODE,
 } from '@iptvnator/playback/util';
-import { type Channel, phoneApp } from '@iptvnator/shared/interfaces';
+import { phoneApp } from '@iptvnator/shared/interfaces';
 import {
     announcedSoundIsDropped,
     forgetSoundlessFilm,
@@ -21,7 +20,6 @@ import {
     PlaceBeforeRestart,
 } from '../web-video-support/place-before-restart';
 import type { HtmlVideoPhone } from './html-video-phone';
-import type { FilmHeaders } from './phone-video.model';
 
 /** How many films the session keeps of each kind, the oldest forgotten. */
 export const PHONE_FILMS_KEPT = 40;
@@ -73,73 +71,18 @@ const UNREADABLE: readonly PlaybackDiagnosticCode[] = [
  */
 const wasRead = ({ mpegTs }: PlaybackDiagnostic) =>
     mpegTs?.stage === MpegTsPlaybackStage.MediaSource;
-
-/**
- * Shaka (DASH) got no answer, and has nothing to show. Its server lets no page
- * read it, or cannot be reached: Shaka has one word for both, where hls.js says
- * which. No player has the first rule (4.23). Later on, it is a cut.
- */
-const neverAnswered = (
-    { shaka }: PlaybackDiagnostic,
-    { readyState }: HTMLVideoElement
-) => shaka?.engineCode === SHAKA_ERROR_CODE.HTTP_ERROR && readyState === 0;
-
-/** A control character could smuggle another header in: thrown away, as on the PC. */
-const CONTROL = /\p{Cc}/u;
-
-function headerValue(said: string | null | undefined): string {
-    const value = said?.trim() ?? '';
-    return CONTROL.test(value) ? '' : value;
-}
-
-function originOf(address: string): string {
-    try {
-        return new URL(address).origin;
-    } catch {
-        return '';
-    }
-}
-
-/**
- * APK-MOBILE.md, 4.22: what a channel's list, or its account, says to send with
- * each request. As on the PC (`request-header-overrides.service.ts`), « Origin »
- * is its « Referer »'s when nothing says it.
- */
-export function headersOf(
-    http: Partial<Channel['http']> | null | undefined
-): FilmHeaders {
-    const referer = headerValue(http?.referrer);
-    const said = {
-        'User-Agent': headerValue(http?.['user-agent']),
-        Referer: referer,
-        Origin: headerValue(http?.origin) || originOf(referer),
-    };
-    const headers: Record<string, string> = {};
-    for (const [name, value] of Object.entries(said)) {
-        if (value) headers[name] = value;
-    }
-    return headers;
-}
-
-/** No page can send them: asked for by it, the film would be refused. */
-export function wantsHeaders(headers: FilmHeaders | undefined): boolean {
-    return !!headers && Object.keys(headers).length > 0;
-}
-
 /** What is known of a film before any of it loads. */
 export interface FilmToOpen {
     readonly url: string;
-    readonly headers?: FilmHeaders;
     /** As its provider announces them. */
     readonly audioCodec?: string | null;
     readonly videoNalLengthSize?: number | null;
 }
 
-/** The page cannot ask for it, read it, or not with its sound and its picture. */
+/** The page cannot read it, or not with its sound and its picture. */
 function pageFailsOn(film: FilmToOpen, video: HTMLVideoElement): boolean {
-    const { url, headers, audioCodec, videoNalLengthSize } = film;
+    const { url, audioCodec, videoNalLengthSize } = film;
     return (
-        wantsHeaders(headers) ||
         unreadable.has(url) ||
         isSoundlessFilm(url) ||
         isNoPictureFilm(url) ||
@@ -163,10 +106,8 @@ export function isAndroidsToOpen(
 export interface PhoneFilmsHost {
     readonly phone: Pick<HtmlVideoPhone, 'isThere' | 'plays' | 'refused'>;
     readonly video: () => HTMLVideoElement;
-    /** Its address; null: the page's alone, as a channel given as a list. */
+    /** Its address; null for a channel given as a list: the page's. */
     readonly film: () => string | null;
-    /** {@link headersOf}; none for a film of the phone's own. */
-    readonly headers: () => FilmHeaders;
     readonly isLive: () => boolean;
     /** Its sound and its picture, as its provider announces them. */
     readonly audioCodec: () => string | null;
@@ -185,7 +126,6 @@ export interface PhoneFilmsHost {
  * those the page's own player cannot read, or plays without their sound or
  * their picture. Every other film stays with the page. A channel too (4.24),
  * but only once it was seen so: what its provider announces is not read.
- * And at once, either of them, when its provider wants headers (4.22).
  *
  * A film changes hands at the second it had reached, once each way at most:
  * what one player could not do is remembered for the session.
@@ -225,8 +165,7 @@ export class PhoneFilms {
             audioCodec: host.audioCodec(),
             videoNalLengthSize: host.videoNalLengthSize(),
         };
-        const film = { url, headers: host.headers(), ...announced };
-        return pageFailsOn(film, host.video());
+        return pageFailsOn({ url, ...announced }, host.video());
     }
 
     /** The phone app: a list played mute asks for its one stream (`takes`). */
@@ -251,12 +190,11 @@ export class PhoneFilms {
 
     /**
      * Android's player never showed a picture of a channel the page did: the
-     * page has it again. False: the page cannot read it, nor ask for it.
+     * page has it again. False: the page cannot read it.
      */
     takesBack(): boolean {
         const url = this.host.film();
         if (url === null || unreadable.has(url)) return false;
-        if (wantsHeaders(this.host.headers())) return false;
         this.kept = true;
         // Chosen again, its picture comes from the page, at once.
         forgetSoundlessFilm(url);
@@ -283,10 +221,7 @@ export class PhoneFilms {
         }
         // A server that answered without a byte: no player finds more there.
         if (issue.sourceAnsweredEmpty) return false;
-        const isUnreadable =
-            UNREADABLE.includes(issue.code) ||
-            neverAnswered(issue, this.host.video());
-        if (!isUnreadable) return false;
+        if (!UNREADABLE.includes(issue.code)) return false;
         this.askThenPlay(url, issue);
         return true;
     }
