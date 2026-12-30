@@ -2016,7 +2016,7 @@ try {
         ['the same channel, in a tunnel', checkTunnel],
         ['its programme, watched again from its start', checkAgain],
     ];
-    for (const [name, one] of checks.filter(([one]) => one === 'a film locked by a key')) {
+    for (const [name, one] of checks) {
         try {
             console.log(`PASS ${name} ${JSON.stringify(await one())}`);
         } catch (error) {
