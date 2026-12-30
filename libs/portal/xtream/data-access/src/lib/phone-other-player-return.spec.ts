@@ -205,7 +205,8 @@ describe('hearOtherPlayer', () => {
     });
 
     it('is seen to its end when VLC forgot the place after all that was left', async () => {
-        await closes({ seconds: 0, openSeconds: LENGTH - START });
+        // Paused for ten minutes on the way.
+        await closes({ seconds: 0, openSeconds: LENGTH - START + 600 });
         expect(positions.savePlaybackPosition).toHaveBeenCalledWith('a', {
             ...FILM,
             positionSeconds: LENGTH,
@@ -217,6 +218,11 @@ describe('hearOtherPlayer', () => {
         [
             'no place, a second before what was left',
             { seconds: 0, openSeconds: LENGTH - START - 1 },
+            LENGTH,
+        ],
+        [
+            'no place, long after what was left: closed as it opened again',
+            { seconds: 0, openSeconds: LENGTH - START + 601 },
             LENGTH,
         ],
         [

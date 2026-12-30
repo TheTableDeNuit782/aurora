@@ -5,6 +5,9 @@ import type {
 } from './portal-playback.interface';
 import { isRefusalClip, leastTitleSeconds } from './refusal-clip';
 
+/** Pauses and waits of a film watched to its end in another player. */
+const PAUSES_MAX_SECONDS = 600;
+
 /**
  * A title handed to the phone's other player (VLC), as the app keeps it until
  * that player is closed, then says it again with where it stopped
@@ -68,8 +71,8 @@ export function phoneFilmBack(event: Event): PhoneFilmBack | null {
         event as CustomEvent<{ order: string; args: unknown[] }>
     ).detail;
     if (order !== 'otherPlayerClosed') return null;
-    // The file's own length, 0 when that player does not say it; when the
-    // title left for it, and when it was closed.
+    // The file's own length, 0 when that player does not say it; when it was
+    // closed, and for how long before that the title was there, the phone awake.
     const [said, seconds, fileSeconds, since, at] = args as [
         string,
         number,
@@ -92,13 +95,13 @@ export function phoneFilmBack(event: Event): PhoneFilmBack | null {
         };
         return { film, position, at };
     }
-    // VLC says zero of a film that never began, and of one played to its end
-    // (it forgets both before it closes): that one was open for as long as
-    // was left of it.
+    // VLC says zero of a film played to its end (it forgets both before it
+    // closes), and of one closed before it began, or began again after he had
+    // left it: open for as long as was left, and hardly more, it was played.
     const left = durationSeconds - startSeconds;
-    if (durationSeconds <= 0 || left <= 0 || at - since < left * 1000) {
-        return null;
-    }
+    const pauses = (at - since) / 1000 - left;
+    if (durationSeconds <= 0 || left <= 0) return null;
+    if (pauses < 0 || pauses > PAUSES_MAX_SECONDS) return null;
     const position = {
         ...content,
         positionSeconds: durationSeconds,

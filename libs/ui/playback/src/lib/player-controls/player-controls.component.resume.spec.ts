@@ -371,7 +371,7 @@ describe('PlayerControlsComponent — « Recommencer depuis le début » (C143 a
             expect(commands.seekTo).not.toHaveBeenCalled();
             closed(said, 6000);
             // Played to its end there: « Vu », and nothing that follows starts.
-            closed(said, 0, 7_200_000);
+            closed(said, 0, 2_200_000);
             expect(commands.seekTo.mock.calls).toEqual([[6000], [6840]]);
             fixture.destroy();
             closed(said, 6100);

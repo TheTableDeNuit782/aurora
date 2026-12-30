@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.SystemClock;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResult;
@@ -28,7 +29,7 @@ public final class OtherPlayerActivity extends ComponentActivity {
     static final String AT = "at";
 
     private ActivityResultLauncher<Intent> player;
-    /** When the film left. */
+    /** When the film left, by the clock that stops while the phone sleeps: a night in between is not a film watched. */
     private long since;
 
     /** @param film what the page wants back with where it stopped: nothing here reads it. */
@@ -58,7 +59,7 @@ public final class OtherPlayerActivity extends ComponentActivity {
             since = saved.getLong(SINCE);
             return;
         }
-        since = System.currentTimeMillis();
+        since = SystemClock.uptimeMillis();
         Intent asked = getIntent();
         if (!ExternalPlayer.open(this, asked.getStringExtra("url"), asked.getStringExtra("title"),
             asked.getDoubleExtra("startSeconds", 0), asked.getStringExtra("package"), player::launch)) finishAndRemoveTask();
@@ -75,13 +76,15 @@ public final class OtherPlayerActivity extends ComponentActivity {
         // Another address: he went on to something else in that player, whose place is not this film's.
         if (answer.getResultCode() == Activity.RESULT_OK && said != null
             && getIntent().getStringExtra("url").equals(said.getStringExtra("extra_uri"))) {
-            // Zero is said too: of a film that never began, and of one played to its end. The page tells them apart.
+            // Zero is said too: of a film that never began, and of one played to its end. The page tells them apart,
+            // by how long it was open.
+            long now = System.currentTimeMillis();
             kept(this).edit()
                 .putString(FILM, getIntent().getStringExtra(FILM))
                 .putLong(SECONDS, Math.max(0, said.getLongExtra("extra_position", 0)) / 1000)
                 .putLong(LENGTH, Math.max(0, said.getLongExtra("extra_duration", 0)) / 1000)
-                .putLong(SINCE, since)
-                .putLong(AT, System.currentTimeMillis())
+                .putLong(SINCE, now - (SystemClock.uptimeMillis() - since))
+                .putLong(AT, now)
                 .apply();
         }
         finishAndRemoveTask();
