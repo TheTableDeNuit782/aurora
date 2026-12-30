@@ -54,7 +54,6 @@ import {
     XtreamOperationOptions,
     XtreamCategoryFromDb,
     XtreamContentItem,
-    XtreamNewTitlesHeld,
     XtreamPcCategoryLists,
     XtreamPlayedContent,
     XtreamPlaylistData,
@@ -251,10 +250,9 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
         this.savePlaylistsToStorage(filtered);
 
         // Also clear favorites and recent items for this playlist
-        const gone = { accountLeaves: true };
         this.collectionStorage.clearCollectionItemsForPlaylist(playlistId);
-        this.collectionStorage.clearFavoritesForPlaylist(playlistId, gone);
-        this.collectionStorage.clearRecentItemsForPlaylist(playlistId, gone);
+        this.collectionStorage.clearFavoritesForPlaylist(playlistId);
+        this.collectionStorage.clearRecentItemsForPlaylist(playlistId);
         this.clearPlaybackPositionsForPlaylist(playlistId);
 
         // Clear cache
@@ -1148,24 +1146,19 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
     }
 
     private savePlaybackPositionsToStorage(
-        positions: Record<string, PlaybackPositionData[]>,
-        options?: { accountLeaves?: boolean }
+        positions: Record<string, PlaybackPositionData[]>
     ): void {
         writeXtreamUserDataMap(
             this.userDataStorage,
             STORAGE_KEYS.PLAYBACK_POSITIONS,
-            positions,
-            options
+            positions
         );
     }
 
-    /** The account leaves this device: no resume of it was taken off. */
     private clearPlaybackPositionsForPlaylist(playlistId: string): void {
         const allPositions = this.getPlaybackPositionsFromStorage();
         delete allPositions[playlistId];
-        this.savePlaybackPositionsToStorage(allPositions, {
-            accountLeaves: true,
-        });
+        this.savePlaybackPositionsToStorage(allPositions);
     }
 
     // =========================================================================
@@ -1659,19 +1652,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
         // « None kept », found before they came, is no longer true.
         this.forgetMissingLists(playlistId, types);
         return prepared ?? null;
-    }
-
-    /** 4.68: what the last update brought (`provider-new-titles`). */
-    async getNewTitles(
-        playlistId: string,
-        type: 'movie' | 'series'
-    ): Promise<XtreamNewTitlesHeld | null> {
-        if (!phoneApp()) return null;
-        const held = await this.withKeptLists(async (_, store) => {
-            const { readNewTitles } = await import('./provider-new-titles');
-            return readNewTitles(this, store, playlistId, type);
-        });
-        return held ?? { rows: [], categories: [] };
     }
 
     forgetMissingLists(

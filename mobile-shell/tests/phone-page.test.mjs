@@ -11,7 +11,7 @@ const SCRIPT = read('../android/app/src/main/assets/tvshell/phone.js');
 const HOME = 'http://127.0.0.1:43330/';
 
 /** A page with this body, the script run in it; `told`: what the app heard. */
-function open(body, { inApp = true, copied = [] } = {}) {
+function open(body, { inApp = true, copied = [], upright } = {}) {
     const told = [];
     const { window } = new JSDOM(`<!doctype html><body>${body}</body>`, {
         url: HOME,
@@ -22,6 +22,8 @@ function open(body, { inApp = true, copied = [] } = {}) {
             postMessage: (message) => told.push(JSON.parse(message)),
         };
     }
+    // jsdom asks no screen: the way the phone is held.
+    if (upright) window.matchMedia = () => upright;
     // jsdom plays nothing: what a browser does, the events included.
     const media = window.HTMLMediaElement.prototype;
     Object.defineProperty(media, 'paused', {
@@ -155,12 +157,25 @@ test('says it is ready as soon as the waiting picture goes, without the opening 
     const page = open('<div id="initial-splash"></div>');
     assert.equal(page.window.sessionStorage.getItem('aurora:intro'), 'off');
     await delay(20);
-    assert.deepEqual(page.told, []);
+    // A page that does not say it keeps the time's room: the app keeps it.
+    assert.deepEqual(page.told, [['top', false]]);
     page.find('#initial-splash').remove();
     await delay(0);
-    assert.deepEqual(page.told, [['onReady', HOME]]);
+    assert.deepEqual(page.told.slice(1), [['onReady', HOME]]);
 
-    assert.deepEqual(open('').told, [['onReady', HOME]]);
+    assert.deepEqual(open('').told.slice(1), [['onReady', HOME]]);
+});
+
+test('keeps the time’s room itself where the page says so, upright only (6.7)', () => {
+    const upright = Object.assign(new EventTarget(), { matches: true });
+    const page = open('<meta name="aurora-phone-top" content="upright" />', {
+        upright,
+    });
+    assert.deepEqual(page.told[0], ['top', true]);
+    page.told.length = 0;
+    upright.matches = false;
+    upright.dispatchEvent(new Event('change'));
+    assert.deepEqual(page.told, [['top', false]]);
 });
 
 test('does nothing in a browser', () => {
@@ -739,8 +754,6 @@ test('offers another player what ours cannot read, never a lost connection', () 
         url: 'http://provider.example/film.mkv',
         title: 'Film',
         startTime: 754.2,
-        // What the page wants back with where the other player stopped.
-        film: '{"url":"http://provider.example/film.mkv"}',
     };
     const unreadable = [
         'unsupported-codec',
@@ -759,16 +772,14 @@ test('offers another player what ours cannot read, never a lost connection', () 
             film.url,
             film.title,
             754.2,
-            film.film,
         ]),
-        ['onPlaybackError', film.url, '', 0, null],
+        ['onPlaybackError', film.url, '', 0],
     ]);
 });
 
 test('a film in Vorbis is asked to the app, in the sound wanted, every other to its provider', async () => {
     const { window } = open('');
-    const { film, filmTracks, filmLanguages, filmSubtitles } =
-        window.AuroraPhone;
+    const { film, filmTracks, filmSubtitles } = window.AuroraPhone;
     const url = 'http://provider.example/movie/a b/c&d/1.mkv?x=1+2';
     const asked = new URL(film(url, 'vorbis'));
     assert.equal(asked.origin + asked.pathname, `${HOME}film`);
@@ -796,24 +807,6 @@ test('a film in Vorbis is asked to the app, in the sound wanted, every other to 
     assert.equal(await filmTracks(url), null);
     for (const { origin, pathname, searchParams } of listed.splice(0)) {
         assert.equal(origin + pathname, `${HOME}film/tracks`);
-        assert.equal(searchParams.get('u'), url);
-    }
-
-    // How many one has that the page could play by itself; refused, none.
-    const count = { sounds: 2, subtitles: 3, kept: false };
-    const plain = { sounds: 1, subtitles: 0, kept: true };
-    answers.push(
-        { ok: true, json: async () => count },
-        { ok: false },
-        { ok: true, json: async () => plain }
-    );
-    assert.equal(await filmLanguages(url), count);
-    assert.ok(!('address' in count));
-    assert.equal(await filmLanguages(url), null);
-    // Nothing to choose from: read on, as the app reads any film.
-    assert.equal((await filmLanguages(url)).address, film(url, 'vorbis'));
-    for (const { origin, pathname, searchParams } of listed.splice(0)) {
-        assert.equal(origin + pathname, `${HOME}film/languages`);
         assert.equal(searchParams.get('u'), url);
     }
 
