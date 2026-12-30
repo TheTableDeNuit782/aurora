@@ -96,7 +96,7 @@ final class PhonePlayer {
         String agent = said == null ? WebSettings.getDefaultUserAgent(context) : said;
         DataSource.Factory http = () -> new RefusedWhenRead(new HttpEngineDataSource.Factory(engine(context), Runnable::run)
             .setUserAgent(agent)
-            .setDefaultRequestProperties(others)
+            .setDefaultRequestProperties(Map.of())
             .setConnectionTimeoutMs(patienceMs)
             .setResetTimeoutOnRedirects(true)
             .setReadTimeoutMs(patienceMs)

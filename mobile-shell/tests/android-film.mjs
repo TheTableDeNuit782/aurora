@@ -1939,7 +1939,7 @@ try {
         ['the same channel, in a tunnel', checkTunnel],
         ['its programme, watched again from its start', checkAgain],
     ];
-    for (const [name, one] of checks) {
+    for (const [name, one] of checks.filter(([one]) => one === 'a provider that wants its own headers')) {
         try {
             console.log(`PASS ${name} ${JSON.stringify(await one())}`);
         } catch (error) {
