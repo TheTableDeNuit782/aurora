@@ -693,15 +693,9 @@ test.describe('Electron Favorites', () => {
             ).toBeVisible();
 
             // Since R5 (C207 b, C216 a) « Refresh » updates the catalog in
-            // place: a list that is empty or cannot be read stays as it was
-            // (the others are updated), so every favorite stays linked to its
-            // title and playable. The films are read first: an empty list
-            // lets the others be read, an HTTP failure is an account that
-            // does not answer, whose other lists are not asked.
-            for (const [kind, end] of [
-                ['empty', 'not-read-partly'],
-                ['failure', 'not-read'],
-            ] as const) {
+            // place: a list that is empty or cannot be read changes nothing,
+            // so every favorite stays linked to its title and playable.
+            for (const kind of ['empty', 'failure'] as const) {
                 proxy.setMode({ kind });
                 await refreshFavoriteCatalog(
                     app.mainWindow,
@@ -709,7 +703,7 @@ test.describe('Electron Favorites', () => {
                     playlistId,
                     portalTitle,
                     'sources',
-                    end
+                    'not-read'
                 );
                 const saved = await readSavedFavorites(
                     app.mainWindow,

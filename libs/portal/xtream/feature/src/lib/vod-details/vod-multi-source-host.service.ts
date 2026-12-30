@@ -170,6 +170,11 @@ export class VodMultiSourceHostService {
         () => this.settingsStore.vodAutoFailover?.() === true
     );
 
+    /** Live getter: the bridge's own `isAvailable` can change under us. */
+    get isAvailable(): boolean {
+        return this.discovery.isAvailable;
+    }
+
     /**
      * Wire the host's playback seam and watch the movie on screen. The effect
      * lives here because what it guards is this service's own lifecycle — see

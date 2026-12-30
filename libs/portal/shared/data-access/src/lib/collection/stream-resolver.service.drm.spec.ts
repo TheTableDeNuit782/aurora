@@ -87,40 +87,38 @@ describe('StreamResolverService M3U collection DRM', () => {
         service = TestBed.inject(StreamResolverService);
     });
 
-    describe.each(['resolveLiveDetail', 'resolveM3uPlaybackDetail'] as const)(
-        '%s',
-        (method) => {
-            it.each([
-                {
-                    name: 'stored ClearKey',
-                    metadata: { drm: clearKey },
-                    expected: clearKey,
-                },
-                {
-                    name: 'legacy raw KODIPROP',
-                    metadata: { raw },
-                    expected: clearKey,
-                },
-                {
-                    name: 'explicit unsupported DRM over raw fallback',
-                    metadata: { drm: unsupported, raw },
-                    expected: unsupported,
-                },
-                {
-                    name: 'unencrypted channel',
-                    metadata: {},
-                    expected: undefined,
-                },
-            ])('preserves $name', async ({ metadata, expected }) => {
-                Object.assign(channel, metadata);
-                const original = JSON.parse(JSON.stringify(channel));
+    describe.each([
+        'resolvePlayback',
+        'resolveLiveDetail',
+        'resolveM3uPlaybackDetail',
+    ] as const)('%s', (method) => {
+        it.each([
+            {
+                name: 'stored ClearKey',
+                metadata: { drm: clearKey },
+                expected: clearKey,
+            },
+            {
+                name: 'legacy raw KODIPROP',
+                metadata: { raw },
+                expected: clearKey,
+            },
+            {
+                name: 'explicit unsupported DRM over raw fallback',
+                metadata: { drm: unsupported, raw },
+                expected: unsupported,
+            },
+            { name: 'unencrypted channel', metadata: {}, expected: undefined },
+        ])('preserves $name', async ({ metadata, expected }) => {
+            Object.assign(channel, metadata);
+            const original = JSON.parse(JSON.stringify(channel));
 
-                const { playback } = await service[method](item);
+            const result = await service[method](item);
+            const playback = 'playback' in result ? result.playback : result;
 
-                expect(playback.drm).toEqual(expected);
-                expect(playback.streamUrl).toBe(channel.url);
-                expect(channel).toEqual(original);
-            });
-        }
-    );
+            expect(playback.drm).toEqual(expected);
+            expect(playback.streamUrl).toBe(channel.url);
+            expect(channel).toEqual(original);
+        });
+    });
 });

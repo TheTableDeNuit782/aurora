@@ -201,7 +201,7 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
         this.savePlaylistsToStorage(playlists);
     }
 
-    private async updatePlaylist(
+    async updatePlaylist(
         playlistId: string,
         updates: Partial<XtreamPlaylistData>
     ): Promise<void> {

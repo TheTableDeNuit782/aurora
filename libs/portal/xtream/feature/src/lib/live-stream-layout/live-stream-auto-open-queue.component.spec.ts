@@ -55,6 +55,7 @@ describe('Xtream live auto-open playback queue', () => {
         ]),
         getCategoryItemCounts: signal(new Map()),
         epgItems: signal([]),
+        currentEpgItem: signal(null),
         selectedTypeContentLoading: signal(false),
         isLoadingEpg: signal(false),
         selectedCategoryId,

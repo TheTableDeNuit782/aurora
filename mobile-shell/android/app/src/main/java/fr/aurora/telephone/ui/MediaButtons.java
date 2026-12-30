@@ -28,7 +28,7 @@ import fr.aurora.telephone.ShellApp;
 final class MediaButtons extends PhonePart {
     /** The card was touched: the app opens, and the film goes on. */
     static final String RESUME = "fr.aurora.telephone.RESUME";
-    static final long LONGEST_PAUSE_MS = 10 * 60_000;
+    static final long LONGEST_PAUSE_MS = 15_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable rest = this::rest;

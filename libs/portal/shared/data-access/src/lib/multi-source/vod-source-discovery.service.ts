@@ -5,6 +5,7 @@ import {
     unambiguousCategoryLanguage,
     type VodSourceCandidate,
     type VodSourceCandidateRow,
+    type VodSourceMatchKind,
 } from '@iptvnator/shared/interfaces';
 import { createLogger } from '@iptvnator/portal/shared/util';
 import { parseTitleMetadata } from './vod-source-metadata.util';
@@ -39,11 +40,12 @@ export interface VodSourceDiscoveryRequest {
 }
 
 export interface VodSourceDiscoveryResult {
-    /**
-     * Matched on normalized title + year: a TMDB id is not stored in the
-     * `content` table, so it cannot drive the SQL.
-     */
     sources: VodSourceCandidate[];
+    /**
+     * How the set was matched. v1 matches on normalized title + year — a TMDB
+     * id is not stored in the `content` table, so it cannot drive the SQL.
+     */
+    matchKind: VodSourceMatchKind;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -68,6 +70,7 @@ export class VodSourceDiscoveryService {
     ): Promise<VodSourceDiscoveryResult> {
         const empty: VodSourceDiscoveryResult = {
             sources: [],
+            matchKind: 'title-year',
         };
 
         if (!this.isAvailable || !request.title?.trim()) {
@@ -89,6 +92,7 @@ export class VodSourceDiscoveryService {
 
             return {
                 sources: (rows ?? []).map(toCandidate),
+                matchKind: 'title-year',
             };
         } catch (error) {
             this.logger.warn('VOD source discovery failed:', error);

@@ -53,6 +53,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
     ): Promise<void> {
         discovery.discover.mockResolvedValue({
             sources,
+            matchKind: 'title-year',
         });
         await service.load(target);
     }
@@ -70,6 +71,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
         discovery.isAvailable = true;
         discovery.discover.mockResolvedValue({
             sources: [],
+            matchKind: 'title-year',
         });
         resolver.resolve.mockImplementation(resolveWith());
         pins.get.mockResolvedValue(null);
@@ -112,6 +114,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
         // Enrichment reruns discovery for the same film...
         const slow = createDeferred<{
             sources: VodSourceCandidate[];
+            matchKind: string;
         }>();
         discovery.discover.mockReturnValueOnce(slow.promise);
         const reloading = service.load({ ...MOVIE_A, tmdbId: 603 });
@@ -124,6 +127,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
 
         slow.resolve({
             sources: [ALT_TWO, ALT_THREE],
+            matchKind: 'title-year',
         });
         await reloading;
 

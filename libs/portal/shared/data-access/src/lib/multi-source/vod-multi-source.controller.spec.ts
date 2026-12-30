@@ -19,7 +19,10 @@ function source(
 
 function controllerWith(...ids: string[]) {
     const controller = new VodMultiSourceController();
-    controller.setSources(ids.map((id) => source(id)));
+    controller.setSources(
+        ids.map((id) => source(id)),
+        'title-year'
+    );
     return controller;
 }
 
@@ -29,7 +32,7 @@ describe('VodMultiSourceController', () => {
             const controller = controllerWith('a');
             controller.setActiveSource('a');
 
-            expect(controller.alternatives()).toEqual([]);
+            expect(controller.alternativeCount()).toBe(0);
         });
 
         it('excludes the active source from the alternatives', () => {
@@ -131,7 +134,10 @@ describe('VodMultiSourceController', () => {
 
         it('treats an unknown probe as neutral, not as a failure', () => {
             const controller = new VodMultiSourceController();
-            controller.setSources([source('a'), source('b'), source('c')]);
+            controller.setSources(
+                [source('a'), source('b'), source('c')],
+                'title-year'
+            );
             controller.setActiveSource('a');
             controller.setProbe('b', { status: 'unknown' });
             controller.setProbe('c', { status: 'fail' });
@@ -143,20 +149,23 @@ describe('VodMultiSourceController', () => {
 
         it('ignores guessed metadata when ranking', () => {
             const controller = new VodMultiSourceController();
-            controller.setSources([
-                source('a'),
-                // Rich-looking, but every value is a filename guess.
-                source('guessy', {
-                    quality: { value: '2160p', provenance: 'parsed' },
-                    codec: { value: 'HEVC', provenance: 'parsed' },
-                    audio: { value: 'Дубляж', provenance: 'parsed' },
-                    container: { value: 'mkv', provenance: 'parsed' },
-                }),
-                // One verified fact beats four guesses.
-                source('factual', {
-                    container: { value: 'mp4', provenance: 'api' },
-                }),
-            ]);
+            controller.setSources(
+                [
+                    source('a'),
+                    // Rich-looking, but every value is a filename guess.
+                    source('guessy', {
+                        quality: { value: '2160p', provenance: 'parsed' },
+                        codec: { value: 'HEVC', provenance: 'parsed' },
+                        audio: { value: 'Дубляж', provenance: 'parsed' },
+                        container: { value: 'mkv', provenance: 'parsed' },
+                    }),
+                    // One verified fact beats four guesses.
+                    source('factual', {
+                        container: { value: 'mp4', provenance: 'api' },
+                    }),
+                ],
+                'title-year'
+            );
             controller.setActiveSource('a');
 
             expect(controller.pickFailoverTarget()!.id).toBe('factual');
@@ -164,11 +173,14 @@ describe('VodMultiSourceController', () => {
 
         it('prefers an exact match over a fuzzy one, all else equal', () => {
             const controller = new VodMultiSourceController();
-            controller.setSources([
-                source('a'),
-                source('fuzzy', { matchConfidence: 'fuzzy' }),
-                source('exact', { matchConfidence: 'exact' }),
-            ]);
+            controller.setSources(
+                [
+                    source('a'),
+                    source('fuzzy', { matchConfidence: 'fuzzy' }),
+                    source('exact', { matchConfidence: 'exact' }),
+                ],
+                'title-year'
+            );
             controller.setActiveSource('a');
 
             expect(controller.pickFailoverTarget()!.id).toBe('exact');
@@ -176,13 +188,16 @@ describe('VodMultiSourceController', () => {
 
         it('deprioritizes a source known to have failed before', () => {
             const controller = new VodMultiSourceController();
-            controller.setSources([
-                source('a'),
-                source('stale', {
-                    lastFailedAt: '2026-07-01T00:00:00.000Z',
-                }),
-                source('fresh'),
-            ]);
+            controller.setSources(
+                [
+                    source('a'),
+                    source('stale', {
+                        lastFailedAt: '2026-07-01T00:00:00.000Z',
+                    }),
+                    source('fresh'),
+                ],
+                'title-year'
+            );
             controller.setActiveSource('a');
 
             expect(controller.pickFailoverTarget()!.id).toBe('fresh');

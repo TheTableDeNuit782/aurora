@@ -6,12 +6,15 @@ import { FavoritesService } from './favorites.service';
 describe('FavoritesService', () => {
     let service: FavoritesService;
     let dataSource: {
+        addFavorite: jest.Mock;
         getFavorites: jest.Mock;
         isFavorite: jest.Mock;
+        removeFavorite: jest.Mock;
     };
 
     beforeEach(() => {
         dataSource = {
+            addFavorite: jest.fn().mockResolvedValue(undefined),
             getFavorites: jest.fn().mockResolvedValue([
                 {
                     id: 202,
@@ -24,6 +27,7 @@ describe('FavoritesService', () => {
                 },
             ]),
             isFavorite: jest.fn().mockResolvedValue(true),
+            removeFavorite: jest.fn().mockResolvedValue(undefined),
         };
 
         TestBed.configureTestingModule({
@@ -39,7 +43,13 @@ describe('FavoritesService', () => {
         service = TestBed.inject(FavoritesService);
     });
 
-    it('uses the active Xtream data source for favorite reads', async () => {
+    it('uses the active Xtream data source for favorite mutations and reads', async () => {
+        await service.addToFavorites({
+            content_id: 202,
+            playlist_id: 'playlist-1',
+            backdrop_url: 'backdrop.jpg',
+        });
+        await service.removeFromFavorites(202, 'playlist-1');
         await expect(service.isFavorite(202, 'playlist-1')).resolves.toBe(true);
         await expect(
             firstValueFrom(service.getFavorites('playlist-1'))
@@ -55,6 +65,15 @@ describe('FavoritesService', () => {
             }),
         ]);
 
+        expect(dataSource.addFavorite).toHaveBeenCalledWith(
+            202,
+            'playlist-1',
+            'backdrop.jpg'
+        );
+        expect(dataSource.removeFavorite).toHaveBeenCalledWith(
+            202,
+            'playlist-1'
+        );
         expect(dataSource.isFavorite).toHaveBeenCalledWith(202, 'playlist-1');
         expect(dataSource.getFavorites).toHaveBeenCalledWith(
             'playlist-1',

@@ -48,7 +48,7 @@ describe('VodSourceDiscoveryService — failure logging', () => {
                 title: 'Dune',
                 currentPlaylistId: 'playlist-1',
             })
-        ).resolves.toEqual({ sources: [] });
+        ).resolves.toEqual({ sources: [], matchKind: 'title-year' });
 
         expect(warnSpy).toHaveBeenCalled();
         const logged = loggedText();

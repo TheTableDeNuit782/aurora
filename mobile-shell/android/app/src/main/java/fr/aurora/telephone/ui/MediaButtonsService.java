@@ -41,7 +41,7 @@ public final class MediaButtonsService extends MediaSessionService {
         card.setSmallIcon(R.drawable.aurora_small);
         setMediaNotificationProvider(card);
         // MediaButtons ends the pause itself: left behind sooner, the card would stay without its buttons.
-        setForegroundServiceTimeoutMs(2 * MediaButtons.LONGEST_PAUSE_MS);
+        setForegroundServiceTimeoutMs(MediaButtons.LONGEST_PAUSE_MS);
         if (player == null) { // ended before it began
             stopSelf();
             return;

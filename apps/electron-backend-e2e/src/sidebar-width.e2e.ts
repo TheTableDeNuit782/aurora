@@ -4,7 +4,6 @@ import {
     closeElectronApp,
     expect,
     launchElectronApp,
-    leaveSettings,
     openSettings,
     openWorkspaceSection,
     resetMockServers,
@@ -256,7 +255,7 @@ test.describe('Electron shared sidebar width', () => {
             expect(await storedWidth(page, SHOWCASE_WIDTH_KEY)).toBe('520');
 
             await closeDesktopMini(page);
-            await leaveSettings(page);
+            await page.goBack();
             await page.waitForURL(categoriesUrl);
             await playFirstLiveTile(page);
             await expect(categories).toBeVisible();

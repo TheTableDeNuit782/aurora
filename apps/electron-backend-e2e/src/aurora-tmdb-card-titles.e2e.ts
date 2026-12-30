@@ -6,7 +6,6 @@ import {
     expect,
     fillWorkspaceSearch,
     launchElectronApp,
-    leaveSettings,
     openSettings,
     openSettingsSection,
     openWorkspaceSection,
@@ -48,7 +47,7 @@ function gridTitles(page: Page) {
 
 /** From Settings back to the account, as Hugo would: the browser's Back. */
 async function backToAccount(page: Page): Promise<void> {
-    await leaveSettings(page);
+    await page.goBack();
     await expect(page).toHaveURL(/\/workspace\/xtreams\//);
 }
 

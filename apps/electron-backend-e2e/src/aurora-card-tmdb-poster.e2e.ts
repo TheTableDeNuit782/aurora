@@ -6,7 +6,6 @@ import {
     closeElectronApp,
     expect,
     launchElectronApp,
-    leaveSettings,
     openSettings,
     openSettingsSection,
     openWorkspaceSection,
@@ -119,7 +118,7 @@ async function createDeadPosterPortal() {
 
 /** From Settings back to the account, as Hugo would: the browser's Back. */
 async function backToAccount(page: Page): Promise<void> {
-    await leaveSettings(page);
+    await page.goBack();
     await expect(page).toHaveURL(/\/workspace\/xtreams\//);
 }
 

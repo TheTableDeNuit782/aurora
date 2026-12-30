@@ -288,16 +288,13 @@ describe('StreamResolverService provider EPG', () => {
                 );
                 const resolved = jest.fn();
                 void service
-                    .resolveLiveDetail(
-                        source === 'xtream' ? xtreamItem : stalkerItem,
-                        { includeEpg: false }
+                    .resolvePlayback(
+                        source === 'xtream' ? xtreamItem : stalkerItem
                     )
                     .then(resolved);
                 for (let i = 0; i < 50; i++) await Promise.resolve();
                 expect(resolved).toHaveBeenCalledWith(
-                    expect.objectContaining({
-                        playback: expect.objectContaining({ isLive: true }),
-                    })
+                    expect.objectContaining({ isLive: true })
                 );
                 expect(xtreamApi.getFullEpg).not.toHaveBeenCalled();
                 expect(

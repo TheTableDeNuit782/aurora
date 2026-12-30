@@ -1,7 +1,8 @@
-import { inject } from '@angular/core';
+import { computed, inject } from '@angular/core';
 import {
     patchState,
     signalStoreFeature,
+    withComputed,
     withMethods,
     withHooks,
     withState,
@@ -46,9 +47,10 @@ const initialEpgState: EpgState = {
  */
 /**
  * Pure current-program selection over `epgItems`: first item (by start) with
- * `start <= now < stop`. The callers re-evaluate it against their own tick:
- * a verdict kept until `epgItems` changes would still give the previous show
- * after an EPG boundary.
+ * `start <= now < stop`. Exported for clock-driven callers, which
+ * re-evaluate it against their own tick, because the `currentEpgItem`
+ * computed below caches its `Date.now()` verdict until `epgItems` changes and
+ * would still give the previous show after an EPG boundary.
  */
 export function findCurrentEpgItem(
     items: readonly EpgItem[],
@@ -88,6 +90,23 @@ export function withEpg() {
 
     return signalStoreFeature(
         withState<EpgState>(initialEpgState),
+        withComputed((store) => {
+            const settingsStore = inject(SettingsStore);
+            return {
+                currentEpgItem: computed(() =>
+                    findCurrentEpgItem(
+                        store.epgItems(),
+                        // Raw provider times vs. now in the provider's clock
+                        // (`epg-display-offset.util.ts`, clock form).
+                        epgProviderClockMs(
+                            Date.now(),
+                            settingsStore.resolvedEpgOffsetMinutes()
+                        )
+                    )
+                ),
+            };
+        }),
+
         withMethods((store) => {
             const apiService = inject(XtreamApiService);
             const fallbackService = inject(XtreamXmltvFallbackService);

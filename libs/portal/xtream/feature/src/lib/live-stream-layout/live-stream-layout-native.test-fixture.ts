@@ -94,6 +94,7 @@ export function setupLiveStreamLayoutNativeFixture() {
         getPaginatedContent: emptyList,
         hasMoreContent: signal(false),
         epgItems,
+        currentEpgItem: signal(null),
         isLoadingEpg: signal(false),
         selectedTypeContentLoading: signal(false),
         selectedTypeContentReady: signal(true),

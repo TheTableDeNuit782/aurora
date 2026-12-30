@@ -7,7 +7,6 @@ import {
     importM3uPlaylistFromNativeDialog,
     importM3uPlaylistFromUrl,
     launchElectronApp,
-    leaveSettings,
     openSettings,
     resetMockServers,
     saveSettings,
@@ -40,7 +39,7 @@ async function openM3uInFrench(page: Page): Promise<void> {
     await page.getByTestId('select-language').click();
     await page.getByTestId('fr').click();
     await saveSettings(page);
-    await leaveSettings(page);
+    await page.goBack();
     await page.waitForURL(/\/workspace\/sources/);
     // Both builds: the page's title, in French.
     await expect(page.locator('.sources-title')).toHaveText(/M3U/);

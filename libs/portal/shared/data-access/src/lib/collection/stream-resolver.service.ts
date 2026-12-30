@@ -202,6 +202,13 @@ export class StreamResolverService {
         }
     }
 
+    async resolvePlayback(
+        item: UnifiedCollectionItem
+    ): Promise<ResolvedPortalPlayback> {
+        return (await this.resolveLiveDetail(item, { includeEpg: false }))
+            .playback;
+    }
+
     async resolveLiveDetail(
         item: UnifiedCollectionItem,
         { includeEpg = true }: { includeEpg?: boolean } = {}
