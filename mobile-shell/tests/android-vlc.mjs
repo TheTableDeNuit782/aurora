@@ -37,10 +37,13 @@ const auroraIsFront = () => front().includes('.ui.MainActivity');
 const vlcIsFront = () => front().includes(VLC);
 const press = (key) => adb('shell', 'input', 'keyevent', key);
 const running = (app) => adb('shell', `pidof ${app} || true`).trim();
-/** What VLC tells Android of what it plays: 3 plays, 2 is paused. */
+/** What VLC tells Android of what it plays: 3 plays, 2 is paused. It says its place as it begins or stops: played, the time since is added. */
 const vlcPlays = () => {
-    const said = new RegExp(`package=${VLC.replaceAll('.', '\\.')}[\\s\\S]*?state=PlaybackState \\{state=(?:\\w+\\()?(\\d+)\\)?, position=(-?\\d+)`).exec(adb('shell', 'dumpsys', 'media_session'));
-    return said && { state: Number(said[1]), at: Number(said[2]) / 1000 };
+    const said = new RegExp(`package=${VLC.replaceAll('.', '\\.')}[\\s\\S]*?state=PlaybackState \\{state=(?:\\w+\\()?(\\d+)\\)?, position=(-?\\d+).*?, speed=([\\d.]+), updated=(\\d+)`).exec(adb('shell', 'dumpsys', 'media_session'));
+    if (!said) return null;
+    const [state, position, speed, since] = said.slice(1).map(Number);
+    const now = Number(adb('shell', 'cat', '/proc/uptime').split(' ')[0]) * 1000;
+    return { state, at: Math.round(position + (state === 3 ? (now - since) * speed : 0)) / 1000, said: position / 1000 };
 };
 const drawn = () => adb('shell', 'rm -f /sdcard/vlc.xml; uiautomator dump /sdcard/vlc.xml >/dev/null 2>&1; cat /sdcard/vlc.xml 2>/dev/null; true');
 const words = () => [...drawn().matchAll(/ (?:text|content-desc)="([^"]+)"/g)].map(([, one]) => one).slice(0, 25);
