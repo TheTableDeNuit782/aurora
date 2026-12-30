@@ -147,7 +147,7 @@ final class MediaButtons extends PhonePart {
         app.onCall(isCall(audio.getMode())); // begun or over while nothing was heard
         if (player != null) player.hide(false);
         follow();
-        if (app.isInPictureInPictureMode()) start(); // the screen was off for long over a paused film
+         // the screen was off for long over a paused film
         resume();
     }
 

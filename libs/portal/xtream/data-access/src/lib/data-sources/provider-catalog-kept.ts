@@ -219,16 +219,7 @@ async function askAgain(
     lists.triedAt = Date.now();
     const came = await askProviderLists(owner, store, playlistId, type);
     if (!came || typeof came === 'string') return;
-    await showNewLists(owner, playlistId);
-}
-
-/** On the open screens, once no film plays; a page that shows none has none. */
-export async function showNewLists(
-    owner: ProviderListsOwner,
-    playlistId: string
-): Promise<void> {
-    const unshown = followings.get(owner)?.unshown;
-    if (!unshown) return;
+    const { unshown } = following;
     unshown.add(playlistId);
     await owner.catalogReloadGate();
     // « Rafraîchir », pressed under this film, may have shown them since.

@@ -138,7 +138,7 @@ final class AppPage extends PhonePart {
         state.put("memory", Debug.getPss() * 1024);
         state.put("diagnostics", app.diagnostics());
         state.put("pageBefore", ShellApp.pages().hasBefore());
-        state.put("heldBack", heldBack());
+        state.put("heldBack", false);
         putSpace(state);
         putNetwork(state, "wifiBytes", ConnectivityManager.TYPE_WIFI);
         putNetwork(state, "mobileBytes", ConnectivityManager.TYPE_MOBILE);

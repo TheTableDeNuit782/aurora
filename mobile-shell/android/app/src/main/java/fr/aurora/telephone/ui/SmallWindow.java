@@ -112,7 +112,7 @@ final class SmallWindow extends PhonePart {
     private PictureInPictureParams params() {
         PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
             .setSeamlessResizeEnabled(true)
-            .setAutoEnterEnabled(video != null && prefs.smallWindowAuto() && (is("playing") || !call && !is("ended")));
+            .setAutoEnterEnabled(video != null && prefs.smallWindowAuto() && (is("playing") || !is("ended")));
         if (video == null) return params.build();
         double shape = said("width") / Math.max(1, said("height"));
         shape = Math.max(1 / WIDEST, Math.min(WIDEST, shape));

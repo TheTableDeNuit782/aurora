@@ -48,18 +48,6 @@ interface Looking {
 
 const lookings = new WeakMap<ProviderListsOwner, Looking>();
 
-function lookingOf(owner: ProviderListsOwner): Looking {
-    const looking = lookings.get(owner) ?? {
-        busy: false,
-        again: false,
-        asked: false,
-        opened: false,
-        tried: new Set<string>(),
-    };
-    lookings.set(owner, looking);
-    return looking;
-}
-
 function readDue(): Due {
     try {
         const due: unknown = JSON.parse(
@@ -157,7 +145,14 @@ export async function lookForArrivals(
 ): Promise<void> {
     const check = owner.injector.get(PHONE_ARRIVALS, null);
     if (!check) return;
-    const looking = lookingOf(owner);
+    const looking = lookings.get(owner) ?? {
+        busy: false,
+        again: false,
+        asked: false,
+        opened: false,
+        tried: new Set<string>(),
+    };
+    lookings.set(owner, looking);
     if (asked) looking.asked = true;
     if (looking.busy) {
         looking.again = true;
@@ -177,33 +172,6 @@ export async function lookForArrivals(
     }
 }
 
-/**
- * At night (6.2), before the page that nobody sees goes: what came is told to
- * Android. Neither his finger, his network nor the phone's heat is looked at
- * (`provider-night`). In the morning the app says it itself, as after an
- * opening. Never throws.
- */
-export async function lookForArrivalsByNight(
-    owner: ProviderListsOwner,
-    store: PwaCatalogStore
-): Promise<void> {
-    const check = owner.injector.get(PHONE_ARRIVALS, null);
-    const looking = lookingOf(owner);
-    const news = newsDue(looking.tried);
-    // Busy: the page he left asleep was at it, and goes on.
-    if (!check || looking.busy || news.length === 0) return;
-    looking.busy = true;
-    try {
-        await lookAt(owner, store, check, looking, news, true);
-    } catch {
-        // The marks stay: looked at the next time.
-    } finally {
-        looking.busy = false;
-        looking.opened = false;
-    }
-    if (looking.again) void lookForArrivals(owner, store);
-}
-
 async function lookOnce(
     owner: ProviderListsOwner,
     store: PwaCatalogStore,
@@ -217,17 +185,6 @@ async function lookOnce(
     const news = isSpared() && !looking.asked ? [] : newsDue(tried);
     looking.asked = false;
     if (opened && news.length === 0) return;
-    await lookAt(owner, store, check, looking, news);
-}
-
-async function lookAt(
-    owner: ProviderListsOwner,
-    store: PwaCatalogStore,
-    check: PhoneArrivalsCheck,
-    looking: Looking,
-    news: readonly MarkedNews[],
-    byNight = false
-): Promise<void> {
     const failed = new Set<string>();
     const { keptListsReader } = await import('./provider-kept-view');
     try {
@@ -235,12 +192,11 @@ async function lookAt(
             news.map(({ playlistId, types }) => ({ playlistId, types })),
             keptListsReader(owner, store, (playlistId) =>
                 failed.add(playlistId)
-            ),
-            byNight
+            )
         );
         looking.opened = true;
     } catch {
         for (const { playlistId } of news) failed.add(playlistId);
     }
-    lookedAt(news, failed, looking.tried);
+    lookedAt(news, failed, tried);
 }
