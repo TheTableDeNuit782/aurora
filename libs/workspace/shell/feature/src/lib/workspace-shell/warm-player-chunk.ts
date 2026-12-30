@@ -147,19 +147,6 @@ function warmMedia(
     warmPlayerChunk(router, load, schedule);
 }
 
-/**
- * The lines the column of Films, Séries and Direct adds to its list, each its
- * own file (`@defer`): « ⊘ 122 d'une autre langue » came 20 to 60 ms after
- * the list at the first click of every launch, the last thing to change there
- * (30 Dec 2026, 5-FILMS-1ER-CLIC-PROFIL-NEUF-F7), and the notice at its top
- * pushes that list down. Loaded at rest, they come with it.
- */
-export const columnLines = () =>
-    Promise.all([
-        import('../workspace-context-panel/components/context-foreign-hidden-chip.component'),
-        import('../workspace-context-panel/components/context-french-hidden-notice.component'),
-    ]);
-
 type XtreamFeature = typeof import('@iptvnator/portal/xtream/feature');
 
 /**

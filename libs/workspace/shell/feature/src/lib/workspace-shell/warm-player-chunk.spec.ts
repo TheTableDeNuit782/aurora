@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Injector, reflectComponentType, type Type } from '@angular/core';
+import type { Injector } from '@angular/core';
 import { NavigationEnd, NavigationStart, type Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { paintPostersAhead } from './poster-paint-ahead';
@@ -11,7 +11,6 @@ import {
 } from './poster-places';
 import {
     afterPhoneRests,
-    columnLines,
     warmBarPages,
     warmPlayerChunk,
     warmPlayerPicture,
@@ -691,30 +690,19 @@ describe('warmPlayerChunk', () => {
     });
 
     // 5-FILMS-1ER-CLIC-PROFIL-NEUF-F7: a line of the column in a file of its
-    // own came after the list at the first click of every launch.
-    it('loads each line the column keeps in a file of its own, before its first click', async () => {
-        const column = readFileSync(
-            join(
-                __dirname,
+    // own came after the list at the first click of every launch, its file
+    // loaded ahead or not: a deferred block asks `import()` again.
+    it('loads the lines of the column at rest, which never defers them again', () => {
+        const read = (file: string) =>
+            readFileSync(join(__dirname, file), 'utf8');
+        expect(read('workspace-shell.component.ts')).toMatch(
+            /\n {8}warmPlayerChunk\(router, loadColumnLines\);/
+        );
+        expect(
+            read(
                 '../workspace-context-panel/workspace-context-panel.component.html'
-            ),
-            'utf8'
-        );
-        const apart = Array.from(
-            column.matchAll(/@defer[^{]*\{\s*<([\w-]+)/g),
-            ([, selector]) => selector
-        );
-        expect(apart).toContain('app-context-foreign-hidden-chip');
-        const loaded = (await columnLines())
-            .flatMap((file) => Object.values(file) as Type<unknown>[])
-            .map((component) => reflectComponentType(component)?.selector);
-        expect(loaded.sort()).toEqual(apart.sort());
-
-        const shell = readFileSync(
-            join(__dirname, 'workspace-shell.component.ts'),
-            'utf8'
-        );
-        expect(shell).toMatch(/\n {8}warmPlayerChunk\(router, columnLines\);/);
+            )
+        ).not.toContain('@defer');
     });
 
     // The mobile app, 4.76. Without its showcase there, Films would push its
