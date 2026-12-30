@@ -7,6 +7,8 @@ import {
     Injector,
 } from '@angular/core';
 import {
+    type AccountTakeoverChoice,
+    type AccountTakeoverPreview,
     type VodSourceCandidateRow,
     AURORA_CATALOG_PATH,
     type AuroraCatalogType,
@@ -1606,6 +1608,33 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
             return lists.countProviderLists(this, store, playlistId);
         });
         return counts ?? null;
+    }
+
+    /**
+     * 4.69: « Reprendre depuis un autre compte » in the phone app, which has
+     * no PC (`provider-account-takeover`). Both reject: the box says it.
+     */
+    async previewTakeover(
+        from: string,
+        to: string
+    ): Promise<AccountTakeoverPreview> {
+        const [takeover, { store }] = await Promise.all([
+            import('./provider-account-takeover'),
+            this.auroraCatalogKit(),
+        ]);
+        return takeover.previewPhoneTakeover(this, store, from, to);
+    }
+
+    async applyTakeover(
+        from: string,
+        to: string,
+        choices: readonly AccountTakeoverChoice[]
+    ): Promise<void> {
+        const [takeover, { store }] = await Promise.all([
+            import('./provider-account-takeover'),
+            this.auroraCatalogKit(),
+        ]);
+        await takeover.applyPhoneTakeover(this, store, from, to, choices);
     }
 
     /**
