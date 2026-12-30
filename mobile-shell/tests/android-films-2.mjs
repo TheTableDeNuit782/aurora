@@ -5,7 +5,7 @@
  * from its card, there as soon as he agrees to cards; one is read without internet, and has its poster; « Faire de la
  * place » opens Android's own page. The rest is in
  * FilmDownloadsTest.java. Needs 2 GB free on the phone, which the app leaves alone.
- * Takes up to 600 s.
+ * Takes up to 420 s.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -142,25 +142,18 @@ const transfers = () =>
         .filter(Boolean)
         .map(Number);
 const jobs = () => transfers().length;
-/** Killed, and forgotten by Android, which starts its transfers again only when it looks at them: about two times out of three. */
+/** Killed, and its transfers forgotten by Android, the one it may have started again at once included. */
 const kill = () => {
     // By its number: under its name, Android takes the last process of the app, the page's own.
     shell('am', 'crash', shell('pidof', '-s', 'aurora.app').trim());
-    const left = transfers().filter((number) => number > 0);
-    for (const number of left)
+    for (const number of transfers().filter((one) => one > 0))
         shell('cmd', 'jobscheduler', 'cancel', 'aurora.app', String(number));
-    return left.length;
 };
 
 /** Presses a button of the card, opened first when Android shows it folded: at the height of its film, for the
  * others on the screen (a missed call, a keyboard) open too. */
-let steps = [];
 async function press(label) {
     let words = [];
-    steps = [];
-    shell('logcat', '-b', 'events', '-c');
-    const from = Date.now();
-    const step = (what) => steps.push(`${Date.now() - from} ms ${what}`);
     try {
         for (let time = 0; time < 12; time++) {
             statusBar('expand-notifications');
@@ -169,9 +162,7 @@ async function press(label) {
             words = nodes.map(({ text }) => text).filter(Boolean);
             const button = nodes.find(({ text }) => label.test(text));
             if (button) {
-                step(`« ${button.text} » at ${button.at}`);
                 shell('input', 'tap', ...button.at);
-                step('touched');
                 return words;
             }
             const film = nodes.find(({ text }) => /^Film \d+$/.test(text));
@@ -179,40 +170,12 @@ async function press(label) {
             const [folded] = nodes
                 .filter(({ opens }) => opens && film)
                 .sort((one, other) => far(one) - far(other));
-            if (folded) {
-                step(`folded, opened at ${folded.at}`);
-                shell('input', 'tap', ...folded.at);
-            } else step(`${nodes.length} words, no button`);
+            if (folded) shell('input', 'tap', ...folded.at);
         }
     } finally {
         statusBar('collapse');
     }
     assert.fail(`${label} is not on the card. On the screen: ${words}`);
-}
-
-/** What Android wrote of the last press: who had the touch, whether it took it for a button, what it sent to the app. */
-async function whatAndroidSaw(why) {
-    console.log(`SEEN ${why}: ${steps.join('; ')}`);
-    const events = shell('logcat', '-b', 'events', '-d', '-v', 'time')
-        .split('\n')
-        .filter((line) =>
-            /notification_(action_)?clicked|notification_expansion|notification_panel|notification_canceled|input_interaction|am_proc_died|am_crash/.test(
-                line
-            )
-        )
-        .map((line) => line.replace(/^\d+-\d+ /, '').replace(/\(\s*\d+\)/, ''));
-    for (const line of events.slice(0, 9)) console.log(`SEEN .. ${line.slice(0, 190)}`);
-    const sent = shell(
-        'dumpsys activity broadcasts history | grep -a aurora.films | tail -n 3 || true'
-    );
-    console.log(`SEEN .. sent: ${sent.replace(/\s+/g, ' ').slice(0, 400) || 'nothing'}`);
-    statusBar('expand-notifications');
-    await delay(700);
-    const now = written()
-        .filter(({ text }) => /pause|^Film \d/i.test(text))
-        .map(({ text, at }) => `${text} ${at}`);
-    statusBar('collapse');
-    console.log(`SEEN .. the card now: ${now.join('; ') || 'not there'}`);
 }
 
 let device;
@@ -342,18 +305,19 @@ try {
         'The Wi-Fi lost, the film must go on by the mobile data.'
     );
     await delay(2000);
+    kill();
+    await delay(1000);
     const before = asks(2).length;
-    const forgotten = kill();
     const again = await until(
         () => asks(2)[before],
         Boolean,
         'The app killed, and its transfers forgotten, the film must come.',
         100
     );
+    assert.ok(transfers().includes(-1), 'The rescue alone can bring it.');
     wifi(true);
-    console.log(`SEEN ${forgotten} transfers forgotten`);
     assert.ok(
-        again.from >= HELD / 2 && again.from < HELD,
+        again.from >= HELD / 2 && again.from <= HELD,
         `It must go on from 40 %, not from ${again.from}.`
     );
     said(`the app killed at ${HELD}, the film goes on from ${again.from}`);
@@ -513,7 +477,7 @@ try {
     assert.equal(poster, 1, 'Its poster is seen without internet.');
     said('without internet, a film kept is read whole, and has its poster');
 } catch (error) {
-    await whatAndroidSaw(`FELL, ${error.message.slice(0, 260)}`);
+    // The page of a run shows the last lines only: what tells the most comes last.
     try {
         console.log(
             shell('logcat', '-d', '-t', '4000')
@@ -557,6 +521,7 @@ try {
     console.log(
         `SEEN asked: ${asked.map(({ film, from }) => `${film} from ${from}`).join(', ')}`
     );
+    throw error;
 } finally {
     internet(true);
     try {
