@@ -343,6 +343,32 @@ try {
         assert.equal(one.fileAvailability, 'available', one.title);
     }
     assert.equal(most, 1, 'Never two at once: an account has a single place.');
+    const { url } = await order({ do: 'open', id: ids[1] });
+    const read = await page.evaluate(async (address) => {
+        const ask = async (where) => {
+            const answer = await fetch(where, {
+                credentials: 'omit',
+                headers: { Range: 'bytes=1199998-1200001' },
+            });
+            return [
+                answer.status,
+                [...new Uint8Array(await answer.arrayBuffer())],
+            ];
+        };
+        return [
+            await ask(address),
+            await ask(address.replace(/[0-9a-f]{32}/, '0'.repeat(32))),
+        ];
+    }, url);
+    assert.deepEqual(
+        read,
+        [
+            [206, [1, 1, 1, 1]],
+            [404, []],
+        ],
+        'A film kept is read by its key alone, without the cookie of the page.'
+    );
+    said('a film kept is read from the phone, by its key alone');
     await until(card, (there) => !there, 'Their card must go with the last.');
     await until(jobs, (count) => count === 0, 'Nothing asked of Android.');
     said('nine films are whole on the phone, and there never were two at once');

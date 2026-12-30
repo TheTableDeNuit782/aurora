@@ -96,7 +96,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         public void onReceive(Context context, Intent intent) {
             long id = intent.getLongExtra(ID, 0);
             later(() -> {
-                if (fault(5) || PAUSE_ALL.equals(intent.getAction())) queue().pauseAll();
+                if (PAUSE_ALL.equals(intent.getAction())) queue().pauseAll();
                 else queue().pause(id);
             });
         }
@@ -104,10 +104,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
 
     Films(Application app) {
         this.app = app;
-    }
-
-    private boolean fault(int number) {
-        return android.provider.Settings.Global.getInt(app.getContentResolver(), "aurora_fault", 0) == number;
     }
 
     /** The films asked for; read from the storage the first time, hence never on the screen's thread. */
@@ -144,10 +140,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     /** A transfer starts: it is lent a thread, for as many films as it has time for. */
     void start(int job, Runnable finished) {
         later(() -> {
-            if (fault(2) && !seen) {
-                finished.run();
-                return;
-            }
             listen();
             FilmDownloads films = queue();
             Object hand = films.hand();
@@ -219,7 +211,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private JobInfo transfer(ComponentName ours, int id, String agreed) {
+    private static JobInfo transfer(ComponentName ours, int id, String agreed) {
         PersistableBundle extras = new PersistableBundle();
         extras.putString(NETWORK, agreed);
         JobInfo.Builder job = new JobInfo.Builder(id, ours).setUserInitiated(true).setPersisted(true).setExtras(extras);
@@ -231,7 +223,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build());
         } else {
-            job.setRequiredNetworkType(agreed.equals(FREE) && !fault(4) ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_NOT_ROAMING);
+            job.setRequiredNetworkType(agreed.equals(FREE) ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_NOT_ROAMING);
         }
         return job.build();
     }
@@ -240,7 +232,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private String agreed() {
         ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
         boolean saves = networks.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
-        if (fault(3) || !saves && !new Prefs(app).wifiOnly()) return ANY;
+        if (!saves && !new Prefs(app).wifiOnly()) return ANY;
         Network now = networks.getActiveNetwork();
         NetworkCapabilities is = now == null ? null : networks.getNetworkCapabilities(now);
         // Android counts every VPN whose maker says nothing, over the Wi-Fi at home too.
@@ -285,7 +277,7 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
     private void putAway() {
         if (!hands.isEmpty()) return;
         shown = null;
-        if (!fault(6)) app.getSystemService(NotificationManager.class).cancel(CARD);
+        app.getSystemService(NotificationManager.class).cancel(CARD);
     }
 
     private Notification card(List<Map<String, Object>> films) {
@@ -363,7 +355,6 @@ public final class Films implements Application.ActivityLifecycleCallbacks {
         if (screens > 0) return;
         later(() -> {
             seen = false;
-            if (fault(1)) queue().pauseAll();
             if (folder().isDirectory()) queue().watches(Collections.emptyList());
         });
     }

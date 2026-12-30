@@ -9,7 +9,7 @@ public final class FilmTransfer extends JobService {
     @Override
     public boolean onStartJob(JobParameters job) {
         Films films = films();
-        setNotification(job, Films.CARD, films.card(), android.provider.Settings.Global.getInt(getContentResolver(), "aurora_fault", 0) == 6 ? JOB_END_NOTIFICATION_POLICY_DETACH : JOB_END_NOTIFICATION_POLICY_REMOVE);
+        setNotification(job, Films.CARD, films.card(), JOB_END_NOTIFICATION_POLICY_REMOVE);
         films.goesBy(job.getNetwork());
         films.start(job.getJobId(), () -> jobFinished(job, false));
         return true;
@@ -19,7 +19,7 @@ public final class FilmTransfer extends JobService {
     @Override
     public boolean onStopJob(JobParameters job) {
         films().stop(job.getJobId());
-        return android.provider.Settings.Global.getInt(getContentResolver(), "aurora_fault", 0) != 7;
+        return true;
     }
 
     /** Without this one, Android stops the transfer when its network changes. */

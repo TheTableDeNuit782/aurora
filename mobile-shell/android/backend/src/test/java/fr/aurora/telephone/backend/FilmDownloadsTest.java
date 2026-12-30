@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -318,10 +319,13 @@ public class FilmDownloadsTest {
             bench.free = 1000;
             long one = bench.ask(1);
             bench.carryAll();
-            bench.until("no room", () -> bench.status(one).equals("failed"));
-            assertEquals("what it needs", "DOWNLOAD_DISK_FULL (" + (SIZE + FilmDownload.LEFT_FREE) + ")", bench.film(one).get("errorMessage"));
+            bench.until("no room", () -> bench.status(one).equals("paused"));
+            assertEquals("what it needs", "DOWNLOAD_WAITS_FOR_SPACE (" + (SIZE + FilmDownload.LEFT_FREE) + ")", bench.film(one).get("errorMessage"));
+            assertEquals("not yet", Collections.emptyList(), bench.films.space().get("ready"));
             bench.free = Long.MAX_VALUE;
-            bench.films.retry(one);
+            assertEquals("it has its room", Arrays.asList(one), bench.films.space().get("ready"));
+            bench.films.resume(one);
+            assertEquals("it waits for no room any more", Collections.emptyList(), bench.films.space().get("ready"));
             bench.finish(1);
             bench.carryAll();
             bench.until("it is here", () -> bench.status(one).equals("completed"));
@@ -331,7 +335,7 @@ public class FilmDownloadsTest {
 
     public void testThePageAsksInItsOwnWords() throws Exception {
         try (Bench bench = new Bench()) {
-            FilmOrders orders = new FilmOrders(() -> bench.films);
+            FilmOrders orders = new FilmOrders(() -> bench.films, new KeptFilms(() -> bench.films));
             long[] ids = new long[3];
             for (int film = 1; film <= 2; film++) {
                 Map<?, ?> said = said(orders, "\"start\",\"film\":" + Json.write(bench.request(film, "one", "one")));
@@ -370,6 +374,104 @@ public class FilmDownloadsTest {
             bench.carryAll();
             bench.until("it is here", () -> bench.status(ids[1]).equals("completed"));
             assertEquals("by the network the phone gave", 1, bench.opened);
+        }
+    }
+
+    public void testOnceHereItIsReadLikeAnyOther() throws Exception {
+        try (Bench bench = new Bench()) {
+            KeptFilms kept = new KeptFilms(() -> bench.films);
+            FilmOrders orders = new FilmOrders(() -> bench.films, kept);
+            long id = bench.ask(1);
+            String open = "\"open\",\"id\":" + id;
+            assertEquals("not here yet", "File not found", said(orders, open).get("error"));
+            bench.finish(1);
+            bench.carryAll();
+            bench.until("it is here", () -> bench.status(id).equals("completed"));
+
+            String address = (String) said(orders, open).get("url");
+            byte[] film = bytes(1);
+            isRead(kept.open(address, null), 200, null, film);
+            isRead(kept.open(address, "bytes=600000-"), 206, "bytes 600000-999999/1000000", Arrays.copyOfRange(film, 600_000, SIZE));
+            isRead(kept.open(address, "bytes=10-19"), 206, "bytes 10-19/1000000", Arrays.copyOfRange(film, 10, 20));
+            isRead(kept.open(address, "bytes=999990-2000000"), 206, "bytes 999990-999999/1000000", Arrays.copyOfRange(film, SIZE - 10, SIZE));
+            isRead(kept.open(address, "bytes=-5"), 206, "bytes 999995-999999/1000000", Arrays.copyOfRange(film, SIZE - 5, SIZE));
+            isRead(kept.open(address, "bytes=0-1,5-6"), 200, null, film);
+            isRead(kept.open(address, "bytes=1000000-"), 416, "bytes */1000000", new byte[0]);
+
+            String another = new KeptFilms(() -> bench.films).addressOf(id);
+            assertTrue("each start of the app has its key", !another.equals(address));
+            for (String wrong : new String[] {another, address.replace("" + id, "" + (id + 1)), KeptFilms.PATH + id + ".mkv", KeptFilms.PATH + "../" + id}) {
+                isRead(kept.open(wrong, null), 404, null, new byte[0]);
+            }
+            bench.films.remove(id);
+            isRead(kept.open(address, null), 404, null, new byte[0]);
+            assertEquals("no more here", "File not found", said(orders, open).get("error"));
+        }
+    }
+
+    /** As its server does: as many bytes as the answer says, no more. */
+    private static void isRead(FilmRelay.Answer answer, int status, String piece, byte[] bytes) throws IOException {
+        try (InputStream body = answer.body) {
+            assertEquals("its status", status, answer.status);
+            assertEquals("the piece", piece, answer.headers.get("Content-Range"));
+            assertEquals("its length", (long) bytes.length, answer.length);
+            assertTrue("byte for byte", Arrays.equals(bytes, body.readNBytes(bytes.length)));
+            if (status < 300) assertEquals("a film", "video/x-matroska", answer.contentType);
+        }
+    }
+
+    public void testThePageFollowsTheListWithoutReadingItAgain() throws Exception {
+        try (Bench bench = new Bench()) {
+            FilmOrders orders = new FilmOrders(() -> bench.films, new KeptFilms(() -> bench.films));
+            long one = bench.ask(1);
+            bench.carryAll();
+            bench.until("it is held at its half", () -> ((Number) bench.film(one).get("bytesDownloaded")).longValue() == HALF);
+            Map<?, ?> all = said(orders, "\"list\"");
+            assertEquals("the whole list", 1, ((List<?>) all.get("films")).size());
+            String seen = "\"list\",\"seen\":" + all.get("revision");
+            Map<?, ?> next = said(orders, seen);
+            assertEquals("not twice", null, next.get("films"));
+            assertEquals("the one that comes", one, ((Number) next.get("id")).longValue());
+            assertEquals("how far it is", (long) HALF, ((Number) next.get("bytesDownloaded")).longValue());
+            bench.films.pause(one);
+            assertEquals("it changed", 1, ((List<?>) said(orders, seen).get("films")).size());
+        }
+    }
+
+    public void testWhatIsNotHereLeavesTheListAndASheetIsReadAgain() throws Exception {
+        try (Bench bench = new Bench()) {
+            FilmOrders orders = new FilmOrders(() -> bench.films, new KeptFilms(() -> bench.films));
+            bench.refused = 2;
+            long[] ids = new long[4];
+            for (int film = 1; film <= 3; film++) {
+                Map<String, Object> request = bench.request(film, film == 3 ? "two" : "one", "one");
+                request.put("contentType", "episode");
+                request.put("seriesXtreamId", 7);
+                request.put("metadataSnapshot", Json.parse("{\"title\":\"Old\",\"episode\":{\"episodeNumber\":" + film + "}}"));
+                ids[film] = (Long) bench.films.start(request).get("id");
+                bench.finish(film);
+            }
+            bench.carryAll();
+            bench.until("all are over", () -> bench.count("completed") == 2 && bench.count("failed") == 1);
+
+            assertEquals("described", true, said(orders, "\"describe\",\"id\":" + ids[1] + ",\"sheet\":{\"title\":\"New\"}").get("success"));
+            for (int film = 1; film <= 3; film++) {
+                Map<?, ?> sheet = (Map<?, ?>) bench.copy().list().get(film - 1).get("metadataSnapshot");
+                assertEquals("its series, on its account", film == 3 ? "Old" : "New", sheet.get("title"));
+                assertEquals("each keeps its number", (double) film, ((Number) ((Map<?, ?>) sheet.get("episode")).get("episodeNumber")).doubleValue());
+            }
+
+            said(orders, "\"clear\",\"account\":\"two\"");
+            assertEquals("nothing of that account", 3, bench.films.list().size());
+            said(orders, "\"clear\"");
+            assertEquals("the one refused is gone", null, bench.film(ids[2]));
+            assertEquals("a film that is here stays", 2, bench.films.list().size());
+
+            assertEquals("asked again", true, said(orders, "\"again\",\"id\":" + ids[1]).get("success"));
+            bench.carryAll();
+            bench.until("it is here again", () -> bench.status(ids[1]).equals("completed"));
+            assertEquals("from its start", "1", bench.asked.get(bench.asked.size() - 1));
+            bench.isWhole(1, ids[1]);
         }
     }
 
