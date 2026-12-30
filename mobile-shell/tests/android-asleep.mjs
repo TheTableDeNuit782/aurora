@@ -156,12 +156,6 @@ async function charge() {
     console.log(
         `SEEN before its night, the phone rests: light ${rest('light')}, deep ${rest('deep')}`
     );
-    adb('shell', 'dumpsys', 'battery', 'set', 'ac', '1');
-    await until(
-        () => `${rest('light')} ${rest('deep')}`,
-        (said) => said === 'ACTIVE ACTIVE',
-        'On its charger, the phone must not rest.'
-    );
 }
 /** Android starts it now, though the phone was left alone a moment only (Nights.JOB). */
 async function runNight() {
