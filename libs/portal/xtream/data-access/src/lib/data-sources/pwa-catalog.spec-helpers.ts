@@ -10,15 +10,16 @@ import {
     SettingsStore,
     type XtreamOpenCatalog,
 } from '@iptvnator/services';
-import type { Playlist } from '@iptvnator/shared/interfaces';
+import type {
+    Playlist,
+    XtreamUpdatePeriod,
+} from '@iptvnator/shared/interfaces';
 import { Store } from '@ngrx/store';
 import { of } from 'rxjs';
 import {
     XtreamApiService,
     type XtreamCredentials,
 } from '../services/xtream-api.service';
-import { createXtreamDetailsAnswerCache } from '../stores/xtream-details-request-guard';
-import { XtreamKeptSheets } from '../stores/xtream-kept-sheets';
 import type { PwaCatalogStore } from './pwa-catalog-cache';
 import {
     PWA_CATALOG_RELOAD_GATE,
@@ -193,6 +194,7 @@ export function loadCatalogPage({
     store,
     gate,
     frenchOnly,
+    period,
     playlists,
 }: {
     readonly apiService: CatalogApiMock;
@@ -200,6 +202,8 @@ export function loadCatalogPage({
     readonly store: PwaCatalogStore;
     readonly gate?: () => Promise<void>;
     readonly frenchOnly?: WritableSignal<boolean>;
+    /** His choice in « Nouveautés », in the phone app. */
+    readonly period?: WritableSignal<XtreamUpdatePeriod>;
     /** All his accounts, for what looks in each. */
     readonly playlists?: readonly Partial<Playlist>[];
 }): { dataSource: PwaXtreamDataSource; http: HttpTestingController } {
@@ -217,19 +221,17 @@ export function loadCatalogPage({
                 },
             },
             { provide: PWA_CATALOG_STORE, useValue: store },
-            // The sheets opened since the page started: none.
-            {
-                provide: XtreamKeptSheets,
-                useValue: { answers: createXtreamDetailsAnswerCache() },
-            },
             ...(gate
                 ? [{ provide: PWA_CATALOG_RELOAD_GATE, useValue: gate }]
                 : []),
-            ...(frenchOnly
+            ...(frenchOnly || period
                 ? [
                       {
                           provide: SettingsStore,
-                          useValue: { showFrenchContentOnly: frenchOnly },
+                          useValue: {
+                              showFrenchContentOnly: frenchOnly,
+                              phoneUpdatePeriod: period,
+                          },
                       },
                   ]
                 : []),
