@@ -336,6 +336,8 @@ describe('PWA Xtream request cancellation', () => {
             payload: [],
         });
         await expect(retry).resolves.toMatchObject({ payload: [] });
+        // A list is its caller's alone: the window would copy it whole.
+        expect(window.postMessage).not.toHaveBeenCalled();
     });
 
     it('recovers a missing backend registration before importing categories', async () => {
