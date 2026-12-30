@@ -1,6 +1,5 @@
 import { SettingsStore } from '@iptvnator/services';
 import type { AuroraCatalogType } from '@iptvnator/shared/interfaces';
-import { lookForArrivalsByNight } from './provider-arrivals';
 import { isAgedByNight } from './provider-catalog-due';
 import { readProviderHead } from './provider-catalog-head';
 import {
@@ -47,8 +46,8 @@ const LISTS_KEY = /^provider:(.+):(live|movie|series)$/;
  * knows of them dates from the last time he saw it, and Android only starts
  * this on a phone that charges, on Wi-Fi, out of his hands.
  *
- * Then what he waits for (4.47) is looked for in them, and told to Android
- * (6.2); stopped before, the marks stay, and the morning's opening does it.
+ * The titles he waits for (4.47) are not looked at either: said now, nobody
+ * would read it. Their marks stay, and the morning's opening looks at them.
  */
 export async function updateListsByNight(
     owner: ProviderListsOwner,
@@ -83,7 +82,6 @@ export async function updateListsByNight(
         came++;
         if (typeof lists !== 'string') changed.add(playlistId);
     }
-    if (!stopped()) await lookForArrivalsByNight(owner, store);
     // Behind: a film left open would hold the night until the morning.
     for (const playlistId of changed) void showNewLists(owner, playlistId);
     return { due: aged.length, came, silent: silent.size };

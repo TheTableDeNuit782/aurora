@@ -109,7 +109,6 @@ public final class NightUpdate extends JobService {
             List<?> said = isMainFrame && message.getType() == WebMessageCompat.TYPE_STRING ? TvShellBridge.read(message.getData()) : null;
             if (said == null || page == null) return;
             if (said.get(0).equals("nightReady")) page.evaluateJavascript("AuroraPhone.receive('night',[])", null);
-            else if (said.get(0).equals("notice")) Notices.show(this, said.subList(1, said.size()));
             else if (said.get(0).equals("nightDone")) done(said.subList(1, said.size()));
         });
         CookieManager.getInstance().setCookie(server.baseUrl(), server.pageCookie());
