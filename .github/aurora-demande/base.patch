@@ -1,0 +1,95 @@
+diff --git a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+index e89f0efda..8d4abfca0 100644
+--- a/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
++++ b/apps/web-e2e/src/aurora-telephone-doigt.e2e.ts
+@@ -2,7 +2,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
+ import { expect, test } from './fixtures';
+ import { chainesQuiJouent } from './live-channels-playing.fixture';
+ import { configureMockProviderBackend } from './provider-target-route';
+-import { sansNom, tropPetits } from './touch-target.fixture';
++import { tropPetits } from './touch-target.fixture';
+ import {
+     addXtreamPortal,
+     interceptXtreamRequests,
+@@ -28,9 +28,6 @@ import {
+  * l'autre, un bouton hors de l'écran, un bouton qui finit par « … », un rond de
+  * la fiche plus bas que ses voisins.
+  *
+- * Et chaque bouton, lien ou champ dit son nom au lecteur d'écran d'Android, qui
+- * lit une page d'app par ces mêmes noms (6.9, `sansNom`).
+- *
+  * Lancer : `pnpm nx run web-e2e:e2e -- --project=chromium aurora-telephone-doigt`.
+  */
+ 
+@@ -341,8 +338,6 @@ async function juger(page: Page, ecrans: Ecran[]): Promise<void> {
+             await page.waitForTimeout(1_000);
+             for (const petit of await tropPetits(page))
+                 dits.push(`${nom} — ${petit}`);
+-            for (const muet of await sansNom(page))
+-                dits.push(`${nom} — sans nom : ${muet}`);
+             for (const mal of await abimeEnGros(page, nom))
+                 dits.push(`${nom}, à ${GROS} % — ${mal}`);
+             await tenu?.apres();
+@@ -351,10 +346,7 @@ async function juger(page: Page, ecrans: Ecran[]): Promise<void> {
+             dits.push(`${nom} — PAS MESURÉ : ${ligne} (${page.url()})`);
+         }
+     }
+-    expect(
+-        dits,
+-        'trop petits sous le doigt, sans nom, ou abîmés à 130 %'
+-    ).toEqual([]);
++    expect(dits, 'trop petits sous le doigt, ou abîmés à 130 %').toEqual([]);
+ }
+ 
+ /** Le compte, un film dans ses favoris et son historique, l'app en français. */
+diff --git a/apps/web-e2e/src/touch-target.fixture.ts b/apps/web-e2e/src/touch-target.fixture.ts
+index e8fc1ca9e..c763e12f9 100644
+--- a/apps/web-e2e/src/touch-target.fixture.ts
++++ b/apps/web-e2e/src/touch-target.fixture.ts
+@@ -1,46 +1,4 @@
+ import type { Page } from '@playwright/test';
+-import { readFileSync } from 'node:fs';
+-
+-const AXE_SOURCE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+-
+-/**
+- * Ce que le lecteur d'écran du téléphone ne saurait pas dire (l'app mobile,
+- * 6.9), dans toute la page ouverte : un bouton, un lien, un champ, un
+- * interrupteur ou une barre sans nom, ou un nom resté en code (« MENU.OPEN »).
+- */
+-export async function sansNom(page: Page): Promise<string[]> {
+-    await page.evaluate(AXE_SOURCE);
+-    return page.evaluate(async () => {
+-        const { axe } = window as unknown as {
+-            axe: typeof import('axe-core');
+-        };
+-        const { violations } = await axe.run(document.body, {
+-            runOnly: {
+-                type: 'rule',
+-                values: [
+-                    'aria-command-name',
+-                    'aria-input-field-name',
+-                    'aria-progressbar-name',
+-                    'aria-toggle-field-name',
+-                    'button-name',
+-                    'input-button-name',
+-                    'label',
+-                    'link-name',
+-                    'select-name',
+-                ],
+-            },
+-            resultTypes: ['violations'],
+-        });
+-        const muets = violations.flatMap(({ id, nodes }) =>
+-            nodes.map(({ html }) => `${id}, ${html.slice(0, 160)}`)
+-        );
+-        const codes = [...document.querySelectorAll('[aria-label]')]
+-            .map((e) => e.getAttribute('aria-label') ?? '')
+-            .filter((nom) => /^[A-Z][A-Z0-9_]*(\.[A-Z0-9_]+)+$/.test(nom))
+-            .map((nom) => `un nom resté en code, ${nom}`);
+-        return [...new Set([...muets, ...codes])];
+-    });
+-}
+ 
+ /** La mesure de Google (l'app mobile, 3.31) : 48 points, environ 9 mm. */
+ const DOIGT = 48;

@@ -224,9 +224,10 @@ export class PlayingStreamsService {
             const send = async () => {
                 if (sending !== null) clearTimeout(sending);
                 sending = null;
+                const nowMs = Date.now();
                 const stops = this.stopsWithin(
                     AURORA_PLAYING_STOPPED_MS,
-                    Date.now()
+                    nowMs
                 ).slice(-AURORA_PLAYING_MAX_STOPPED);
                 const players = this.placesHeld();
                 const running = pulling();
@@ -234,10 +235,7 @@ export class PlayingStreamsService {
                     stops,
                     // The film playing may be the one downloading: one address.
                     playing: [...new Set([...players, ...running])],
-                    lost: this.losses.within(
-                        AURORA_PLAYING_STOPPED_MS,
-                        Date.now()
-                    ),
+                    lost: this.losses.within(AURORA_PLAYING_STOPPED_MS, nowMs),
                     players: running.length ? players : undefined,
                     seen: this.othersSeen.seenHere(),
                 });
@@ -254,8 +252,7 @@ export class PlayingStreamsService {
             });
             const pullingKey = computed(() => pulling().join('\n'));
             effect(() => {
-                this.stopCount();
-                this.probes.streamsOpened();
+                this.stopsSoFar();
                 heldKey();
                 pullingKey();
                 this.othersSeen.seenHere();

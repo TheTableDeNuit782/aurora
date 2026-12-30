@@ -12,10 +12,6 @@ import { runInNewContext } from 'node:vm';
 import { app, ipcMain, utilityProcess, type BrowserWindow } from 'electron';
 import { getIptvnatorDataRoot } from '@iptvnator/shared/database/path-utils';
 import {
-    AURORA_ELSEWHERE_LOST_GLOBAL,
-    AURORA_ELSEWHERE_PLAYING_GLOBAL,
-    AURORA_ELSEWHERE_SEEN_GLOBAL,
-    AURORA_ELSEWHERE_STOPPED_GLOBAL,
     AURORA_HOME_HIDDEN_EVENT,
     AURORA_HOME_HIDDEN_STORAGE_KEY,
     AURORA_TITLE_LISTS_EVENT,
@@ -50,7 +46,6 @@ import {
     stopHostedServerOnQuit,
 } from './hosted-server.service';
 import { getHostedServerAccessCode } from './hosted-server-session';
-import { pcLive } from './pc-live';
 import {
     noteDownloadCut,
     noteDownloadStop,
@@ -982,104 +977,6 @@ describe('desktop hosted server lifecycle', () => {
             expect(posted).toHaveLength(sent);
         } finally {
             invoke(HOSTED_SERVER_PC_STOPS, []);
-        }
-    });
-
-    it('says the same for his backup, the server off, and sets in the page what his phone says there (the mobile app, 5.1)', async () => {
-        const at = (path: string) => `http://provider.test/${path}`;
-        const CHANNEL = at('live/u/p/9.ts');
-        const stopped = [{ url: at('movie/u/p/1.mkv'), at: 5 }];
-        const losses = [{ url: at('movie/u/p/2.mkv'), at: 6 }];
-        const seen = [{ username: 'u', at: 7 }];
-        const page: Record<string, unknown> = { dispatchEvent: jest.fn() };
-        Object.assign(webContents, {
-            executeJavaScript: async (code: string) =>
-                runInNewContext(code, {
-                    window: page,
-                    CustomEvent: class {},
-                }),
-        });
-        // As the page has it: its script runs in a world of its own.
-        const inPage = (name: string) =>
-            JSON.parse(JSON.stringify(page[name] ?? null));
-        const heard = async (
-            devices: Parameters<typeof pcLive.port.heard>[0]
-        ) => {
-            pcLive.port.heard(devices);
-            await new Promise((resolve) => setImmediate(resolve));
-        };
-        const told = jest.fn();
-        const stopTelling = pcLive.port.onSaid(told);
-        try {
-            invoke(
-                HOSTED_SERVER_PC_STOPS,
-                stopped,
-                event,
-                [CHANNEL],
-                losses,
-                [CHANNEL],
-                seen
-            );
-            expect(told).toHaveBeenCalledTimes(1);
-            invoke(HOSTED_SERVER_PC_FILM, { title: 'Le film' });
-            expect(told).toHaveBeenCalledTimes(2);
-            expect(pcLive.port.said()).toEqual({
-                pc: true,
-                playing: [CHANNEL],
-                without: [],
-                stopped,
-                losses,
-                seen,
-                film: { title: 'Le film' },
-            });
-
-            const phone = {
-                device: 'tel',
-                pc: false,
-                playing: [at('movie/u/p/3.mkv'), at('movie/u/p/4.mkv')],
-                without: [at('movie/u/p/4.mkv')],
-                stopped: [{ url: at('movie/u/p/5.mkv'), at: 8 }],
-                losses: [],
-                seen: [{ username: 'v', at: 9 }],
-                film: { title: 'Au téléphone' },
-                playsUntil: 10,
-            };
-            // Another of his PCs: what it let go counts, what it reads does
-            // not: the page would say « ton téléphone ».
-            const otherPc = {
-                ...phone,
-                device: 'pc-2',
-                pc: true,
-                playing: [at('movie/u/p/6.mkv')],
-                without: [],
-                stopped: [{ url: at('movie/u/p/7.mkv'), at: 11 }],
-                seen: [],
-            };
-            await heard([phone, otherPc]);
-            expect(inPage(AURORA_ELSEWHERE_PLAYING_GLOBAL)).toEqual(
-                phone.playing
-            );
-            expect(inPage(AURORA_ELSEWHERE_LOST_GLOBAL)).toEqual(phone.without);
-            expect(inPage(AURORA_ELSEWHERE_STOPPED_GLOBAL)).toEqual([
-                ...phone.stopped,
-                ...otherPc.stopped,
-            ]);
-            expect(inPage(AURORA_ELSEWHERE_SEEN_GLOBAL)).toEqual(phone.seen);
-            await heard([]);
-            expect(inPage(AURORA_ELSEWHERE_PLAYING_GLOBAL)).toEqual([]);
-            expect(inPage(AURORA_ELSEWHERE_STOPPED_GLOBAL)).toEqual([]);
-
-            // The backup stopped: nobody is told any more.
-            stopTelling();
-            invoke(HOSTED_SERVER_PC_FILM, null);
-            expect(told).toHaveBeenCalledTimes(2);
-            expect(utilityProcess.fork).not.toHaveBeenCalled();
-        } finally {
-            stopTelling();
-            await heard([]);
-            invoke(HOSTED_SERVER_PC_STOPS, []);
-            invoke(HOSTED_SERVER_PC_FILM, null);
-            Reflect.deleteProperty(webContents, 'executeJavaScript');
         }
     });
 

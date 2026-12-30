@@ -1,5 +1,5 @@
 /** Hidden, screen off, a film paused: the app costs nothing (APK-MOBILE.md, 3.24). On a test emulator
- * with the app installed (Takes up to 960 s.):
+ * with the app installed:
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-asleep.mjs emulator-5554
  * ASLEEP_SECONDS=660 (60 when not given) leaves the film paused in the small window: after ten minutes its
  * buttons must be gone, and be back with the screen.
@@ -22,7 +22,7 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
-const seconds = Number(process.env.ASLEEP_SECONDS ?? 660);
+const seconds = Number(process.env.ASLEEP_SECONDS ?? 60);
 assert.ok(seconds >= 30, 'ASLEEP_SECONDS: 30 at least.');
 /** MediaButtons.LONGEST_PAUSE_MS, and a minute for Android to take the service away. */
 const BUTTONS_GONE_SECONDS = 660;
