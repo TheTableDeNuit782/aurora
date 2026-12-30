@@ -119,7 +119,7 @@ final class PhoneNetwork extends PhonePart {
     private void follow(NetworkCapabilities now) {
         // A VPN that opens says nothing at first of the Wi-Fi under it.
         boolean vpn = now != null && now.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-        if (onWifi(current) && !onWifi(now) && !vpn) new Prefs(app).setWifiLostAt(0);
+        if (onWifi(current) && !onWifi(now) && !vpn) new Prefs(app).setWifiLostAt(System.currentTimeMillis());
         current = now;
         say();
     }
