@@ -1,5 +1,5 @@
 /** Hidden, screen off, a film paused: the app costs nothing (APK-MOBILE.md, 3.24). On a test emulator
- * with the app installed:
+ * with the app installed (Takes up to 960 s.):
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-asleep.mjs emulator-5554
  * ASLEEP_SECONDS=660 (60 when not given) leaves the film paused in the small window: after ten minutes its
  * buttons must be gone, and be back with the screen.
@@ -22,11 +22,13 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
-const seconds = Number(process.env.ASLEEP_SECONDS ?? 60);
+const seconds = Number(process.env.ASLEEP_SECONDS ?? 660);
 assert.ok(seconds >= 30, 'ASLEEP_SECONDS: 30 at least.');
 /** MediaButtons.LONGEST_PAUSE_MS, and a minute for Android to take the service away. */
 const BUTTONS_GONE_SECONDS = 660;
 const buttonsGo = seconds >= BUTTONS_GONE_SECONDS;
+/** The end of that wait, when they go: counted apart from the nine minutes before. */
+const CARD_GOES_SECONDS = 120;
 /** MainActivity.QUIET_LIMIT_MS, and what the last request takes. */
 const QUIET_SECONDS = 22;
 /** No request for this long: the page's timer, once a second, has stopped. */
@@ -292,23 +294,32 @@ try {
     );
 
     // -------------------------------------------------------- nothing, for a while
-    adb('shell', 'dumpsys', 'batterystats', '--reset');
     const askedBefore = asked;
-    await delay(seconds * 1000);
-    const { worked, ...asleep } = cost();
-    console.log(
-        `SEEN ${seconds} s asleep: ${worked} ms of processor, ${JSON.stringify(asleep)}`
-    );
-    assert.equal(asked - askedBefore, 0, 'A timer of the page still runs.');
-    assert.deepEqual(
-        asleep,
-        { awake: [], alarms: [], jobs: [], bytes: 0 },
-        'Asleep, the app must cost nothing.'
-    );
-    console.log(
-        `PASS ${seconds} s hidden, a film paused: nothing awake, no alarm, no job, no byte (${worked} ms of processor)`
-    );
+    /** Counted from zero; `but`: what Android may wake for by itself. */
+    const nothingFor = async (time, but = []) => {
+        adb('shell', 'dumpsys', 'batterystats', '--reset');
+        await delay(time * 1000);
+        const { worked, ...asleep } = cost();
+        console.log(
+            `SEEN ${time} s asleep: ${worked} ms of processor, ${JSON.stringify(asleep)}`
+        );
+        assert.equal(asked - askedBefore, 0, 'A timer of the page still runs.');
+        asleep.awake = asleep.awake.filter((name) => !but.includes(name));
+        assert.deepEqual(
+            asleep,
+            { awake: [], alarms: [], jobs: [], bytes: 0 },
+            `Asleep for ${time} s, the app must cost nothing.`
+        );
+        console.log(
+            `PASS ${time} s hidden, a film paused: nothing awake, no alarm, no job, no byte (${worked} ms of processor)`
+        );
+    };
+    await nothingFor(buttonsGo ? seconds - CARD_GOES_SECONDS : seconds);
     if (buttonsGo) {
+        // The card goes then: Android wakes for a moment to change it.
+        await nothingFor(CARD_GOES_SECONDS, [
+            'NotificationManagerService:post:aurora.app',
+        ]);
         assert.ok(!service(), 'After ten minutes, its buttons must be gone.');
         console.log(
             'PASS after ten minutes, nothing keeps the app from being frozen'
