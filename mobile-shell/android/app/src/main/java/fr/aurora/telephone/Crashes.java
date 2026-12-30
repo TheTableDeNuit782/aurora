@@ -95,7 +95,7 @@ public final class Crashes {
         } catch (IOException e) {
             return false; // no room left: the app starts as it can
         }
-        long since = Math.max(starting.lastModified(), updatedAt(app));
+        long since = starting.lastModified();
         int deaths = 0;
         for (ApplicationExitInfo end : ends(app)) {
             if (end.getTimestamp() >= since && isCrash(end.getReason())) deaths++;

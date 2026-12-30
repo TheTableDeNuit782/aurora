@@ -106,7 +106,7 @@ final class Reopen extends PhonePart {
         long seenAt = settings.getLong(SEEN_AT, 0);
         boolean died = !started && settings.getBoolean(SEEN, false) && !closedByUser(seenAt);
         // Updated since, it is another app: closed by its update, and not one death of its own yet.
-        deaths = died ? settings.getInt(DEATHS, 0) + 1 : 0;
+        deaths = died && Crashes.updatedAt(app) <= seenAt ? settings.getInt(DEATHS, 0) + 1 : 0;
         // Written before anything else can close the app: it would count one for ever.
         if (died) settings.edit().putInt(DEATHS, deaths).commit();
         else if (!started) settings.edit().putInt(DEATHS, 0).apply();
