@@ -196,8 +196,7 @@ export async function forwardPwaXtreamRequest(
             // 3R-TEL-BANDEAU-RESTE-APRES-RETOUR-F5: the PC and its provider
             // answered — a toast that said otherwise goes now.
             dismissPassingFailureToast(transport.snackBar);
-            // Its caller alone has it: posted to the window too, a whole
-            // catalogue was copied at one go, for nobody.
+            window.postMessage(result);
         }
         return result;
     } catch (error: unknown) {
