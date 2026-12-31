@@ -1,0 +1,796 @@
+/** What the app asks, draws and keeps, counted at each version (APK-MOBILE.md, 3.33). On a test emulator
+ * with the app installed:
+ * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-counts.mjs emulator-5554
+ *
+ * One path, as a user would take it, on a synthetic account of 320 films: Home, Films down to its end,
+ * one film, back, then Home again in airplane mode (4.41). An emulator tells counts, never times: requests, bytes, pictures drawn, cards kept in
+ * the page. One count that moves refuses the version. The memory is only said here: one reading lies,
+ * tools/judge-memory.mjs judges twelve of them, at night.
+ *
+ * Counted elsewhere: the app hidden (android-asleep.mjs), the posters kept once the app is closed
+ * (android-poster-cache.mjs), the app's own weight (tools/check-apk.mjs).
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { crc32, deflateSync } from 'node:zlib';
+import { _android } from '@playwright/test';
+import { build } from 'esbuild';
+
+const serial = process.argv[2];
+assert.ok(
+    serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
+    'Set ANDROID_HOME and pass an emulator serial.'
+);
+
+const FILMS = 320;
+/** « 300 titres descendus » : what must go by under the finger. */
+const TITLES_SEEN = 300;
+/** Cards in the page at any one time (3.28). */
+const CARDS_BELOW = 45;
+const STILL_SECONDS = 10;
+/** AppUpdate.LOOK_DELAY_MS, and the answer: once an hour, the app looks for a newer version. */
+const LOOKED_SECONDS = 14;
+
+const adb = (...args) =>
+    execFileSync(
+        join(process.env.ANDROID_HOME, 'platform-tools/adb'),
+        ['-s', serial, ...args],
+        { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }
+    ).trim();
+const key = (code) => adb('shell', 'input', 'keyevent', String(code));
+/** From Android 17, this computer is on the phone's local network, which only the trial app may ask for
+ * (android/app/src/trial). Ours never does: no other test gives it. */
+const localNetwork = (verb) =>
+    Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 37 &&
+    adb(
+        'shell',
+        'pm',
+        verb,
+        'aurora.app',
+        'android.permission.ACCESS_LOCAL_NETWORK'
+    );
+const HOME_KEY = 3;
+const BACK = 4;
+const WAKE = 224;
+
+/** Polls until `right(value)`, and says the last value otherwise. */
+async function until(read, right, message, tries = 80) {
+    let value;
+    for (let attempt = 0; attempt < tries; attempt++) {
+        value = await read();
+        if (right(value)) return value;
+        await delay(250);
+    }
+    assert.fail(`${message} Last read: ${JSON.stringify(value)}`);
+}
+
+// ------------------------------------------------------------- the provider
+/** Drawn, it weighs what a real poster does (600 × 900, 2 MB); on the way, almost nothing: what is
+ * counted here is what the list asks for again, not what the phone has room to keep. */
+const POSTER = (() => {
+    const [width, height] = [600, 900];
+    const chunk = (kind, bytes) => {
+        const named = Buffer.concat([Buffer.from(kind), bytes]);
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(bytes.length);
+        const sum = Buffer.alloc(4);
+        sum.writeUInt32BE(crc32(named));
+        return Buffer.concat([size, named, sum]);
+    };
+    const head = Buffer.alloc(13);
+    head.writeUInt32BE(width, 0);
+    head.writeUInt32BE(height, 4);
+    head.set([8, 2], 8); // Eight bits, red green blue.
+    const rows = Buffer.alloc((1 + width * 3) * height);
+    for (let y = 0; y < height; y++) {
+        const start = y * (1 + width * 3) + 1;
+        for (let x = 0; x < width; x++) {
+            rows.set([y & 255, y >> 2, 90], start + x * 3);
+        }
+    }
+    return Buffer.concat([
+        Buffer.from('89504e470d0a1a0a', 'hex'),
+        chunk('IHDR', head),
+        chunk('IDAT', deflateSync(rows)),
+        chunk('IEND', Buffer.alloc(0)),
+    ]);
+})();
+const CLIP = readFileSync(new URL('../devserver/clip.webm', import.meta.url));
+
+const ACCOUNT = { username: 'synthetic-account', password: 'synthetic-secret' };
+/** What the provider was asked for, never the account: « get_vod_streams », « /poster/12.png ». */
+let asked = [];
+let lastAsked = 0;
+/** Asked from outside the phone, for the byte counter alone: never one of the provider's. */
+const OUTSIDE = '/outside.png';
+let site = '';
+
+const category = (id, name) => ({
+    category_id: id,
+    category_name: name,
+    parent_id: 0,
+});
+const films = () =>
+    Array.from({ length: FILMS }, (_, index) => ({
+        num: index + 1,
+        name: `Synthetic film ${String(index + 1).padStart(3, '0')}`,
+        stream_type: 'movie',
+        stream_id: 20001 + index,
+        stream_icon: `${site}/poster/${index + 1}.png`,
+        rating: '7.5',
+        rating_5based: 3.8,
+        added: String(1700000000 - index * 60),
+        category_id: String(201 + (index % 8)),
+        container_extension: 'mp4',
+        custom_sid: '',
+        direct_source: '',
+    }));
+const channels = () =>
+    Array.from({ length: 6 }, (_, index) => ({
+        num: index + 1,
+        name: `Synthetic channel ${index + 1}`,
+        stream_type: 'live',
+        stream_id: 10001 + index,
+        stream_icon: '',
+        epg_channel_id: '',
+        added: '1700000000',
+        category_id: '101',
+        custom_sid: '',
+        tv_archive: 0,
+        direct_source: '',
+        tv_archive_duration: 0,
+    }));
+const series = () =>
+    Array.from({ length: 6 }, (_, index) => ({
+        num: index + 1,
+        name: `Synthetic series ${index + 1}`,
+        series_id: 30001 + index,
+        cover: '',
+        plot: '',
+        genre: '',
+        releaseDate: '2020-01-01',
+        last_modified: '1700000000',
+        rating: '8',
+        rating_5based: 4,
+        backdrop_path: [],
+        category_id: '301',
+    }));
+const signedIn = () => {
+    const now = Math.floor(Date.now() / 1000);
+    return {
+        user_info: {
+            ...ACCOUNT,
+            message: '',
+            auth: 1,
+            status: 'Active',
+            exp_date: String(now + 86400 * 365),
+            is_trial: '0',
+            active_cons: '0',
+            created_at: String(now - 86400 * 365),
+            max_connections: '1',
+            allowed_output_formats: ['m3u8', 'ts'],
+        },
+        server_info: {
+            url: '127.0.0.1',
+            port: new URL(site).port,
+            https_port: '',
+            server_protocol: 'http',
+            rtmp_port: '',
+            timezone: 'UTC',
+            timestamp_now: now,
+            time_now: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        },
+    };
+};
+function answer(action, query) {
+    const inCategory = (rows) =>
+        query.get('category_id')
+            ? rows.filter((row) => row.category_id === query.get('category_id'))
+            : rows;
+    switch (action) {
+        case 'account':
+        case 'get_account_info':
+            return signedIn();
+        case 'get_vod_categories':
+            return Array.from({ length: 8 }, (_, index) =>
+                category(String(201 + index), `Films ${index + 1}`)
+            );
+        case 'get_vod_streams':
+            return inCategory(films());
+        case 'get_vod_info': {
+            const film =
+                films().find(
+                    ({ stream_id }) => String(stream_id) === query.get('vod_id')
+                ) ?? films()[0];
+            return {
+                info: {
+                    movie_image: film.stream_icon,
+                    plot: 'A synthetic film.',
+                    duration: '01:30:00',
+                    rating: '7.5',
+                },
+                movie_data: film,
+            };
+        }
+        case 'get_live_categories':
+            return [category('101', 'Synthetic channels')];
+        case 'get_live_streams':
+            return inCategory(channels());
+        case 'get_series_categories':
+            return [category('301', 'Synthetic series')];
+        case 'get_series':
+            return inCategory(series());
+        case 'get_short_epg':
+        case 'get_simple_data_table':
+            return { epg_listings: [] };
+        default:
+            return [];
+    }
+}
+
+const provider = createServer((req, res) => {
+    const { pathname, searchParams } = new URL(req.url, 'http://provider');
+    const send = (type, body, more = {}) => {
+        res.writeHead(more.status ?? 200, {
+            'Content-Type': type,
+            'Content-Length': body.length,
+            'Access-Control-Allow-Origin': '*',
+            ...more.headers,
+        });
+        res.end(body);
+    };
+    if (pathname !== OUTSIDE) lastAsked = Date.now();
+    if (pathname === '/player_api.php') {
+        const action = searchParams.get('action') || 'account';
+        asked.push(action);
+        const whole = searchParams.get('username') === BIG && !searchParams.get('category_id') && wholeLists()[action];
+        if (whole) return send('application/json', whole);
+        const body = JSON.stringify(answer(action, searchParams));
+        return send('application/json', Buffer.from(body));
+    }
+    if (pathname === OUTSIDE) {
+        // Closed at once: left open, node closes it 6 s later, and Android counts those bytes too,
+        // in the very seconds when nothing may leave.
+        return send('image/png', POSTER, { headers: { Connection: 'close' } });
+    }
+    if (pathname.startsWith('/poster/')) {
+        asked.push(pathname);
+        return send('image/png', POSTER, {
+            headers: { 'Cache-Control': 'public, max-age=31536000' },
+        });
+    }
+    if (pathname.startsWith('/movie/')) {
+        asked.push('film');
+        // As a real provider: a player asks for a part, and gets that part.
+        const part = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+        if (!part) {
+            return send('video/webm', CLIP, {
+                headers: { 'Accept-Ranges': 'bytes' },
+            });
+        }
+        const from = Number(part[1]);
+        const to = Math.min(Number(part[2] || CLIP.length), CLIP.length - 1);
+        return send('video/webm', CLIP.subarray(from, to + 1), {
+            status: 206,
+            headers: {
+                'Accept-Ranges': 'bytes',
+                'Content-Range': `bytes ${from}-${to}/${CLIP.length}`,
+            },
+        });
+    }
+    asked.push(pathname);
+    res.writeHead(404).end();
+});
+provider.listen(0, '127.0.0.1');
+await once(provider, 'listening');
+
+// ------------------------------------------------------- what Android counts
+const uid = /uid:(\d+)/.exec(
+    adb('shell', 'pm', 'list', 'packages', '-U', 'aurora.app')
+)?.[1];
+assert.ok(uid, 'The app is not installed.');
+
+/** Received and sent since the counters were last emptied; what stays inside the phone is not there. */
+const bytes = () =>
+    adb('shell', 'dumpsys', 'batterystats', '--checkin', 'aurora.app')
+        .split(/\r?\n/)
+        .map((line) => line.split(','))
+        .filter((parts) => parts[1] === uid && parts[3] === 'nt')
+        .flatMap((parts) => parts.slice(4, 8))
+        .reduce((sum, value) => sum + (Number(value) || 0), 0);
+const forgetBytes = () => adb('shell', 'dumpsys', 'batterystats', '--reset');
+
+/** Pictures the app drew since `forgetPictures()`. */
+const pictures = () => {
+    const said = adb('shell', 'dumpsys', 'gfxinfo', 'aurora.app');
+    const count = /Total frames rendered: (\d+)/.exec(said)?.[1];
+    assert.ok(count, 'Android must say how many pictures the app drew.');
+    return Number(count);
+};
+const forgetPictures = () =>
+    adb('shell', 'dumpsys', 'gfxinfo', 'aurora.app', 'reset');
+
+/** Megabytes held by the app and by its page's own process (PSS), once steady. */
+async function memory() {
+    const read = () => {
+        const held = { app: 0, page: 0 };
+        for (const line of adb('shell', 'ps', '-A', '-o', 'PID,ARGS').split(
+            '\n'
+        )) {
+            const [pid, name = ''] = line.trim().split(/\s+/);
+            const whose =
+                name === 'aurora.app'
+                    ? 'app'
+                    : name.includes(':sandboxed_process')
+                      ? 'page'
+                      : null;
+            if (!whose) continue;
+            const said = adb('shell', 'dumpsys', 'meminfo', pid);
+            held[whose] +=
+                Number(/TOTAL PSS:\s+(\d+)/.exec(said)?.[1] ?? 0) / 1024;
+        }
+        return held;
+    };
+    let before = read();
+    for (let attempt = 0; attempt < 6; attempt++) {
+        await delay(1500);
+        const now = read();
+        const moved =
+            Math.abs(now.app - before.app) + Math.abs(now.page - before.page);
+        before = now;
+        if (moved < 2) break;
+    }
+    assert.ok(before.app && before.page, 'Both processes must be read.');
+    return { app: Math.round(before.app), page: Math.round(before.page) };
+}
+
+// ------------------------------------------------------------- the app's page
+let device;
+let page;
+let reversed;
+let openedAt = 0;
+
+async function openApp() {
+    adb(
+        'shell',
+        'am',
+        'start',
+        '-W',
+        '-n',
+        'aurora.app/fr.aurora.telephone.ui.MainActivity'
+    );
+    openedAt = Date.now();
+    device = (await _android.devices({ omitDriverInstall: true })).find(
+        (value) => value.serial() === serial
+    );
+    assert.ok(device, 'Emulator was not found.');
+    page = await (await device.webView({ pkg: 'aurora.app' })).page();
+    await started();
+}
+const started = () =>
+    page.waitForFunction(
+        () => window.AuroraPhone && !document.getElementById('initial-splash'),
+        null,
+        { timeout: 60000 }
+    );
+/** Hidden first, as a user leaves it: Android then writes what the page keeps. */
+async function closeApp() {
+    key(HOME_KEY);
+    await delay(3000);
+    await device.close();
+    device = undefined;
+    adb('shell', 'am', 'force-stop', 'aurora.app');
+}
+/** To another screen of the same page, as its own links do: nothing is read again. */
+const go = (path) =>
+    page.evaluate((to) => {
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+    }, path);
+/** The account's lists are in: no loading screen for two seconds on end. */
+async function imported() {
+    await page.waitForFunction(
+        () => {
+            const loading = document.querySelector(
+                '.aurora-loading, .aurora-loading-placeholder'
+            );
+            const cards = document.querySelector(
+                'app-grid-list .grid-list__grid > mat-card'
+            );
+            if (loading || !cards) window.syntheticCalm = undefined;
+            else window.syntheticCalm ??= performance.now();
+            return performance.now() - window.syntheticCalm >= 2000;
+        },
+        null,
+        { polling: 100, timeout: 480000 }
+    );
+}
+
+/** As the app's own form keeps an account; it is known at the next opening. */
+const keepAccount = (id, username) =>
+    page.evaluate(
+        (playlist) =>
+            new Promise((resolve, reject) => {
+                const open = indexedDB.open('iptvnator', 1);
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const write = open.result.transaction(
+                        'playlists',
+                        'readwrite'
+                    );
+                    write.objectStore('playlists').put(playlist);
+                    write.oncomplete = () => resolve(open.result.close());
+                    write.onabort = () => reject(write.error);
+                };
+            }),
+        {
+            _id: id,
+            title: 'Synthetic account',
+            serverUrl: site,
+            ...ACCOUNT,
+            username,
+            xtreamContentTypes: ['movie', 'live', 'series'],
+            importDate: new Date().toISOString(),
+        }
+    );
+/** What Home shows once it no longer moves: its titles at the top, its rows, and whether the first
+ * picture of each is drawn (null: it has none). */
+async function homeShown() {
+    const read = () =>
+        page.evaluate(async () => {
+            const home = document.querySelector(
+                '[data-test-id="dashboard-page"]'
+            );
+            if (!home || document.querySelector('[data-test-id$="-skeleton"]'))
+                return null;
+            const drawn = async (box, picture) => {
+                box.scrollIntoView({ block: 'center', behavior: 'instant' });
+                for (let attempt = 0; attempt < 40; attempt++) {
+                    const image = box.querySelector(picture);
+                    if (image?.naturalWidth > 0) return true;
+                    await new Promise((done) => setTimeout(done, 100));
+                }
+                return box.querySelector(picture) ? false : null;
+            };
+            const shown = {
+                titles: home.querySelectorAll(
+                    '[data-test-id="dashboard-hero-dot"]'
+                ).length,
+            };
+            for (const row of home.querySelectorAll(
+                '[data-test-id^="dashboard-"][data-test-id$="-rail"]'
+            ))
+                shown[row.dataset.testId] = await drawn(row, '.rail__card img');
+            const top = home.querySelector('[data-test-id="dashboard-hero"]');
+            shown.top = top && (await drawn(top, 'img'));
+            return shown;
+        });
+    let last = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+        const now = await read();
+        if (now && JSON.stringify(now) === JSON.stringify(last)) return now;
+        last = now;
+        await delay(2000);
+    }
+    assert.fail(`Home still moves. Last read: ${JSON.stringify(last)}`);
+}
+const airplane = (on) =>
+    adb(
+        'shell',
+        'cmd',
+        'connectivity',
+        'airplane-mode',
+        on ? 'enable' : 'disable'
+    );
+
+/** The next test must find the phone as this one did. */
+const forgetAccount = (id) =>
+    page.evaluate(async (account) => {
+        const change = (name, store, how) =>
+            new Promise((resolve) => {
+                const open = indexedDB.open(name);
+                open.onerror = () => resolve();
+                open.onsuccess = () => {
+                    const base = open.result;
+                    if (!base.objectStoreNames.contains(store)) {
+                        base.close();
+                        return resolve();
+                    }
+                    const write = base.transaction(store, 'readwrite');
+                    how(write.objectStore(store));
+                    write.oncomplete = write.onabort = () => {
+                        base.close();
+                        resolve();
+                    };
+                };
+            });
+        await change('iptvnator', 'playlists', (store) =>
+            store.delete(account)
+        );
+        await change('aurora-catalog', 'catalogs', (store) => store.clear());
+    }, id);
+
+// ------------------------------------------------------- a finger on the list
+const [wide, high] = /(\d+)x(\d+)/
+    .exec(adb('shell', 'wm', 'size').split('\n').pop())
+    .slice(1)
+    .map(Number);
+const flick = () =>
+    adb(
+        'shell',
+        'input',
+        'swipe',
+        ...[wide / 2, high * 0.72, wide / 2, high * 0.27, 250].map((value) =>
+            String(Math.round(value))
+        )
+    );
+
+
+const BIG = 'synthetic-big';
+const SIZES = { movie: 106_623, series: 25_554, live: 21_806 };
+/** Titles as a provider's: a language, some words, a year. The same ones here and in the page. */
+function makeLists({ sizes, site }) {
+    let seed = 20261231;
+    const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    const syllables = 'ba ri to mé lan so cré du vi nor pa lis ca ro tem ju fé gar mi lou ten sa bru ni cha el ver o pi ran'.split(' ');
+    const words = Array.from({ length: 6000 }, () =>
+        Array.from({ length: 2 + Math.floor(next() * 3) }, () => syllables[Math.floor(next() * syllables.length)]).join('')
+    );
+    // A few words are in many titles, most in a few.
+    const word = () => words[Math.floor(words.length * next() ** 2.5)];
+    const some = (count) => Array.from({ length: count }, word).join(' ');
+    const title = () => some(1 + Math.floor(next() * 4)).replace(/^./, (first) => first.toUpperCase());
+    const languages = ['FR', 'FR', 'EN', 'DE', 'ES', 'AR', 'IT', 'TR'];
+    const named = () => languages[Math.floor(next() * 8)] + ' - ' + title() + ' (' + (1960 + Math.floor(next() * 66)) + ')';
+    const picture = (at) => site + '/poster/' + at + '.png?as=long-as-the-address-of-a-real-poster-is-at-a-provider';
+    const rows = (count, one) => Array.from({ length: count }, (_, at) => one(at));
+    return {
+        words,
+        movie: rows(sizes.movie, (at) => ({
+            num: at + 1, name: named(), stream_type: 'movie', stream_id: 1_000_001 + at, stream_icon: picture(at),
+            rating: '7.5', rating_5based: 3.8, tmdb: String(100_000 + at), trailer: 'dQw4w9WgXcQ', added: String(1_700_000_000 - at * 60), is_adult: 0,
+            category_id: String(201 + (at % 8)), category_ids: [201 + (at % 8)], container_extension: 'mkv', custom_sid: '', direct_source: '',
+        })),
+        series: rows(sizes.series, (at) => ({
+            num: at + 1, name: named(), series_id: 3_000_001 + at, cover: picture(at), plot: some(60), cast: some(12), director: some(2),
+            genre: 'Drame, Policier', releaseDate: '2020-01-01', last_modified: '1700000000', rating: '8', rating_5based: 4,
+            backdrop_path: [picture(at)], youtube_trailer: 'dQw4w9WgXcQ', episode_run_time: '45', category_id: '301', category_ids: [301],
+        })),
+        live: rows(sizes.live, (at) => ({
+            num: at + 1, name: named(), stream_type: 'live', stream_id: 2_000_001 + at, stream_icon: '', epg_channel_id: 'channel.' + at,
+            added: '1700000000', is_adult: '0', category_id: '101', category_ids: [101], custom_sid: '', tv_archive: 0, direct_source: '',
+            tv_archive_duration: 0,
+        })),
+    };
+}
+let whole;
+const wholeLists = () => {
+    if (!whole) {
+        const lists = makeLists({ sizes: SIZES, site });
+        whole = Object.fromEntries(
+            [['get_vod_streams', 'movie'], ['get_series', 'series'], ['get_live_streams', 'live']].map(([action, type]) => [action, Buffer.from(JSON.stringify(lists[type]))])
+        );
+        console.log('SEEN the lists, in megabytes: ' + Object.values(whole).map((one) => (one.length / 1e6).toFixed(1)).join(', '));
+    }
+    return whole;
+};
+
+/** What the page's code holds, once what it no longer uses is given back. */
+const heap = async () => {
+    const session = await page.context().newCDPSession(page);
+    for (let turn = 0; turn < 3; turn++) await session.send('HeapProfiler.collectGarbage');
+    const { usedSize } = await session.send('Runtime.getHeapUsage');
+    await session.detach();
+    return Math.round(usedSize / 1024 / 1024);
+};
+/** How many lines the page keeps on the phone (1 000 titles each). */
+const keptLines = () =>
+    page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const open = indexedDB.open('aurora-catalog');
+                open.onerror = () => resolve(-1);
+                open.onsuccess = () => {
+                    const base = open.result;
+                    const done = (value) => (base.close(), resolve(value));
+                    if (!base.objectStoreNames.contains('catalogs')) return done(0);
+                    const count = base.transaction('catalogs').objectStore('catalogs').count();
+                    count.onsuccess = () => done(count.result);
+                    count.onerror = () => done(-1);
+                };
+            })
+    );
+const quiet = async () => {
+    await until(
+        () => (Date.now() - Math.max(lastAsked, openedAt)) / 1000,
+        (seconds) => seconds > 12,
+        'The app must end by asking for nothing.',
+        960
+    );
+    await delay(15000);
+};
+const said = async (where) => {
+    const own = await heap();
+    return { where, ...(await memory()), own };
+};
+
+/** The app opened again on this account alone: what it holds on Home, then once each page was seen. */
+async function weigh(username) {
+    const id = 'synthetic-' + username;
+    await openApp();
+    kept = id;
+    await keepAccount(id, username);
+    const began = Date.now();
+    await page.goto(new URL('/workspace/xtreams/' + id + '/vod', page.url()).href);
+    await started();
+    await imported();
+    const read = Math.round((Date.now() - began) / 1000);
+    let lines = -2;
+    let same = 0;
+    for (let turn = 0; turn < 120 && same < 6; turn++) {
+        await delay(2500);
+        const now = await keptLines();
+        same = now === lines && now > 0 ? same + 1 : 0;
+        lines = now;
+    }
+    console.log('SEEN ' + username + ': the account read in ' + read + ' s, ' + lines + ' lines kept');
+    await closeApp();
+    await openApp();
+    await page.waitForFunction(
+        () => document.querySelector('[data-test-id="dashboard-page"]') && !document.querySelector('[data-test-id$="-skeleton"]'),
+        null,
+        { timeout: 180000 }
+    );
+    await quiet();
+    const held = [await said('home')];
+    for (const kind of ['vod', 'series', 'live']) {
+        await go('/workspace/xtreams/' + id + '/' + kind);
+        await delay(12000);
+    }
+    await go('/workspace/dashboard');
+    await quiet();
+    held.push(await said('home, each page seen'));
+    console.log('SEEN memory ' + username + ' ' + JSON.stringify(held));
+    return id;
+}
+
+/** From the address changed to the last thing that moved in the results. */
+const searched = (id, term) =>
+    page.evaluate(async (to) => {
+        const began = performance.now();
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        let last;
+        let at = began;
+        for (;;) {
+            await new Promise((drawn) => requestAnimationFrame(drawn));
+            const now = performance.now();
+            const counts = [...document.querySelectorAll('[data-test-id="search-phone-count"]')].map((one) => one.textContent.trim()).join(' ');
+            if (counts !== last) [last, at] = [counts, now];
+            if (now - at > 5000 || now - began > 40000) return { ms: Math.round(at - began), counts };
+        }
+    }, '/workspace/xtreams/' + id + '/search?q=' + encodeURIComponent(term));
+
+/** The two searches alone, on the same titles, in this same page. */
+async function compare(terms) {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const bundle = async (contents, from) =>
+        (await build({ stdin: { contents, resolveDir: join(root, from) }, bundle: true, write: false, tsconfig: join(root, 'tsconfig.base.json') })).outputFiles[0].text;
+    await page.evaluate(await bundle("import { openPhoneDatabase } from './phone-database'; globalThis.phoneBase = openPhoneDatabase();", 'libs/services/src/lib'));
+    await page.evaluate(
+        await bundle("import { foldList, searchTitles } from './pwa-title-search'; globalThis.titleSearch = { foldList, searchTitles };", 'libs/portal/xtream/data-access/src/lib/data-sources')
+    );
+    await page.evaluate('globalThis.makeLists = ' + makeLists.toString());
+    const today = await page.evaluate(
+        async ({ sizes, site, terms }) => {
+            const lists = (globalThis.syntheticLists = makeLists({ sizes, site }));
+            const began = performance.now();
+            for (const type of ['movie', 'series', 'live']) await titleSearch.foldList(lists[type]);
+            const fold = Math.round(performance.now() - began);
+            const times = [];
+            for (const term of terms) {
+                for (let turn = 0; turn < 3; turn++) {
+                    const start = performance.now();
+                    let found = 0;
+                    for (const type of ['movie', 'series', 'live']) found += (await titleSearch.searchTitles(lists[type], term)).length;
+                    times.push([term, Math.round(performance.now() - start), found]);
+                }
+            }
+            return { fold, times };
+        },
+        { sizes: SIZES, site, terms }
+    );
+    console.log('SEEN alone, today: ' + JSON.stringify(today));
+    const base = await page.evaluate(async (terms) => {
+        const id = 'synthetic-base';
+        const lists = globalThis.syntheticLists;
+        await phoneBase.dbCreatePlaylist({ id, name: id, serverUrl: 'http://synthetic.example', username: 'synthetic', password: 'synthetic', type: 'xtream' });
+        const kinds = [['movie', 'movies', [201, 202, 203, 204, 205, 206, 207, 208]], ['series', 'series', [301]], ['live', 'live', [101]]];
+        const save = {};
+        for (const [type, name, categories] of kinds) {
+            await phoneBase.dbSaveCategories(id, categories.map((one) => ({ category_name: 'Synthetic ' + one, category_id: String(one) })), name);
+            const start = performance.now();
+            await phoneBase.dbSaveContent(id, lists[type], type);
+            save[type] = Math.round(performance.now() - start);
+        }
+        const times = [];
+        for (const term of terms) {
+            for (let turn = 0; turn < 3; turn++) {
+                const start = performance.now();
+                const found = await phoneBase.dbSearchContent(id, term, ['movie', 'series', 'live']);
+                times.push([term, Math.round(performance.now() - start), found.length]);
+            }
+        }
+        return { save, times };
+    }, terms);
+    console.log('SEEN alone, the base: ' + JSON.stringify(base));
+    try {
+        console.log('SEEN the base on the phone, in kilobytes: ' + adb('shell', 'run-as', 'aurora.app', 'du', '-ak', '.').split('\n').filter((line) => /\.db|sqlite|base/i.test(line)).slice(0, 12).join(' ; '));
+    } catch (unread) {
+        console.log('SEEN the base cannot be weighed: ' + unread.message.slice(0, 200));
+    }
+    await page.evaluate(() => phoneBase.dbDeletePlaylist('synthetic-base'));
+}
+
+let kept = null;
+const failed = [];
+const part = async (name, one) => {
+    try {
+        await one();
+    } catch (error) {
+        failed.push(name);
+        console.log('SEEN KO ' + name + ': ' + String(error?.stack ?? error).slice(0, 900));
+    }
+};
+const forget = async () => {
+    if (!kept) return;
+    await forgetAccount(kept);
+    await closeApp();
+    kept = null;
+};
+try {
+    key(WAKE);
+    adb('shell', 'wm', 'dismiss-keyguard');
+    adb('shell', 'am', 'force-stop', 'aurora.app');
+    localNetwork('grant');
+    reversed = adb('reverse', 'tcp:0', 'tcp:' + provider.address().port);
+    site = 'http://127.0.0.1:' + reversed;
+    console.log('SEEN the phone: ' + adb('shell', 'cat', '/proc/meminfo').split('\n')[0]);
+    const { words, movie } = makeLists({ sizes: { movie: 50_001, series: 0, live: 0 }, site });
+    const terms = [movie[50_000].name.replace(/^.. - | \(\d+\)$/g, ''), words[0], words[1] + ' ' + words[7], words[200].slice(0, 4), 'zzqxw kjhgf'];
+    console.log('SEEN the terms: ' + JSON.stringify(terms));
+    await part('small', () => weigh(ACCOUNT.username));
+    await part('small forgotten', forget);
+    await part('big', async () => {
+        const id = await weigh(BIG);
+        for (const turn of [1, 2]) for (const term of terms) console.log('SEEN shown, turn ' + turn + ', ' + JSON.stringify([term, await searched(id, term)]));
+    });
+    await part('big forgotten', forget);
+    await part('alone', async () => {
+        await openApp();
+        await compare(terms);
+    });
+    assert.deepEqual(failed, [], 'Each part must say what it saw.');
+    console.log('PASS the memory and the search, at the size of a real catalogue');
+} finally {
+    for (const back of [
+        forget,
+        () => reversed && adb('reverse', '--remove', 'tcp:' + reversed),
+        () => device?.close(),
+        () => localNetwork('revoke'),
+        () => provider.close(),
+        () => provider.closeAllConnections(),
+    ]) {
+        try {
+            await back();
+        } catch (left) {
+            console.log('Not given back: ' + left.message);
+        }
+    }
+}
