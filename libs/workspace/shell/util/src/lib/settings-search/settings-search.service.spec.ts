@@ -28,7 +28,6 @@ type RuntimeStub = Pick<
     | 'supportsEpg'
     | 'supportsProviderEpg'
     | 'supportsStartupWindowMode'
-    | 'supportsPortalConnectivityGuard'
     | 'supportsWaitDuringGames'
 >;
 
@@ -55,7 +54,6 @@ function setup(
                     supportsEpg: false,
                     supportsProviderEpg: false,
                     supportsStartupWindowMode: false,
-                    supportsPortalConnectivityGuard: false,
                     supportsWaitDuringGames: false,
                     ...runtime,
                 } satisfies RuntimeStub,
@@ -85,7 +83,6 @@ const DESKTOP: Partial<RuntimeStub> = {
     supportsEpgImport: true,
     supportsEpgDataManagement: true,
     supportsStartupWindowMode: true,
-    supportsPortalConnectivityGuard: true,
     supportsWaitDuringGames: true,
 };
 

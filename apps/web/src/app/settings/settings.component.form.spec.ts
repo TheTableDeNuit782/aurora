@@ -138,30 +138,8 @@ describe('SettingsComponent form', () => {
         );
     });
 
-    it('stages the desktop portal pause setting until Save', async () => {
-        const checkbox = (fixture.nativeElement as HTMLElement).querySelector(
-            '[data-test-id="portal-connectivity-toggle"] button[role="switch"]'
-        ) as HTMLButtonElement;
-        expect(checkbox).not.toBeNull();
-        expect(checkbox.getAttribute('aria-checked')).toBe('true');
-        checkbox.click();
-        fixture.detectChanges();
-        expect(
-            component.settingsForm.get('portalConnectivityGuard')?.value
-        ).toBe(false);
-        expect(window.electron.updateSettings).not.toHaveBeenCalled();
-        component.form.hydrateFromStore();
-        fixture.detectChanges();
-        expect(checkbox.getAttribute('aria-checked')).toBe('true');
-        checkbox.click();
-        await component.form.save(() => undefined);
-        expect(window.electron.updateSettings).toHaveBeenCalledWith(
-            expect.objectContaining({ portalConnectivityGuard: false })
-        );
-    });
-
     // Hugo, 17 Nov 2026: « Français seul, coché d'office ».
-    it('saves French-only content and announces it once the desktop backend applied it', async () => {
+    it('stages French-only content until Save, and announces it once the desktop backend applied it', async () => {
         const order: string[] = [];
         const announced = () => order.push('announced');
         window.addEventListener('aurora-content-language-changed', announced);
@@ -189,6 +167,12 @@ describe('SettingsComponent form', () => {
             expect(
                 component.settingsForm.get('showFrenchContentOnly')?.value
             ).toBe(false);
+            expect(order).toEqual(['backend']);
+            // Given up, it comes back as it was saved.
+            component.form.hydrateFromStore();
+            fixture.detectChanges();
+            expect(toggle.getAttribute('aria-checked')).toBe('true');
+            toggle.click();
             await component.form.save(() => undefined);
             expect(window.electron.updateSettings).toHaveBeenLastCalledWith(
                 expect.objectContaining({ showFrenchContentOnly: false })
@@ -236,16 +220,17 @@ describe('SettingsComponent form', () => {
         );
     });
 
-    it('hides the portal pause setting when the desktop bridge is unavailable', () => {
+    it('hides the report of errors when the desktop bridge is unavailable', () => {
+        const row = () =>
+            (fixture.nativeElement as HTMLElement).querySelector(
+                '[data-setting-id="error-report"]'
+            );
+        expect(row()).not.toBeNull();
         fixture.destroy();
         (window as { electron?: typeof window.electron }).electron = undefined;
         fixture = TestBed.createComponent(SettingsComponent);
         fixture.detectChanges();
-        expect(
-            (fixture.nativeElement as HTMLElement).querySelector(
-                '[data-test-id="portal-connectivity-setting"]'
-            )
-        ).toBeNull();
+        expect(row()).toBeNull();
     });
 
     // 5-REGLAGES-SAUVEGARDE-ET-TELEPHONE-VIDES-D-ABORD-F3
@@ -619,7 +604,7 @@ describe('SettingsComponent form', () => {
                     ).mockReturnValueOnce(pending);
                 }
                 component.settingsForm.patchValue({
-                    detailTrailerBackdrop: true,
+                    showCaptions: true,
                     startupWindowMode: 'maximized',
                 });
                 component.settingsForm.markAsDirty();
@@ -628,7 +613,7 @@ describe('SettingsComponent form', () => {
                 await Promise.resolve();
 
                 component.settingsForm.patchValue({
-                    detailTrailerBackdrop: false,
+                    showCaptions: false,
                     startupWindowMode: 'normal',
                 });
                 component.settingsForm.markAsDirty();
@@ -638,18 +623,18 @@ describe('SettingsComponent form', () => {
 
                 expect(component.settingsForm.dirty).toBe(true);
                 expect(component.form.changedPaths()).toEqual([
-                    'detailTrailerBackdrop',
+                    'showCaptions',
                     'startupWindowMode',
                 ]);
                 expect(restarts()).toEqual(['startupWindowMode']);
                 expect(window.electron.updateSettings).toHaveBeenCalledWith(
                     expect.objectContaining({
-                        detailTrailerBackdrop: true,
+                        showCaptions: true,
                         startupWindowMode: 'maximized',
                     })
                 );
                 component.settingsForm.patchValue({
-                    detailTrailerBackdrop: true,
+                    showCaptions: true,
                     startupWindowMode: 'maximized',
                 });
                 expect(component.form.changedPaths()).toEqual([]);

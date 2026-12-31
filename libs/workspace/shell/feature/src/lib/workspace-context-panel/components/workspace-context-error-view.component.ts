@@ -11,6 +11,7 @@ import { MatIcon } from '@angular/material/icon';
 export class WorkspaceContextErrorViewComponent {
     readonly description = input<string | undefined>(undefined);
     readonly showIllustration = input(true);
+    readonly showActionButtons = input(false);
     readonly title = input<string | undefined>(undefined);
     readonly viewType = input<'ERROR' | 'EMPTY_CATEGORY' | 'NO_SEARCH_RESULTS'>(
         'ERROR'

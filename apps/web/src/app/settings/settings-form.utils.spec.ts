@@ -15,16 +15,6 @@ import {
 describe('settings form utils — strip country prefix', () => {
     const formBuilder = new FormBuilder();
 
-    it('defaults portal request pauses on and preserves an explicit opt-out', () => {
-        const form = createSettingsForm(new FormBuilder(), true);
-        expect(form.get('portalConnectivityGuard')?.value).toBe(true);
-        form.patchValue({ portalConnectivityGuard: false });
-        expect(
-            createSettingsFromFormValue(form, {} as Settings)
-                .portalConnectivityGuard
-        ).toBe(false);
-    });
-
     // Idea 148, « Pendant un jeu, Aurora se fait oublier ».
     it('defaults the wait during games on and preserves an explicit opt-out', () => {
         const form = createSettingsForm(new FormBuilder(), true);

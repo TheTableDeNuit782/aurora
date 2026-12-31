@@ -53,7 +53,6 @@ export function createSettingsForm(
     const form = formBuilder.group({
         player: [VideoPlayer.Html5Player],
         webPlayerSharedControls: true,
-        detailTrailerBackdrop: false,
         seriesAutoplay: true,
         playerUpNextRail: true,
         playerUpNextCard: true,
@@ -103,7 +102,6 @@ export function createSettingsForm(
         showLiveSectionTitles: false,
         oneLinePerChannel: true,
         showStalkerPortals: false,
-        portalConnectivityGuard: true,
         waitDuringGames: true,
         showFrenchContentOnly: true,
         coverSize: 'medium' as CoverSize,
@@ -217,7 +215,6 @@ export function createSettingsFromFormValue(
     return {
         player: value.player ?? VideoPlayer.Html5Player,
         webPlayerSharedControls: value.webPlayerSharedControls ?? true,
-        detailTrailerBackdrop: value.detailTrailerBackdrop ?? false,
         seriesAutoplay: value.seriesAutoplay !== false,
         playerUpNextRail: value.playerUpNextRail ?? true,
         playerUpNextCard: value.playerUpNextCard ?? true,
@@ -254,7 +251,6 @@ export function createSettingsFromFormValue(
         showLiveSectionTitles: value.showLiveSectionTitles === true,
         oneLinePerChannel: value.oneLinePerChannel !== false,
         showStalkerPortals: value.showStalkerPortals === true,
-        portalConnectivityGuard: value.portalConnectivityGuard !== false,
         waitDuringGames: value.waitDuringGames !== false,
         showFrenchContentOnly: value.showFrenchContentOnly !== false,
         coverSize: value.coverSize ?? 'medium',

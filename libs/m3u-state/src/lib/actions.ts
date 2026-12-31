@@ -30,6 +30,7 @@ export const PlaylistActions = createActionGroup({
              */
             landing?: 'dashboard';
         }>(),
+        'Add Many Playlists': props<{ playlists: Playlist[] }>(),
         'Playlist Removal Committed': props<{ playlistId: string }>(),
         'Update Playlist Meta': props<{
             playlist: PlaylistMetaUpdate;
@@ -84,6 +85,9 @@ export const ChannelActions = createActionGroup({
         }>(),
         'Set Active Channel Success': props<{ channel: Channel }>(),
         'Reset Active Channel': emptyProps(),
+        'Set Adjacent Channel As Active': props<{
+            direction: 'next' | 'previous';
+        }>(),
     },
 });
 
@@ -95,6 +99,7 @@ export const EpgActions = createActionGroup({
             playbackUrl: string;
             program?: EpgProgram;
         }>(),
+        'Set Current Epg Program': props<{ program: EpgProgram }>(),
         'Reset Active Epg Program': emptyProps(),
         'Return To Live Playback': emptyProps(),
     },

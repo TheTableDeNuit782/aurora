@@ -340,7 +340,9 @@ export class VideoPlayerComponent
     /**
      * Programme shown in the docked strip (catch-up selection wins). The
      * live fallback is derived from the ACTIVE channel's own schedule and the
-     * 30 s clock, never kept: a kept one left the strip advertising the
+     * 30 s clock — the NgRx
+     * `currentEpgProgram` keeps its last value across a channel switch and
+     * through EPG gaps, so reading it here left the strip advertising the
      * previous channel's programme.
      */
     readonly guideNowPlayingProgram = computed<EpgProgram | null>(
@@ -737,12 +739,17 @@ export class VideoPlayerComponent
             onCleanup(stopTicks);
         });
 
-        // Clears a programme picked earlier once nothing is on air.
+        // Mirror the legacy uncontrolled epg-list store side effects so the
+        // toolbar, summary and diagnostics keep reflecting the live programme.
         effect(() => {
             const channel = this.activeChannel();
             const nowMs = this.epgNowMs();
 
-            // Without a channel, or without EPG, the EPG state is left alone.
+            // The old uncontrolled <app-epg-list> only existed (and only
+            // dispatched these) while a channel was active and EPG was
+            // supported. Outside that window it dispatched nothing, so the
+            // flag/current-program held their last value. Preserve that to
+            // avoid clobbering EPG state with no channel.
             if (!channel || !this.supportsEpg) {
                 return;
             }
@@ -754,7 +761,11 @@ export class VideoPlayerComponent
                 programs,
                 epgProviderClockMs(nowMs, this.epgOffsetMinutes())
             );
-            if (!currentProgram && !this.activePlaybackUrl()) {
+            if (currentProgram) {
+                this.store.dispatch(
+                    EpgActions.setCurrentEpgProgram({ program: currentProgram })
+                );
+            } else if (!this.activePlaybackUrl()) {
                 // No live programme right now. Only clear stale EPG state when
                 // NOT in catch-up/timeshift: resetActiveEpgProgram also nulls
                 // activePlaybackUrl, so firing it on every 30s tick would knock

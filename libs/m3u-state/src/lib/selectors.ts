@@ -21,6 +21,11 @@ export const selectActiveEpgProgram = createSelector(
     fromPlaylistState.selectActiveEpgProgramReducer
 );
 
+export const selectCurrentEpgProgram = createSelector(
+    selectPlaylistState,
+    fromPlaylistState.selectCurrentEpgProgramReducer
+);
+
 export const selectChannelsLoading = createSelector(
     selectPlaylistState,
     fromPlaylistState.selectChannelsLoadingReducer

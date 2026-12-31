@@ -62,6 +62,7 @@ const slide = (
     progress: null,
     accentHue: 200,
     backdropSource: 'fallback',
+    hasBackdrop: false,
     primaryAction: {
         labelKey: 'WORKSPACE.DASHBOARD.HERO_CONTINUE',
         icon: 'play_arrow',

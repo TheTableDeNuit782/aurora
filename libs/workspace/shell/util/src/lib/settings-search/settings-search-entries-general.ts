@@ -133,14 +133,6 @@ export const GENERAL_SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
         requires: ['wait-during-games'],
     },
     {
-        id: 'portal-connectivity-guard',
-        section: 'general',
-        labelKey: 'SETTINGS.PORTAL_CONNECTIVITY_GUARD',
-        descriptionKey: 'SETTINGS.PORTAL_CONNECTIVITY_GUARD_DESCRIPTION',
-        keywords: ['network', 'offline', 'connection', 'internet', 'vpn'],
-        requires: ['portal-connectivity-guard'],
-    },
-    {
         // « Masquer ce titre » (C73 B): the list, on this device, web too.
         id: 'hidden-titles',
         section: 'general',

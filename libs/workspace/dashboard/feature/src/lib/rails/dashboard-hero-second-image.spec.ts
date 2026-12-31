@@ -54,6 +54,7 @@ const slide = (id: string, backdropUrl: string): DashboardHeroSlide => ({
     accentHue: 200,
     backdropSource: 'backdrop',
     backdropUrl,
+    hasBackdrop: true,
     primaryAction: {
         labelKey: 'WORKSPACE.DASHBOARD.HERO_CONTINUE',
         icon: 'play_arrow',

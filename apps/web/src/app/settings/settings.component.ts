@@ -217,8 +217,6 @@ export class SettingsComponent
     readonly supportsEpg = this.form.supportsEpg;
     readonly supportsVodMultiSource = this.vodSourceDiscovery.isAvailable;
     readonly supportsStartupWindowMode = this.runtime.supportsStartupWindowMode;
-    readonly supportsPortalConnectivityGuard =
-        this.runtime.supportsPortalConnectivityGuard;
     readonly supportsWaitDuringGames = this.runtime.supportsWaitDuringGames;
     /** Who asks the provider itself: the app on the PC, the phone's (4.43). */
     readonly supportsXtreamUpdatePeriod = this.isDesktop || phoneApp() !== null;

@@ -12,7 +12,6 @@ export type SettingsSearchRequirement =
     /** Any guide, XMLTV or a portal's own: the EPG page's display rows. */
     | 'epg-display'
     | 'startup-window-mode'
-    | 'portal-connectivity-guard'
     | 'wait-during-games'
     | 'vod-multi-source'
     /**

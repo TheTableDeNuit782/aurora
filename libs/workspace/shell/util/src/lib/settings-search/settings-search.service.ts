@@ -59,8 +59,6 @@ export class SettingsSearchService {
                 runtime.supportsEpg ||
                 runtime.supportsProviderEpg,
             'startup-window-mode': runtime.supportsStartupWindowMode,
-            'portal-connectivity-guard':
-                runtime.supportsPortalConnectivityGuard,
             'wait-during-games': runtime.supportsWaitDuringGames,
             'vod-multi-source': this.vodSourceDiscovery.isAvailable,
             'pc-layout': !this.phone(),

@@ -11,6 +11,7 @@ import {
     selectActivePlaylist,
     selectChannels,
     selectChannelsLoading,
+    selectCurrentEpgProgram,
 } from '@iptvnator/m3u-state';
 import { EpgService } from '@iptvnator/epg/data-access';
 import { PlaylistContextFacade } from '@iptvnator/playlist/shared/util';
@@ -98,6 +99,8 @@ describe('VideoPlayerComponent fullscreen channel panel + zapping', () => {
                     return channels$.asObservable();
                 case selectActive:
                     return activeChannel$.asObservable();
+                case selectCurrentEpgProgram:
+                    return of(null);
                 default:
                     return of(null);
             }

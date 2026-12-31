@@ -583,6 +583,7 @@ interface PlaylistState {
     active: Channel | undefined; // Active channel being played
     activePlaybackUrl: string | null;
     activeEpgProgram: EpgProgram | undefined;
+    currentEpgProgram: EpgProgram | undefined;
     channelsLoading: boolean; // Route still resolving channel data
     channels: Channel[]; // All channels from current playlist
     playlists: PlaylistMetaState; // Playlist metadata (entity adapter)
@@ -605,8 +606,8 @@ used by the groups view to remember which group titles the user has hidden.
 | Action Group         | Actions                                                                                | Purpose                        |
 | -------------------- | -------------------------------------------------------------------------------------- | ------------------------------ |
 | **PlaylistActions**  | `loadPlaylists`, `addPlaylist`, `removePlaylist`, `parsePlaylist`, `setActivePlaylist` | Playlist CRUD                  |
-| **ChannelActions**   | `setChannels`, `setActiveChannel`                                                      | Channel selection & navigation |
-| **EpgActions**       | `setActiveEpgProgram`                                                                  | EPG state                      |
+| **ChannelActions**   | `setChannels`, `setActiveChannel`, `setAdjacentChannelAsActive`                        | Channel selection & navigation |
+| **EpgActions**       | `setActiveEpgProgram`, `setCurrentEpgProgram`                                          | EPG state                      |
 | **FavoritesActions** | `updateFavorites`, `setFavorites`, `hydrateFavorites`                                  | Favorites management           |
 | **FilterActions**    | `setSelectedFilters`                                                                   | Playlist type filtering        |
 
@@ -626,7 +627,7 @@ selectActivePlaylist; // Active playlist object
 selectPlaylistTitle; // Title with "Global favorites" fallback
 
 // EPG selectors
-selectActiveEpgProgram; // Programme picked for catch-up
+selectCurrentEpgProgram; // Current playing program
 ```
 
 ## Channel List Container
@@ -891,7 +892,7 @@ comparison; applying both doubles the shift.
   changed setting drops the queue's cut windows, cached empty results and
   failure cooldowns as one, and a request that completes after the change is
   retired and re-queued whatever its outcome), the M3U player's
-  programme on air, the unified collection resolver
+  `setCurrentEpgProgram` mirror, the unified collection resolver
   (`StreamResolverService.loadEpgForItems`), and the dashboard live cards'
   progress. Recordings, their programme snapshots and their stop-time overlap
   left the app (C125, Hugo, 24 Nov 2026).
@@ -963,8 +964,8 @@ action is reachable whichever view the setting selects.
   `summary` and emits `programActivated`, `returnToLive`, `selectedDateChange`,
   `openEpgSettings`, `retry`, `collapsedChange`. The host layout owns playback,
   persists the collapse state (`live-epg-panel-state` in localStorage), and (for
-  the M3U player) the
-  `EpgActions.setActiveEpgProgram` dispatches. The timeline owns the **single** panel
+  the M3U player) the `EpgActions.setCurrentEpgProgram` /
+  `setActiveEpgProgram` dispatches. The timeline owns the **single** panel
   bar — collapse chevron + channel name on the left, return-to-live / jump /
   date stepper on the right — and the collapsed inline summary; the former
   `app-live-epg-panel` wrapper has been removed from the live layouts.
@@ -1890,6 +1891,7 @@ interface Channel {
 interface PlaylistState {
     active: Channel | undefined;
     activePlaybackUrl: string | null;
+    currentEpgProgram: EpgProgram | undefined;
     channels: Channel[];
 }
 ```

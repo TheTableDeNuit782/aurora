@@ -7,6 +7,7 @@ import {
     selectActivePlaylist,
     selectChannels,
     selectChannelsLoading,
+    selectCurrentEpgProgram,
     selectFavorites,
 } from '@iptvnator/m3u-state';
 import { Channel, EpgProgram, VideoPlayer } from '@iptvnator/shared/interfaces';
@@ -24,11 +25,13 @@ export const activePlaybackUrl = signal<string | null>(null);
 export const activePlaylist = signal<{ epgUrls: string[] } | null>(null);
 export const channels = signal<Channel[]>([]);
 export const channelsLoading = signal(false);
+export const currentEpgProgram = signal<EpgProgram | null>(null);
 export const activeEpgProgram = signal<EpgProgram | null>(null);
 export const favoriteIds = signal<string[]>([]);
 
 export const channels$ = new BehaviorSubject<Channel[]>([]);
 export const activeChannel$ = new BehaviorSubject<Channel | null>(null);
+export const currentEpgProgram$ = new BehaviorSubject<EpgProgram | null>(null);
 export const epgPrograms$ = new BehaviorSubject<EpgProgram[]>([]);
 export const epgProgramsAwaited$ = new BehaviorSubject(false);
 export const epgServiceMock = {
@@ -58,6 +61,8 @@ export const storeMock = {
                 return channels;
             case selectChannelsLoading:
                 return channelsLoading;
+            case selectCurrentEpgProgram:
+                return currentEpgProgram;
             case selectActiveEpgProgram:
                 return activeEpgProgram;
             case selectFavorites:
@@ -72,6 +77,8 @@ export const storeMock = {
                 return channels$.asObservable();
             case selectActive:
                 return activeChannel$.asObservable();
+            case selectCurrentEpgProgram:
+                return currentEpgProgram$.asObservable();
             default:
                 return of(null);
         }

@@ -8,15 +8,18 @@ import {
     WorkspaceHeaderAction,
     WorkspaceHeaderContextService,
 } from '@iptvnator/portal/shared/util';
+import { WORKSPACE_SHELL_ACTIONS } from '@iptvnator/workspace/shell/util';
 import {
     PhonePrepareService,
     phonePrepares,
 } from '../../workspace-sources/phone-prepare.service';
 import { WorkspaceHeaderSidebarToggle } from './helpers/workspace-shell-constants';
 import { WorkspaceShellRouteStateService } from './workspace-shell-route-state.service';
+import { WorkspaceShellXtreamImportService } from './workspace-shell-xtream-import.service';
 
 @Injectable()
 export class WorkspaceShellHeaderService {
+    private readonly workspaceActions = inject(WORKSPACE_SHELL_ACTIONS);
     private readonly translate = inject(TranslateService);
     private readonly routeState = inject(WorkspaceShellRouteStateService);
     private readonly headerContext = inject(WorkspaceHeaderContextService);
@@ -25,6 +28,7 @@ export class WorkspaceShellHeaderService {
     );
     private readonly phonePrepare = inject(PhonePrepareService);
     private readonly liveSidebar = inject(LiveLayoutSidebarStateService);
+    private readonly xtreamImport = inject(WorkspaceShellXtreamImportService);
 
     private readonly languageTick = injectTranslationTick();
 
@@ -89,7 +93,9 @@ export class WorkspaceShellHeaderService {
         const phone = this.phoneAccount();
         return phone
             ? !this.phonePrepare.isPreparing(phone._id) &&
-                  !this.playlistRefreshAction.isBlocked(phone._id)
+                  !this.playlistRefreshAction.isBlocked(phone._id) &&
+                  // Its lists are already on their way (the bar's ring).
+                  !this.xtreamImport.isSourceBusy(phone._id)
             : this.playlistRefreshAction.canRefresh(
                   this.routeState.activePlaylist()
               );
@@ -101,6 +107,10 @@ export class WorkspaceShellHeaderService {
             ? this.phonePrepare.isPreparing(phone._id)
             : this.playlistRefreshAction.isRefreshing();
     });
+
+    openAddPlaylistDialog(): void {
+        this.workspaceActions.openAddPlaylistDialog();
+    }
 
     toggleLiveSidebar(): void {
         const surface = this.liveSidebarSurface();

@@ -86,7 +86,6 @@ export const DEFAULT_DASHBOARD_RAILS = {
 export const DEFAULT_SETTINGS = {
     player: VideoPlayer.Html5Player,
     webPlayerSharedControls: true,
-    detailTrailerBackdrop: false,
     playerUpNextRail: true,
     seriesAutoplay: true,
     playerUpNextCard: true,
@@ -113,7 +112,6 @@ export const DEFAULT_SETTINGS = {
     showStalkerPortals: false,
     epgEnabled: true,
     epgUrl: [] as string[],
-    portalConnectivityGuard: true,
     waitDuringGames: true,
     showFrenchContentOnly: true,
     xtreamUpdatePeriod: '1h',

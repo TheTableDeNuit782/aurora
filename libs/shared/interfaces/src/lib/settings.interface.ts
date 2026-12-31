@@ -254,11 +254,6 @@ export interface Settings {
      * shared controls; only an explicit false keeps the legacy vendor chrome.
      */
     webPlayerSharedControls?: boolean;
-    /**
-     * Play a title's trailer, muted, behind the movie or series details a
-     * few seconds after the page opens. Off by default.
-     */
-    detailTrailerBackdrop?: boolean;
     /** Automatically play the next Xtream or Stalker episode inline. Default on. */
     seriesAutoplay?: boolean;
     /**
@@ -353,11 +348,10 @@ export interface Settings {
     // The remote control's switch and port too (3R-TELECOMMANDE-SUPPRIMER-F5),
     // and IPTVnator's update channel (3R-CODE-MORT-MAJ-DEBRANCHEES-F1). The
     // theme (Aurora alone, C99 A) and the fill behind the player (C181 a)
-    // too: the store drops a value saved before (`RETIRED_SETTINGS`).
+    // too: the store drops a value saved before (`RETIRED_SETTINGS`). So it
+    // does for the switch of the portal pause (OPTION-SUSPENDRE-REQUETES-F5).
     /** Custom download folder path (uses system Downloads folder if not set) */
     downloadFolder?: string;
-    /** Desktop Xtream/Stalker request cooldown. Default on; applies on Save. */
-    portalConnectivityGuard?: boolean;
     /** Idea 148, Windows only: downloads and updates wait while he plays. Default on. */
     waitDuringGames?: boolean;
     /**

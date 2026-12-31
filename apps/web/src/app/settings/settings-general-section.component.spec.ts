@@ -33,7 +33,6 @@ describe('SettingsGeneralSectionComponent language select', () => {
             language: new FormControl(language),
             startupBehavior: new FormControl('first-view'),
             startupWindowMode: new FormControl('normal'),
-            portalConnectivityGuard: new FormControl(true),
             waitDuringGames: new FormControl(true),
             stripCountryPrefix: new FormControl(false),
             showFrenchContentOnly: new FormControl(true),

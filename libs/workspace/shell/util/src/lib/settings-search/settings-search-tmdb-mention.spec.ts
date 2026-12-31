@@ -51,7 +51,6 @@ function searchSettings(query: string, pc = true): SettingsSearchEntry[] {
                     supportsEpg: true,
                     supportsProviderEpg: true,
                     supportsStartupWindowMode: pc,
-                    supportsPortalConnectivityGuard: pc,
                     supportsWaitDuringGames: pc,
                 } satisfies Pick<
                     RuntimeCapabilitiesService,
@@ -61,7 +60,6 @@ function searchSettings(query: string, pc = true): SettingsSearchEntry[] {
                     | 'supportsEpg'
                     | 'supportsProviderEpg'
                     | 'supportsStartupWindowMode'
-                    | 'supportsPortalConnectivityGuard'
                     | 'supportsWaitDuringGames'
                 >,
             },
@@ -177,7 +175,6 @@ describe('Settings search by the words people type', () => {
                     menu: 'bar-order',
                     'sous-titres': 'show-captions',
                     'couper le son': 'subtitles-when-muted',
-                    'bande annonce': 'detail-trailer-backdrop',
                     'épisode suivant': 'series-autoplay',
                     doublage: 'preferred-audio-language',
                     'bandes noires': 'film-picture-format',

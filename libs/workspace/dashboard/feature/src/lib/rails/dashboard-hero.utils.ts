@@ -100,6 +100,7 @@ export interface DashboardHeroArtworkInput {
 export interface DashboardHeroArtwork {
     readonly backdropUrl?: string;
     readonly backdropSource: DashboardHeroBackdropSource;
+    readonly hasBackdrop: boolean;
     readonly posterUrl?: string;
 }
 
@@ -125,6 +126,7 @@ export function resolveDashboardHeroArtwork(
     return {
         backdropUrl,
         backdropSource,
+        hasBackdrop: backdropSource === 'backdrop',
         posterUrl,
     };
 }
