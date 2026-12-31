@@ -1,10 +1,22 @@
-/** Requires a debug APK on a test emulator.
+/** Requires a debug APK on a test emulator, and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-bridge.mjs emulator-5554
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import {
+    createReadStream,
+    existsSync,
+    mkdtempSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { _android } from '@playwright/test';
 
 const serial = process.argv[2];
@@ -12,12 +24,42 @@ assert.ok(
     serial?.startsWith('emulator-') && process.env.ANDROID_HOME,
     'Set ANDROID_HOME and pass an emulator serial.'
 );
+const run = promisify(execFile);
+const adbPath = join(process.env.ANDROID_HOME, 'platform-tools/adb');
 const adb = (...args) =>
-    execFileSync(
-        join(process.env.ANDROID_HOME, 'platform-tools/adb'),
-        ['-s', serial, ...args],
-        { encoding: 'utf8', timeout: 20000 }
-    );
+    execFileSync(adbPath, ['-s', serial, ...args], {
+        encoding: 'utf8',
+        timeout: 20000,
+    });
+/** The same, while the films below are still sent. */
+const meanwhile = async (...args) =>
+    (await run(adbPath, ['-s', serial, ...args], { timeout: 20000 })).stdout;
+
+/** Films as a provider has them, its pictures out of order in the file, a place to begin at every two seconds. */
+const ffmpeg = createRequire(import.meta.url)('ffmpeg-static');
+const folder = mkdtempSync(join(tmpdir(), 'bridge-'));
+const SECONDS = 120;
+const PLACE = 91;
+const makeFilm = (name) =>
+    run(ffmpeg, [
+        ...['-hide_banner', '-loglevel', 'error', '-y'],
+        ...['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25'],
+        ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'],
+        ...['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
+        ...['-bf', '2', '-g', '50', '-c:a', 'aac', '-ac', '2'],
+        ...['-t', String(SECONDS), join(folder, name)],
+    ]);
+const provider = createServer((req, res) => {
+    const file = join(folder, basename(req.url));
+    if (!existsSync(file)) return res.writeHead(404).end();
+    const { size } = statSync(file);
+    const from = Number(/^bytes=(\d+)-/.exec(req.headers.range)?.[1] ?? 0);
+    res.writeHead(206, {
+        'Content-Length': size - from,
+        'Content-Range': `bytes ${from}-${size - 1}/${size}`,
+    });
+    createReadStream(file, { start: from }).pipe(res);
+});
 const activities = () =>
     adb('shell', 'dumpsys', 'activity', 'activities').split('\n');
 const activity = () =>
@@ -42,6 +84,7 @@ const device = (await _android.devices({ omitDriverInstall: true })).find(
 );
 assert.ok(device, 'Emulator was not found.');
 const NOTICES = 'android.permission.POST_NOTIFICATIONS';
+let port;
 try {
     // Never asked yet (6.2). Android stops an app whose leave it takes back: before it opens.
     adb('shell', 'pm', 'revoke', 'aurora.app', NOTICES);
@@ -66,8 +109,8 @@ try {
         () => window.AuroraPhone && !document.getElementById('initial-splash')
     );
     // 6.2: the leave to show notices, asked by Android's own window, once an opening; a notice shows out of sight alone.
-    const wait = async (right, message) => {
-        for (let attempt = 0; attempt < 60; attempt++) {
+    const wait = async (right, message, attempts = 60) => {
+        for (let attempt = 0; attempt < attempts; attempt++) {
             if (await right()) return;
             await delay(250);
         }
@@ -268,8 +311,12 @@ try {
     );
 
     // Another player is handed the place in the words each one reads (ExternalPlayer.java). This one, in the
-    // trial app alone (ToldPlayer.java), says them and answers as VLC does.
+    // trial app alone (ToldPlayer.java), says them and answers as VLC does. It is none of those known to read them:
+    // it is given a film that begins there by itself (ResumedFilm.java), when the provider's can be made so.
     await keysGoTo('.ui.MainActivity');
+    await Promise.all([makeFilm('film.mkv'), makeFilm('film.mp4')]);
+    await new Promise((ready) => provider.listen(0, '127.0.0.1', ready));
+    port = adb('reverse', 'tcp:0', `tcp:${provider.address().port}`).trim();
     await page.evaluate(() => {
         window.syntheticReturns = [];
         window.addEventListener('aurora:app', ({ detail }) => {
@@ -280,57 +327,174 @@ try {
     await tell('setApp', 'player', 'aurora.app');
     await tell('hearsOtherPlayer');
     // The page reads the film given back, and takes an answer this short for a refusal: it writes nothing.
-    const film = (startSeconds) =>
+    const film = (name, startSeconds) =>
         JSON.stringify({
-            url: 'http://example.com/synthetic.mkv',
+            url: `http://127.0.0.1:${port}/${name}`,
             content: {},
             startSeconds,
-            durationSeconds: 3600,
+            durationSeconds: SECONDS,
         });
-    const handed = async (seconds) => {
-        adb('logcat', '-c');
-        await tell(
+    const opens = (name, seconds) =>
+        tell(
             'openExternal',
-            'http://example.com/synthetic.mkv',
+            `http://127.0.0.1:${port}/${name}`,
             'Synthetic film',
             seconds,
-            film(seconds)
+            film(name, seconds)
         );
+    /** What it says that begins so, and how long it took to open, by the phone's own clock. */
+    const handed = async (name, seconds, word, message) => {
+        await meanwhile('logcat', '-c');
+        const asked = await page.evaluate(() => Date.now());
+        await opens(name, seconds);
+        let log;
         let said;
-        await wait(() => {
-            const log = adb('logcat', '-d', '-s', 'ToldPlayer:I');
-            said = /ToldPlayer\s*: (.+)/.exec(log)?.[1].trim();
-            return said;
-        }, 'The other player must open.');
+        try {
+            await wait(
+                async () => {
+                    log = await meanwhile(
+                        ...['logcat', '-d', '-v', 'epoch', '-s', 'ToldPlayer']
+                    );
+                    said = new RegExp(`ToldPlayer\\s*: ${word} (.+)`).exec(log);
+                    return said;
+                },
+                message,
+                100
+            );
+        } catch (error) {
+            console.log(log);
+            throw error;
+        }
         await keysGoTo('.ui.MainActivity');
-        return said;
+        const opened = /(\d+\.\d+)\s.*ToldPlayer\s*: position/.exec(log)[1];
+        return [said[1].trim(), Math.round(opened * 1000 - asked)];
     };
+    const took = {};
     try {
+        let said;
+        // Nothing there: it goes by its address, as to the players that read a place.
+        [said, took.none] = await handed(
+            ...['none.mkv', 1627, 'position', 'The other player must open.']
+        );
         assert.equal(
-            await handed(1627),
-            'position 1627000, resume_position 1627000',
+            said,
+            '1627000, resume_position 1627000',
             'The film goes on in the other player.'
         );
+        [said, took.address] = await handed(
+            ...['none.mkv', 0, 'position', 'The other player must open.']
+        );
         assert.equal(
-            await handed(0),
-            'position -1, resume_position -1',
+            said,
+            '-1, resume_position -1',
             'Never begun, the other player starts it as it wants.'
+        );
+        for (const [name, goesBack] of [
+            ['film.mkv', true],
+            ['film.mp4', false],
+        ]) {
+            [said, took[name]] = await handed(
+                ...[name, PLACE, 'played'],
+                `${name} must begin by itself, and be played to its end.`
+            );
+            const seen = JSON.parse(said).map((ms) => ms / 1000);
+            const near = (at, from, to) => at >= from && at <= to;
+            const why = `${name}, played at ${seen}`;
+            assert.equal(seen.length, goesBack ? 3 : 2, why);
+            assert.ok(near(seen[0], PLACE - 1, PLACE + 3), why);
+            if (goesBack) assert.ok(near(seen[1], 5, 9), why);
+            assert.ok(near(seen.at(-1), SECONDS - 1, SECONDS + 1), why);
+            console.log(`SEEN ${why}`);
+        }
+        console.log(
+            `SEEN the other player opens in ${JSON.stringify(took)} ms`
         );
         let heard;
         await wait(async () => {
             heard = await page.evaluate(() => window.syntheticReturns);
-            return heard.length === 2;
+            return heard.length === 4;
         }, 'Closed, it must say where the film stopped.');
-        assert.deepEqual(heard, [
-            [film(1627), 42, 50],
-            [film(0), 42, 50],
-        ]);
+        assert.deepEqual(
+            heard,
+            [
+                film('none.mkv', 1627),
+                film('none.mkv', 0),
+                film('film.mkv', PLACE),
+                film('film.mp4', PLACE),
+            ].map((one) => [one, 42, 50])
+        );
     } finally {
         await tell('setApp', 'player', '');
     }
     console.log(
         'PASS another player goes on from the same place, and says where it stopped'
     );
+    // SONDE : le vrai Photos, s'il est sur ce téléphone
+    const PHOTOS = 'com.google.android.apps.photos';
+    if (adb('shell', `pm path ${PHOTOS} || true`).trim()) {
+        try {
+            const rights = adb(
+                'shell',
+                `dumpsys package ${PHOTOS} | grep -o 'android.permission.[A-Z_]*' | sort -u`
+            );
+            for (const right of rights.split('\n').filter(Boolean))
+                adb(
+                    'shell',
+                    `pm grant ${PHOTOS} ${right.trim()} 2>/dev/null; true`
+                );
+            await tell('setApp', 'player', PHOTOS);
+            const [, version] =
+                /versionName=(\S+)/.exec(
+                    adb(
+                        'shell',
+                        `dumpsys package ${PHOTOS} | grep -m1 versionName`
+                    )
+                ) ?? [];
+            const texts = async () =>
+                [
+                    ...(
+                        await meanwhile(
+                            'shell',
+                            'rm -f /sdcard/p.xml; uiautomator dump /sdcard/p.xml >/dev/null 2>&1; cat /sdcard/p.xml 2>/dev/null; true'
+                        )
+                    ).matchAll(/ (?:text|content-desc)="([^"]+)"/g),
+                ].map(([, one]) => one);
+            const shot = async (name) => {
+                const { stdout } = await run(
+                    adbPath,
+                    ['-s', serial, 'exec-out', 'screencap', '-p'],
+                    { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }
+                );
+                writeFileSync(join(process.env.SHOTS ?? folder, name), stdout);
+            };
+            for (const name of ['film.mkv', 'film.mp4']) {
+                await opens(name, PLACE);
+                await delay(9000);
+                await shot(`photos-${name}-9s.png`);
+                const before = await texts();
+                await meanwhile('shell', 'input', 'tap', '540', '1500');
+                await delay(700);
+                await shot(`photos-${name}-tap.png`);
+                console.log(
+                    `SEEN Photos ${version}, ${name}: ${activity().trim()} | ${before.join(' ; ')} | ${(await texts()).join(' ; ')}`.slice(
+                        0,
+                        900
+                    )
+                );
+                await meanwhile('shell', 'am', 'force-stop', PHOTOS);
+                await delay(2000);
+            }
+        } catch (error) {
+            console.log(`SEEN Photos: ${error}`.slice(0, 900));
+        } finally {
+            await tell('setApp', 'player', '');
+        }
+    } else console.log('SEEN Photos is not on this phone');
+    // FIN DE LA SONDE
 } finally {
     await device.close();
+    if (port) adb('reverse', '--remove', `tcp:${port}`);
+    provider.close();
+    provider.closeAllConnections();
+    rmSync(folder, { recursive: true, force: true });
 }
