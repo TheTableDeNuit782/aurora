@@ -1,168 +1,2307 @@
-diff --git a/apps/web-e2e/src/aurora-captures.e2e.ts b/apps/web-e2e/src/aurora-captures.e2e.ts
-index 5d4986e11..f7b5c84f9 100644
---- a/apps/web-e2e/src/aurora-captures.e2e.ts
-+++ b/apps/web-e2e/src/aurora-captures.e2e.ts
-@@ -1,10 +1,6 @@
- import type { Page } from '@playwright/test';
- import axe from 'axe-core';
--import { createHash } from 'node:crypto';
--import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
--import path from 'node:path';
--import { brotliCompressSync } from 'node:zlib';
--import sharp from 'sharp';
-+import { writeFileSync } from 'node:fs';
- import { expect, test } from './fixtures';
- import { configureMockProviderBackend } from './provider-target-route';
+diff --git a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
+index ded8da9b4..cd52b1326 100644
+--- a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
++++ b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
+@@ -11,9 +11,7 @@ import {
+     waitForXtreamWorkspaceReady,
+     workspaceRoot,
+ } from './electron-test-fixtures';
+-import { closeInlinePlayer } from './playable-stream-fixture';
  import {
-@@ -141,134 +137,6 @@ async function defautsAxe(
-     };
- }
+-    fetchXtreamSeriesFixture,
+     fetchXtreamVodFixture,
+     getXtreamTitle,
+     pickDistinctTitles,
+@@ -23,69 +21,23 @@ import { expectTextContrast } from './theme-contrast';
+ /**
+  * `multisrc1` and `multisrc2` are two distinct credential pairs that share one
+  * faker seed, so both portals generate an IDENTICAL catalog. That overlap is
+- * the whole premise of this feature: the same movie in two playlists, and the
+- * same series.
++ * the whole premise of this feature: the same movie in two playlists.
+  */
+ const portalA = { username: 'multisrc1', password: 'multisrc1' };
+ const portalB = { username: 'multisrc2', password: 'multisrc2' };
  
--/**
-- * THROWAWAY (window 5, 31 Dec 2026, from window 4), never on master: every screen that is no
-- * longer like its reference sends back what it changes in it, byte by byte, in
-- * grey squares that a JPEG does not blur (window 8's coding, 25 Dec 2026), and
-- * a summary says all the screens (IDEE-M3U-CACHE-REGLAGE-F5).
-- */
--type Compte = { seuil: number; points: number; boite: number[] };
--type Ligne = {
--    nom: string;
--    etat: string;
--    axe: string;
--    comptes?: Compte[];
--    octets?: number;
--};
--const BILAN: Ligne[] = [];
--const PAR_IMAGE = 4656;
--/** The most a screen sends: what the request expects of each (photos.cjs). */
--const AU_PLUS = 6;
--
--async function enCarres(part: Buffer, vers: string): Promise<void> {
--    const octets = Buffer.alloc((137 * 136) >> 2);
--    octets.writeUInt16BE(part.length);
--    part.copy(octets, 2);
--    const points = Buffer.alloc(1096 * 1088);
--    for (let i = 0; i < 137 * 136; i++) {
--        const gris = ((octets[i >> 2] >> (6 - 2 * (i & 3))) & 3) * 85;
--        for (let y = 0; y < 8; y++) {
--            const debut = (Math.floor(i / 137) * 8 + y) * 1096 + (i % 137) * 8;
--            points.fill(gris, debut, debut + 8);
--        }
--    }
--    await sharp(points, { raw: { width: 1096, height: 1088, channels: 1 } })
--        .png()
--        .toFile(vers);
--}
--
--async function envoyer(
--    ligne: Ligne,
--    reference: string,
--    neuve: string
--): Promise<void> {
--    const lire = (f: string) =>
--        sharp(f).removeAlpha().raw().toBuffer({ resolveWithObject: true });
--    const a = await lire(reference);
--    const b = await lire(neuve);
--    if (a.data.length !== b.data.length) {
--        ligne.etat = 'two sizes';
--        return;
--    }
--    const large = a.info.width;
--    const comptes: Compte[] = [];
--    ligne.comptes = comptes;
--    ligne.etat = 'too much to send';
--    for (const seuil of [0, 1, 2, 4, 8]) {
--        const ecart = Buffer.alloc(a.data.length);
--        const boite = [large, a.info.height, 0, 0];
--        let points = 0;
--        for (let i = 0; i < ecart.length; i += 3) {
--            const plus = Math.max(
--                Math.abs(a.data[i] - b.data[i]),
--                Math.abs(a.data[i + 1] - b.data[i + 1]),
--                Math.abs(a.data[i + 2] - b.data[i + 2])
--            );
--            if (plus <= seuil) continue;
--            points++;
--            const x = (i / 3) % large;
--            const y = Math.floor(i / 3 / large);
--            boite[0] = Math.min(boite[0], x);
--            boite[1] = Math.min(boite[1], y);
--            boite[2] = Math.max(boite[2], x);
--            boite[3] = Math.max(boite[3], y);
--            for (let k = i; k < i + 3; k++)
--                ecart[k] = (b.data[k] - a.data[k]) & 255;
--        }
--        comptes.push({ seuil, points, boite });
--        const tete = Buffer.from(
--            JSON.stringify({
--                nom: ligne.nom,
--                comptes,
--                neuve: createHash('sha256').update(b.data).digest('hex'),
--            })
+ test.describe('VOD multi-source', () => {
+-    test('offers no other sources when only one playlist has the movie, then the same movie from another playlist and switches to it, as an episode does', async ({
++    test('offers no other sources when only one playlist has the movie, then the same movie from another playlist and switches to it', async ({
+         dataDir,
+         request,
+     }) => {
+-        // A silent movie, then a silent episode: twelve seconds each.
+-        test.setTimeout(120_000);
+         await resetMockServers(request, ['xtream']);
+         const vodFixture = await fetchXtreamVodFixture(request, portalA);
+         const [movieTitle] = pickDistinctTitles(
+             vodFixture.items,
+             getXtreamTitle
+         );
+-        const seriesFixture = await fetchXtreamSeriesFixture(request, portalA);
+-        const [seriesTitle] = pickDistinctTitles(
+-            seriesFixture.items,
+-            getXtreamTitle
 -        );
--        const taille = Buffer.alloc(2);
--        taille.writeUInt16BE(tete.length);
--        const tout = Buffer.concat([taille, tete, brotliCompressSync(ecart)]);
--        ligne.octets ??= tout.length;
--        const images = Math.ceil(tout.length / PAR_IMAGE);
--        if (images > AU_PLUS) continue;
--        for (let n = 0; n < images; n++)
--            await enCarres(
--                tout.subarray(n * PAR_IMAGE, (n + 1) * PAR_IMAGE),
--                test.info().outputPath(`${ligne.nom}-carres-${n + 1}.png`)
+         const app = await launchElectronApp(dataDir);
+-        const message = app.mainWindow.locator('mat-snack-bar-container');
+-        /** B's copy lets the request in, then sends nothing: A's follows. */
+-        const silenceB = async (kind: 'movie' | 'series') => {
+-            await app.mainWindow.route(
+-                `**/${kind}/multisrc2/**`,
+-                () => undefined
 -            );
--        ligne.etat = `sent above ${seuil}, ${images} picture(s)`;
--        return;
--    }
--}
+-            await app.mainWindow.route(`**/${kind}/multisrc1/**`, (route) =>
+-                route.fulfill({
+-                    path: join(
+-                        workspaceRoot,
+-                        'apps/web-e2e/src/fixtures/playback/episode.webm'
+-                    ),
+-                    contentType: 'video/webm',
+-                })
+-            );
+-        };
+-        const expectSwitchToA = async (what: string, clickedAt: number) => {
+-            await expect(message).toContainText('Multi Source A', {
+-                timeout: 25_000,
+-            });
+-            await expect
+-                .poll(
+-                    () =>
+-                        app.mainWindow
+-                            .locator('app-portal-inline-player video')
+-                            .evaluate(
+-                                (video: HTMLVideoElement) => video.currentTime
+-                            ),
+-                    { timeout: 10_000 }
+-                )
+-                .toBeGreaterThan(0);
+-            const withoutPicture = (Date.now() - clickedAt) / 1_000;
+-            console.log(`SEEN silent ${what}: ${withoutPicture} s`);
+-            // Twelve seconds of silence, then the other copy opens.
+-            expect(withoutPicture).toBeGreaterThan(11);
+-            expect(withoutPicture).toBeLessThan(20);
+-        };
+         const openMovie = async () => {
+             await app.mainWindow
+                 .getByRole('link', { name: 'Movies', exact: true })
+@@ -184,7 +136,20 @@ test.describe('VOD multi-source', () => {
+ 
+             await app.mainWindow.keyboard.press('Escape');
+             await expect(panel).toHaveCount(0);
+-            await silenceB('movie');
++            // B's copy lets the request in, then sends nothing: A's follows.
++            await app.mainWindow.route(
++                '**/movie/multisrc2/**',
++                () => undefined
++            );
++            await app.mainWindow.route('**/movie/multisrc1/**', (route) =>
++                route.fulfill({
++                    path: join(
++                        workspaceRoot,
++                        'apps/web-e2e/src/fixtures/playback/episode.webm'
++                    ),
++                    contentType: 'video/webm',
++                })
++            );
+             await app.mainWindow.locator('.play-btn').first().click();
+             const clickedAt = Date.now();
+             const trigger = app.mainWindow.locator(
+@@ -199,25 +164,25 @@ test.describe('VOD multi-source', () => {
+             await app.mainWindow.keyboard.press('Escape');
+             await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+ 
+-            await expectSwitchToA('movie', clickedAt);
 -
--async function renvoyer(nom: string, axeVu: string): Promise<void> {
--    const info = test.info();
--    const references = path.join(
--        path.dirname(info.file),
--        'aurora-captures.e2e.ts-snapshots'
--    );
--    const axeAvant = readFileSync(
--        path.join(references, `${nom}-axe-chromium-win32.txt`),
--        'utf8'
--    ).replace(/\r\n/g, '\n');
--    const ligne: Ligne = {
--        nom,
--        etat: 'like its reference',
--        axe: axeAvant === axeVu ? 'same' : `${axeAvant}=> ${axeVu}`,
--    };
--    BILAN.push(ligne);
--    const prise = readdirSync(info.outputDir).find((f) =>
--        f.endsWith(`${nom}-actual.png`)
--    );
--    if (prise)
--        await envoyer(
--            ligne,
--            path.join(references, `${nom}-chromium-win32.png`),
--            path.join(info.outputDir, prise)
--        );
--    const dit = brotliCompressSync(Buffer.from(JSON.stringify(BILAN)));
--    if (dit.length <= PAR_IMAGE)
--        await enCarres(dit, info.outputPath('bilan-carres-1.png'));
--}
--
- async function photographier(page: Page, nom: string): Promise<void> {
-     // Le pointeur hors de l'écran : aucun survol ne change la photo.
-     await page.mouse.move(0, 0);
-@@ -297,7 +165,6 @@ async function photographier(page: Page, nom: string): Promise<void> {
-         defauts.detail
-     );
-     expect.soft(defauts.resume).toMatchSnapshot(`${nom}-axe.txt`);
--    await renvoyer(nom, defauts.resume);
- }
+-            // An episode too, though its page lists no source. The movie's
+-            // message is gone first: the episode's says the same name.
+-            await closeInlinePlayer(app.mainWindow);
+-            await expect(message).toHaveCount(0, { timeout: 15_000 });
+-            await silenceB('series');
+-            await app.mainWindow
+-                .getByRole('link', { name: 'Series', exact: true })
+-                .click();
+-            await clickCategoryByNameExact(
+-                app.mainWindow,
+-                seriesFixture.categoryName
+-            );
+-            await clickGridListCardByTitle(app.mainWindow, seriesTitle);
+-            const episode = app.mainWindow.locator('.episode-item').first();
+-            await expect(episode).toBeVisible({ timeout: 20_000 });
+-            await episode.click();
+-            await expectSwitchToA('episode', Date.now());
++            await expect(
++                app.mainWindow.locator('mat-snack-bar-container')
++            ).toContainText('Multi Source A', { timeout: 25_000 });
++            await expect
++                .poll(
++                    () =>
++                        app.mainWindow
++                            .locator('app-portal-inline-player video')
++                            .evaluate(
++                                (video: HTMLVideoElement) => video.currentTime
++                            ),
++                    { timeout: 10_000 }
++                )
++                .toBeGreaterThan(0);
++            const withoutPicture = (Date.now() - clickedAt) / 1_000;
++            console.log(`SEEN silent copy: ${withoutPicture} s`);
++            // Twelve seconds of silence, then the other copy opens.
++            expect(withoutPicture).toBeGreaterThan(11);
++            expect(withoutPicture).toBeLessThan(20);
+         } finally {
+             await closeElectronApp(app);
+         }
+diff --git a/apps/electron-backend/src/app/api/main.preload.ts b/apps/electron-backend/src/app/api/main.preload.ts
+index 7df4b9170..e19ac3d39 100644
+--- a/apps/electron-backend/src/app/api/main.preload.ts
++++ b/apps/electron-backend/src/app/api/main.preload.ts
+@@ -1180,7 +1180,6 @@ const electronApi: ElectronBridgeApi = {
+     // VOD multi-source
+     dbFindTitleSources: (request: {
+         title: string;
+-        kind?: 'movie' | 'series';
+         year?: number | null;
+         excludePlaylistId?: string | null;
+         keepContentId?: number | null;
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.sqlite.spec.ts b/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.sqlite.spec.ts
+index 56c4e1824..caead7310 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.sqlite.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.sqlite.spec.ts
+@@ -47,9 +47,6 @@ it('offers in the sources the copies of the open film the lists or the search le
+             { id: 4, playlistId: 'synthetic-x', xtreamId: 104, name: 'AR | Films', type: 'movies' },
+             { id: 6, playlistId: 'synthetic-x', xtreamId: 106, name: 'VOD | HD', type: 'movies' },
+             { id: 5, playlistId: 'synthetic-y', xtreamId: 201, name: 'FR | Films', type: 'movies' },
+-            { id: 7, playlistId: 'synthetic-x', xtreamId: 107, name: 'FR | Series', type: 'series' },
+-            { id: 8, playlistId: 'synthetic-x', xtreamId: 108, name: 'NL | Series', type: 'series' },
+-            { id: 9, playlistId: 'synthetic-y', xtreamId: 209, name: 'FR | Series', type: 'series' },
+         ]).run();
+         db.insert(schema.content).values([
+             { id: 11, categoryId: 1, xtreamId: 11, title: 'FR - Synthetic Heat (1995)', type: 'movie', added: '1700000011' },
+@@ -59,12 +56,6 @@ it('offers in the sources the copies of the open film the lists or the search le
+             { id: 17, categoryId: 4, xtreamId: 17, title: 'AR - Synthetic Twin (2001)', type: 'movie', added: '1700000017' },
+             { id: 18, categoryId: 2, xtreamId: 18, title: 'NL - Synthetic Twin (2001)', type: 'movie', added: '1700000018' },
+             { id: 31, categoryId: 5, xtreamId: 31, title: 'FR - Synthetic Heat (1995)', type: 'movie', added: '1700000031' },
+-            // A series under the numbers of the films, and a film of its name.
+-            { id: 71, categoryId: 7, xtreamId: 11, title: 'FR - Synthetic Saga (2003)', type: 'series', added: '1700000071' },
+-            { id: 72, categoryId: 7, xtreamId: 12, title: 'FR - Synthetic Saga (2003)', type: 'series', added: '1700000072' },
+-            { id: 73, categoryId: 8, xtreamId: 13, title: 'NL - Synthetic Saga (2003)', type: 'series', added: '1700000073' },
+-            { id: 74, categoryId: 9, xtreamId: 41, title: 'FR - Synthetic Saga (2003)', type: 'series', added: '1700000074' },
+-            { id: 75, categoryId: 5, xtreamId: 42, title: 'FR - Synthetic Saga (2003)', type: 'movie', added: '1700000075' },
+         ]).run();
+         filter.setFrenchContentOnlyFilter(true);
+         // What the sheet of the film \`xtreamId\` of synthetic-x is offered.
+@@ -80,7 +71,6 @@ it('offers in the sources the copies of the open film the lists or the search le
+             ['movie:14', heard('NL - Synthetic Ghosts')],
+             ['movie:17', heard(twin)],
+             ['movie:18', heard('NL - Synthetic Twin (2001)')],
+-            ['series:13', heard('NL - Synthetic Saga (2003)')],
+         ]);
+         const out = { whole };
+         // Heard, the copies not looked for yet: every title is in the lists.
+@@ -88,7 +78,6 @@ it('offers in the sources the copies of the open film the lists or the search le
+         out.pass = (await candidates.getFrenchAudioCandidates(db)).map((account) => account.playlistId + ' ' + account.copiesChanged).sort();
+         out.films = await films();
+         out.heat = await sources(heat, 11);
+-        out.saga = await sources('FR - Synthetic Saga (2003)', 11, { kind: 'series' });
+         out.heatHd = await sources(heat, 12);
+         out.twin = await sources(twin, 17);
+         out.ghosts = await sources('NL - Synthetic Ghosts', 14);
+@@ -234,14 +223,6 @@ it('offers in the sources the copies of the open film the lists or the search le
+     expect(out.films).toEqual([11, 12, 14, 17]);
+     expect(out.heat).toEqual([other, dutch, twelve]);
+     expect(out.heatHd).toEqual([other, dutch, eleven]);
+-    // « Changer de source tout seul » for the series (Hugo, 31 Dec 2026): the
+-    // same three places, the series alone — never the film of its name, nor
+-    // the films under its numbers.
+-    expect(out.saga).toEqual([
+-        'synthetic-y:41 exact FR - Synthetic Saga (2003) [FR | Series]',
+-        'synthetic-x:13 exact NL - Synthetic Saga (2003) [NL | Series]',
+-        'synthetic-x:12 exact FR - Synthetic Saga (2003) [FR | Series]',
+-    ]);
+     expect(out.twin).toEqual([
+         'synthetic-x:18 exact NL - Synthetic Twin (2001) [NL | Documentaire]',
+     ]);
+@@ -301,11 +282,10 @@ it('offers in the sources the copies of the open film the lists or the search le
+         41, 42, 43, 44, 45, 47, 48, 49, 50, 51, 52, 53,
+     ]);
+ 
+-    // Both reads start from the ids asked for, never from every film, nor
+-    // from every series.
+-    expect(out.namesPlans).toHaveLength(2);
+-    expect(out.rowsPlans).toHaveLength(2);
+-    expect(out.openPlans).toHaveLength(2);
++    // Both reads start from the ids asked for, never from every film.
++    expect(out.namesPlans).toHaveLength(1);
++    expect(out.rowsPlans).toHaveLength(1);
++    expect(out.openPlans).toHaveLength(1);
+     for (const plan of [...out.namesPlans, ...out.rowsPlans, ...out.openPlans])
+         expect(plan).toContain('USING INDEX idx_content_xtream (xtream_id=?)');
+ });
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.ts b/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.ts
+index 681909927..3d616f233 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources-hidden-copies.ts
+@@ -1,11 +1,9 @@
+ import { sql } from 'drizzle-orm';
+-import type { TitleSourceKind } from '@iptvnator/shared/interfaces';
+ import {
+     isFrenchContentOnlyFilterActive,
+     leftOutBeside,
+ } from '../content-language-filter';
+ import type { AppDatabase } from '../database.types';
+-import { titleKindCondition } from './title-sources-words';
  
  /**
-@@ -336,7 +203,7 @@ test.beforeEach(async ({ page, request }) => {
- test('@captures chaque écran d’Aurora reste tel qu’on l’a validé', async ({
-     page,
- }) => {
--    test.setTimeout(480_000);
-+    test.setTimeout(240_000);
-     // Le compte s'ajoute avec les mots anglais des aides d'IPTVnator, puis l'app passe en français, comme chez Hugo.
-     await addXtreamPortal(page, COMPTE);
-     const base = page.url().replace(/\/vod(?:[/?#].*)?$/, '');
+  * C614 A (Hugo, 21 Dec 2026 at 22:11: « sil y a un choix ou autre vous prenez
+@@ -45,27 +43,19 @@ export interface HiddenCopy {
+  * in `heard-french-left-out.ts`: the bare column takes `idx_content_type` and
+  * walks every film of the base.
+  */
+-function filmNamesQuery(
+-    playlistId: string,
+-    xtreamId: number,
+-    kind: TitleSourceKind | undefined
+-) {
++function filmNamesQuery(playlistId: string, xtreamId: number) {
+     return sql`
+         SELECT DISTINCT c.title AS title
+         FROM content AS c
+         CROSS JOIN categories AS cat ON cat.id = c.category_id
+         WHERE c.xtream_id = ${xtreamId}
+-        AND +${titleKindCondition(kind)}
++        AND +c.type = 'movie'
+         AND cat.playlist_id = ${playlistId}
+     `;
+ }
+ 
+ /** The hidden copies' rows, from their ids (`idx_content_xtream`). */
+-function hiddenRowsQuery(
+-    playlistId: string,
+-    ids: readonly number[],
+-    kind: TitleSourceKind | undefined
+-) {
++function hiddenRowsQuery(playlistId: string, ids: readonly number[]) {
+     return sql`
+         SELECT
+             c.id AS content_id,
+@@ -80,7 +70,7 @@ function hiddenRowsQuery(
+         CROSS JOIN categories AS cat ON cat.id = c.category_id
+         INNER JOIN playlists AS p ON p.id = cat.playlist_id
+         WHERE c.xtream_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+-        AND +${titleKindCondition(kind)}
++        AND +c.type = 'movie'
+         AND cat.playlist_id = ${playlistId}
+         AND cat.hidden = 0
+         AND p.type = 'xtream'
+@@ -97,8 +87,7 @@ function hiddenRowsQuery(
+ export async function hiddenCopiesBeside(
+     db: AppDatabase,
+     playlistId: string | null | undefined,
+-    xtreamId: number | null | undefined,
+-    kind?: TitleSourceKind
++    xtreamId: number | null | undefined
+ ): Promise<HiddenCopy[]> {
+     if (
+         !playlistId ||
+@@ -110,7 +99,7 @@ export async function hiddenCopiesBeside(
+     }
+ 
+     try {
+-        return await readHiddenCopies(db, playlistId, xtreamId, kind);
++        return await readHiddenCopies(db, playlistId, xtreamId);
+     } catch {
+         return [];
+     }
+@@ -119,25 +108,21 @@ export async function hiddenCopiesBeside(
+ async function readHiddenCopies(
+     db: AppDatabase,
+     playlistId: string,
+-    xtreamId: number,
+-    kind: TitleSourceKind | undefined
++    xtreamId: number
+ ): Promise<HiddenCopy[]> {
+     const names = (
+-        (await db.all(filmNamesQuery(playlistId, xtreamId, kind))) as {
++        (await db.all(filmNamesQuery(playlistId, xtreamId))) as {
+             title: string;
+         }[]
+     ).map(({ title }) => title);
+-    const hidden = leftOutBeside(playlistId, kind ?? 'movie', {
+-        xtreamId,
+-        names,
+-    });
++    const hidden = leftOutBeside(playlistId, 'movie', { xtreamId, names });
+     if (hidden.length === 0) {
+         return [];
+     }
+ 
+     const heardAs = new Map(hidden.map((copy) => [copy.xtreamId, copy.title]));
+     const rows = (await db.all(
+-        hiddenRowsQuery(playlistId, [...heardAs.keys()], kind)
++        hiddenRowsQuery(playlistId, [...heardAs.keys()])
+     )) as HiddenCopyRow[];
+ 
+     // Every category of the stream says the same of its language, the
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources-own-copies.ts b/apps/electron-backend/src/app/database/operations/title-sources-own-copies.ts
+index 625b150ca..55ea2c7b4 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources-own-copies.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources-own-copies.ts
+@@ -1,16 +1,8 @@
+ import { sql } from 'drizzle-orm';
+-import {
+-    filmCopyOf,
+-    type FilmCopy,
+-    type TitleSourceKind,
+-} from '@iptvnator/shared/interfaces';
++import { filmCopyOf, type FilmCopy } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+ import type { HiddenCopy, HiddenCopyRow } from './title-sources-hidden-copies';
+-import {
+-    buildFtsMatchQuery,
+-    titleKindCondition,
+-    titleWordsCondition,
+-} from './title-sources-words';
++import { buildFtsMatchQuery, titleWordsCondition } from './title-sources-words';
+ 
+ /**
+  * Idea 118 (Hugo, 23 Dec 2026): the search shows a film the provider lists
+@@ -21,17 +13,13 @@ import {
+  */
+ 
+ /** The open film's rows in its account (`idx_content_xtream`). */
+-function openFilmQuery(
+-    playlistId: string,
+-    xtreamId: number,
+-    kind: TitleSourceKind | undefined
+-) {
++function openFilmQuery(playlistId: string, xtreamId: number) {
+     return sql`
+         SELECT c.title AS title, cat.name AS category
+         FROM content AS c
+         CROSS JOIN categories AS cat ON cat.id = c.category_id
+         WHERE c.xtream_id = ${xtreamId}
+-        AND +${titleKindCondition(kind)}
++        AND +c.type = 'movie'
+         AND cat.playlist_id = ${playlistId}
+     `;
+ }
+@@ -47,8 +35,7 @@ function maybeCopiesQuery(
+     playlistId: string,
+     xtreamId: number,
+     { words, year }: FilmCopy,
+-    title: string,
+-    kind: TitleSourceKind | undefined
++    title: string
+ ) {
+     const match = buildFtsMatchQuery(`${words} ${year}`);
+     return sql`
+@@ -66,7 +53,7 @@ function maybeCopiesQuery(
+         CROSS JOIN categories AS cat ON cat.id = c.category_id
+         CROSS JOIN playlists AS p ON p.id = cat.playlist_id
+         WHERE content_title_fts MATCH ${match}
+-        AND +${titleKindCondition(kind)}
++        AND +c.type = 'movie'
+         AND c.xtream_id <> ${xtreamId}
+         AND cat.playlist_id = ${playlistId}
+         AND cat.hidden = 0
+@@ -83,8 +70,7 @@ function maybeCopiesQuery(
+ export async function ownCopiesBeside(
+     db: AppDatabase,
+     playlistId: string | null | undefined,
+-    xtreamId: number | null | undefined,
+-    kind?: TitleSourceKind
++    xtreamId: number | null | undefined
+ ): Promise<HiddenCopy[]> {
+     if (
+         !playlistId ||
+@@ -95,7 +81,7 @@ export async function ownCopiesBeside(
+     }
+ 
+     try {
+-        return await readOwnCopies(db, playlistId, xtreamId, kind);
++        return await readOwnCopies(db, playlistId, xtreamId);
+     } catch {
+         return [];
+     }
+@@ -104,10 +90,9 @@ export async function ownCopiesBeside(
+ async function readOwnCopies(
+     db: AppDatabase,
+     playlistId: string,
+-    xtreamId: number,
+-    kind: TitleSourceKind | undefined
++    xtreamId: number
+ ): Promise<HiddenCopy[]> {
+-    const open = (await db.all(openFilmQuery(playlistId, xtreamId, kind))) as {
++    const open = (await db.all(openFilmQuery(playlistId, xtreamId))) as {
+         title: string;
+         category: string | null;
+     }[];
+@@ -125,7 +110,7 @@ async function readOwnCopies(
+     const copies = new Map<number, HiddenCopy>();
+     for (const { film, title } of lookups.values()) {
+         const rows = (await db.all(
+-            maybeCopiesQuery(playlistId, xtreamId, film, title, kind)
++            maybeCopiesQuery(playlistId, xtreamId, film, title)
+         )) as HiddenCopyRow[];
+         // Every category of the stream says the same of its language.
+         const categoryNames = new Map<number, string[]>();
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources-words.ts b/apps/electron-backend/src/app/database/operations/title-sources-words.ts
+index e7df716d2..591f4e690 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources-words.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources-words.ts
+@@ -2,7 +2,6 @@ import { sql, type SQL } from 'drizzle-orm';
+ import {
+     foldSearchIndexLetters,
+     normalizeTitleKeys,
+-    type TitleSourceKind,
+ } from '@iptvnator/shared/interfaces';
+ import {
+     caseInsensitiveGlobBody,
+@@ -15,11 +14,6 @@ import {
+  * (`title-sources-own-copies.ts`).
+  */
+ 
+-/** Written in the query, never bound: the planner weighs the word itself. */
+-export function titleKindCondition(kind: TitleSourceKind | undefined): SQL {
+-    return kind === 'series' ? sql`c.type = 'series'` : sql`c.type = 'movie'`;
+-}
+-
+ export function buildFtsMatchQuery(normalizedTitle: string): string {
+     const tokens = normalizedTitle
+         .split(' ')
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources.operations.spec.ts b/apps/electron-backend/src/app/database/operations/title-sources.operations.spec.ts
+index d2e2cd53b..9230ab3c2 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources.operations.spec.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources.operations.spec.ts
+@@ -98,22 +98,6 @@ describe('title-sources.operations', () => {
+             );
+         });
+ 
+-        it.each(['It', 'Dune'])(
+-            'looks for « %s » among the films, or the series when told',
+-            async (title) => {
+-                const films = createDbMock([]);
+-                await findTitleSources(films.db, { title });
+-                expect(compiledQuery(films.all).sql).toContain(
+-                    "c.type = 'movie'"
+-                );
+-                const series = createDbMock([]);
+-                await findTitleSources(series.db, { title, kind: 'series' });
+-                const { sql } = compiledQuery(series.all);
+-                expect(sql).toContain("c.type = 'series'");
+-                expect(sql).not.toContain("c.type = 'movie'");
+-            }
+-        );
+-
+         it('can still find a short non-ASCII title', async () => {
+             // SQLite's LOWER() is ASCII-only, so folding "Он" to "он" never
+             // happened and the film stayed invisible in the Sources chip.
+diff --git a/apps/electron-backend/src/app/database/operations/title-sources.operations.ts b/apps/electron-backend/src/app/database/operations/title-sources.operations.ts
+index 9b0e6bba5..14efe32c2 100644
+--- a/apps/electron-backend/src/app/database/operations/title-sources.operations.ts
++++ b/apps/electron-backend/src/app/database/operations/title-sources.operations.ts
+@@ -4,17 +4,12 @@ import {
+     matchFilmSource,
+     titleIndexWords,
+     wantedFilm,
+-    type TitleSourceKind,
+     type VodSourceCandidateRow,
+ } from '@iptvnator/shared/interfaces';
+ import type { AppDatabase } from '../database.types';
+ import { hiddenCopiesBeside } from './title-sources-hidden-copies';
+ import { ownCopiesBeside } from './title-sources-own-copies';
+-import {
+-    buildFtsMatchQuery,
+-    titleKindCondition,
+-    titleWordsCondition,
+-} from './title-sources-words';
++import { buildFtsMatchQuery, titleWordsCondition } from './title-sources-words';
+ 
+ /**
+  * VOD multi-source discovery: find the SAME movie in the user's other
+@@ -81,8 +76,6 @@ function splitCategoryNames(aggregated: string | null): string[] {
+ 
+ export interface FindTitleSourcesRequest {
+     title: string;
+-    /** A film's copies, or a series': a film when not said. */
+-    kind?: TitleSourceKind;
+     /** Known release year of the movie being viewed, when available. */
+     year?: number | null;
+     /** The playlist the user is already on — never returned as an alternative. */
+@@ -175,8 +168,7 @@ async function mayBeElsewhere(
+ function scanCandidateQuery(
+     base: string,
+     rawTitle: string,
+-    excludePlaylist: SQL,
+-    kind: TitleSourceKind | undefined
++    excludePlaylist: SQL
+ ) {
+     // Deliberately NOT grouped, unlike the FTS tier. `content` is unique per
+     // (category, type, stream), so one stream sitting in several categories
+@@ -200,7 +192,7 @@ function scanCandidateQuery(
+         FROM content AS c
+         INNER JOIN categories AS cat ON c.category_id = cat.id
+         INNER JOIN playlists AS p ON cat.playlist_id = p.id
+-        WHERE ${titleKindCondition(kind)}
++        WHERE c.type = 'movie'
+         AND cat.hidden = 0
+         AND p.type = 'xtream'
+         AND ${titleWordsCondition(base, rawTitle)}
+@@ -218,11 +210,7 @@ function scanCandidateQuery(
+  * which cannot recover what the query never returned, so the collapse has to
+  * happen first: one row per `(playlist_id, xtream_id)`, then the limit.
+  */
+-function ftsCandidateQuery(
+-    matchQuery: string,
+-    excludePlaylist: SQL,
+-    kind: TitleSourceKind | undefined
+-) {
++function ftsCandidateQuery(matchQuery: string, excludePlaylist: SQL) {
+     return sql`
+         SELECT
+             c.id AS content_id,
+@@ -238,7 +226,7 @@ function ftsCandidateQuery(
+         INNER JOIN categories AS cat ON c.category_id = cat.id
+         INNER JOIN playlists AS p ON cat.playlist_id = p.id
+         WHERE content_title_fts MATCH ${matchQuery}
+-        AND ${titleKindCondition(kind)}
++        AND c.type = 'movie'
+         AND cat.hidden = 0
+         AND p.type = 'xtream'
+         ${excludePlaylist}
+@@ -278,17 +266,8 @@ export async function findTitleSources(
+         if (await mayBeElsewhere(db, request)) {
+             rows = (await db.all(
+                 matchQuery
+-                    ? ftsCandidateQuery(
+-                          matchQuery,
+-                          excludePlaylist,
+-                          request.kind
+-                      )
+-                    : scanCandidateQuery(
+-                          words,
+-                          rawTitle,
+-                          excludePlaylist,
+-                          request.kind
+-                      )
++                    ? ftsCandidateQuery(matchQuery, excludePlaylist)
++                    : scanCandidateQuery(words, rawTitle, excludePlaylist)
+             )) as TitleSourceRow[];
+         }
+     } catch {
+@@ -369,7 +348,6 @@ export async function findTitleSources(
+     const openFilm = [
+         request.excludePlaylistId,
+         request.currentContentId,
+-        request.kind,
+     ] as const;
+     for (const { row, categoryNames: names } of [
+         ...(await hiddenCopiesBeside(db, ...openFilm)),
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 4a3652338..810b79dd6 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -790,7 +790,7 @@
+         "DASHBOARD_RAIL_ORDER": "Order of the rails",
+         "DASHBOARD_RAIL_ORDER_DESCRIPTION": "Choose what comes first on Home. A rail switched off keeps its place.",
+         "VOD_AUTO_FAILOVER": "Switch source by itself",
+-        "VOD_AUTO_FAILOVER_DESCRIPTION": "When a movie or an episode does not play, the app moves to another version by itself and keeps your place: the same language first, then the same quality or the one just under it. It tells you every time, with “Undo”.",
++        "VOD_AUTO_FAILOVER_DESCRIPTION": "When a movie does not play, the app moves to another version by itself and keeps your place: the same language first, then the same quality or the one just under it. It tells you every time, with “Undo”.",
+         "PREFERRED_AUDIO_LANGUAGE": "Preferred audio language",
+         "PREFERRED_AUDIO_LANGUAGE_DESCRIPTION": "The audio track in this language is picked first when a title has one.",
+         "PREFERRED_SUBTITLE_LANGUAGE": "Preferred subtitle language",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index bc0672cca..5b041df90 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -790,7 +790,7 @@
+         "DASHBOARD_RAIL_ORDER": "Ordre des rangées",
+         "DASHBOARD_RAIL_ORDER_DESCRIPTION": "Choisis ce qui vient en premier sur l’Accueil. Une rangée éteinte garde sa place.",
+         "VOD_AUTO_FAILOVER": "Changer de source tout seul",
+-        "VOD_AUTO_FAILOVER_DESCRIPTION": "Quand un film ou un épisode ne marche pas, l'app passe d'elle-même à une autre version, sans perdre ta place : la même langue d'abord, puis la même qualité ou celle juste en dessous. Elle te le dit à chaque fois, avec « Annuler ».",
++        "VOD_AUTO_FAILOVER_DESCRIPTION": "Quand un film ne marche pas, l'app passe d'elle-même à une autre version, sans perdre ta place : la même langue d'abord, puis la même qualité ou celle juste en dessous. Elle te le dit à chaque fois, avec « Annuler ».",
+         "PREFERRED_AUDIO_LANGUAGE": "Langue audio préférée",
+         "PREFERRED_AUDIO_LANGUAGE_DESCRIPTION": "La piste audio dans cette langue est choisie d'office quand le titre en a une.",
+         "PREFERRED_SUBTITLE_LANGUAGE": "Langue des sous-titres préférée",
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/index.ts b/libs/portal/shared/data-access/src/lib/multi-source/index.ts
+index 6efcd94ce..778cf63a9 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/index.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/index.ts
+@@ -4,4 +4,3 @@ export * from './vod-source-failover-order';
+ export * from './vod-source-metadata.util';
+ export * from './vod-source-probe-cache.service';
+ export * from './vod-source-resolver.service';
+-export * from './vod-source-series-copy';
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.spec.ts b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.spec.ts
+index 1d8ddd036..f146957eb 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.spec.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.spec.ts
+@@ -163,12 +163,6 @@ describe('VodSourceDiscoveryService without the parental lock', () => {
+             title: 'Dune',
+             currentPlaylistId: 'playlist-0',
+         });
+-        await createService().discover({
+-            title: 'Foundation',
+-            kind: 'series',
+-            currentPlaylistId: 'playlist-0',
+-            currentContentId: 501,
+-        });
+ 
+         expect(
+             dbFindTitleSources.mock.calls.map(([request]) => request)
+@@ -187,14 +181,6 @@ describe('VodSourceDiscoveryService without the parental lock', () => {
+                 keepContentId: null,
+                 currentContentId: null,
+             },
+-            {
+-                title: 'Foundation',
+-                kind: 'series',
+-                year: null,
+-                excludePlaylistId: 'playlist-0',
+-                keepContentId: null,
+-                currentContentId: 501,
+-            },
+         ]);
+     });
+ });
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.ts b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.ts
+index 97f945627..6bb22329f 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-discovery.service.ts
+@@ -3,7 +3,6 @@ import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
+ import {
+     phoneApp,
+     unambiguousCategoryLanguage,
+-    type TitleSourceKind,
+     type VodSourceCandidate,
+     type VodSourceCandidateRow,
+ } from '@iptvnator/shared/interfaces';
+@@ -23,8 +22,6 @@ import { listedQuality, parseTitleMetadata } from './vod-source-metadata.util';
+ 
+ export interface VodSourceDiscoveryRequest {
+     title: string;
+-    /** A film's copies, or a series': a film when not said. */
+-    kind?: TitleSourceKind;
+     year?: number | null;
+     /** The playlist being viewed; never offered back as an alternative. */
+     currentPlaylistId: string;
+@@ -81,7 +78,6 @@ export class VodSourceDiscoveryService {
+             const rows = this.hasDatabase
+                 ? await window.electron.dbFindTitleSources({
+                       title: request.title,
+-                      ...(request.kind ? { kind: request.kind } : {}),
+                       year: request.year ?? null,
+                       excludePlaylistId: request.currentPlaylistId,
+                       keepContentId: request.keepContentId ?? null,
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver-stream-info.spec.ts b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver-stream-info.spec.ts
+index babe3775e..ff34dea1d 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver-stream-info.spec.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver-stream-info.spec.ts
+@@ -6,7 +6,6 @@ import {
+ } from '@iptvnator/portal/xtream/data-access';
+ import type {
+     VodSourceCandidate,
+-    XtreamSerieEpisode,
+     XtreamVodDetails,
+ } from '@iptvnator/shared/interfaces';
+ import {
+@@ -152,7 +151,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve));
+ describe('VodSourceResolverService', () => {
+     const getPlaylist = jest.fn();
+     const getVodInfo = jest.fn();
+-    const getSeriesInfo = jest.fn();
+     let now = 0;
+     let resolver: VodSourceResolverService;
+ 
+@@ -164,10 +162,7 @@ describe('VodSourceResolverService', () => {
+         TestBed.configureTestingModule({
+             providers: [
+                 { provide: XTREAM_DATA_SOURCE, useValue: { getPlaylist } },
+-                {
+-                    provide: XtreamApiService,
+-                    useValue: { getVodInfo, getSeriesInfo },
+-                },
++                { provide: XtreamApiService, useValue: { getVodInfo } },
+                 {
+                     provide: XtreamUrlService,
+                     useValue: {
+@@ -178,11 +173,6 @@ describe('VodSourceResolverService', () => {
+                             file?.container_extension
+                                 ? `http://synthetic.test/${file.stream_id}.${file.container_extension}`
+                                 : '',
+-                        constructEpisodeUrl: (
+-                            { username }: { username: string },
+-                            { id, container_extension }: XtreamSerieEpisode
+-                        ) =>
+-                            `http://synthetic.test/${username}/${id}.${container_extension}`,
+                     },
+                 },
+             ],
+@@ -286,45 +276,4 @@ describe('VodSourceResolverService', () => {
+         expect(await resolver.stated(film)).toBeNull();
+         expect(warn).not.toHaveBeenCalled();
+     });
+-
+-    // « Changer de source tout seul » for the series (Hugo, 31 Dec 2026).
+-    it('gives the files of another copy of a series by their numbers, none by guess', async () => {
+-        const file = (id: number, episode_num: string, extension = 'mkv') => ({
+-            id: String(id),
+-            season: '1',
+-            episode_num,
+-            container_extension: extension,
+-        });
+-        const info = { name: 'Synthetic series' };
+-        getSeriesInfo.mockReset().mockResolvedValue({
+-            info,
+-            // Two under number 2; number 3 names no file.
+-            episodes: {
+-                '1': [file(71, '1'), file(72, '2'), file(73, '2')],
+-                '2': null,
+-                '3': [file(74, '3', '')],
+-            },
+-        });
+-        const copy = await resolver.series(COPY);
+-        expect(getSeriesInfo).toHaveBeenCalledWith(
+-            expect.objectContaining({ username: 'user', password: 'old' }),
+-            902,
+-            { suppressErrorLog: true }
+-        );
+-        expect(copy).toMatchObject({ playlist: ACCOUNT, info });
+-        expect(copy?.episodeAt(1, 1)).toEqual({
+-            episode: file(71, '1'),
+-            streamUrl: 'http://synthetic.test/user/71.mkv',
+-        });
+-        for (const number of [2, 3, 4])
+-            expect(copy?.episodeAt(1, number)).toBeNull();
+-
+-        // Its account does not answer, or is no more: without a word.
+-        const warn = jest.spyOn(console, 'warn').mockReturnValue(undefined);
+-        getSeriesInfo.mockRejectedValueOnce(new Error('down'));
+-        expect(await resolver.series(COPY)).toBeNull();
+-        getPlaylist.mockResolvedValueOnce(null);
+-        expect(await resolver.series(COPY)).toBeNull();
+-        expect(warn).not.toHaveBeenCalled();
+-    });
+ });
+diff --git a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
+index 703c94a9a..054307093 100644
+--- a/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
++++ b/libs/portal/shared/data-access/src/lib/multi-source/vod-source-resolver.service.ts
+@@ -18,11 +18,6 @@ import {
+     applyApiMetadata,
+     type ProviderVodMetadata,
+ } from './vod-source-metadata.util';
+-import {
+-    readSeriesCopy,
+-    type SeriesCopy,
+-    type SourceAccount,
+-} from './vod-source-series-copy';
+ 
+ /**
+  * Turns a discovered source into something playable.
+@@ -55,6 +50,15 @@ export const VOD_SOURCE_ANSWER_FRESH_MS = 60_000;
+  */
+ export const VOD_SOURCE_AHEAD_FRESH_MS = 10_000;
+ 
++type SourcePlaylist = NonNullable<
++    Awaited<ReturnType<IXtreamDataSource['getPlaylist']>>
++>;
++
++interface SourceAccount {
++    playlist: SourcePlaylist;
++    credentials: XtreamCredentials;
++}
++
+ /** What a version needs to play: its account, and what the account says. */
+ interface PreparedSource extends SourceAccount {
+     urlService: XtreamUrlService;
+@@ -247,25 +251,6 @@ export class VodSourceResolverService {
+         }
+     }
+ 
+-    /**
+-     * Another copy of a series, read from its own account to go on with an
+-     * episode. Its page is asked, never a stream; it fails in silence: null.
+-     */
+-    async series(source: SourceFilm): Promise<SeriesCopy | null> {
+-        const deps = this.getXtreamDeps();
+-        const account =
+-            deps &&
+-            (await this.loadAccount(deps.dataSource, source.playlistId));
+-        if (!account) {
+-            return null;
+-        }
+-        try {
+-            return await readSeriesCopy(deps, account, source.contentId);
+-        } catch {
+-            return null;
+-        }
+-    }
+-
+     private async prepare(
+         candidate: VodSourceCandidate
+     ): Promise<PreparedSource | null> {
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+index 8ff3acdf4..c0779b86c 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-kept-title-match.spec.ts
+@@ -658,7 +658,6 @@ describe('findFilmSources, in the phone app', () => {
+     const find = (
+         more: {
+             title?: string;
+-            kind?: 'movie' | 'series';
+             currentContentId?: number;
+             keepContentId?: number;
+         } = {}
+@@ -781,49 +780,6 @@ describe('findFilmSources, in the phone app', () => {
+         ]);
+     });
+ 
+-    // « Changer de source tout seul » for the series (Hugo, 31 Dec 2026).
+-    it('offers the copies of a series among the series alone, each with its poster', async () => {
+-        const keep = (playlistId: string, rows: [number, string][]) => {
+-            source.categoryCache.set(`${playlistId}-series-categories`, [
+-                {
+-                    category_id: '301',
+-                    category_name: 'FR | Séries',
+-                    parent_id: 0,
+-                },
+-            ]);
+-            return keepProviderLists(
+-                source,
+-                store,
+-                playlistId,
+-                credentials,
+-                'series',
+-                rows.map(([series_id, name]) => ({
+-                    series_id,
+-                    name,
+-                    category_id: '301',
+-                }))
+-            );
+-        };
+-        // Named as the film, one under the same number.
+-        await keep('pl-1', [
+-            [1, 'FR - Dune (2021)'],
+-            [8, 'FR - Dune (2021) 4K'],
+-        ]);
+-        await keep('pl-2', [[21, 'FR - Dune (2021)']]);
+-        source.contentCache.set('pl-1-series-content', [
+-            { xtream_id: 8, poster_url: 'http://p.example/s8.jpg' },
+-        ]);
+-
+-        const found = await find({ kind: 'series' });
+-        expect(
+-            found.map(({ xtreamId, posterUrl }) => [xtreamId, posterUrl])
+-        ).toEqual([
+-            [21, null],
+-            [8, 'http://p.example/s8.jpg'],
+-        ]);
+-        await expect(ids()).resolves.toEqual([11, 12, 15, 2]);
+-    });
+-
+     it('gives each its poster, as the session holds it, else the open film’s', async () => {
+         const poster = (id: number) => `http://p.example/${id}.jpg`;
+         source.contentCache.set(
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-title-sources.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-title-sources.ts
+index b24e73a1a..caf898a77 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-title-sources.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-title-sources.ts
+@@ -43,7 +43,7 @@ export async function findKeptFilmSources(
+         playlists
+             .filter((playlist) => !!playlist.serverUrl && !playlist.macAddress)
+             .map(({ _id, title }) => ({ id: _id, name: title ?? '' })),
+-        [request.kind ?? 'movie'],
++        ['movie'],
+         frenchOnlyBox(owner.injector.get(SettingsStore)),
+         owner
+     );
+@@ -171,7 +171,7 @@ function openFilm(
+ /** The index keeps no poster: the session's list has them, or the film's own. */
+ function withPosters(
+     { contentCache }: SourcesOwner,
+-    { currentPlaylistId, currentContentId, kind = 'movie' }: FilmSourcesRequest,
++    { currentPlaylistId, currentContentId }: FilmSourcesRequest,
+     sources: VodSourceCandidateRow[]
+ ): VodSourceCandidateRow[] {
+     if (sources.length === 0) return sources;
+@@ -182,9 +182,8 @@ function withPosters(
+     );
+     if (currentContentId) wanted.add(currentContentId);
+     const posters = new Map<number, string>();
+-    for (const item of contentCache.get(
+-        `${currentPlaylistId}-${kind}-content`
+-    ) ?? []) {
++    for (const item of contentCache.get(`${currentPlaylistId}-movie-content`) ??
++        []) {
+         const { xtream_id: id, poster_url: poster } = item as {
+             xtream_id?: number;
+             poster_url?: string;
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+index 9b647c429..0863aebdd 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/xtream-data-source.interface.ts
+@@ -659,8 +659,6 @@ export interface IXtreamDataSource {
+ /** The film whose other copies « Sources » offers. */
+ export interface FilmSourcesRequest {
+     readonly title: string;
+-    /** A film's copies, or a series': a film when not said. */
+-    readonly kind?: 'movie' | 'series';
+     readonly year?: number | null;
+     /** The account open. */
+     readonly currentPlaylistId: string;
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.spec.ts b/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.spec.ts
+index 83c545b15..acaefe0df 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.spec.ts
+@@ -1,8 +1,5 @@
+ import { TestBed } from '@angular/core/testing';
+-import {
+-    AccountFullCheckService,
+-    type StartWanted,
+-} from './account-full-check.service';
++import { AccountFullCheckService } from './account-full-check.service';
+ import { AccountPlaceGate } from './account-place-gate';
+ 
+ const PLAYLIST = {
+@@ -71,24 +68,6 @@ describe('AccountPlaceGate (compte plein, an episode)', () => {
+         expect(second.still()).toBe(false);
+     });
+ 
+-    it('passes on what its caller knows of the start, which may drop it too', async () => {
+-        const answer = sheet(beforeStart);
+-        const again = jest.fn();
+-        let wanted = true;
+-        const asking = gate.ask(PLAYLIST, EPISODE, again, {
+-            still: () => wanted,
+-            unasked: true,
+-        });
+-        const told = beforeStart.mock.calls[0][2] as StartWanted;
+-        expect(told.unasked).toBe(true);
+-        expect(told.still()).toBe(true);
+-        wanted = false;
+-        expect(told.still()).toBe(false);
+-        answer(true);
+-        await expect(asking).resolves.toBeUndefined();
+-        expect(again).not.toHaveBeenCalled();
+-    });
+-
+     it('runs the start again on « Lancer quand même », and lets that call through', async () => {
+         const answer = sheet(beforeStart);
+         const calls: Array<ReturnType<AccountPlaceGate['ask']>> = [];
+diff --git a/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.ts b/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.ts
+index 4868ea496..ed93e3287 100644
+--- a/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.ts
++++ b/libs/portal/xtream/feature/src/lib/account-full/account-place-gate.ts
+@@ -2,7 +2,6 @@ import { inject } from '@angular/core';
+ import {
+     AccountFullCheckService,
+     type AccountFullPlaylist,
+-    type StartWanted,
+ } from './account-full-check.service';
+ 
+ /**
+@@ -23,33 +22,28 @@ export class AccountPlaceGate {
+      * `null`: go on now — nothing to ask, or `again` coming back after
+      * « Lancer quand même ». Otherwise the sheet's promise: on « Lancer quand
+      * même » it runs `again` (the same start, which then passes), unless a
+-     * newer start came meanwhile or the page shows another visit. `wanted`:
+-     * what more its caller knows of it (another copy that follows a failure).
++     * newer start came meanwhile or the page shows another visit.
+      */
+     ask<R>(
+         playlist: AccountFullPlaylist | null | undefined,
+         streamUrl: string,
+-        again: () => R | PromiseLike<R>,
+-        wanted?: StartWanted
++        again: () => R | PromiseLike<R>
+     ): Promise<R | undefined> | null {
+         const allowed = this.allowed === streamUrl;
+         this.allowed = null;
+         const mine = ++this.latest;
+         if (allowed) return null;
+         const token = this.pageToken();
+-        const still = () =>
+-            mine === this.latest &&
+-            this.pageToken() === token &&
+-            wanted?.still() !== false;
+         // 3R-ROND-ATTENTE-MOT-QUITTE: a wait for the provider ends as soon as
+         // its answer would be dropped below (no word left up, no sheet).
+         const place = this.check.beforeStart(playlist, streamUrl, {
+-            ...wanted,
+-            still,
++            still: () => mine === this.latest && this.pageToken() === token,
+         });
+         if (place === true) return null;
+         return place.then((go) => {
+-            if (!go || !still()) return undefined;
++            if (!go || mine !== this.latest || this.pageToken() !== token) {
++                return undefined;
++            }
+             // Open for `again`'s own call only, made in this same tick.
+             this.allowed = streamUrl;
+             try {
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
+index b440f66c5..cc182e606 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.spec.ts
+@@ -1,14 +1,7 @@
+ import { signal } from '@angular/core';
+ import { TestBed } from '@angular/core/testing';
+-import { MatSnackBar } from '@angular/material/snack-bar';
+ import { ActivatedRoute } from '@angular/router';
+-import { TranslateService } from '@ngx-translate/core';
+ import { PlaybackHistoryGate } from '@iptvnator/playback/data-access';
+-import {
+-    type SeriesCopy,
+-    VodSourceDiscoveryService,
+-    VodSourceResolverService,
+-} from '@iptvnator/portal/shared/data-access';
+ import {
+     PORTAL_EXTERNAL_PLAYBACK,
+     PORTAL_PLAYBACK_POSITIONS,
+@@ -19,7 +12,6 @@ import {
+ } from '@iptvnator/portal/xtream/data-access';
+ import {
+     DownloadsService,
+-    NetworkStatusService,
+     PlaybackPositionRuntimeBridgeService,
+     SettingsStore,
+     TvCastService,
+@@ -30,13 +22,10 @@ import { unprotected } from '@ngrx/signals/testing';
+ import type {
+     ExternalPlayerSession,
+     ResolvedPortalPlayback,
+-    VodSourceCandidate,
+     XtreamSerieEpisode,
+ } from '@iptvnator/shared/interfaces';
+ import { FilmAhead } from '@iptvnator/ui/playback';
+-import { Subject } from 'rxjs';
+ import { AccountFullCheckService } from '../account-full/account-full-check.service';
+-import { LOOK_FOR_COPIES_AFTER_MS } from './serial-details-other-copy';
+ import {
+     SerialDetailsPlaybackService,
+     type XtreamSerieDetailsView,
+@@ -79,11 +68,6 @@ const openDownloadHere = jest.fn();
+ const getDownloadByContent = jest.fn();
+ /** The film asked in the click, before its player is drawn (`FilmAhead`). */
+ const startFilm = jest.fn<void, Parameters<FilmAhead['start']>>();
+-/** The other copies of the series: this device's lists, then their accounts. */
+-const discover = jest.fn();
+-const readSeries = jest.fn();
+-/** The message of a switch. */
+-const openMessage = jest.fn();
+ /** The TV (C228 d): off, as in the web page, unless a test turns it on. */
+ const tvCast = { available: false, sendToTv: jest.fn() };
+ 
+@@ -148,16 +132,6 @@ function createPage(
+             },
+             { provide: PlaybackHistoryGate, useValue: { defer: jest.fn() } },
+             { provide: AccountFullCheckService, useValue: { beforeStart } },
+-            { provide: VodSourceDiscoveryService, useValue: { discover } },
+-            {
+-                provide: VodSourceResolverService,
+-                useValue: { series: readSeries },
+-            },
+-            { provide: MatSnackBar, useValue: { open: openMessage } },
+-            {
+-                provide: TranslateService,
+-                useValue: { instant: (key: string) => key },
+-            },
+             {
+                 provide: FilmAhead,
+                 useValue: { prepare: jest.fn(), start: startFilm },
+@@ -955,408 +929,6 @@ describe('a downloaded episode', () => {
+     });
+ });
+ 
+-// « Changer de source tout seul » for the series too (Hugo, 31 Dec 2026 at
+-// 19:12, #1202: « 2 oui »): the films' own rules, on the series' page.
+-describe('an episode that does not play, and the other copies of its series', () => {
+-    const OWN = 'http://xtream.example/series/1001.mp4';
+-    const OWN_NEXT = 'http://xtream.example/series/1002.mp4';
+-    const settle = () => new Promise((resolve) => setTimeout(resolve));
+-    const playing = (service: SerialDetailsPlaybackService) =>
+-        service.inlinePlayback()?.streamUrl;
+-    let sheets: Record<string, SeriesCopy>;
+-    /** « Annuler », under the last message. */
+-    let undo: Subject<void>;
+-
+-    /** An account that has the series, and its files by season and number. */
+-    function account(
+-        playlistId: string,
+-        files: Record<string, number>,
+-        info: SeriesCopy['info'] = {}
+-    ): VodSourceCandidate {
+-        sheets[playlistId] = {
+-            playlist: { id: playlistId, userAgent: `${playlistId}-agent` },
+-            info,
+-            episodeAt: (season: number, number: number) => {
+-                const id = files[`${season}:${number}`];
+-                return id
+-                    ? {
+-                          episode: { ...episode(id), episode_num: number },
+-                          streamUrl: `http://${playlistId}.example/${id}.mkv`,
+-                      }
+-                    : null;
+-            },
+-        } as unknown as SeriesCopy;
+-        return {
+-            id: `${playlistId}:xtream:900`,
+-            playlistId,
+-            playlistName: playlistId,
+-            portalType: 'xtream',
+-            contentId: 900,
+-            rawTitle: 'Example',
+-            matchConfidence: 'exact',
+-        };
+-    }
+-
+-    /** The page plays the episode; these accounts have the series too. */
+-    async function plays(
+-        ...sources: VodSourceCandidate[]
+-    ): Promise<SerialDetailsPlaybackService> {
+-        discover.mockResolvedValue({ sources });
+-        const service = createPage();
+-        await service.playEpisode(episode(1001));
+-        return service;
+-    }
+-
+-    async function fails(service: SerialDetailsPlaybackService) {
+-        service.handleInlinePlaybackFailed();
+-        await settle();
+-    }
+-
+-    const pictureComes = (service: SerialDetailsPlaybackService) =>
+-        service.handleInlinePlaybackStarted(
+-            service.inlinePlayback() as ResolvedPortalPlayback
+-        );
+-    const reaches = (page: SerialDetailsPlaybackService, currentTime: number) =>
+-        page.handleInlineTimeUpdate({ currentTime, duration: 1500 });
+-
+-    /** The next answer of this mock waits until the test gives it. */
+-    function held<T>(mock: jest.Mock): (answer: T) => void {
+-        let give!: (answer: T) => void;
+-        mock.mockReturnValueOnce(new Promise<T>((done) => (give = done)));
+-        return give;
+-    }
+-
+-    beforeEach(() => {
+-        sheets = {};
+-        readSeries.mockImplementation(
+-            async ({ playlistId }: VodSourceCandidate) =>
+-                sheets[playlistId] ?? null
+-        );
+-        openMessage.mockImplementation(() => {
+-            undo = new Subject<void>();
+-            return { onAction: () => undo };
+-        });
+-        selectedItem.set({
+-            ...seriesView(103),
+-            info: { name: 'Example' },
+-        } as unknown as XtreamSerieDetailsView);
+-    });
+-
+-    it.each([
+-        ['never starts', null, 0],
+-        ['falls in the middle', 62.7, 62],
+-    ])(
+-        'goes on in another copy at the same second when it %s, and says so',
+-        async (_what, reached, startTime) => {
+-            const service = await plays(account('other', { '1:1': 2001 }));
+-            if (reached !== null) reaches(service, reached);
+-
+-            await fails(service);
+-
+-            expect(discover).toHaveBeenCalledWith(
+-                expect.objectContaining({
+-                    kind: 'series',
+-                    title: 'Example',
+-                    currentPlaylistId: 'xtream-1',
+-                    currentContentId: 103,
+-                })
+-            );
+-            // The place and the history stay this series'; what is read, and
+-            // how, is the copy's.
+-            expect(service.inlinePlayback()).toEqual(
+-                expect.objectContaining({
+-                    streamUrl: 'http://other.example/2001.mkv',
+-                    startTime,
+-                    userAgent: 'other-agent',
+-                    contentInfo: expect.objectContaining({
+-                        playlistId: 'xtream-1',
+-                        contentXtreamId: 1001,
+-                        seriesXtreamId: 103,
+-                    }),
+-                    readFrom: expect.objectContaining({
+-                        playlistId: 'other',
+-                        contentXtreamId: 2001,
+-                        seriesXtreamId: 900,
+-                    }),
+-                })
+-            );
+-            expect(service.inlineEpisodeState()?.next?.id).toBe('1002');
+-            expect(openMessage).toHaveBeenCalledTimes(1);
+-        }
+-    );
+-
+-    it('tries each copy once, the ones that fail in turn, then stops there', async () => {
+-        const service = await plays(
+-            account('silent', {}),
+-            account('first', { '1:1': 2001 }),
+-            account('second', { '1:1': 3001 })
+-        );
+-        await fails(service);
+-        expect(playing(service)).toBe('http://first.example/2001.mkv');
+-        await fails(service);
+-        expect(playing(service)).toBe('http://second.example/3001.mkv');
+-        await fails(service);
+-        expect(playing(service)).toBe('http://second.example/3001.mkv');
+-        expect(openMessage).toHaveBeenCalledTimes(2);
+-        // This device's lists are read once for the visit.
+-        expect(discover).toHaveBeenCalledTimes(1);
+-
+-        // « Réessayer » is a start of his: every copy is there again.
+-        await service.playEpisode(episode(1001));
+-        expect(playing(service)).toBe(OWN);
+-        await fails(service);
+-        expect(playing(service)).toBe('http://first.example/2001.mkv');
+-        expect(discover).toHaveBeenCalledTimes(1);
+-    });
+-
+-    it('never guesses an episode: two under its number, it stays where it is', async () => {
+-        selectedItem.set({
+-            ...seriesView(103),
+-            episodes: {
+-                '1': [episode(1001), { ...episode(1002), episode_num: 1 }],
+-            },
+-        } as unknown as XtreamSerieDetailsView);
+-        const service = await plays(account('other', { '1:1': 2001 }));
+-        await fails(service);
+-        expect(playing(service)).toBe(OWN);
+-        expect(openMessage).not.toHaveBeenCalled();
+-    });
+-
+-    const of = (releaseDate: string, tmdb?: string) => ({ releaseDate, tmdb });
+-    it.each([
+-        ['another number', { tmdb: '4556' }, { tmdb_id: 999 }, false],
+-        ['its number', of('2001-10-02', '45'), of('2026-02-25', '45'), true],
+-        ['another year', of('2001-10-02'), of('2026-02-25'), false],
+-        ['the year next to it', of('2001-12-30'), of('2002-01-03'), true],
+-        ['nothing', of('2001-10-02'), {}, true],
+-    ])(
+-        'tells two series of one name apart: %s',
+-        async (_what, open, copy, same) => {
+-            selectedItem.set({
+-                ...seriesView(103),
+-                info: { name: 'Example', ...open },
+-            } as unknown as XtreamSerieDetailsView);
+-            const service = await plays(
+-                account('other', { '1:1': 2001 }, copy as SeriesCopy['info'])
+-            );
+-            await fails(service);
+-            expect(playing(service)).toBe(
+-                same ? 'http://other.example/2001.mkv' : OWN
+-            );
+-        }
+-    );
+-
+-    it('tries nothing with the setting off, without Internet, or for a file of the disk', async () => {
+-        const other = account('other', { '1:1': 2001 });
+-        let service = await plays(other);
+-        patchState(unprotected(TestBed.inject(SettingsStore)), {
+-            autoFailover: false,
+-        });
+-        void service.askNextCopyAhead();
+-        await fails(service);
+-        expect(playing(service)).toBe(OWN);
+-
+-        service = await plays(other);
+-        const online = jest
+-            .spyOn(TestBed.inject(NetworkStatusService), 'check')
+-            .mockReturnValue(false);
+-        void service.askNextCopyAhead();
+-        await fails(service);
+-        expect(playing(service)).toBe(OWN);
+-        expect(readSeries).not.toHaveBeenCalled();
+-        // Back: no copy was spent meanwhile.
+-        online.mockReturnValue(true);
+-        await fails(service);
+-        expect(playing(service)).toBe('http://other.example/2001.mkv');
+-
+-        discover.mockClear();
+-        const disk = 'http://127.0.0.1:50000/film/1001.mkv';
+-        openDownloadHere.mockResolvedValue({ success: true, url: disk });
+-        service = createPage();
+-        await service.playDownloaded(episode(1001), 'C:/Films/1001.mkv');
+-        void service.askNextCopyAhead();
+-        await fails(service);
+-        expect(playing(service)).toBe(disk);
+-        expect(discover).not.toHaveBeenCalled();
+-    });
+-
+-    it('takes the next episodes from the copy that plays, asked once, and from the series where it has none', async () => {
+-        selectedItem.set({
+-            ...seriesView(103),
+-            episodes: { '1': [episode(1001), episode(1002), episode(1003)] },
+-        } as unknown as XtreamSerieDetailsView);
+-        const service = await plays(
+-            account('other', { '1:1': 2001, '1:2': 2002 })
+-        );
+-        await fails(service);
+-        pictureComes(service);
+-        service.playNextEpisode();
+-        expect(playing(service)).toBe('http://other.example/2002.mkv');
+-        // Cut, the series he opened would follow: its page is here already.
+-        await service.askNextCopyAhead();
+-        expect(readSeries).toHaveBeenCalledTimes(1);
+-        // It falls there too: the series he opened is a copy like another.
+-        await fails(service);
+-        expect(playing(service)).toBe(OWN_NEXT);
+-
+-        pictureComes(service);
+-        service.playPreviousEpisode();
+-        expect(playing(service)).toBe(OWN);
+-    });
+-
+-    it('goes back to the series for the next episode after a copy that never showed a picture', async () => {
+-        const service = await plays(
+-            account('other', { '1:1': 2001, '1:2': 2002 })
+-        );
+-        await fails(service);
+-        service.playNextEpisode();
+-        expect(playing(service)).toBe(OWN_NEXT);
+-    });
+-
+-    it('« Annuler » goes back to the copy before, at the second reached, and keeps it', async () => {
+-        const service = await plays(
+-            account('other', { '1:1': 2001, '1:2': 2002 })
+-        );
+-        await fails(service);
+-        pictureComes(service);
+-        reaches(service, 95);
+-        undo.next();
+-        await settle();
+-        expect(service.inlinePlayback()).toEqual(
+-            expect.objectContaining({ streamUrl: OWN, startTime: 95 })
+-        );
+-        // Going back is not another switch to announce.
+-        expect(openMessage).toHaveBeenCalledTimes(1);
+-        service.playNextEpisode();
+-        expect(playing(service)).toBe(OWN_NEXT);
+-    });
+-
+-    it('« Annuler » opens nothing once the player is closed', async () => {
+-        const service = await plays(account('other', { '1:1': 2001 }));
+-        await fails(service);
+-        service.closeInlinePlayer();
+-        undo.next();
+-        await settle();
+-        expect(service.inlinePlayback()).toBeNull();
+-    });
+-
+-    type Page = SerialDetailsPlaybackService;
+-    it.each([
+-        [
+-            'the player closes',
+-            (page: Page) => page.closeInlinePlayer(),
+-            undefined,
+-        ],
+-        ['the page is left', () => TestBed.resetTestingModule(), OWN],
+-        [
+-            'he starts another episode',
+-            (page: Page) => void page.playEpisode(episode(1002)),
+-            OWN_NEXT,
+-        ],
+-        ['the same one plays again', (page: Page) => reaches(page, 5), OWN],
+-    ])(
+-        'drops the copy it looks for as soon as %s',
+-        async (_what, happens, left) => {
+-            const service = await plays();
+-            const found = held<{ sources: VodSourceCandidate[] }>(discover);
+-            void service.askNextCopyAhead();
+-            await fails(service);
+-            happens(service);
+-            found({ sources: [account('other', { '1:1': 2001 })] });
+-            await settle();
+-            expect(playing(service)).toBe(left);
+-            expect(readSeries).not.toHaveBeenCalled();
+-            expect(openMessage).not.toHaveBeenCalled();
+-        }
+-    );
+-
+-    it('never opens « Compte plein » for a copy he did not ask for, and spends none on it', async () => {
+-        const service = await plays(account('other', { '1:1': 2001 }));
+-        beforeStart.mockResolvedValueOnce(false);
+-        await fails(service);
+-        expect(beforeStart).toHaveBeenLastCalledWith(
+-            expect.objectContaining({ id: 'other' }),
+-            'http://other.example/2001.mkv',
+-            { still: expect.any(Function), unasked: true }
+-        );
+-        expect(playing(service)).toBe(OWN);
+-        expect(openMessage).not.toHaveBeenCalled();
+-        expect(service.startingEpisodeId()).toBeNull();
+-
+-        // The place is free again: the same copy goes on.
+-        await fails(service);
+-        expect(playing(service)).toBe('http://other.example/2001.mkv');
+-        // « Annuler » is a click: it may ask.
+-        undo.next();
+-        await settle();
+-        expect(beforeStart.mock.calls.slice(-1)[0][2].unasked).toBeUndefined();
+-        expect(playing(service)).toBe(OWN);
+-    });
+-
+-    it('starts nothing when the player closes while the account of the copy answers', async () => {
+-        const service = await plays(account('other', { '1:1': 2001 }));
+-        const answer = held<boolean>(beforeStart);
+-        await fails(service);
+-        const { still } = beforeStart.mock.calls.slice(-1)[0][2];
+-        expect(still()).toBe(true);
+-        service.closeInlinePlayer();
+-        expect(still()).toBe(false);
+-        answer(true);
+-        await settle();
+-        expect(service.inlinePlayback()).toBeNull();
+-    });
+-
+-    it('asks the copy that follows for its page as soon as the episode is cut, and goes on with that answer', async () => {
+-        const service = await plays(account('other', { '1:1': 2001 }));
+-        // An account that says nothing is asked again.
+-        readSeries.mockResolvedValueOnce(null);
+-        await service.askNextCopyAhead();
+-        const answer = held<SeriesCopy>(readSeries);
+-        void service.askNextCopyAhead();
+-        await settle();
+-        expect(readSeries).toHaveBeenCalledTimes(2);
+-        // Its page only: no place is asked, nothing starts.
+-        expect(beforeStart).toHaveBeenCalledTimes(1);
+-        expect(playing(service)).toBe(OWN);
+-
+-        // The episode does not come back, and the account still answers.
+-        await fails(service);
+-        answer(sheets['other']);
+-        await settle();
+-        expect(playing(service)).toBe('http://other.example/2001.mkv');
+-        expect(readSeries).toHaveBeenCalledTimes(2);
+-
+-        // Cut there too, no copy is left to ask for.
+-        await service.askNextCopyAhead();
+-        expect(readSeries).toHaveBeenCalledTimes(2);
+-    });
+-
+-    it('looks for the copies of a start still without a picture, so that its player waits less', async () => {
+-        jest.useFakeTimers();
+-        try {
+-            const other = account('other', { '1:1': 2001 });
+-            const service = await plays(other);
+-            expect(service.anotherCopyFollows()).toBe(false);
+-            await jest.advanceTimersByTimeAsync(LOOK_FOR_COPIES_AFTER_MS - 1);
+-            expect(discover).not.toHaveBeenCalled();
+-            await jest.advanceTimersByTimeAsync(1);
+-            expect(discover).toHaveBeenCalledTimes(1);
+-            expect(service.anotherCopyFollows()).toBe(true);
+-            // Never a provider for that.
+-            expect(readSeries).not.toHaveBeenCalled();
+-
+-            // A start that goes well pays nothing.
+-            discover.mockClear();
+-            const fast = await plays(other);
+-            pictureComes(fast);
+-            await jest.advanceTimersByTimeAsync(LOOK_FOR_COPIES_AFTER_MS * 2);
+-            expect(discover).not.toHaveBeenCalled();
+-        } finally {
+-            jest.useRealTimers();
+-        }
+-    });
+-});
+-
+ describe('SerialDetailsPlaybackService page token', () => {
+     it('gives a recreated page of the same series a token of its own', () => {
+         const first = createPage();
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+index 69c86115b..ddd548e7e 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details-playback.service.ts
+@@ -2,19 +2,23 @@ import { observeActivityChanges } from '@iptvnator/services/activity-changes';
+ import {
+     computed,
+     DestroyRef,
++    effect,
+     inject,
+     Injectable,
+     Signal,
+     signal,
++    untracked,
+ } from '@angular/core';
+-import { ActivatedRoute } from '@angular/router';
++import { ActivatedRoute, Router } from '@angular/router';
+ import {
+     type InlinePlaybackTime,
+     PORTAL_EXTERNAL_PLAYBACK,
+     PORTAL_PLAYBACK_POSITIONS,
++    clearPlayOnArrival,
+     createInlinePlaybackPositionWriter,
+     getSeriesQuickStartAction,
+     portalStartSeconds,
++    readPlayOnArrival,
+ } from '@iptvnator/portal/shared/util';
+ import { XtreamStore } from '@iptvnator/portal/xtream/data-access';
+ import {
+@@ -39,19 +43,14 @@ import {
+     inlineSeriesEpisodeState,
+     type SeriesPlaybackEpisodeState,
+ } from '@iptvnator/ui/playback';
+-import type { StartWanted } from '../account-full/account-full-check.service';
+ import { AccountPlaceGate } from '../account-full/account-place-gate';
+ import {
+     injectXtreamRecentHistory,
+     xtreamSeen,
+ } from '../xtream-recent-history';
+-import { SerialDetailsArrival } from './serial-details-arrival';
+ import { SerialDetailsEpisodeStart } from './serial-details-episode-start';
+ import { SerialDetailsLocalEpisodes } from './serial-details-local-episodes';
+-import {
+-    type EpisodeOfCopy,
+-    SerialDetailsOtherCopy,
+-} from './serial-details-other-copy';
++import { XTREAM_SERIES_RESUME_TARGET } from './serial-details-resume-target.token';
+ import { injectKnownSeriesRows } from './serial-details-known-rows';
+ import { SerialDetailsPlaybackPositionState } from './serial-details-playback-position-state';
+ import {
+@@ -69,19 +68,6 @@ interface SerialDetailsPlaybackBindings {
+     readonly selectedItem: Signal<XtreamSerieDetailsView | null>;
+ }
+ 
+-/** Where an episode starts, and from which file. */
+-interface EpisodeStart {
+-    readonly fromStart: boolean;
+-    /** The mark « Compte plein » just let through. */
+-    readonly answered?: object | null;
+-    /** Its file on a disk. */
+-    readonly local?: LocalFilmCopy | null;
+-    /** Another copy of the series, and the second it goes on from. */
+-    readonly copy?: EpisodeOfCopy | null;
+-    readonly at?: number;
+-    readonly wanted?: StartWanted;
+-}
+-
+ /** Page instances created so far: a recreated page must not reuse a token. */
+ let pageInstances = 0;
+ 
+@@ -101,24 +87,9 @@ export class SerialDetailsPlaybackService {
+         positionOf: (id) => this.episodePlaybackPositions().get(id) ?? null,
+         showStarting: (episode) =>
+             void this.episodeStart.show(Number(episode.id), {}),
+-        start: (episode, fromStart, local) =>
+-            this.startEpisode(episode, {
+-                fromStart,
+-                local,
+-                copy: local ? null : this.otherCopy.kept(episode),
+-            }),
++        start: (episode, fromStart, copy) =>
++            this.startEpisode(episode, fromStart, null, copy),
+     });
+-    /** « Changer de source tout seul »: the other copies of this series. */
+-    private readonly otherCopy = new SerialDetailsOtherCopy({
+-        playlist: () => this.xtreamStore.currentPlaylist(),
+-        series: () => this.selectedItem(),
+-        visit: () => this.pageToken(),
+-        start: (episode, copy, at, wanted) =>
+-            this.startEpisode(episode, { fromStart: false, copy, at, wanted }),
+-    });
+-    /** Whether another copy would follow the episode that plays. */
+-    readonly anotherCopyFollows = this.otherCopy.follows;
+-    readonly askNextCopyAhead = this.otherCopy.askNextAhead;
+     private readonly route = inject(ActivatedRoute);
+     private readonly xtreamStore = inject(XtreamStore);
+     /**
+@@ -139,6 +110,17 @@ export class SerialDetailsPlaybackService {
+     readonly externalPlayback = inject(PORTAL_EXTERNAL_PLAYBACK);
+     private readonly recordRecentItem = injectXtreamRecentHistory();
+     private readonly filmAhead = injectFilmAhead();
++    private readonly resumeTarget = inject(XTREAM_SERIES_RESUME_TARGET);
++    /**
++     * « ▶ Lire » on an actor's sheet (A2b), read once on arrival — from the
++     * navigation under way, or the history entry it left: the series plays
++     * its quick start (the episode in progress, else the first) once its
++     * positions are known. Never for a series the page moves to afterwards.
++     */
++    private playOnArrival = readPlayOnArrival(
++        inject(Router, { optional: true })?.currentNavigation?.()?.extras
++            .state ?? window.history.state
++    );
+     private readonly seasonWatch = inject(SerialDetailsSeasonWatchService);
+     private readonly savePosition = (
+         playlistId: string,
+@@ -184,7 +166,7 @@ export class SerialDetailsPlaybackService {
+         signal<SeriesPlaybackEpisodeState<XtreamSerieEpisode> | null>(null);
+     /** The episode on its way: its row's spinner, and what waits for its picture. */
+     private readonly episodeStart = new SerialDetailsEpisodeStart(() =>
+-        this.arrival.asked()
++        this.askedOnArrival()
+     );
+     readonly startingEpisodeId = this.episodeStart.episodeId.asReadonly();
+     readonly pictureAwaited = this.episodeStart.pictureAwaited;
+@@ -219,14 +201,6 @@ export class SerialDetailsPlaybackService {
+             this.settingsStore.seriesAutoplay?.() !== false
+         )
+     );
+-    /** The page opened to play an episode: « Reprendre », « ▶ Lire ». */
+-    private readonly arrival = new SerialDetailsArrival({
+-        playlistId: () => this.currentPlaylistId(),
+-        series: () => this.selectedItem(),
+-        quickStart: () => this.quickStartAction(),
+-        positions: this.playbackPositionState,
+-        play: (episode) => void this.playEpisode(episode),
+-    });
+ 
+     constructor() {
+         inject(DestroyRef).onDestroy(
+@@ -241,6 +215,49 @@ export class SerialDetailsPlaybackService {
+         // page: its visit token changes, the sheet's answer is dropped.
+         inject(DestroyRef).onDestroy(() => this.bindings.set(null));
+ 
++        effect(() => {
++            const target = this.resumeTarget();
++            const selectedItem = this.selectedItem();
++            const playlistId = this.currentPlaylistId();
++
++            if (!target || !selectedItem || !playlistId) {
++                return;
++            }
++
++            const episode = this.playbackPositionState.takeResumeEpisode({
++                playlistId,
++                selectedItem,
++                target,
++            });
++            if (!episode) {
++                return;
++            }
++
++            untracked(() => this.playEpisode(episode));
++        });
++
++        effect(() => {
++            const selectedItem = this.selectedItem();
++            const playlistId = this.currentPlaylistId();
++            const action = this.quickStartAction();
++            if (
++                !this.playOnArrival ||
++                !selectedItem ||
++                !playlistId ||
++                !action ||
++                action.disabled ||
++                !this.playbackPositionState.isLoaded(
++                    playlistId,
++                    Number(selectedItem.series_id)
++                )
++            ) {
++                return;
++            }
++            this.playOnArrival = false;
++            clearPlayOnArrival();
++            untracked(() => this.playEpisode(action.episode));
++        });
++
+         const unsubscribePositionUpdates =
+             this.playbackPositionBridge.onPlaybackPositionUpdate((data) =>
+                 this.playbackPositionState.updateIfShown(data, {
+@@ -259,7 +276,8 @@ export class SerialDetailsPlaybackService {
+ 
+     /** Clears all playback state when switching to another series. */
+     resetForNewSeries(): void {
+-        if (this.pageGeneration++ > 0) this.arrival.movedOn();
++        // The request was for the series the page opened on.
++        if (this.pageGeneration++ > 0) this.playOnArrival = false;
+         this.closeInlinePlayer();
+         this.playbackPositionState.reset();
+     }
+@@ -275,7 +293,6 @@ export class SerialDetailsPlaybackService {
+         episode: XtreamSerieEpisode,
+         fromStart = false
+     ): Promise<void> | void {
+-        this.otherCopy.leave();
+         return this.local.play(episode, fromStart);
+     }
+ 
+@@ -284,7 +301,6 @@ export class SerialDetailsPlaybackService {
+         episode: XtreamSerieEpisode,
+         localFile: string
+     ): Promise<boolean> {
+-        this.otherCopy.leave();
+         return this.local.playFile(episode, localFile);
+     }
+ 
+@@ -295,10 +311,11 @@ export class SerialDetailsPlaybackService {
+      */
+     private startEpisode(
+         episode: XtreamSerieEpisode,
+-        start: EpisodeStart
++        fromStart: boolean,
++        answered: object | null,
++        copy: LocalFilmCopy | null = null
+     ): Promise<void> | void {
+         this.local.started();
+-        const { copy = null, local = null } = start;
+         const playlist = this.xtreamStore.currentPlaylist();
+         const selectedItem = this.selectedItem();
+         if (!playlist || !selectedItem) {
+@@ -306,7 +323,6 @@ export class SerialDetailsPlaybackService {
+         }
+ 
+         const streamUrl =
+-            local?.streamUrl ??
+             copy?.streamUrl ??
+             this.xtreamStore.constructEpisodeStreamUrl(episode);
+         // « Compte plein » (the mock-up of 17 Nov 2026): the first start on
+@@ -314,12 +330,8 @@ export class SerialDetailsPlaybackService {
+         // « Annuler » leaves both as they were; the next episode, while this
+         // app reads from the account, starts in the same tick as before.
+         const mark = {};
+-        const account = copy?.playlist ?? playlist;
+-        const asking = this.place.ask(
+-            account,
+-            streamUrl,
+-            () => this.startEpisode(episode, { ...start, answered: mark }),
+-            start.wanted
++        const asking = this.place.ask(playlist, streamUrl, () =>
++            this.startEpisode(episode, fromStart, mark, copy)
+         );
+         if (asking) {
+             // « Annuler », a newer start or another visit: nothing started,
+@@ -332,7 +344,7 @@ export class SerialDetailsPlaybackService {
+                 }
+             );
+         }
+-        const keepsMark = this.episodeStart.keeps(start.answered ?? null);
++        const keepsMark = this.episodeStart.keeps(answered);
+         this.recordView(streamUrl, selectedItem);
+         const position = this.episodePlaybackPositions().get(
+             Number(episode.id)
+@@ -342,27 +354,20 @@ export class SerialDetailsPlaybackService {
+             selectedItem,
+             episode,
+             streamUrl,
+-            startTime:
+-                start.at ??
+-                (start.fromStart ? 0 : portalStartSeconds(position)),
++            startTime: fromStart ? 0 : portalStartSeconds(position),
+             knownDurationSeconds: position?.durationSeconds,
+-            copy,
+         });
+-        const playback = local ? { ...built, ...local } : built;
+-        this.otherCopy.plays(playback, episode, copy);
++        const playback = copy ? { ...built, ...copy } : built;
+         return this.startPlayback(playback, episodeState, keepsMark);
+     }
+ 
+     /** Its first picture: the start shown on its row ends (3R-EPISODE-ROND-DEMARRAGE-F4). */
+     handleInlinePlaybackStarted(playback: ResolvedPortalPlayback): void {
+         this.episodeStart.pictureCame(playback);
+-        this.otherCopy.pictureCame(playback);
+     }
+ 
+     handleInlinePlaybackFailed(): void {
+-        const failed = this.inlinePlayback();
+-        this.episodeStart.failed(failed);
+-        void this.otherCopy.failed(failed);
++        this.episodeStart.failed(this.inlinePlayback());
+     }
+ 
+     /**
+@@ -417,7 +422,6 @@ export class SerialDetailsPlaybackService {
+     }
+ 
+     closeInlinePlayer(): void {
+-        this.otherCopy.closed();
+         // Where the viewer left off, even within the throttle's 15s.
+         this.positionWriter.flush();
+         this.episodeStart.end();
+@@ -427,8 +431,7 @@ export class SerialDetailsPlaybackService {
+     }
+ 
+     handleInlineTimeUpdate(event: InlinePlaybackTime): void {
+-        if (this.positionWriter.handleTimeUpdate(event))
+-            this.otherCopy.reached(event.currentTime);
++        this.positionWriter.handleTimeUpdate(event);
+     }
+ 
+     handlePlaybackToggleRequested(
+@@ -460,6 +463,20 @@ export class SerialDetailsPlaybackService {
+         return this.bindings()?.selectedItem() ?? null;
+     }
+ 
++    /**
++     * The page was opened to play an episode (« Reprendre », « ▶ Lire »),
++     * whose start waits for the rows read. Once they are, it goes in the same
++     * pass; the read failed, it never does.
++     */
++    private askedOnArrival(): boolean {
++        return (
++            !this.episodePositionsRead() &&
++            (this.playOnArrival ||
++                this.resumeTarget()?.seriesXtreamId ===
++                    Number(this.selectedItem()?.series_id))
++        );
++    }
++
+     /** Distinguishes this page instance from one that replaced it. */
+     private readonly pageInstance = ++pageInstances;
+     /** Bumped for every series the page shows: a return to the same series is a new visit. */
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
+index a493f8281..585f2d670 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.html
+@@ -141,9 +141,7 @@
+                 [seasonPosters]="seasonPosters()"
+                 [episodePlaybackPositions]="episodePlaybackPositions()"
+                 [providerSilent]="titleFailure.providerSilent()"
+-                [anotherVersion]="anotherCopyFollows"
+                 (playbackFailed)="handleInlinePlaybackFailed()"
+-                (filmCut)="askNextCopyAhead()"
+                 (playbackStarted)="handleInlinePlaybackStarted($event)"
+                 [hearTime]="handleInlineTimeUpdate"
+                 (closed)="closeInlinePlayer()"
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
+index 8a0fc6b95..962641540 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.component.ts
+@@ -207,8 +207,6 @@ export class SerialDetailsComponent implements OnDestroy {
+     /** 3R-EPISODE-ROND-DEMARRAGE-F4: the episode whose start waits, spinning on its row. */
+     readonly startingEpisodeId = this.playback.startingEpisodeId;
+     readonly pictureAwaited = this.playback.pictureAwaited;
+-    readonly anotherCopyFollows = this.playback.anotherCopyFollows;
+-    readonly askNextCopyAhead = this.playback.askNextCopyAhead;
+     readonly episodePlaybackPositions = this.playback.episodePlaybackPositions;
+     readonly episodePositionsRead = this.playback.episodePositionsRead;
+     readonly seasonWatchBatchRunning = this.playback.seasonWatchBatchRunning;
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.player-title.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.player-title.spec.ts
+index c76d9e3bc..630d25b33 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.player-title.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.player-title.spec.ts
+@@ -1,6 +1,5 @@
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { By } from '@angular/platform-browser';
+-import { SerialDetailsPlaybackService } from './serial-details-playback.service';
+ import { SerialDetailsComponent } from './serial-details.component';
+ import {
+     configureSerialDetailsTestBed,
+@@ -129,21 +128,6 @@ describe('SerialDetailsComponent — the player says the sheet’s name', () =>
+         expect(player().seriesProviderName()).toBe('FR - Money Heist');
+     });
+ 
+-    // « Changer de source tout seul » (Hugo, 31 Dec 2026 at 19:12).
+-    it('lets its player ask whether another copy follows, and says it when it is cut', async () => {
+-        fixture.detectChanges();
+-        await fixture.whenStable();
+-        play();
+-
+-        expect(player().anotherVersion()).toBe(
+-            fixture.debugElement.injector.get(SerialDetailsPlaybackService)
+-                .anotherCopyFollows
+-        );
+-        const ask = jest.spyOn(fixture.componentInstance, 'askNextCopyAhead');
+-        player().filmCut.emit();
+-        expect(ask).toHaveBeenCalledTimes(1);
+-    });
+-
+     it("changes nothing when the sheet's name is the provider's", async () => {
+         fixture.detectChanges();
+         await fixture.whenStable();
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
+index 13f266afe..d3a2f3485 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-details.test-stubs.ts
+@@ -70,7 +70,6 @@ export class StubPortalInlinePlayerComponent {
+     /** 3R-EPISODE-ROND-DEMARRAGE-F4: its first picture, and a failure. */
+     readonly playbackStarted = output<unknown>();
+     readonly playbackFailed = output<unknown>();
+-    readonly filmCut = output<void>();
+     readonly closed = output<void>();
+     readonly streamUrlCopied = output<void>();
+     readonly playbackEnded = output<void>();
+@@ -83,7 +82,6 @@ export class StubPortalInlinePlayerComponent {
+     readonly castAvailable = input(false);
+     readonly castBusy = input(false);
+     readonly providerSilent = input(false);
+-    readonly anotherVersion = input<(() => boolean) | null>(null);
+     readonly castRequested = output<void>();
+ }
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.spec.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.spec.ts
+index 3c38187b4..23ea4f25e 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.spec.ts
+@@ -66,50 +66,6 @@ describe('buildSerialEpisodePlayback (C329 a, the announced sound)', () => {
+     );
+ });
+ 
+-// « Changer de source tout seul » for the series (Hugo, 31 Dec 2026).
+-it('reads the file of another copy as its account and its sheet say, and stays the episode he opened', () => {
+-    const opened = {
+-        ...request({ audio: { codec_name: 'aac' }, duration: '00:40:00' }),
+-        knownDurationSeconds: 2400,
+-    };
+-    const copy = {
+-        sourceId: 'playlist-2:xtream:77',
+-        playlist: { id: 'playlist-2', userAgent: 'Other/1.0' },
+-        seriesId: 77,
+-        episode: {
+-            ...opened.episode,
+-            id: '70',
+-            info: { audio: { codec_name: 'eac3' }, duration: '00:43:21' },
+-        },
+-        streamUrl: 'http://other.example/70.mkv',
+-    } as unknown as SerialEpisodePlaybackRequest['copy'];
+-
+-    const own = buildSerialEpisodePlayback(opened).playback;
+-    expect(own).toMatchObject({
+-        audioCodec: 'aac',
+-        knownDurationSeconds: 2400,
+-    });
+-    expect('readFrom' in own).toBe(false);
+-
+-    const { playback } = buildSerialEpisodePlayback({ ...opened, copy });
+-    expect(playback).toMatchObject({
+-        title: 'S01E02',
+-        contentInfo: own.contentInfo,
+-        readFrom: {
+-            playlistId: 'playlist-2',
+-            contentXtreamId: 70,
+-            contentType: 'episode',
+-            seriesXtreamId: 77,
+-            seasonNumber: 1,
+-            episodeNumber: 2,
+-        },
+-        userAgent: 'Other/1.0',
+-        audioCodec: 'eac3',
+-        // Never the length measured on the other file.
+-        knownDurationSeconds: 2601,
+-    });
+-});
+-
+ describe('buildSerialEpisodePlayback (3R-DBZ-NAL-3-OCTETS, the picture’s NAL length size)', () => {
+     it('carries the size the scan states for an H.264 picture (Dragon Ball Z, episode 1: "3")', () => {
+         const { playback } = buildSerialEpisodePlayback(
+diff --git a/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.ts b/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.ts
+index dc73829fc..af2842706 100644
+--- a/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.ts
++++ b/libs/portal/xtream/feature/src/lib/serial-details/serial-episode-playback.ts
+@@ -13,7 +13,6 @@ import {
+     type SeriesPlaybackEpisodeState,
+ } from '@iptvnator/ui/playback';
+ import type { XtreamSerieDetailsView } from './serial-details-playback.service';
+-import type { EpisodeOfCopy } from './serial-details-other-copy';
+ import { knownDurationOf } from '../xtream-known-duration';
+ 
+ export interface SerialEpisodePlaybackRequest {
+@@ -33,8 +32,6 @@ export interface SerialEpisodePlaybackRequest {
+      * the provider's (`knownDurationOf`). Optional: the TV queue passes none.
+      */
+     readonly knownDurationSeconds?: number;
+-    /** Another copy of the series gives the file: what is said of it, its own. */
+-    readonly copy?: EpisodeOfCopy | null;
+ }
+ 
+ export interface SerialEpisodePlayback {
+@@ -49,8 +46,7 @@ export interface SerialEpisodePlayback {
+ export function buildSerialEpisodePlayback(
+     request: SerialEpisodePlaybackRequest
+ ): SerialEpisodePlayback {
+-    const { copy, episode, selectedItem } = request;
+-    const account = copy?.playlist ?? request.playlist;
++    const { episode, selectedItem } = request;
+     const contentInfo: PlayerContentInfo = {
+         playlistId: request.playlist.id,
+         contentXtreamId: Number(episode.id),
+@@ -62,7 +58,7 @@ export function buildSerialEpisodePlayback(
+ 
+     // C329 a: the sound the provider's scan names; a panel can send `info`
+     // as an empty list.
+-    const info: unknown = (copy?.episode ?? episode).info;
++    const info: unknown = episode.info;
+     const streams =
+         info && typeof info === 'object' && !Array.isArray(info)
+             ? (info as { audio?: unknown; video?: unknown })
+@@ -76,26 +72,12 @@ export function buildSerialEpisodePlayback(
+         thumbnail: selectedItem.info.cover,
+         startTime: request.startTime,
+         contentInfo,
+-        ...(copy
+-            ? {
+-                  readFrom: {
+-                      ...contentInfo,
+-                      playlistId: copy.playlist.id,
+-                      contentXtreamId: Number(copy.episode.id),
+-                      seriesXtreamId: copy.seriesId,
+-                  },
+-              }
+-            : {}),
+-        userAgent: account.userAgent,
+-        referer: account.referrer,
+-        origin: account.origin,
++        userAgent: request.playlist.userAgent,
++        referer: request.playlist.referrer,
++        origin: request.playlist.origin,
+         ...(audioCodec ? { audioCodec } : {}),
+         ...(videoNalLengthSize ? { videoNalLengthSize } : {}),
+-        // Measured on the other file: a copy may be cut elsewhere.
+-        ...knownDurationOf(
+-            copy ? undefined : request.knownDurationSeconds,
+-            info
+-        ),
++        ...knownDurationOf(request.knownDurationSeconds, info),
+     };
+ 
+     const episodeState = resolveSeriesPlaybackEpisodeState({
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
+index 10a6063fe..845c6c490 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
+@@ -14,7 +14,6 @@ import {
+     type VodSourceDescriptor,
+ } from '@iptvnator/shared/interfaces';
+ import { TranslateService } from '@ngx-translate/core';
+-import { tellSourceSwitch } from '../source-switch-told';
+ import { VodDetailsPlaybackService } from './vod-details-playback.service';
+ import type { VodResetTarget } from './vod-details-reset-target';
+ import { VodMultiSourceHostService } from './vod-multi-source-host.service';
+@@ -298,9 +297,27 @@ export class VodDetailsMultiSourceUiService {
+             return;
+         }
+ 
+-        tellSourceSwitch(this.snackBar, this.translateService, notice, () =>
+-            this.undoFailover()
+-        );
++        this.snackBar
++            .open(
++                (notice.sameAccount
++                    ? this.translateService.instant(
++                          'PORTALS.MULTI_SOURCE.SWITCHED_VERSION'
++                      )
++                    : this.translateService.instant(
++                          'PORTALS.MULTI_SOURCE.SWITCHED_TO',
++                          { playlist: notice.playlistName }
++                      )) +
++                    (notice.version ? ` (${notice.version})` : '') +
++                    (notice.audioMayDiffer
++                        ? ` — ${this.translateService.instant(
++                              'PORTALS.MULTI_SOURCE.SWITCH_AUDIO_WARNING'
++                          )}`
++                        : ''),
++                this.translateService.instant('PORTALS.MULTI_SOURCE.UNDO'),
++                { duration: 10000 }
++            )
++            .onAction()
++            .subscribe(() => this.undoFailover());
+     }
+ 
+     /** Return to the source that was playing before the automatic switch. */
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-session.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-session.ts
+index 94e87210a..95eb63b3a 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-session.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-session.ts
+@@ -100,18 +100,18 @@ export function toPinnedOutcome(
+ }
+ 
+ /** What `switchToSource` needs from the host, without reaching into it. */
+-export interface SwitchDeps<Playback = ResolvedPortalPlayback> {
++export interface SwitchDeps {
+     controller: VodMultiSourceController;
+     resolve: (
+         candidate: VodSourceCandidate,
+         options: { startTime: number }
+     ) => Promise<{
+-        playback: Playback;
++        playback: ResolvedPortalPlayback;
+         candidate: VodSourceCandidate;
+     } | null>;
+     /** True only when the host accepted and applied this exact handoff. */
+     startPlayback: (
+-        playback: Playback,
++        playback: ResolvedPortalPlayback,
+         isCurrent: () => boolean
+     ) => Promise<boolean>;
+     /** False once a newer switch, or another movie, owns the screen. */
+@@ -128,9 +128,9 @@ export interface SwitchDeps<Playback = ResolvedPortalPlayback> {
+  * swaps in a fresh one for a new movie and the continuation after the await
+  * must never touch that one.
+  */
+-export async function switchToSource<Playback = ResolvedPortalPlayback>(
++export async function switchToSource(
+     candidate: VodSourceCandidate,
+-    deps: SwitchDeps<Playback>
++    deps: SwitchDeps
+ ): Promise<SwitchOutcome> {
+     const { controller } = deps;
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
+index 67665fc03..d9feb34de 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.spec.ts
+@@ -43,17 +43,6 @@ const episode = (): ResolvedPortalPlayback =>
+         { contentXtreamId: 501, contentType: 'episode', seriesXtreamId: 40 }
+     );
+ 
+-/** The episode, its file read from another copy of the series. */
+-const episodeFrom = (playlistId: string): ResolvedPortalPlayback => ({
+-    ...episode(),
+-    readFrom: {
+-        playlistId,
+-        contentXtreamId: 900,
+-        contentType: 'episode',
+-        seriesXtreamId: 90,
+-    },
+-});
+-
+ const NOTHING: VodSourceProbeResult = {
+     status: 'ok',
+     httpStatus: 200,
+@@ -80,14 +69,11 @@ describe('The address a failed playback names', () => {
+     it('is the film’s or the episode’s on the account shown', () => {
+         expect(failedTitleAddress(film(), 'p1')).toBe(FILM);
+         expect(failedTitleAddress(episode(), 'p1')).toBe(EPISODE);
+-        expect(failedTitleAddress(episodeFrom('p1'), 'p1')).toBe(EPISODE);
+     });
+ 
+     it('is none for a channel, another account, or a playback without its title', () => {
+         expect(failedTitleAddress(film({ isLive: true }), 'p1')).toBeNull();
+         expect(failedTitleAddress(film(), 'p2')).toBeNull();
+-        // The account shown says nothing of the file of another one.
+-        expect(failedTitleAddress(episodeFrom('p2'), 'p1')).toBeNull();
+         expect(failedTitleAddress(film(), undefined)).toBeNull();
+         expect(failedTitleAddress(film({ streamUrl: '' }), 'p1')).toBeNull();
+         // Idea 130: a downloaded file says nothing of the provider.
+diff --git a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+index 3f735c11e..fb8043235 100644
+--- a/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
++++ b/libs/portal/xtream/feature/src/lib/xtream-failed-title-check.ts
+@@ -7,10 +7,6 @@ import type {
+ } from '@iptvnator/shared/interfaces';
+ import { askRefusalReason, isRefusal } from './xtream-refusal-reason';
+ 
+-/** The title whose file is read: another copy's, when one took over. */
+-const readFrom = (playback: ResolvedPortalPlayback | null | undefined) =>
+-    playback?.readFrom ?? playback?.contentInfo;
+-
+ /**
+  * The address of the film or the episode a playback plays on the account
+  * shown — null for a channel, a copy from another account (multi-source), or
+@@ -23,7 +19,7 @@ export function failedTitleAddress(
+     if (!playback || playback.isLive || !shownPlaylistId) return null;
+     // Idea 130: a file on the disk says nothing of the provider.
+     if (playback.localFile) return null;
+-    return readFrom(playback)?.playlistId === shownPlaylistId
++    return playback.contentInfo?.playlistId === shownPlaylistId
+         ? playback.streamUrl || null
+         : null;
+ }
+@@ -44,7 +40,7 @@ export function providerSendsNothing(
+ 
+ /** A title by its kind and its number: its address holds the password. */
+ const titleOf = (playback: ResolvedPortalPlayback | null | undefined) => {
+-    const info = readFrom(playback);
++    const info = playback?.contentInfo;
+     return `${info?.contentType}:${info?.contentXtreamId}`;
+ };
+ 
+@@ -138,7 +134,7 @@ export function injectTitleFailureCheck(
+             if (time.currentTime === started.at) return;
+             played = now;
+             silent.set(null);
+-            refusals.played(readFrom(now)?.playlistId ?? '', titleOf(now));
++            refusals.played(now?.contentInfo?.playlistId ?? '', titleOf(now));
+         },
+     };
+ }
+diff --git a/libs/shared/interfaces/src/lib/electron-api.interface.ts b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+index ebe486f6f..a9977742d 100644
+--- a/libs/shared/interfaces/src/lib/electron-api.interface.ts
++++ b/libs/shared/interfaces/src/lib/electron-api.interface.ts
+@@ -1738,8 +1738,6 @@ export interface ElectronBridgeApi
+     /** VOD multi-source: the same movie in the user's other Xtream playlists */
+     dbFindTitleSources: (request: {
+         title: string;
+-        /** A film's copies, or a series': a film when not said. */
+-        kind?: 'movie' | 'series';
+         year?: number | null;
+         excludePlaylistId?: string | null;
+         /** A stream id inside the excluded playlist to keep anyway (a pin). */
+diff --git a/libs/shared/interfaces/src/lib/portal-playback.interface.ts b/libs/shared/interfaces/src/lib/portal-playback.interface.ts
+index ae80636cc..a5ba6199d 100644
+--- a/libs/shared/interfaces/src/lib/portal-playback.interface.ts
++++ b/libs/shared/interfaces/src/lib/portal-playback.interface.ts
+@@ -17,12 +17,6 @@ export interface ResolvedPortalPlayback {
+     isLive?: boolean;
+     startTime?: number;
+     contentInfo?: PlayerContentInfo;
+-    /**
+-     * Another copy of the title gives the file, on this account or another:
+-     * its own numbers there. `contentInfo` stays the title he opened, whose
+-     * place and history are written.
+-     */
+-    readFrom?: PlayerContentInfo;
+     headers?: Record<string, string>;
+     userAgent?: string;
+     referer?: string;
+diff --git a/libs/shared/interfaces/src/lib/vod-source.interface.ts b/libs/shared/interfaces/src/lib/vod-source.interface.ts
+index ae3b1b83c..df0a76309 100644
+--- a/libs/shared/interfaces/src/lib/vod-source.interface.ts
++++ b/libs/shared/interfaces/src/lib/vod-source.interface.ts
+@@ -271,9 +271,6 @@ export interface VodSourceProbeResult {
+     placeTaken?: true;
+ }
+ 
+-/** What has other copies: a film, or a whole series. */
+-export type TitleSourceKind = 'movie' | 'series';
+-
+ /**
+  * A raw discovery hit, exactly as the database returns it.
+  *
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.spec.ts b/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.spec.ts
+index 7f94d12f9..b16e9e1b3 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.spec.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.spec.ts
+@@ -88,25 +88,6 @@ describe('WebPlayerSoundsHeard', () => {
+         });
+     });
+ 
+-    // « Changer de source tout seul » for the series (Hugo, 31 Dec 2026).
+-    it('says the copy whose file plays, never the series he opened', () => {
+-        const { sounds } = open({
+-            ...EPISODE,
+-            readFrom: {
+-                playlistId: 'p2',
+-                contentXtreamId: 70,
+-                contentType: 'episode',
+-                seriesXtreamId: 77,
+-            },
+-        });
+-        sounds.begin()?.(SOUNDS);
+-        expect(note.mock.calls[0][0]).toMatchObject({
+-            playlistId: 'p2',
+-            type: 'series',
+-            xtreamId: 77,
+-        });
+-    });
+-
+     it('keeps the title its controls play when the next one is asked', () => {
+         const { view, sounds } = open(FILM);
+         const tell = sounds.begin();
+diff --git a/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.ts b/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.ts
+index ce055477f..fd3eee724 100644
+--- a/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.ts
++++ b/libs/ui/playback/src/lib/web-player-view/web-player-sounds-heard.ts
+@@ -36,8 +36,7 @@ type SoundsBridge = Pick<ElectronBridgeApi, 'dbNoteSoundTracks'>;
+ function titleOf(
+     playback: ResolvedPortalPlayback | null
+ ): Pick<SoundTracksOfTitle, 'playlistId' | 'type' | 'xtreamId'> | null {
+-    // The sounds are the file's: another copy's own, when it gives it.
+-    const info = playback?.readFrom ?? playback?.contentInfo;
++    const info = playback?.contentInfo;
+     if (!info?.playlistId || playback?.isLive) return null;
+     const { playlistId } = info;
+     const type = info.contentType === 'vod' ? 'movie' : 'series';

@@ -1597,8 +1597,10 @@ export interface ElectronBridgeApi
         playlistId: string,
         backdropUrl?: string
     ) => Promise<ElectronBridgeResult>;
+    /** `keep`: the content ids whose history row stays. */
     dbClearPlaylistRecentItems: (
-        playlistId: string
+        playlistId: string,
+        keep?: number[]
     ) => Promise<ElectronBridgeResult>;
     dbRemoveRecentItem: (
         contentId: number,
@@ -1736,6 +1738,8 @@ export interface ElectronBridgeApi
     /** VOD multi-source: the same movie in the user's other Xtream playlists */
     dbFindTitleSources: (request: {
         title: string;
+        /** A film's copies, or a series': a film when not said. */
+        kind?: 'movie' | 'series';
         year?: number | null;
         excludePlaylistId?: string | null;
         /** A stream id inside the excluded playlist to keep anyway (a pin). */
@@ -1761,10 +1765,6 @@ export interface ElectronBridgeApi
     dbGetVodSourcePin: (matchKeys: string[]) => Promise<VodSourcePin | null>;
     /** Every pin pointing at this playlist — used by playlist backup. */
     dbListVodSourcePins: (playlistId: string) => Promise<VodSourcePin[]>;
-    /** Bulk clear: not keyed, so no `MAX_KEYS_PER_LOOKUP` truncation. */
-    dbClearVodSourcePinsForPlaylist: (
-        playlistId: string
-    ) => Promise<ElectronBridgeResult>;
     /**
      * `aliasKeys` receive the same pin, and `retireKeys` are removed, all in
      * the SAME transaction as the write. Aliases keep a pin readable under the
@@ -1805,10 +1805,6 @@ export interface ElectronBridgeApi
     dbGetSeriesPlaybackPositions: (
         playlistId: string,
         seriesXtreamId: number
-    ) => Promise<PlaybackPositionData[]>;
-    dbGetRecentPlaybackPositions: (
-        playlistId: string,
-        limit?: number
     ) => Promise<PlaybackPositionData[]>;
     dbGetAllPlaybackPositions: (
         playlistId: string

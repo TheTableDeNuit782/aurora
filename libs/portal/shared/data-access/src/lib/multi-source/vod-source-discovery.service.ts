@@ -3,12 +3,12 @@ import { XTREAM_DATA_SOURCE } from '@iptvnator/portal/xtream/data-access';
 import {
     phoneApp,
     unambiguousCategoryLanguage,
+    type TitleSourceKind,
     type VodSourceCandidate,
     type VodSourceCandidateRow,
-    type VodSourceMatchKind,
 } from '@iptvnator/shared/interfaces';
 import { createLogger } from '@iptvnator/portal/shared/util';
-import { parseTitleMetadata } from './vod-source-metadata.util';
+import { listedQuality, parseTitleMetadata } from './vod-source-metadata.util';
 
 /**
  * Finds the same movie in the user's other playlists.
@@ -23,6 +23,8 @@ import { parseTitleMetadata } from './vod-source-metadata.util';
 
 export interface VodSourceDiscoveryRequest {
     title: string;
+    /** A film's copies, or a series': a film when not said. */
+    kind?: TitleSourceKind;
     year?: number | null;
     /** The playlist being viewed; never offered back as an alternative. */
     currentPlaylistId: string;
@@ -40,12 +42,11 @@ export interface VodSourceDiscoveryRequest {
 }
 
 export interface VodSourceDiscoveryResult {
-    sources: VodSourceCandidate[];
     /**
-     * How the set was matched. v1 matches on normalized title + year — a TMDB
-     * id is not stored in the `content` table, so it cannot drive the SQL.
+     * Matched on normalized title + year: a TMDB id is not stored in the
+     * `content` table, so it cannot drive the SQL.
      */
-    matchKind: VodSourceMatchKind;
+    sources: VodSourceCandidate[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -70,7 +71,6 @@ export class VodSourceDiscoveryService {
     ): Promise<VodSourceDiscoveryResult> {
         const empty: VodSourceDiscoveryResult = {
             sources: [],
-            matchKind: 'title-year',
         };
 
         if (!this.isAvailable || !request.title?.trim()) {
@@ -81,6 +81,7 @@ export class VodSourceDiscoveryService {
             const rows = this.hasDatabase
                 ? await window.electron.dbFindTitleSources({
                       title: request.title,
+                      ...(request.kind ? { kind: request.kind } : {}),
                       year: request.year ?? null,
                       excludePlaylistId: request.currentPlaylistId,
                       keepContentId: request.keepContentId ?? null,
@@ -92,7 +93,6 @@ export class VodSourceDiscoveryService {
 
             return {
                 sources: (rows ?? []).map(toCandidate),
-                matchKind: 'title-year',
             };
         } catch (error) {
             this.logger.warn('VOD source discovery failed:', error);
@@ -102,8 +102,9 @@ export class VodSourceDiscoveryService {
 }
 
 function toCandidate(row: VodSourceCandidateRow): VodSourceCandidate {
-    // Everything inferable at this point comes from the title string, so it is
-    // all `provenance: 'parsed'`. Facts arrive later, from `get_vod_info`.
+    // Everything inferable at this point comes from the title string and the
+    // names of its categories, so it is all `provenance: 'parsed'`. Facts
+    // arrive later, from `get_vod_info`.
     const parsed = parseTitleMetadata(row.title);
 
     return {
@@ -116,7 +117,7 @@ function toCandidate(row: VodSourceCandidateRow): VodSourceCandidate {
         matchConfidence: row.matchConfidence,
         year: row.year,
         posterUrl: row.posterUrl,
-        quality: parsed.quality,
+        quality: listedQuality(row.title, row.categoryNames),
         codec: parsed.codec,
         audio: parsed.audio,
         // A guess like everything else here: the language the stream's

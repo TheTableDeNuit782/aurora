@@ -1034,8 +1034,12 @@ const electronApi: ElectronBridgeApi = {
             playlistId,
             backdropUrl
         ),
-    dbClearPlaylistRecentItems: (playlistId: string) =>
-        ipcRenderer.invoke('DB_CLEAR_PLAYLIST_RECENT_ITEMS', playlistId),
+    dbClearPlaylistRecentItems: (playlistId: string, keep?: number[]) =>
+        ipcRenderer.invoke(
+            'DB_CLEAR_PLAYLIST_RECENT_ITEMS',
+            playlistId,
+            ...(keep ? [keep] : [])
+        ),
     dbRemoveRecentItem: (contentId: number, playlistId: string) =>
         ipcRenderer.invoke('DB_REMOVE_RECENT_ITEM', contentId, playlistId),
     dbRemoveRecentItemsBatch: (
@@ -1176,6 +1180,7 @@ const electronApi: ElectronBridgeApi = {
     // VOD multi-source
     dbFindTitleSources: (request: {
         title: string;
+        kind?: 'movie' | 'series';
         year?: number | null;
         excludePlaylistId?: string | null;
         keepContentId?: number | null;
@@ -1193,8 +1198,6 @@ const electronApi: ElectronBridgeApi = {
         ipcRenderer.invoke('DB_GET_VOD_SOURCE_PIN', matchKeys),
     dbListVodSourcePins: (playlistId: string) =>
         ipcRenderer.invoke('DB_LIST_VOD_SOURCE_PINS', playlistId),
-    dbClearVodSourcePinsForPlaylist: (playlistId: string) =>
-        ipcRenderer.invoke('DB_CLEAR_VOD_SOURCE_PINS_FOR_PLAYLIST', playlistId),
     dbSetVodSourcePin: (
         pin: VodSourcePin,
         retireKeys?: string[],
@@ -1234,12 +1237,6 @@ const electronApi: ElectronBridgeApi = {
             'DB_GET_SERIES_PLAYBACK_POSITIONS',
             playlistId,
             seriesXtreamId
-        ),
-    dbGetRecentPlaybackPositions: (playlistId: string, limit?: number) =>
-        ipcRenderer.invoke(
-            'DB_GET_RECENT_PLAYBACK_POSITIONS',
-            playlistId,
-            limit
         ),
     dbGetAllPlaybackPositions: (playlistId: string) =>
         ipcRenderer.invoke('DB_GET_ALL_PLAYBACK_POSITIONS', playlistId),

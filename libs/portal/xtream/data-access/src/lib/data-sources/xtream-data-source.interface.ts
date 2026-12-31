@@ -264,14 +264,6 @@ export interface IXtreamDataSource {
     createPlaylist(playlist: XtreamPlaylistData): Promise<void>;
 
     /**
-     * Update playlist details
-     */
-    updatePlaylist(
-        playlistId: string,
-        updates: Partial<XtreamPlaylistData>
-    ): Promise<void>;
-
-    /**
      * Persist the panel clock a successful account-info check learned
      * (`resolveXtreamServerTimezone`) onto the stored playlist row, which
      * the Favorites / Recent catch-up resolver reads instead of the store
@@ -514,11 +506,6 @@ export interface IXtreamDataSource {
         playlistId: string
     ): Promise<void>;
 
-    /**
-     * Clear recently viewed for a playlist
-     */
-    clearRecentItems(playlistId: string): Promise<void>;
-
     // =========================================================================
     // Content Lookup
     // =========================================================================
@@ -584,14 +571,6 @@ export interface IXtreamDataSource {
     getSeriesPlaybackPositions(
         playlistId: string,
         seriesXtreamId: number
-    ): Promise<PlaybackPositionData[]>;
-
-    /**
-     * Get recently watched items with positions (for "Continue Watching" section)
-     */
-    getRecentPlaybackPositions(
-        playlistId: string,
-        limit?: number
     ): Promise<PlaybackPositionData[]>;
 
     /**
@@ -680,6 +659,8 @@ export interface IXtreamDataSource {
 /** The film whose other copies « Sources » offers. */
 export interface FilmSourcesRequest {
     readonly title: string;
+    /** A film's copies, or a series': a film when not said. */
+    readonly kind?: 'movie' | 'series';
     readonly year?: number | null;
     /** The account open. */
     readonly currentPlaylistId: string;
