@@ -9,7 +9,6 @@ import {
     Settings,
     StartupBehavior,
     STORE_KEY,
-    StreamFormat,
     VideoPlayer,
 } from '@iptvnator/shared/interfaces';
 import { SettingsStore } from './settings-store.service';
@@ -347,7 +346,7 @@ describe('SettingsStore dashboard rail settings', () => {
         expect(store.language()).toBe(Language.FRENCH);
         expect(store.getSettings().coverSize).toBe('large');
         expect(store.epgUrl()).toEqual(['saved-guide']);
-        await store.updateSettings({ showDashboard: false });
+        await store.updateSettings({ showCaptions: true });
         expect(storage.set).toHaveBeenLastCalledWith(
             STORE_KEY.Settings,
             expect.objectContaining({
@@ -370,6 +369,8 @@ describe('SettingsStore dashboard rail settings', () => {
     const GONE = {
         playerAmbientMode: true,
         portalConnectivityGuard: false,
+        streamFormat: 'ts',
+        showDashboard: false,
     };
     it.each([
         'SYSTEM_THEME',
@@ -680,8 +681,13 @@ describe('SettingsStore dashboard rail settings', () => {
         );
     });
 
-    it('C316 b: a backup that kept Video.js comes back as HTML5, MPV as HTML5', async () => {
+    it('C316 b: a backup that kept Video.js comes back as HTML5, MPV as HTML5; one of options gone alone changes nothing', async () => {
         const store = injector.get(SettingsStore);
+        await expect(store.applyRestoredSettings({ ...GONE })).resolves.toBe(
+            false
+        );
+        expect(storage.set).not.toHaveBeenCalled();
+
         await expect(
             store.applyRestoredSettings({
                 player: 'videojs' as unknown as VideoPlayer,
@@ -783,7 +789,6 @@ describe('SettingsStore dashboard rail settings', () => {
 
         await store.loadSettings();
 
-        expect(store.getSettings().streamFormat).toBe('auto');
         expect(store.getSettings().dashboardRails).toEqual(
             expectedDashboardRails()
         );
@@ -1065,11 +1070,9 @@ describe('SettingsStore dashboard rail settings', () => {
     it('deep-merges partial stored dashboard rail settings with enabled defaults', async () => {
         storedSettings = {
             player: VideoPlayer.Html5Player,
-            streamFormat: StreamFormat.M3u8StreamFormat,
             openStreamOnDoubleClick: false,
             language: Language.ENGLISH,
             showCaptions: false,
-            showDashboard: true,
             startupBehavior: StartupBehavior.FirstView,
             epgUrl: [],
             dashboardRails: {

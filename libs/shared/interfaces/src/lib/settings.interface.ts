@@ -1,6 +1,5 @@
 import { Language } from './language.enum';
 import type { StartPictureFormat } from './start-picture-format';
-import { StreamFormat } from './stream-format.enum';
 import { TmdbSettings } from './tmdb.interface';
 
 /**
@@ -319,7 +318,6 @@ export interface Settings {
     /** Global programme guide opt-out; missing means enabled. */
     epgEnabled?: boolean;
     epgUrl: string[];
-    streamFormat: StreamFormat;
     language: Language;
     showCaptions: boolean;
     /**
@@ -332,7 +330,6 @@ export interface Settings {
      * (idea 16). On by default; missing values mean enabled.
      */
     subtitlesAfterBack?: boolean;
-    showDashboard: boolean;
     startupBehavior: StartupBehavior;
     /**
      * Desktop window presentation at launch: normal (last size), maximized,
@@ -398,6 +395,12 @@ export interface Settings {
      * code stays, and an account already there always shows.
      */
     showStalkerPortals?: boolean;
+    /**
+     * « Playlists M3U » (Hugo, 30 Dec 2026, #3309): everything of M3U shows.
+     * Default off: hidden while no M3U playlist is there
+     * (`m3uPlaylistsShown`); its code stays.
+     */
+    showM3uPlaylists?: boolean;
     /** Cover/poster sizing preset applied across grids and rails */
     coverSize?: CoverSize;
     /**
