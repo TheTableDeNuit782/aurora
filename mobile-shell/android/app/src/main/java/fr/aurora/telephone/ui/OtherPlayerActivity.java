@@ -103,7 +103,7 @@ public final class OtherPlayerActivity extends ComponentActivity {
 
     /** In Android's sheet, a player that reads a place is given the film's own address, whatever the others are given. */
     private boolean isThisFilm(String address) {
-        return address != null && address.equals(given);
+        return address != null && (address.equals(given) || address.equals(getIntent().getStringExtra("url")));
     }
 
     private void closed(ActivityResult answer) {

@@ -101,7 +101,7 @@ public final class ResumedFilm {
             long inside = at + done - part.start;
             if (part.ours != null) System.arraycopy(part.ours, (int) inside, into, done, count);
             else if (part.from >= 0) film.read(part.from + inside, into, done, count);
-            else if (done > 0 || part.end - at > BEFORE_NEXT) break;
+            else if (done > 0) break;
             else Arrays.fill(into, 0, count, (byte) 0);
             done += count;
         }
