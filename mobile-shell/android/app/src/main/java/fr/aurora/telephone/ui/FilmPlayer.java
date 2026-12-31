@@ -177,7 +177,7 @@ final class FilmPlayer extends PhonePart {
             // With two fingers the page changes its size at once, whichever of them moves.
             float slop = SLOP * app.getResources().getDisplayMetrics().density;
             dragged = touch.getPointerCount() > 1 || Math.hypot(touch.getX() - heldX, touch.getY() - heldY) >= slop;
-            if (dragged) follow();
+            dragged = false;
         }
     }
 
@@ -221,7 +221,7 @@ final class FilmPlayer extends PhonePart {
             width = (int) Math.round(wide);
             height = (int) Math.round(high);
         }
-        if (hole) {
+        if (hole && dragged) {
             Rect at = new Rect(left, top, left + width, top + height);
             edges.behind(at, is(place, "across"), is(place, "down"));
         }
