@@ -3,6 +3,7 @@ import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
 import { phoneApp } from '@iptvnator/shared/interfaces';
 import { DIALOG_CLOSES_AT_ONCE } from '../dialog-shell/dialog-size';
+import { TrailerDialogState } from './trailer-dialog-state';
 import {
     TrailerDialogComponent,
     type TrailerDialogData,
@@ -26,6 +27,7 @@ export interface SheetTrailer {
 @Injectable({ providedIn: 'root' })
 export class TrailerDialogService {
     private readonly dialog = inject(MatDialog);
+    private readonly state = inject(TrailerDialogState);
     private readonly ahead = inject(TrailerFrameAhead);
     private readonly translate = inject(TranslateService);
 
@@ -62,7 +64,7 @@ export class TrailerDialogService {
     }
 
     open(data: TrailerDialogData): MatDialogRef<TrailerDialogComponent> {
-        return this.dialog.open(TrailerDialogComponent, {
+        const ref = this.dialog.open(TrailerDialogComponent, {
             ...DIALOG_CLOSES_AT_ONCE,
             data,
             width: 'min(880px, calc(100vw - 48px))',
@@ -70,5 +72,8 @@ export class TrailerDialogService {
             autoFocus: 'dialog',
             panelClass: TRAILER_DIALOG_PANEL_CLASS,
         });
+        this.state.opened();
+        ref.afterClosed().subscribe(() => this.state.closed());
+        return ref;
     }
 }

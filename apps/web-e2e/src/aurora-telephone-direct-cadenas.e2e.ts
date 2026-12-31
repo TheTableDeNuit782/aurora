@@ -264,16 +264,14 @@ test.describe('@telephone le cadenas du lecteur du Direct au téléphone', () =>
             // eslint-disable-next-line playwright/no-wait-for-timeout -- rien ne dit qu'elle ne s'ouvrira pas : le temps de le voir
             await page.waitForTimeout(600);
             await expect(liste(page)).not.toHaveClass(LISTE_OUVERTE);
-            // Le bouton, à droite du cadenas ; le nom s'arrête avant eux.
+            // Le bouton, à droite du cadenas ; le titre s'arrête avant eux.
             await expect(async () => {
                 if (!(await boutonListe(page).isVisible()))
                     await toucherLaVue(page, 0.5, 0.15);
                 const [c, l, t] = await Promise.all([
                     boite(cadenas(page)),
                     boite(boutonListe(page)),
-                    boite(
-                        page.locator(':fullscreen .live-player-phone__title')
-                    ),
+                    boite(page.locator('.player-controls__title-primary')),
                 ]);
                 expect(c.x + c.width).toBeLessThanOrEqual(l.x);
                 expect(t.x + t.width).toBeLessThanOrEqual(c.x);

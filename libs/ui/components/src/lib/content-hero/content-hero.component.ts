@@ -18,6 +18,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { NetworkAbsences } from '@iptvnator/services';
 import { TranslateModule } from '@ngx-translate/core';
+import { HeroTrailerBackdropComponent } from '../detail-ui/hero-trailer-backdrop.component';
 import { MiniPlayerKeepClearDirective } from '../mini-player-keep-clear/mini-player-keep-clear.directive';
 import { HeadGlide } from './head-glide';
 import { PosterArrivalDirective } from './poster-arrival.directive';
@@ -29,12 +30,12 @@ import { PosterTwins } from './poster-twins.service';
 export type ContentHeroLayout = 'stage' | 'compact';
 
 /**
- * The loading hero's shape. `default`: a title, its category's line, its
- * chips, the summary, the button row and the credits (a movie). `series`: no
- * button row (it sits under the seasons) and no credits. `plain`: a movie's,
- * for a sheet that names no category (a download, a file of the PC, Stalker).
+ * The loading hero's shape. `default`: a title, its chips, the summary, the
+ * button row and the credits (a movie). `series`: the old series sheet's
+ * head — the star under the title, no button row (it sits under the
+ * seasons) and no credits.
  */
-export type ContentHeroSkeleton = 'default' | 'series' | 'plain';
+export type ContentHeroSkeleton = 'default' | 'series';
 
 const NO_BROKEN_POSTER: ReadonlySet<string> = new Set<string>();
 
@@ -81,6 +82,7 @@ function sameAddresses(a: readonly string[], b: readonly string[]): boolean {
     selector: 'app-content-hero',
     standalone: true,
     imports: [
+        HeroTrailerBackdropComponent,
         MatIconModule,
         MatButtonModule,
         MatTooltipModule,
@@ -164,6 +166,8 @@ export class ContentHeroComponent {
     readonly contentKey = input<string | null>(null);
     /** 0–100 watched share; renders the resume bar above the actions. */
     readonly progress = input<number | null>(null);
+    /** With the setting on, this trailer plays muted behind the details. */
+    readonly trailerBackdropUrl = input<string | null>(null);
     readonly isLoading = input(false);
     /**
      * C141 a (Hugo, 25 Nov 2026): the head drawn from what the list knows
