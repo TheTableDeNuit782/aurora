@@ -186,7 +186,6 @@ import type {
 import {
     clearVodSourcePin,
     getVodSourcePin,
-    clearVodSourcePinsForPlaylist,
     replaceVodSourcePinsForPlaylist,
     listVodSourcePinsForPlaylist,
     setVodSourcePin,
@@ -1334,11 +1333,6 @@ async function executeRequest(
         case 'DB_GET_VOD_SOURCE_PIN': {
             const payload = message.payload as { matchKeys: string[] };
             return getVodSourcePin(db, payload.matchKeys);
-        }
-
-        case 'DB_CLEAR_VOD_SOURCE_PINS_FOR_PLAYLIST': {
-            const payload = message.payload as { playlistId: string };
-            return clearVodSourcePinsForPlaylist(db, payload.playlistId);
         }
 
         case 'DB_LIST_VOD_SOURCE_PINS': {

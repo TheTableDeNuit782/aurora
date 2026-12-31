@@ -26,7 +26,6 @@ import {
     DetailCreditsTemplateDirective,
     DetailMetaTemplateDirective,
     DetailTagsTemplateDirective,
-    DetailTitleAfterTemplateDirective,
     DetailTitleSuffixTemplateDirective,
 } from './detail-template.directives';
 import type { ContentHeroSkeleton } from '../content-hero/content-hero.component';
@@ -106,8 +105,6 @@ export class PortalDetailShellComponent {
     readonly backdropUrl = input<string>();
     /** 0–100 watched share shown as the hero's resume bar. */
     readonly progress = input<number | null>(null);
-    /** Trailer embed to play muted behind the hero, when the setting is on. */
-    readonly trailerBackdropUrl = input<string | null>(null);
     /** Stable identity of the shown title; see `ContentHeroComponent.contentKey`. */
     readonly contentKey = input<string | null>(null);
     readonly isLoading = input(false);
@@ -146,9 +143,6 @@ export class PortalDetailShellComponent {
     );
     protected readonly titleSuffixTemplate = contentChild(
         DetailTitleSuffixTemplateDirective
-    );
-    protected readonly titleAfterTemplate = contentChild(
-        DetailTitleAfterTemplateDirective
     );
 
     readonly isWatch = computed(() => this.playbackActive());
