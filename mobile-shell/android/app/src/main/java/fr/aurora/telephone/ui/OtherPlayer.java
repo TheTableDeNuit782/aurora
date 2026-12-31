@@ -19,12 +19,14 @@ final class OtherPlayer extends PhonePart {
 
     /** Android holds it weakly: it lives as long as this. */
     private final SharedPreferences.OnSharedPreferenceChangeListener closed = (answer, key) -> tell();
+    private final FilmPlayer films;
     private SharedPreferences kept;
     private boolean heard;
     private boolean seen;
 
-    OtherPlayer(MainActivity app) {
+    OtherPlayer(MainActivity app, FilmPlayer films) {
         super(app);
+        this.films = films;
     }
 
     @Override
@@ -41,6 +43,8 @@ final class OtherPlayer extends PhonePart {
     @Override
     void onStart() {
         seen = true;
+        // Left open under Aurora, that player would keep the account's place.
+        FilmProvider.rest();
         tell();
     }
 
@@ -70,9 +74,12 @@ final class OtherPlayer extends PhonePart {
     /** @param film what the page wants back with where it stopped; null: nothing is awaited. */
     void open(String url, String title, double startSeconds, String preferredPackage, String film) {
         if (film != null && film.length() <= MAX_FILM_LENGTH) {
-            OtherPlayerActivity.open(app, url, title, startSeconds, preferredPackage, film);
+            boolean byItself = startSeconds > 0 && !ExternalPlayer.readsPlaces(app, preferredPackage);
+            // It is made while Aurora still shows: the account has one place.
+            if (byItself) films.letGo();
+            OtherPlayerActivity.open(app, url, title, startSeconds, preferredPackage, film, byItself);
         } else {
-            ExternalPlayer.open(app, url, title, startSeconds, preferredPackage,
+            ExternalPlayer.open(app, url, null, title, startSeconds, preferredPackage,
                 intent -> app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         }
     }
