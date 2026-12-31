@@ -1,6 +1,5 @@
 package fr.aurora.telephone.ui;
 
-import android.app.AppOpsManager;
 import android.app.PictureInPictureParams;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
@@ -31,8 +30,6 @@ final class SmallWindow extends PhonePart {
     /** The player's video: { width, height } of its picture, { x, y, w, h } of its place, playing, and ended. */
     private Map<?, ?> video;
     private boolean call;
-    /** The player's lock is closed ({@link #hold}). */
-    private boolean held;
 
     SmallWindow(MainActivity app) {
         super(app);
@@ -91,25 +88,6 @@ final class SmallWindow extends PhonePart {
         follow();
     }
 
-    /**
-     * {@link PhoneLock} holds the phone by it: whatever he chose for this window, leaving opens it, and Aurora
-     * comes back from there.
-     *
-     * @return false when it cannot open: nothing to show, or refused in Android's own settings of the app.
-     */
-    boolean hold(boolean on) {
-        held = on;
-        follow();
-        return able && video != null && app.getSystemService(AppOpsManager.class).unsafeCheckOpNoThrow(
-            AppOpsManager.OPSTR_PICTURE_IN_PICTURE, app.getApplicationInfo().uid, app.getPackageName()) == AppOpsManager.MODE_ALLOWED;
-    }
-
-    /** Android opens it by itself for Home, not for the recent apps. */
-    @Override
-    void onUserLeaveHint() {
-        if (held && !call && !app.isInPictureInPictureMode()) enter();
-    }
-
     @Override
     void onSmallWindow(boolean on) {
         app.tell("smallWindow", on);
@@ -126,23 +104,19 @@ final class SmallWindow extends PhonePart {
     }
 
     private void open() {
-        if (!enter()) app.toast(app.getString(R.string.small_window_blocked));
-    }
-
-    private boolean enter() {
+        boolean opened = false;
         try {
-            return able && video != null && app.enterPictureInPictureMode(params());
+            opened = able && video != null && app.enterPictureInPictureMode(params());
         } catch (RuntimeException e) {
             Log.w(ShellApp.TAG, "small window: " + e.getMessage());
-            return false;
         }
+        if (!opened) app.toast(app.getString(R.string.small_window_blocked));
     }
 
     private PictureInPictureParams params() {
         PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
             .setSeamlessResizeEnabled(true)
-            .setAutoEnterEnabled(video != null && (held ? !call
-                : prefs.smallWindowAuto() && (is("playing") || !call && !is("ended"))));
+            .setAutoEnterEnabled(video != null && prefs.smallWindowAuto() && (is("playing") || !call && !is("ended")));
         if (video == null) return params.build();
         double shape = said("width") / Math.max(1, said("height"));
         shape = Math.max(1 / WIDEST, Math.min(WIDEST, shape));
