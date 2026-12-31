@@ -1,0 +1,581 @@
+diff --git a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
+index 4251cf2db..95cdc6683 100644
+--- a/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
++++ b/apps/electron-backend-e2e/src/vod-multi-source.e2e.ts
+@@ -113,13 +113,6 @@ test.describe('VOD multi-source', () => {
+                 rows.filter({ hasText: 'Multi Source B' })
+             ).toHaveCount(1);
+ 
+-            // In a new profile, the app changes source by itself.
+-            await expect(
+-                app.mainWindow
+-                    .locator('app-vod-sources-menu')
+-                    .getByRole('switch')
+-            ).toBeChecked();
+-
+             // The sources are wider than the menu they replace: the panel is
+             // placed again, whole inside the window.
+             const panel = app.mainWindow.locator(
+diff --git a/apps/web/src/app/settings/settings-change-tracking.ts b/apps/web/src/app/settings/settings-change-tracking.ts
+index f335b98f0..46bfb6767 100644
+--- a/apps/web/src/app/settings/settings-change-tracking.ts
++++ b/apps/web/src/app/settings/settings-change-tracking.ts
+@@ -27,7 +27,7 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
+     seriesAutoplay: 'playback',
+     playerUpNextCard: 'playback',
+     fullscreenChannelPanel: 'playback',
+-    autoFailover: 'playback',
++    vodAutoFailover: 'playback',
+     preferredAudioLanguage: 'playback',
+     preferredSubtitleLanguage: 'playback',
+     filmPictureFormat: 'playback',
+diff --git a/apps/web/src/app/settings/settings-form.utils.ts b/apps/web/src/app/settings/settings-form.utils.ts
+index 99269c4c1..d95255aca 100644
+--- a/apps/web/src/app/settings/settings-form.utils.ts
++++ b/apps/web/src/app/settings/settings-form.utils.ts
+@@ -56,7 +56,7 @@ export function createSettingsForm(
+         playerUpNextRail: true,
+         playerUpNextCard: true,
+         fullscreenChannelPanel: true,
+-        autoFailover: true,
++        vodAutoFailover: false,
+         // Idea 36 (C105): « none », the stream's own default track.
+         preferredAudioLanguage: '',
+         preferredSubtitleLanguage: '',
+@@ -217,7 +217,7 @@ export function createSettingsFromFormValue(
+         playerUpNextRail: value.playerUpNextRail ?? true,
+         playerUpNextCard: value.playerUpNextCard ?? true,
+         fullscreenChannelPanel: value.fullscreenChannelPanel ?? true,
+-        autoFailover: value.autoFailover ?? true,
++        vodAutoFailover: value.vodAutoFailover ?? false,
+         preferredAudioLanguage: normalizePreferredTrackLanguage(
+             value.preferredAudioLanguage
+         ),
+diff --git a/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts b/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
+index 14fc98052..ef7d7a21f 100644
+--- a/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
++++ b/apps/web/src/app/settings/settings-playback-section.auto-failover.spec.ts
+@@ -60,7 +60,7 @@ function createForm(): FormGroup {
+         seriesAutoplay: new FormControl(true),
+         playerUpNextCard: new FormControl(true),
+         fullscreenChannelPanel: new FormControl(true),
+-        autoFailover: new FormControl(true),
++        vodAutoFailover: new FormControl(false),
+         preferredAudioLanguage: new FormControl(''),
+         preferredSubtitleLanguage: new FormControl(''),
+         filmPictureFormat: new FormControl('no'),
+diff --git a/apps/web/src/app/settings/settings-playback-section.component.html b/apps/web/src/app/settings/settings-playback-section.component.html
+index 25a60db17..e96319345 100644
+--- a/apps/web/src/app/settings/settings-playback-section.component.html
++++ b/apps/web/src/app/settings/settings-playback-section.component.html
+@@ -256,7 +256,7 @@
+                             [aria-label]="
+                                 'SETTINGS.VOD_AUTO_FAILOVER' | translate
+                             "
+-                            formControlName="autoFailover"
++                            formControlName="vodAutoFailover"
+                             data-test-id="vod-auto-failover-toggle"
+                         ></mat-slide-toggle>
+                     </div>
+diff --git a/apps/web/src/app/settings/settings-playback-section.component.spec.ts b/apps/web/src/app/settings/settings-playback-section.component.spec.ts
+index c0c468112..890413905 100644
+--- a/apps/web/src/app/settings/settings-playback-section.component.spec.ts
++++ b/apps/web/src/app/settings/settings-playback-section.component.spec.ts
+@@ -309,7 +309,7 @@ function createForm(player = VideoPlayer.Html5Player): FormGroup {
+         seriesAutoplay: new FormControl(true),
+         playerUpNextCard: new FormControl(true),
+         fullscreenChannelPanel: new FormControl(true),
+-        autoFailover: new FormControl(true),
++        vodAutoFailover: new FormControl(false),
+         preferredAudioLanguage: new FormControl(''),
+         preferredSubtitleLanguage: new FormControl(''),
+         filmPictureFormat: new FormControl('no'),
+diff --git a/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts b/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
+index 09ff9e8a9..3a65777d3 100644
+--- a/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
++++ b/apps/web/src/app/settings/settings-playback-section.track-languages.spec.ts
+@@ -168,7 +168,7 @@ function createForm(player: VideoPlayer): FormGroup {
+         seriesAutoplay: new FormControl(true),
+         playerUpNextCard: new FormControl(true),
+         fullscreenChannelPanel: new FormControl(true),
+-        autoFailover: new FormControl(true),
++        vodAutoFailover: new FormControl(false),
+         preferredAudioLanguage: new FormControl(''),
+         preferredSubtitleLanguage: new FormControl(''),
+         filmPictureFormat: new FormControl('no'),
+diff --git a/apps/web/src/app/settings/settings.component.spec.ts b/apps/web/src/app/settings/settings.component.spec.ts
+index 2f03324b5..a3e3805c3 100644
+--- a/apps/web/src/app/settings/settings.component.spec.ts
++++ b/apps/web/src/app/settings/settings.component.spec.ts
+@@ -315,10 +315,10 @@ describe('SettingsComponent', () => {
+                     .visibleEntries()
+                     .map(({ id }) => id)
+             ).not.toContain('vod-auto-failover');
+-            component.settingsForm.get('autoFailover')?.setValue(false);
++            component.settingsForm.get('vodAutoFailover')?.setValue(true);
+             fixture.detectChanges();
+             expect(component.form.defaultChangedPaths()).toContain(
+-                'autoFailover'
++                'vodAutoFailover'
+             );
+             expect(byTestId('settings-section-changed-playback')).toBeNull();
+ 
+diff --git a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
+index a7316a763..a339225e5 100644
+--- a/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
++++ b/apps/web/src/app/settings/test-stubs/settings-test-harness.stub.ts
+@@ -89,7 +89,7 @@ export const DEFAULT_SETTINGS = {
+     seriesAutoplay: true,
+     playerUpNextCard: true,
+     fullscreenChannelPanel: true,
+-    autoFailover: true,
++    vodAutoFailover: false,
+     preferredAudioLanguage: '',
+     preferredSubtitleLanguage: '',
+     filmPictureFormat: 'no',
+diff --git a/apps/web/src/assets/i18n/en.json b/apps/web/src/assets/i18n/en.json
+index 810b79dd6..f932a6215 100644
+--- a/apps/web/src/assets/i18n/en.json
++++ b/apps/web/src/assets/i18n/en.json
+@@ -789,8 +789,8 @@
+         "DASHBOARD_RAIL_XTREAM_ADDED_DESCRIPTION": "Show the newest Xtream movies, series, and channels.",
+         "DASHBOARD_RAIL_ORDER": "Order of the rails",
+         "DASHBOARD_RAIL_ORDER_DESCRIPTION": "Choose what comes first on Home. A rail switched off keeps its place.",
+-        "VOD_AUTO_FAILOVER": "Switch source by itself",
+-        "VOD_AUTO_FAILOVER_DESCRIPTION": "When a movie does not play, the app moves to another version by itself and keeps your place: the same language first, then the same quality or the one just under it. It tells you every time, with “Undo”.",
++        "VOD_AUTO_FAILOVER": "Auto-switch source on playback error",
++        "VOD_AUTO_FAILOVER_DESCRIPTION": "When a movie fails to play and the same film exists in another playlist, switch to it automatically and keep the timecode. Off by default; the switch is always announced because another source can carry a different dub.",
+         "PREFERRED_AUDIO_LANGUAGE": "Preferred audio language",
+         "PREFERRED_AUDIO_LANGUAGE_DESCRIPTION": "The audio track in this language is picked first when a title has one.",
+         "PREFERRED_SUBTITLE_LANGUAGE": "Preferred subtitle language",
+@@ -1733,7 +1733,7 @@
+             "PROBE_CHECKING": "checking",
+             "PROBE_PLACE_TAKEN": "account in use",
+             "PROBE_PLACE_TAKEN_TITLE": "Not checked: this account is in use, or its place is not free yet. Try again later.",
+-            "AUTO_FAILOVER": "Switch source by itself",
++            "AUTO_FAILOVER": "Auto-switch on error",
+             "PLAYING_FROM": "Playing from:",
+             "SWITCH_AUDIO_WARNING": "the dub may differ",
+             "SWITCHED_TO": "Switched to {{playlist}}",
+diff --git a/apps/web/src/assets/i18n/fr.json b/apps/web/src/assets/i18n/fr.json
+index 5b041df90..ecef47499 100644
+--- a/apps/web/src/assets/i18n/fr.json
++++ b/apps/web/src/assets/i18n/fr.json
+@@ -789,8 +789,8 @@
+         "DASHBOARD_RAIL_XTREAM_ADDED_DESCRIPTION": "Afficher les films, séries et chaînes Xtream les plus récents.",
+         "DASHBOARD_RAIL_ORDER": "Ordre des rangées",
+         "DASHBOARD_RAIL_ORDER_DESCRIPTION": "Choisis ce qui vient en premier sur l’Accueil. Une rangée éteinte garde sa place.",
+-        "VOD_AUTO_FAILOVER": "Changer de source tout seul",
+-        "VOD_AUTO_FAILOVER_DESCRIPTION": "Quand un film ne marche pas, l'app passe d'elle-même à une autre version, sans perdre ta place : la même langue d'abord, puis la même qualité ou celle juste en dessous. Elle te le dit à chaque fois, avec « Annuler ».",
++        "VOD_AUTO_FAILOVER": "Changer de source automatiquement en cas d'erreur de lecture",
++        "VOD_AUTO_FAILOVER_DESCRIPTION": "Lorsqu'un film ne parvient pas à démarrer et que le même film existe dans une autre source, bascule automatiquement vers celle-ci en conservant la position de lecture. Désactivé par défaut ; le changement est toujours annoncé, car une autre source peut proposer un doublage différent.",
+         "PREFERRED_AUDIO_LANGUAGE": "Langue audio préférée",
+         "PREFERRED_AUDIO_LANGUAGE_DESCRIPTION": "La piste audio dans cette langue est choisie d'office quand le titre en a une.",
+         "PREFERRED_SUBTITLE_LANGUAGE": "Langue des sous-titres préférée",
+@@ -1733,7 +1733,7 @@
+             "PROBE_CHECKING": "vérification",
+             "PROBE_PLACE_TAKEN": "compte occupé",
+             "PROBE_PLACE_TAKEN_TITLE": "Pas vérifiée : ce compte sert déjà, ou sa place se libère encore. Réessaie plus tard.",
+-            "AUTO_FAILOVER": "Changer de source tout seul",
++            "AUTO_FAILOVER": "Bascule automatique en cas d'erreur",
+             "PLAYING_FROM": "Lecture depuis :",
+             "SWITCH_AUDIO_WARNING": "le doublage peut être différent",
+             "SWITCHED_TO": "Basculé vers {{playlist}}",
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
+index 29eaa29b3..f28927761 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-multi-source-ui.service.ts
+@@ -265,7 +265,7 @@ export class VodDetailsMultiSourceUiService {
+         // fails, so without this the toggle looks saved, reverts on restart,
+         // and the rejection surfaces only as an unhandled promise.
+         this.settingsStore
+-            .updateSettings({ autoFailover: enabled })
++            .updateSettings({ vodAutoFailover: enabled })
+             .catch(() =>
+                 this.snackBar.open(
+                     this.translateService.instant(
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route-auto-failover.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route-auto-failover.spec.ts
+index 2f1bc6639..8330b71cf 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route-auto-failover.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-details-route-auto-failover.spec.ts
+@@ -61,7 +61,7 @@ describe('VodDetailsRouteComponent — auto-failover', () => {
+         await Promise.resolve();
+ 
+         expect(updateSettings).toHaveBeenCalledWith({
+-            autoFailover: true,
++            vodAutoFailover: true,
+         });
+         expect(snackBarOpen).not.toHaveBeenCalled();
+     });
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin-writes.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin-writes.spec.ts
+index 47864b797..b54970942 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin-writes.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin-writes.spec.ts
+@@ -40,7 +40,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
+ 
+     const playbackLive = signal(false);
+     const playbackStartBlocked = signal(false);
+-    const autoFailover = signal(false);
++    const vodAutoFailover = signal(false);
+     const startPlayback = jest.fn();
+     const discovery = { isAvailable: true, discover: jest.fn() };
+     const resolver = { resolve: jest.fn() };
+@@ -66,7 +66,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
+         startPlayback.mockResolvedValue(true);
+         movie.set(null);
+         playbackStartBlocked.set(false);
+-        autoFailover.set(false);
++        vodAutoFailover.set(false);
+         discovery.isAvailable = true;
+         discovery.discover.mockResolvedValue({
+             sources: [],
+@@ -84,7 +84,7 @@ describe('VodMultiSourceHostService — pin persistence', () => {
+                 { provide: VodSourceResolverService, useValue: resolver },
+                 { provide: VodSourcePinService, useValue: pins },
+                 { provide: StreamProbeService, useValue: probes },
+-                { provide: SettingsStore, useValue: { autoFailover } },
++                { provide: SettingsStore, useValue: { vodAutoFailover } },
+             ],
+         });
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
+index c3ade3c08..86f46868a 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-pin.spec.ts
+@@ -26,7 +26,7 @@ describe('VodMultiSourceHostService — pinning', () => {
+         playbackLive,
+         resolver,
+         startPlayback,
+-        autoFailover,
++        vodAutoFailover,
+     } = harness;
+     const loadMovie = harness.loadMovie;
+     const rowFor = harness.rowFor;
+@@ -400,7 +400,7 @@ describe('VodMultiSourceHostService — pinning', () => {
+             portalType: 'xtream',
+         });
+         await loadMovie([ALT_TWO, ALT_THREE]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         await expect(service.failover()).resolves.not.toBeNull();
+         expect(rowFor(ALT_THREE.id)?.isActive).toBe(true);
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-races.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-races.spec.ts
+index 189a76128..306595eac 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-races.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-races.spec.ts
+@@ -21,7 +21,7 @@ describe('VodMultiSourceHostService — stale resolutions', () => {
+         probes,
+         resolver,
+         startPlayback,
+-        autoFailover,
++        vodAutoFailover,
+     } = harness;
+     const loadMovie = harness.loadMovie;
+     const rowFor = harness.rowFor;
+@@ -217,7 +217,7 @@ describe('VodMultiSourceHostService — stale resolutions', () => {
+             sources: VodSourceCandidate[];
+         }>();
+         discovery.discover.mockReturnValueOnce(slow.promise);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         const loading = service.load(MOVIE_A);
+         while (discovery.discover.mock.calls.length === 0) {
+@@ -240,7 +240,7 @@ describe('VodMultiSourceHostService — stale resolutions', () => {
+             sources: VodSourceCandidate[];
+         }>();
+         discovery.discover.mockReturnValueOnce(slow.promise);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         const loadingA = service.load(MOVIE_A);
+         // The pin lookup runs first now, so wait until A is genuinely inside
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
+index dc9376fe5..9ecaee7d3 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host-session.spec.ts
+@@ -42,7 +42,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+ 
+     const playbackLive = signal(false);
+     const playbackStartBlocked = signal(false);
+-    const autoFailover = signal(false);
++    const vodAutoFailover = signal(false);
+     const startPlayback = jest.fn();
+     const discovery = { isAvailable: true, discover: jest.fn() };
+     const resolver = { resolve: jest.fn() };
+@@ -76,7 +76,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+         startPlayback.mockResolvedValue(true);
+         movie.set(null);
+         playbackStartBlocked.set(false);
+-        autoFailover.set(false);
++        vodAutoFailover.set(false);
+         discovery.isAvailable = true;
+         discovery.discover.mockResolvedValue({
+             sources: [],
+@@ -95,7 +95,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+                 { provide: VodSourcePinService, useValue: pins },
+                 { provide: StreamProbeService, useValue: probes },
+                 FREE_PLACE_STUB,
+-                { provide: SettingsStore, useValue: { autoFailover } },
++                { provide: SettingsStore, useValue: { vodAutoFailover } },
+             ],
+         });
+ 
+@@ -204,7 +204,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+         await expect(service.play(ALT_TWO.id)).resolves.toBe(true);
+         expect(rowFor(CURRENT_A_ID)?.isTried).toBe(false);
+ 
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         // Burning it at discovery made this failure report the options
+         // exhausted while a healthy copy sat untouched.
+@@ -228,7 +228,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+         expect(rowFor(CURRENT_A_ID)?.isTried).toBe(true);
+         expect(service.previousSourceId()).toBe(CURRENT_A_ID);
+ 
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+         await expect(service.failover()).resolves.not.toBeNull();
+ 
+         expect(rowFor(ALT_THREE.id)?.isActive).toBe(true);
+@@ -255,7 +255,7 @@ describe('VodMultiSourceHostService — session lifecycle', () => {
+ 
+     it('resets the failover session when a new movie loads', async () => {
+         await loadMovie([ALT_TWO]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         await expect(service.failover()).resolves.not.toBeNull();
+         await expect(service.failover()).resolves.toBeNull();
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
+index b2f2046aa..7df5de68d 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.fixtures.ts
+@@ -129,7 +129,7 @@ export function setupVodMultiSourceHost() {
+     /** Whatever is on screen; the pin path distinguishes it from selection. */
+     const playbackLive = signal(false);
+     const playbackStartBlocked = signal(false);
+-    const autoFailover = signal(false);
++    const vodAutoFailover = signal(false);
+     const startPlayback = jest.fn();
+     const discovery = { isAvailable: true, discover: jest.fn() };
+     const resolver = { resolve: jest.fn(), askAhead: jest.fn() };
+@@ -140,7 +140,7 @@ export function setupVodMultiSourceHost() {
+         movie,
+         playbackLive,
+         playbackStartBlocked,
+-        autoFailover,
++        vodAutoFailover,
+         startPlayback,
+         discovery,
+         resolver,
+@@ -155,7 +155,7 @@ export function setupVodMultiSourceHost() {
+             movie.set(null);
+             playbackLive.set(false);
+             playbackStartBlocked.set(false);
+-            autoFailover.set(false);
++            vodAutoFailover.set(false);
+             discovery.isAvailable = true;
+             discovery.discover.mockResolvedValue({
+                 sources: [],
+@@ -174,7 +174,7 @@ export function setupVodMultiSourceHost() {
+                     { provide: VodSourcePinService, useValue: pins },
+                     { provide: StreamProbeService, useValue: probes },
+                     FREE_PLACE_STUB,
+-                    { provide: SettingsStore, useValue: { autoFailover } },
++                    { provide: SettingsStore, useValue: { vodAutoFailover } },
+                 ],
+             });
+ 
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
+index 74c2743da..2e8a711db 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.spec.ts
+@@ -42,7 +42,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     const playbackLive = signal(false);
+     const playbackStartBlocked = signal(false);
+-    const autoFailover = signal(false);
++    const vodAutoFailover = signal(false);
+     const startPlayback = jest.fn();
+     const discovery = { isAvailable: true, discover: jest.fn() };
+     const resolver = { resolve: jest.fn() };
+@@ -91,7 +91,7 @@ describe('VodMultiSourceHostService', () => {
+         startPlayback.mockResolvedValue(true);
+         movie.set(null);
+         playbackStartBlocked.set(false);
+-        autoFailover.set(false);
++        vodAutoFailover.set(false);
+         discovery.isAvailable = true;
+         discovery.discover.mockResolvedValue({
+             sources: [],
+@@ -111,7 +111,7 @@ describe('VodMultiSourceHostService', () => {
+                 { provide: VodSourcePinService, useValue: pins },
+                 { provide: StreamProbeService, useValue: probes },
+                 { provide: FreePlaceService, useValue: places },
+-                { provide: SettingsStore, useValue: { autoFailover } },
++                { provide: SettingsStore, useValue: { vodAutoFailover } },
+             ],
+         });
+ 
+@@ -336,7 +336,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     it('fails over and announces it once auto-failover is enabled', async () => {
+         await loadMovie([ALT_TWO]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         const notice = await service.failover();
+ 
+@@ -349,7 +349,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     it('never visits a source twice while failing over', async () => {
+         await loadMovie([ALT_TWO, ALT_THREE]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         await expect(service.failover()).resolves.not.toBeNull();
+         await expect(service.failover()).resolves.not.toBeNull();
+@@ -363,7 +363,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     it('keeps going when the best candidate cannot be resolved', async () => {
+         await loadMovie([ALT_TWO, ALT_THREE]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+         // Top-ranked source has a dead account: get_vod_info yields nothing.
+         resolver.resolve.mockResolvedValueOnce(null);
+ 
+@@ -381,7 +381,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     it('gives up once every candidate fails to resolve', async () => {
+         await loadMovie([ALT_TWO, ALT_THREE]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+         resolver.resolve.mockResolvedValue(null);
+ 
+         // Each attempt marks its source tried, so this terminates rather than
+@@ -392,7 +392,7 @@ describe('VodMultiSourceHostService', () => {
+ 
+     it('abandons a waiting failover once the user starts something else', async () => {
+         await loadMovie([ALT_TWO, ALT_THREE]);
+-        autoFailover.set(true);
++        vodAutoFailover.set(true);
+ 
+         // A same-movie rediscovery is still out when the stream fails.
+         const slow = createDeferred<DiscoveryResult>();
+diff --git a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
+index 4431a6630..7ee33caba 100644
+--- a/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
++++ b/libs/portal/xtream/feature/src/lib/vod-details/vod-multi-source-host.service.ts
+@@ -166,9 +166,9 @@ export class VodMultiSourceHostService {
+     readonly alternativeCount = this.counts.alternativeCount;
+     readonly alternativePlaylistCount = this.counts.alternativePlaylistCount;
+ 
+-    /** On unless he turned it off; every switch is announced, never silent. */
++    /** Opt-in and off by default — a silent switch is never acceptable. */
+     readonly autoFailoverEnabled = computed(
+-        () => this.settingsStore.autoFailover?.() === true
++        () => this.settingsStore.vodAutoFailover?.() === true
+     );
+ 
+     /**
+diff --git a/libs/services/src/lib/settings-store.defaults.ts b/libs/services/src/lib/settings-store.defaults.ts
+index e036f905e..6f041079e 100644
+--- a/libs/services/src/lib/settings-store.defaults.ts
++++ b/libs/services/src/lib/settings-store.defaults.ts
+@@ -33,8 +33,7 @@ export const DEFAULT_SETTINGS = {
+     playerUpNextRail: true,
+     playerUpNextCard: true,
+     fullscreenChannelPanel: true,
+-    // Hugo, 30 Dec 2026 (#3297): « mettre par défaut le fait de changer de source ».
+-    autoFailover: true,
++    vodAutoFailover: false,
+     // Idea 36 (C105): no preferred track language, the stream's own default.
+     preferredAudioLanguage: '',
+     preferredSubtitleLanguage: '',
+@@ -126,10 +125,6 @@ export function retireRemovedPlayer(patch: { player?: unknown }): boolean {
+  * are the pause of a portal that does not answer, always on, the format of a
+  * channel, always « auto », and Home, always there (Hugo, 30 Dec 2026, #3332). A value saved before — on this PC, in a restore
+  * or a backup file — is dropped there.
+- *
+- * `vodAutoFailover` is `autoFailover` now, on by default (#3297): the settings
+- * form had written its « off » in every profile, chosen or not, so that one
+- * goes, once. An « off » chosen since is under the new name, and stays.
+  */
+ const RETIRED_SETTINGS: readonly string[] = [
+     'openStreamOnDoubleClick',
+@@ -138,7 +133,6 @@ const RETIRED_SETTINGS: readonly string[] = [
+     'portalConnectivityGuard',
+     'streamFormat',
+     'showDashboard',
+-    'vodAutoFailover',
+ ];
+ 
+ export function dropRetiredSettings(patch: object): void {
+@@ -316,7 +310,7 @@ const nullishDefaults = [
+     'playerUpNextRail',
+     'playerUpNextCard',
+     'fullscreenChannelPanel',
+-    'autoFailover',
++    'vodAutoFailover',
+     'm3uVodDetails',
+     'stripCountryPrefix',
+     'downloadFolder',
+diff --git a/libs/services/src/lib/settings-store.service.spec.ts b/libs/services/src/lib/settings-store.service.spec.ts
+index 97b9ba1ea..3feab8046 100644
+--- a/libs/services/src/lib/settings-store.service.spec.ts
++++ b/libs/services/src/lib/settings-store.service.spec.ts
+@@ -371,9 +371,6 @@ describe('SettingsStore dashboard rail settings', () => {
+         portalConnectivityGuard: false,
+         streamFormat: 'ts',
+         showDashboard: false,
+-        // « Change source by itself » is on under a new name (#3297): the form
+-        // had written this « off » by itself.
+-        vodAutoFailover: false,
+     };
+     it.each([
+         'SYSTEM_THEME',
+@@ -393,16 +390,13 @@ describe('SettingsStore dashboard rail settings', () => {
+         expect(store.getSettings().coverSize).toBe('large');
+         for (const name of ['theme', ...Object.keys(GONE)])
+             expect(store.getSettings()).not.toHaveProperty(name);
+-        expect(store.getSettings().autoFailover).toBe(true);
+ 
+-        // An « off » chosen since is written, and stays.
+-        await store.updateSettings({ showCaptions: true, autoFailover: false });
++        await store.updateSettings({ showCaptions: true });
+ 
+         const written = storage.set.mock.lastCall?.[1];
+         expect(written).toMatchObject({
+             coverSize: 'large',
+             showCaptions: true,
+-            autoFailover: false,
+         });
+         for (const name of ['theme', ...Object.keys(GONE)])
+             expect(written).not.toHaveProperty(name);
+diff --git a/libs/shared/interfaces/src/lib/settings.interface.ts b/libs/shared/interfaces/src/lib/settings.interface.ts
+index 70f44d3cf..01afd8361 100644
+--- a/libs/shared/interfaces/src/lib/settings.interface.ts
++++ b/libs/shared/interfaces/src/lib/settings.interface.ts
+@@ -276,15 +276,15 @@ export interface Settings {
+      */
+     fullscreenChannelPanel?: boolean;
+     /**
+-     * When a movie does not play and the same film has another copy, switch to
+-     * it instead of showing the error: the closest one first (`bestCopyAfter`).
++     * When a movie fails to play and the same film exists in another imported
++     * playlist, switch to it automatically instead of showing the error.
+      *
+-     * On by default (Hugo, 30 Dec 2026, #3297). Another source can carry a
++     * Off by default and deliberately opt-in: another source can carry a
+      * different dub or cut, so switching is never silent — the toast always
+      * announces it and offers an undo. Each source is tried at most once per
+      * session, so this cannot loop.
+      */
+-    autoFailover?: boolean;
++    vodAutoFailover?: boolean;
+     /**
+      * The audio track chosen first when a title has one in this language
+      * (idea 36, C105; Hugo, 22 Nov 2026 at 14:56): an ISO 639-1 code of
