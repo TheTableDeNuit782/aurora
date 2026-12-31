@@ -64,8 +64,20 @@ export interface HtmlVideoAudioRelayConfig {
      * an account was cut; nothing restarts before `resumeCut`.
      */
     readonly onCut?: (url: string) => void;
-    /** What the element cannot read by itself, back at `second`: true. */
-    readonly giveBack?: (url: string, second: number) => boolean;
+    /**
+     * What the element cannot read by itself, back at `second`: true.
+     * `fromZero`: its relay could only start it at its beginning.
+     */
+    readonly giveBack?: (
+        url: string,
+        second: number,
+        fromZero?: boolean
+    ) => boolean;
+    /**
+     * The film plays without its sound, or its picture. True: the phone app's
+     * own player has it now (`PhoneFilms`), and no relay is to open.
+     */
+    readonly playElsewhere?: (missing: 'sound' | 'picture') => boolean;
 }
 
 export interface ActiveRelay {

@@ -238,10 +238,10 @@ export function giveFilmBack(
     source: { readonly url: string; readonly mimeType?: string },
     position: number,
     isCurrent: () => boolean,
-    failed?: { readonly convertVideo?: boolean; readonly rewrapVideo?: boolean }
+    failed?: Pick<ActiveRelay, 'convertVideo' | 'rewrapVideo' | 'jumpsBlocked'>
 ): void {
     const giveBack = () => {
-        if (!config.giveBack?.(source.url, position)) {
+        if (!config.giveBack?.(source.url, position, failed?.jumpsBlocked)) {
             restoreElementSource(config.video, source, position, isCurrent);
             config.play();
         }

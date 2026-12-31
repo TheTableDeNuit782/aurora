@@ -45,7 +45,7 @@ const filmRelayBridge = () =>
 export class FileSound {
     /** What the films' relay is given to reach its films, and give these back. */
     readonly relayConfig: Partial<HtmlVideoAudioRelayConfig>;
-    /** Where its relay started it; null: not sent there. */
+    /** Where its relay was asked to start it; null: not sent there. */
     private sentAt: number | null = null;
 
     constructor(
@@ -55,7 +55,7 @@ export class FileSound {
         this.relayConfig = {
             bridge: filmRelayBridge,
             ...engines.reach,
-            giveBack: (url, second) => this.giveBack(url, second),
+            giveBack: (...back) => this.giveBack(...back),
         };
     }
 
@@ -104,9 +104,9 @@ export class FileSound {
      * `.ts` by itself: mpegts.js does, mute as before. Past its start, it says
      * it was cut: mpegts.js could only start it again.
      */
-    private giveBack(url: string, second: number): boolean {
+    private giveBack(url: string, second: number, fromZero = false): boolean {
         if (this.sentAt === null) return false;
-        if (second > this.sentAt) {
+        if (second > (fromZero ? 0 : this.sentAt)) {
             this.engines.reach.onCut?.(url);
             return true;
         }
