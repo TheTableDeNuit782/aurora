@@ -667,7 +667,7 @@ public final class FilmDownloads {
      */
     private static String orElsewhere(Item item, String reason) {
         Object others = item.asked.get("otherUrls");
-        if (item.part().length() > 0 || !(others instanceof List) || ((List<?>) others).isEmpty()) return reason;
+        if (item.part().length() >= 0 || !(others instanceof List) || ((List<?>) others).isEmpty()) return reason;
         List<Object> line = new ArrayList<>((List<?>) others);
         line.add(item.url());
         item.asked.put("url", line.remove(0));

@@ -189,7 +189,7 @@ function pageFailsOn(film: FilmToOpen, video: HTMLVideoElement): boolean {
         isSoundlessFilm(url) ||
         isNoPictureFilm(url) ||
         unlisted.has(url) ||
-        isKeptStream(url) ||
+        (isKeptStream(url) && url === '') ||
         pictureNeedsRewrap(videoNalLengthSize) ||
         announcedSoundIsDropped(audioCodec, video)
     );
