@@ -1,0 +1,391 @@
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+index f92574b01..16b50a15c 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-list.near-rows.spec.ts
+@@ -1154,55 +1154,6 @@ describe('GridListComponent, the rows near the screen', () => {
+             expect(cards().length).toBeLessThan(45);
+         });
+ 
+-        it('writes a new list on screen first, below it once that is painted', async () => {
+-            onPhone(true);
+-            await open(movies(300, 27_000));
+-            await painted();
+-            const ids = () =>
+-                cards().map((each) =>
+-                    Number(each.getAttribute('data-catalog-focus-key'))
+-                );
+-            const drawnCards = cards();
+-            expect(drawnCards.length).toBeGreaterThan(9);
+-            const onScreen = drawnCards.filter(
+-                (each) => each.getBoundingClientRect().top < VIEWPORT
+-            ).length;
+-
+-            fixture.componentRef.setInput('items', movies(300, 28_000));
+-            await render();
+-
+-            // The lock on the cause: the screen's cards alone are written.
+-            expect(ids().filter((id) => id >= 28_000)).toHaveLength(onScreen);
+-            expect(ids().slice(0, onScreen)).toEqual(
+-                Array.from({ length: onScreen }, (_, at) => 28_000 + at)
+-            );
+-            expect(cards()).toEqual(drawnCards);
+-
+-            await painted();
+-            expect(ids()).toEqual(drawnCards.map((_, at) => 28_000 + at));
+-            expect(cards()).toEqual(drawnCards);
+-        });
+-
+-        it('writes the cards a finger brings on screen before that picture', async () => {
+-            onPhone(true);
+-            await open(movies(300, 29_000));
+-            await painted();
+-            fixture.componentRef.setInput('items', movies(300, 30_000));
+-            await render();
+-
+-            await scrollTo(OFFSET + 900);
+-            const seen = cards().filter((each) => {
+-                const { top, bottom } = each.getBoundingClientRect();
+-                return bottom > 0 && top < VIEWPORT;
+-            });
+-            expect(seen.length).toBeGreaterThan(0);
+-            for (const each of seen) {
+-                expect(
+-                    Number(each.getAttribute('data-catalog-focus-key'))
+-                ).toBeGreaterThanOrEqual(30_000);
+-            }
+-        });
+-
+         it('draws every card where the browser does not hold its place', async () => {
+             onPhone(false);
+             await open(movies(120, 26_000));
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+index 5d837e528..c0d2b44eb 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-near-rows.controller.ts
+@@ -12,6 +12,7 @@ import {
+ } from '@angular/core';
+ import { ColumnDrag } from '@iptvnator/ui/components';
+ import { GridColumnDrag } from './grid-column-drag';
++import { oncePainted } from './grid-first-screen';
+ import { GridRest, HeldGridRows, MeasuredCards } from './grid-held-rows';
+ import {
+     canKeepNearRows,
+@@ -31,15 +32,12 @@ import {
+     screenGridRows,
+ } from './grid-near-rows';
+ import {
+-    cellsOf,
+     DrawnRows,
+     firstCards,
+     GridCell,
+     GridRowsView,
+     itemOf,
+-    shownItems,
+ } from './grid-rows-view';
+-import { GridScreenFirst } from './grid-screen-first';
+ import { gridCards } from './grid-window';
+ import { createGridWindow } from './grid-window.controller';
+ 
+@@ -106,7 +104,15 @@ export function createGridRows<T extends object>(
+     /** Counts the rows that joined it at rest: the range is read again. */
+     const joined = signal(0);
+     const measured = new MeasuredCards();
+-    const screenFirst = new GridScreenFirst(items, touch);
++    /**
++     * 5-FILMS-GRILLE-L-ECRAN-D-ABORD-F3 (Hugo, 25 Dec 2026: what takes more
++     * than 80 ms, as short as it can be). Films drew 32 cards before its first
++     * picture, 6 to 18 of them on screen. True until that picture is painted:
++     * the rows on screen alone, the near ones join them right after. Once per
++     * grid, as Direct does (`grid-first-screen.ts`).
++     */
++    const screenAlone = signal(true);
++    let cancelPainted: (() => void) | null = null;
+     /** The layout is the last page's: this one's is not read yet. */
+     let guessed = false;
+     /** The grid's width as last read. */
+@@ -132,7 +138,7 @@ export function createGridRows<T extends object>(
+             const place = focused();
+             joined();
+             const y = scrollTop() - gridOffset;
+-            const nearest = screenFirst.alone()
++            const nearest = screenAlone()
+                 ? screenGridRows(tops(), y, viewportHeight)
+                 : nearGridRows(tops(), y, viewportHeight, touch);
+             const rows = drawnGridRows(
+@@ -156,24 +162,26 @@ export function createGridRows<T extends object>(
+         },
+         { equal: sameGridRows }
+     );
+-    /** The places a new list is written at first; null: all of them. */
+-    const firstPlaces = computed(() => {
+-        const now = layout();
+-        if (!now || whole() || !screenFirst.writing()) return null;
+-        const y = scrollTop() - now.gridOffset;
+-        const { start, end } = screenGridRows(tops(), y, now.viewportHeight);
+-        return { start: start * now.columns, end: end * now.columns };
+-    });
+     let cells: readonly GridCell<T>[] = [];
+     const rendered = computed<readonly (T | GridCell<T>)[]>(() => {
+-        if (!near()) return items();
+-        cells = cellsOf(items(), range().parts, cells, firstPlaces());
+-        return cells;
++        const list = items();
++        if (!near()) return list;
++        const known = new Map(cells.map((cell) => [cell.at, cell]));
++        const next: GridCell<T>[] = [];
++        for (const { start, end } of range().parts) {
++            for (let at = start; at < end; at++) {
++                const cell = known.get(at);
++                const same = cell && cell.item === list[at];
++                next.push(same ? cell : new GridCell(at, list[at]));
++            }
++        }
++        cells = next;
++        return next;
+     });
+ 
+     let drawn: DrawnRows<T> = { items: [], cells: [], window: firstCards(0) };
+     const noteDrawn = () => {
+-        drawn = { items: shownItems(items(), cells), cells, window: range() };
++        drawn = { items: items(), cells, window: range() };
+     };
+     /** The page brought up to the signals, before the next frame. */
+     const draw = () => {
+@@ -366,7 +374,6 @@ export function createGridRows<T extends object>(
+     /** The rows as the signals want them, once they are measured. */
+     const ready = (): boolean => {
+         if (destroyRef.destroyed || !untracked(near)) return false;
+-        screenFirst.settle();
+         draw();
+         measure();
+         return untracked(layout) !== null && !untracked(whole);
+@@ -394,7 +401,7 @@ export function createGridRows<T extends object>(
+         if (near() && layout()) {
+             // Moved, not put back at its place: the event of that comes too.
+             if (Math.abs(host.scrollTop - scrollTop()) >= 1) {
+-                screenFirst.moved();
++                screenAlone.set(false);
+             }
+             follow();
+         }
+@@ -410,7 +417,7 @@ export function createGridRows<T extends object>(
+     host.addEventListener('focusout', onFocusOut);
+     destroyRef.onDestroy(() => {
+         rest.stop();
+-        screenFirst.stop();
++        cancelPainted?.();
+         resizeObserver?.disconnect();
+         host.removeEventListener('scroll', onScroll);
+         host.removeEventListener('focusin', onFocusIn);
+@@ -440,7 +447,9 @@ export function createGridRows<T extends object>(
+             measure();
+             const { defaultView } = page;
+             if (!defaultView || !untracked(layout) || untracked(whole)) return;
+-            screenFirst.watch(defaultView);
++            cancelPainted ??= oncePainted(defaultView, () =>
++                screenAlone.set(false)
++            );
+         },
+     });
+ 
+diff --git a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-view.ts b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-view.ts
+index e4a467044..3cffa6ba9 100644
+--- a/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-view.ts
++++ b/libs/portal/shared/ui/src/lib/components/grid-list/grid-rows-view.ts
+@@ -53,42 +53,6 @@ export interface DrawnRows<T> {
+     readonly window: GridRowsWindow;
+ }
+ 
+-/**
+- * The cells of those parts. A card keeps its own while its title is the same;
+- * outside `due`, the places written first (null: all of them), it keeps the
+- * title it has.
+- */
+-export function cellsOf<T>(
+-    items: readonly T[],
+-    parts: GridRowsWindow['parts'],
+-    cells: readonly GridCell<T>[],
+-    due: { readonly start: number; readonly end: number } | null
+-): readonly GridCell<T>[] {
+-    const known = new Map(cells.map((cell) => [cell.at, cell]));
+-    const next: GridCell<T>[] = [];
+-    for (const { start, end } of parts) {
+-        for (let at = start; at < end; at++) {
+-            const cell = known.get(at);
+-            const later = due && (at < due.start || at >= due.end);
+-            const kept = cell && (later || cell.item === items[at]);
+-            next.push(kept ? cell : new GridCell(at, items[at]));
+-        }
+-    }
+-    return next;
+-}
+-
+-/** The list as its cards show it: one not written yet keeps its title. */
+-export function shownItems<T>(
+-    items: readonly T[],
+-    cells: readonly GridCell<T>[]
+-): readonly T[] {
+-    const late = cells.filter(({ at, item }) => item !== items[at]);
+-    if (!late.length) return items;
+-    const shown = items.slice();
+-    for (const { at, item } of late) shown[at] = item;
+-    return shown;
+-}
+-
+ /** The first cards of the list, no spacer around them. */
+ export const firstCards = (end: number): GridRowsWindow => ({
+     parts: [{ start: 0, end }],
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
+index 047f56f3f..5c8535275 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.component.ts
+@@ -21,8 +21,7 @@ import { MatListModule } from '@angular/material/list';
+ import { TranslatePipe } from '@ngx-translate/core';
+ import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
+ import { stripCategoryLabel } from '@iptvnator/shared/interfaces';
+-import { followMedia, touchPhone } from '@iptvnator/workspace/shell/util';
+-import { CONTEXT_DRAWER_MEDIA } from '../../workspace-shell/components/workspace-shell-context-sidebar/drawer-layout';
++import { touchPhone } from '@iptvnator/workspace/shell/util';
+ import { keepListEndInWindow } from './category-list-room';
+ import { groupCategoriesByPrefix } from './category-prefix-groups';
+ import { WorkspaceContextErrorViewComponent } from './workspace-context-error-view.component';
+@@ -166,19 +165,6 @@ export class WorkspaceContextCategoryViewComponent {
+         // foot with it. It is judged again as that height comes, until the
+         // list is touched or the page left (a sheet's Back finds it as it was).
+         const layout = inject(CatalogShowcaseLayoutService);
+-        // Films and Séries on a phone: this column is a drawer no button opens,
+-        // their categories are a dialog. Looking at its lines laid the whole
+-        // page out at each chip tapped, before the picture of its films
+-        // (5-TEL-FILMS-CATEGORIE-123MS-F1). Direct's slides in; wider than a
+-        // drawer, the column is in the page.
+-        const drawer = followMedia(CONTEXT_DRAWER_MEDIA);
+-        const neverShown = computed(
+-            () =>
+-                this.showcase() &&
+-                this.phone() &&
+-                drawer() &&
+-                !layout.fixedLead()
+-        );
+         let following = false;
+         let revealedLead = 0;
+         const measureRoom = keepListEndInWindow({
+@@ -199,11 +185,6 @@ export class WorkspaceContextCategoryViewComponent {
+         // render instead, and leave a fully visible row where it is.
+         let revealedSelection: string | number | null | undefined;
+         afterRenderEffect(() => {
+-            if (neverShown()) {
+-                // Shown again, it goes to its line as at its first render.
+-                revealedSelection = undefined;
+-                return;
+-            }
+             const selectedCategory = this.selectedCategoryId();
+             // Track the rows too: while they are still loading there is no
+             // selected row to reveal, and their arrival must retry.
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
+index d723efa37..b3035c1f0 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/components/workspace-context-category-view.prefix-groups.spec.ts
+@@ -2,7 +2,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+ import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
+ import { TOUCH_PHONE_MEDIA } from '@iptvnator/workspace/shell/util';
+-import { CONTEXT_DRAWER_MEDIA } from '../../workspace-shell/components/workspace-shell-context-sidebar/drawer-layout';
+ import {
+     WorkspaceCategoryViewItem,
+     WorkspaceContextCategoryViewComponent,
+@@ -468,71 +467,32 @@ describe('the showcase column, grouped by prefix', () => {
+             }
+         );
+ 
+-        // 5-TEL-FILMS-CATEGORIE-123MS-F1: no button opens Films' drawer, and a
+-        // look at its lines laid the page out before the chip's picture.
+-        it.each([
+-            { page: 'Films', narrow: true, direct: false },
+-            { page: 'Direct', narrow: true, direct: true },
+-            {
+-                page: 'Films, wider than a drawer',
+-                narrow: false,
+-                direct: false,
+-            },
+-        ])(
+-            "gives no room to the phone's list, and looks at it only where it can show: $page",
+-            async ({ narrow, direct }) => {
+-                const kept = Object.getOwnPropertyDescriptor(
++        it("gives no room to the phone's list, whose closed page stands off the screen", async () => {
++            const kept = Object.getOwnPropertyDescriptor(
++                globalThis,
++                'matchMedia'
++            );
++            Object.defineProperty(globalThis, 'matchMedia', {
++                configurable: true,
++                value: (query: string) => ({
++                    matches: query === TOUCH_PHONE_MEDIA,
++                    addEventListener: jest.fn(),
++                    removeEventListener: jest.fn(),
++                }),
++            });
++            try {
++                const { list, scrollTo, choose, measure } = filmsColumn();
++                await choose(29);
++                await measure(400);
++                expect(list.style.paddingBottom).toBe('');
++                expect(scrollTo).toHaveBeenLastCalledWith(SMOOTH);
++            } finally {
++                Object.defineProperty(
+                     globalThis,
+-                    'matchMedia'
+-                );
+-                let drawer = narrow;
+-                const turned: (() => void)[] = [];
+-                Object.defineProperty(globalThis, 'matchMedia', {
+-                    configurable: true,
+-                    value: (query: string) => ({
+-                        get matches() {
+-                            return (
+-                                query === TOUCH_PHONE_MEDIA ||
+-                                (query === CONTEXT_DRAWER_MEDIA && drawer)
+-                            );
+-                        },
+-                        addEventListener: (_: string, heard: () => void) =>
+-                            turned.push(heard),
+-                        removeEventListener: jest.fn(),
+-                    }),
+-                });
+-                TestBed.inject(CatalogShowcaseLayoutService).fixedLead.set(
+-                    direct
++                    'matchMedia',
++                    kept ?? { configurable: true, value: undefined }
+                 );
+-                try {
+-                    const { list, scrollTo, choose, measure, tellLines } =
+-                        filmsColumn();
+-                    const looked = jest.spyOn(list, 'getBoundingClientRect');
+-                    await choose(29);
+-                    await measure(400);
+-                    expect(list.style.paddingBottom).toBe('');
+-                    if (!narrow || direct) {
+-                        expect(scrollTo).toHaveBeenLastCalledWith(SMOOTH);
+-                        return;
+-                    }
+-                    // The lock on the cause.
+-                    expect(looked).not.toHaveBeenCalled();
+-                    expect(scrollTo).not.toHaveBeenCalled();
+-
+-                    // Wider, it is a column again, on its line.
+-                    drawer = false;
+-                    turned.forEach((heard) => heard());
+-                    await tellLines();
+-                    expect(scrollTo).toHaveBeenLastCalledWith(SMOOTH);
+-                    expect(list.scrollTop).toBeGreaterThan(0);
+-                } finally {
+-                    Object.defineProperty(
+-                        globalThis,
+-                        'matchMedia',
+-                        kept ?? { configurable: true, value: undefined }
+-                    );
+-                }
+             }
+-        );
++        });
+     });
+ });
