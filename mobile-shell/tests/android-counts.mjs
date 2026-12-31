@@ -808,6 +808,181 @@ async function reopened() {
     await delay(20000);
 }
 
+/** Every reading of the lists kept on the phone from here on: when it was asked, answered, and what it cost the page. */
+const watchReads = () =>
+    page.evaluate(() => {
+        const own = (window.syntheticGet ??= IDBObjectStore.prototype.get);
+        window.syntheticRuns = [];
+        const marks = new WeakMap();
+        IDBObjectStore.prototype.get = function (key) {
+            const request = own.call(this, key);
+            const part = /:\d+$/.test(String(key));
+            const name = String(key).replace(/:\d+$/, '').replace(/synthetic-synthetic-big/, '') + (part ? ' parts' : ' head');
+            const names = marks.get(this.transaction) ?? new Map();
+            marks.set(this.transaction, names);
+            let run = names.get(name);
+            if (!run) {
+                run = { name, asked: performance.now(), first: 0, last: 0, answers: 0, read: 0, work: 0 };
+                names.set(name, run);
+                window.syntheticRuns.push(run);
+            }
+            let from = 0;
+            request.addEventListener('success', () => {
+                const at = performance.now();
+                void request.result;
+                from = performance.now();
+                run.first ||= at;
+                run.last = at;
+                run.answers++;
+                run.read += from - at;
+            });
+            // Heard after the app's own answer, which it sets as soon as it asked.
+            queueMicrotask(() => request.addEventListener('success', () => (run.work += performance.now() - from)));
+            return request;
+        };
+    });
+/** They are said from the tap: « began » is the page's own clock. */
+const readsSince = (began) =>
+    page.evaluate(
+        (began) =>
+            window.syntheticRuns
+                .filter((run) => run.last >= began)
+                .map((run) => [run.name, run.answers, ...[run.asked - began, run.first - began, run.last - began, run.read, run.work].map(Math.round)]),
+        began
+    );
+const now = () => page.evaluate(() => performance.now());
+const READS = ' (name, answers, asked, first answer, last answer, read, work)';
+
+/** What the processor did meanwhile, in milliseconds: at rest, the engine, the memory given back, then the heaviest functions. */
+async function profiled(one) {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Profiler.enable');
+    await session.send('Profiler.setSamplingInterval', { interval: 1000 });
+    await session.send('Profiler.start');
+    const said = await one();
+    const { profile } = await session.send('Profiler.stop');
+    await session.detach();
+    const spent = new Map();
+    const names = new Map(profile.nodes.map(({ id, callFrame }) => [
+        id,
+        callFrame.functionName.startsWith('(') || !callFrame.url
+            ? callFrame.functionName || '(no name)'
+            : (callFrame.functionName || '(no name)') + ' ' + callFrame.url.split('/').pop() + ':' + callFrame.lineNumber + ':' + callFrame.columnNumber,
+    ]));
+    profile.samples.forEach((id, at) => spent.set(names.get(id), (spent.get(names.get(id)) ?? 0) + profile.timeDeltas[at] / 1000));
+    const heavy = [...spent].sort((a, b) => b[1] - a[1]).slice(0, 22).map(([name, ms]) => [name, Math.round(ms)]);
+    return { said, heavy };
+}
+
+/** The films kept on the phone, kept again in other ways, each read three times with nothing else going on. */
+const ways = () =>
+    page.evaluate(async () => {
+        const opened = (name, make) =>
+            new Promise((resolve, reject) => {
+                const open = indexedDB.open(name, 1);
+                open.onupgradeneeded = () => make?.(open.result);
+                open.onsuccess = () => resolve(open.result);
+                open.onerror = () => reject(open.error);
+            });
+        const get = window.syntheticGet ?? IDBObjectStore.prototype.get;
+        const kept = await opened('aurora-catalog');
+        const keys = (await new Promise((resolve) => {
+            const all = kept.transaction('catalogs').objectStore('catalogs').getAllKeys();
+            all.onsuccess = () => resolve(all.result);
+        })).filter((key) => /movie:\d+$/.test(key)).sort((a, b) => Number(a.split(':').pop()) - Number(b.split(':').pop()));
+        /** All asked at once, answered one by one, as the app does. */
+        const each = (base, store, wanted, take = () => undefined) =>
+            new Promise((resolve) => {
+                const said = { ms: 0, first: 0, read: 0, take: 0 };
+                const began = performance.now();
+                let left = wanted.length;
+                const from = base.transaction(store).objectStore(store);
+                for (const key of wanted)
+                    get.call(from, key).onsuccess = (event) => {
+                        const at = performance.now();
+                        said.first ||= at - began;
+                        const value = event.target.result;
+                        const read = performance.now();
+                        take(value);
+                        said.read += read - at;
+                        said.take += performance.now() - read;
+                        if (--left === 0) resolve({ ...said, ms: performance.now() - began });
+                    };
+            });
+        /** So many at once, the next ones asked with the answer. */
+        const groups = (base, store, count, take = () => undefined) =>
+            new Promise((resolve) => {
+                const said = { ms: 0, first: 0, read: 0, take: 0 };
+                const began = performance.now();
+                const from = base.transaction(store).objectStore(store);
+                const ask = (after) => {
+                    from.getAll(after === null ? null : IDBKeyRange.lowerBound(after, true), count).onsuccess = (event) => {
+                        const at = performance.now();
+                        said.first ||= at - began;
+                        const values = event.target.result;
+                        const read = performance.now();
+                        values.forEach(take);
+                        said.read += read - at;
+                        said.take += performance.now() - read;
+                        if (values.length < count) resolve({ ...said, ms: performance.now() - began });
+                        else ask((after ?? -1) + count);
+                    };
+                };
+                ask(null);
+            });
+        const thrice = async (one) => {
+            const turns = [];
+            for (let turn = 0; turn < 3; turn++) {
+                await new Promise((rest) => setTimeout(rest, 1200));
+                const said = await one();
+                turns.push([said.ms, said.first, said.read, said.take].map(Math.round));
+            }
+            return turns;
+        };
+        const said = { parts: keys.length };
+        said['today, 1000 films a part, each asked'] = await thrice(() => each(kept, 'catalogs', keys));
+        const rows = [];
+        await each(kept, 'catalogs', keys, (part) => { for (const row of part) rows.push(row); });
+        said.films = rows.length;
+        const light = ({ num, name, stream_id, stream_icon, rating, added, category_id, container_extension, tmdb }) => ({ num, name, stream_id, stream_icon, rating, added, category_id, container_extension, tmdb });
+        const cut = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, at) => list.slice(at * size, (at + 1) * size));
+        const forms = {
+            small: () => cut(rows, 100),
+            light: () => cut(rows.map(light), 1000),
+            lightSmall: () => cut(rows.map(light), 200),
+            text: () => cut(rows, 1000).map((part) => JSON.stringify(part)),
+            lightText: () => cut(rows.map(light), 1000).map((part) => JSON.stringify(part)),
+            whole: () => [JSON.stringify(rows.map(light))],
+        };
+        const base = await opened('synthetic-forms', (made) => Object.keys(forms).forEach((name) => made.createObjectStore(name)));
+        const counts = {};
+        for (const [name, make] of Object.entries(forms)) {
+            const values = make();
+            counts[name] = values.length;
+            const began = performance.now();
+            await new Promise((resolve, reject) => {
+                const write = base.transaction(name, 'readwrite');
+                values.forEach((value, at) => write.objectStore(name).put(value, at));
+                write.oncomplete = resolve;
+                write.onabort = () => reject(write.error);
+            });
+            said['written ' + name] = [counts[name], Math.round(performance.now() - began)];
+        }
+        const all = (name) => Array.from({ length: counts[name] }, (_, at) => at);
+        said['100 films a part, each asked'] = await thrice(() => each(base, 'small', all('small')));
+        said['100 films a part, 25 at once'] = await thrice(() => groups(base, 'small', 25));
+        said['light, 1000 a part, each asked'] = await thrice(() => each(base, 'light', all('light')));
+        said['light, 200 a part, each asked'] = await thrice(() => each(base, 'lightSmall', all('lightSmall')));
+        said['light, 200 a part, 10 at once'] = await thrice(() => groups(base, 'lightSmall', 10));
+        said['text, 1000 a part, each asked'] = await thrice(() => each(base, 'text', all('text'), JSON.parse));
+        said['light text, 1000 a part, each asked'] = await thrice(() => each(base, 'lightText', all('lightText'), JSON.parse));
+        said['light text, whole'] = await thrice(() => each(base, 'whole', [0], JSON.parse));
+        kept.close();
+        base.close();
+        await new Promise((resolve) => (indexedDB.deleteDatabase('synthetic-forms').onsuccess = resolve));
+        return said;
+    });
+
 let kept = null;
 const failed = [];
 const part = async (name, one) => {
@@ -851,27 +1026,33 @@ try {
             lines = now;
         }
         say('lines kept', lines);
+        for (const turn of ['films', 'films, the processor watched']) {
+            await reopened();
+            await watchReads();
+            const began = await now();
+            if (turn === 'films') say(turn, await tapped(...FILMS_TAP));
+            else {
+                const { said, heavy } = await profiled(() => tapped(...FILMS_TAP));
+                say(turn, said);
+                say('the processor, ms', heavy);
+            }
+            for (const run of await readsSince(began)) say(turn + READS, run);
+        }
         await reopened();
-        say('the tabs', await page.evaluate(() => [...document.querySelectorAll('a.bottom-tab')].map((one) => [one.dataset.testId, one.getAttribute('href')])));
-        say('1, from Home, the first time', await tapped(...SEARCH_TAP));
-        await delay(1500);
-        say('1, pasted 4 s after', await pasted(terms[0]));
-        say('1, back Home', await tapped(...HOME_TAP));
-        say('1, from Home, again', await tapped(...SEARCH_TAP));
-        say('1, pasted again', await pasted(terms[1]));
-        await reopened();
-        say('2, from Home, the first time', await page.evaluate(async () => {
-            const began = performance.now();
+        await watchReads();
+        const began = await now();
+        say('search, the field', await page.evaluate(async () => {
+            const from = performance.now();
             document.querySelector('.app-rail .search-loupe').click();
-            while (!document.querySelector('#workspace-shell-search-input')?.getClientRects().length && performance.now() - began < 15000) await new Promise((drawn) => requestAnimationFrame(drawn));
-            return Math.round(performance.now() - began);
+            while (!document.querySelector('#workspace-shell-search-input')?.getClientRects().length && performance.now() - from < 15000) await new Promise((drawn) => requestAnimationFrame(drawn));
+            return Math.round(performance.now() - from);
         }));
-        say('2, pasted at once', await pasted(terms[0]));
-        await reopened();
-        say('3, Films, the first time', await tapped(...FILMS_TAP));
-        say('3, from Films, the first time', await tapped(...SEARCH_TAP));
-        await delay(1500);
-        say('3, pasted 4 s after', await pasted(terms[0]));
+        const typed = await now();
+        say('search, pasted ' + Math.round(typed - began) + ' ms after the tap', await pasted(terms[0]));
+        for (const run of await readsSince(began)) say('search' + READS, run);
+    });
+    await part('ways', async () => {
+        for (const [way, turns] of Object.entries(await ways())) say('way, ' + way, turns);
     });
     await part('big forgotten', forget);
     assert.deepEqual(failed, [], 'Each part must say what it saw.');
