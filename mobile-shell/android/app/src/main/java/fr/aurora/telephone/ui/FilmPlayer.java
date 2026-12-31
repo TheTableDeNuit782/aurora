@@ -187,7 +187,7 @@ final class FilmPlayer extends PhonePart {
             return;
         }
         dragged = false;
-        edges.leave();
+        edges.rest();
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
@@ -224,6 +224,8 @@ final class FilmPlayer extends PhonePart {
         if (hole && dragged) {
             Rect at = new Rect(left, top, left + width, top + height);
             edges.behind(at, is(place, "across"), is(place, "down"));
+        } else if (hole) {
+            edges.ready();
         }
         if (box.leftMargin == left && box.topMargin == top && box.width == width && box.height == height) return;
         box.leftMargin = left;

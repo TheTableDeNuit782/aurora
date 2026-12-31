@@ -20,7 +20,7 @@ import android.view.View;
  * Behind the picture of a small player, that same picture with its edges drawn out (APK-MOBILE.md, 4.26). The page and
  * the picture are not drawn by the same hand: under a finger, the hole in the page is ahead by what the finger does in
  * one drawing, and black showed there. Its nearest colours show instead, for as long as it takes the picture to come.
- * Never at rest: they would be seen wherever the page is not, as when the keyboard comes and goes.
+ * Not drawn at rest: they would be seen wherever the page is not, as when the keyboard comes and goes.
  */
 final class FilmEdges extends View {
     /** Only its edges are seen, for one drawing, a few dots wide. */
@@ -47,7 +47,7 @@ final class FilmEdges extends View {
         setVisibility(GONE);
     }
 
-    /** A finger is on the picture: its colours are there before it moves. */
+    /** The picture is seen through a hole: its colours are kept, for a finger that would move before they are read. */
     void ready() {
         wanted = true;
         read();
@@ -63,7 +63,12 @@ final class FilmEdges extends View {
         ready();
     }
 
-    /** No finger any more, or no hole: nothing of the film is kept. */
+    /** No finger any more. */
+    void rest() {
+        setVisibility(GONE);
+    }
+
+    /** No hole any more: nothing of the film is kept. */
     void leave() {
         wanted = false;
         setVisibility(GONE);
