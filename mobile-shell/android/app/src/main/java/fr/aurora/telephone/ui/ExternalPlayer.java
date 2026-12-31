@@ -79,11 +79,7 @@ public final class ExternalPlayer {
         // VLC and MX Player read the same one, in milliseconds, an int and not a long: MX Player takes
         // nothing else, and VLC looks for an int after a long (VideoPlayerActivity.loadMedia).
         int startMs = (int) (startSeconds * 1000);
-        if (startMs > 0) {
-            intent.putExtra("position", startMs);
-            // Samsung's own player reads this one alone, and as a long (read in its 7.3.50, seen on a Galaxy A55).
-            intent.putExtra("resume_position", (long) startMs);
-        }
+        if (startMs > 0) intent.putExtra("position", startMs);
         if (preferredPackage != null && !preferredPackage.isEmpty()) intent.setPackage(preferredPackage);
         // He does not leave the app for another: no small window of ours over that player (SmallWindow).
         intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION);
