@@ -318,8 +318,6 @@ async function picture(name) {
     }
     return drawnPictures.get(name);
 }
-/** The films being answered, one by connection: as many places at a provider. */
-export const places = new Set();
 const provider = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://provider');
     const open = { 'Access-Control-Allow-Origin': '*' };
@@ -337,9 +335,6 @@ const provider = createServer(async (req, res) => {
         return res.end(body);
     }
     if (pathname.startsWith('/movie/')) {
-        const place = { film: /(\d+)\.\w+$/.exec(pathname)?.[1] };
-        places.add(place);
-        res.on('close', () => places.delete(place));
         const { size } = statSync(FILM);
         const part = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
         const from = Number(part?.[1] ?? 0);
@@ -439,7 +434,7 @@ export async function imported() {
         { polling: 100, timeout: 60000 }
     );
 }
-export const keepAccount = () =>
+const keepAccount = () =>
     phone.page.evaluate(
         (playlist) =>
             new Promise((resolve, reject) => {

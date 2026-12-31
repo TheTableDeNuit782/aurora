@@ -251,6 +251,27 @@ export async function soigner(adb, pendant, { patience = 10, limite = 240 } = {}
     return undefined;
 }
 
+/**
+ * LA PAGE DE L'APP MEURT PARFOIS EN ROUTE (1.2, 1.7 et 8.26, 31 déc. 2026, Android 16) : l'app la rouvre et dit « manquait de mémoire » dans tous les cas,
+ * et l'essai tombe sans raison. Le journal d'Android la dit ; il s'écrit ici au fur et à mesure, sur la machine : le téléphone éteint, il l'a encore.
+ */
+const JOURNAL = 'journal-telephone.txt';
+const ECOUTE = 'TvShell:W lowmemorykiller:V lmkd:V killinfo:V libc:F DEBUG:F chromium:F cr_ChildProcessConn:W cr_ChildProcessConnection:W am_kill:V am_proc_died:V am_low_memory:V am_crash:V';
+function ecouter(bin, serie) {
+    writeFileSync(JOURNAL, '');
+    spawnSync('bash', ['-c', `nohup bash -c 'while :; do "${bin}" -s ${serie} logcat -v time -T 1 -b main,system,crash,events -s ${ECOUTE}; sleep 1; done' >> ${JOURNAL} 2>&1 < /dev/null &`]);
+}
+const journalDepuis = (octets) => (existsSync(JOURNAL) ? readFileSync(JOURNAL).subarray(octets).toString('utf8') : '');
+/** Chaque mort de la page dans ce morceau de journal, avec ce qui l'entoure ; rien si elle a vécu. */
+export function pageMorte(journal) {
+    // d'un plantage, Android écrit une centaine de lignes : on garde le signal, le message et le haut de la pile
+    const vues = journal.split('\n').filter((l) => l.trim() && (!/DEBUG/.test(l) || /signal \d|Abort message|Cause:|>>>|#0\d pc/.test(l)));
+    const morts = vues.flatMap((l, i) => (/page process gone/.test(l) ? [i] : []));
+    if (!morts.length) return undefined;
+    const gardees = new Set(morts.flatMap((i) => Array.from({ length: 25 }, (_, k) => i - 16 + k)));
+    return { fois: morts.length, autour: vues.filter((_, i) => gardees.has(i)).map((l) => l.trim().slice(0, 240)).join('\n').slice(0, 6000) };
+}
+
 /** Le téléphone simulé et l'app : ce dont les deux parties se servent. */
 async function telephone(serie) {
     const SDK = process.env.ANDROID_HOME;
@@ -267,6 +288,7 @@ async function telephone(serie) {
     const lancer = (...options) => adb('shell', 'am', 'start', ...options, '-n', ecran());
     return {
         adb,
+        ecouter: () => ecouter(bin, serie),
         id,
         codes,
         lancer,
@@ -599,7 +621,8 @@ export function partDe(noms, part = '1/1') {
  * par genre, 50 par job : les justes se disent ensemble, un tombé garde la sienne, entière.
  */
 async function essaisDeLApp(serie, part) {
-    const { adb, fermer, photo } = await telephone(serie);
+    const { adb, ecouter, fermer, photo } = await telephone(serie);
+    ecouter();
     const faux = path.join(APP, 'devserver/mock-provider.mjs');
     if (existsSync(faux)) spawnSync('bash', ['-c', `nohup node ${faux} --port 43331 > faux-fournisseur.txt 2>&1 &`]);
     await attendre(1500);
@@ -610,9 +633,12 @@ async function essaisDeLApp(serie, part) {
         fermer();
         await attendre(500);
         const t = Date.now();
+        const deja = existsSync(JOURNAL) ? statSync(JOURNAL).size : 0;
         // un essai long dit sa limite dans son en-tête, « Takes up to 600 s. » (android-film.mjs) ; les autres : 240 s
         const limite = /Takes up to (\d{3}) s\./.exec(readFileSync(path.join(APP, 'tests', f), 'utf8'))?.[1] ?? 240;
         const sortie = await etape(f, `timeout ${limite} node ${APP}/tests/${f} ${serie}`, { vitale: false, env: { SHOTS: path.resolve(VUES) }, muet: true, reparer: () => soigner(adb, f) });
+        const morte = pageMorte(journalDepuis(deja));
+        if (morte) dire('warning', `Mobile la page de l’app est MORTE ${morte.fois} fois (${f})`, morte.autour);
         if (sortie === null) await photo(f.replace(/\.mjs$/, ''));
         else justes.push(`${f} : JUSTE (${((Date.now() - t) / 1000).toFixed(0)} s)\n${lignes(/^(PASS|SEEN)/)(sortie)}`);
     }
