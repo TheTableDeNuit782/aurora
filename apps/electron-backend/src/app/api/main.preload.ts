@@ -1034,8 +1034,12 @@ const electronApi: ElectronBridgeApi = {
             playlistId,
             backdropUrl
         ),
-    dbClearPlaylistRecentItems: (playlistId: string) =>
-        ipcRenderer.invoke('DB_CLEAR_PLAYLIST_RECENT_ITEMS', playlistId),
+    dbClearPlaylistRecentItems: (playlistId: string, keep?: number[]) =>
+        ipcRenderer.invoke(
+            'DB_CLEAR_PLAYLIST_RECENT_ITEMS',
+            playlistId,
+            ...(keep ? [keep] : [])
+        ),
     dbRemoveRecentItem: (contentId: number, playlistId: string) =>
         ipcRenderer.invoke('DB_REMOVE_RECENT_ITEM', contentId, playlistId),
     dbRemoveRecentItemsBatch: (
@@ -1176,6 +1180,7 @@ const electronApi: ElectronBridgeApi = {
     // VOD multi-source
     dbFindTitleSources: (request: {
         title: string;
+        kind?: 'movie' | 'series';
         year?: number | null;
         excludePlaylistId?: string | null;
         keepContentId?: number | null;
