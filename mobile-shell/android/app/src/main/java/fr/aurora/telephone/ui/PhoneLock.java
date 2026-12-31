@@ -107,7 +107,8 @@ final class PhoneLock extends PhonePart {
         closed = true;
         handler.removeCallbacksAndMessages(null);
         screen.lock(true);
-        if (smallWindow.hold(true) || pinned()) return;
+        smallWindow.hold(true);
+        if (pinned()) return;
         asked = true;
         pin(true);
     }
@@ -124,7 +125,7 @@ final class PhoneLock extends PhonePart {
     private void watch() {
         handler.removeCallbacks(comeBack);
         back = 0;
-        if (closed && small) handler.postDelayed(comeBack, small ? SMALL_MS : COVERED_MS);
+        if (closed && away()) handler.postDelayed(comeBack, small ? SMALL_MS : COVERED_MS);
     }
 
     private boolean away() {
