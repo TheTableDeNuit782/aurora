@@ -80,11 +80,10 @@ public class MainActivity extends ComponentActivity {
     private final SettingsCopy settingsCopy = new SettingsCopy(this);
     private final Vault vault = new Vault(this);
     private final PhoneScreen screen = new PhoneScreen(this);
-    private final FilmPlayer films = new FilmPlayer(this);
-    private final OtherPlayer otherPlayer = new OtherPlayer(this, films);
+    private final OtherPlayer otherPlayer = new OtherPlayer(this);
     private final SharedList sharedList = new SharedList(this);
     private final List<PhonePart> parts = Arrays.asList(screen, new PhoneLock(this, screen), new PhoneBack(this),
-        films, // before SmallWindow: « video » is for both
+        new FilmPlayer(this), // before SmallWindow: « video » is for both
         new MediaButtons(this), new SmallWindow(this), reopen, new AppUpdate(this), settingsCopy, vault,
         crashScreen, new CalmMode(this), new PhoneNetwork(this), new PosterCache(this), webLinks,
         new Secrets(this), appPage, new TextSize(this), new SpareMemory(this),
