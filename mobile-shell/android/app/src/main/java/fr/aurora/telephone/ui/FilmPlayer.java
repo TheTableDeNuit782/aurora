@@ -48,7 +48,7 @@ final class FilmPlayer extends PhonePart {
     private boolean small;
     private boolean hidden;
     private boolean calm;
-    /** A finger came down on the small picture, there; `dragged`: it moved since, its edges are seen (FilmEdges). */
+    /** A finger came down on the small player, there; `dragged`: it moved since, the picture's edges are seen (FilmEdges). */
     private boolean held;
     private float heldX;
     private float heldY;
@@ -159,9 +159,7 @@ final class FilmPlayer extends PhonePart {
     private void finger(MotionEvent touch) {
         int what = touch.getActionMasked();
         if (what == MotionEvent.ACTION_DOWN) {
-            int[] page = pageCorner();
-            held = edges != null && !small && mini(place) && new Rect(picture.getLeft(), picture.getTop(), picture.getRight(),
-                picture.getBottom()).contains(page[0] + (int) touch.getX(), page[1] + (int) touch.getY());
+            held = edges != null && !small && mini(place) && onPlayer(touch);
             if (!held) return;
             heldX = touch.getX();
             heldY = touch.getY();
@@ -181,13 +179,22 @@ final class FilmPlayer extends PhonePart {
         }
     }
 
+    /** By its black bars or its corner too: 16 by 9 whatever the film (mini-player-box.ts), the player is wider than its picture, or higher. */
+    private boolean onPlayer(MotionEvent touch) {
+        float scale = app.getResources().getDisplayMetrics().density;
+        double wide = Math.max(number(place, "w"), number(place, "h") * 16 / 9);
+        double aside = touch.getX() / scale - number(place, "x") - number(place, "w") / 2;
+        double below = touch.getY() / scale - number(place, "y") - number(place, "h") / 2;
+        return Math.abs(aside) <= wide / 2 && Math.abs(below) <= wide * 9 / 32;
+    }
+
     private void settle() {
         if (done != turn) {
             edges.postDelayed(settled, SETTLE_MS); // the page has yet to draw what it said
             return;
         }
         dragged = false;
-        edges.leave();
+        edges.rest();
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
@@ -224,6 +231,8 @@ final class FilmPlayer extends PhonePart {
         if (hole && dragged) {
             Rect at = new Rect(left, top, left + width, top + height);
             edges.behind(at, is(place, "across"), is(place, "down"));
+        } else if (hole) {
+            edges.ready();
         }
         if (box.leftMargin == left && box.topMargin == top && box.width == width && box.height == height) return;
         box.leftMargin = left;
@@ -247,14 +256,14 @@ final class FilmPlayer extends PhonePart {
         int[] corner = new int[2];
         page.getLocationInWindow(corner);
         return new Rect(
-            corner[0] + (int) Math.round(share(shares, "left") * page.getWidth()),
-            corner[1] + (int) Math.round(share(shares, "top") * page.getHeight()),
-            corner[0] + (int) Math.round(share(shares, "right") * page.getWidth()),
-            corner[1] + (int) Math.round(share(shares, "bottom") * page.getHeight()));
+            corner[0] + (int) Math.round(number(shares, "left") * page.getWidth()),
+            corner[1] + (int) Math.round(number(shares, "top") * page.getHeight()),
+            corner[0] + (int) Math.round(number(shares, "right") * page.getWidth()),
+            corner[1] + (int) Math.round(number(shares, "bottom") * page.getHeight()));
     }
 
-    private static double share(Map<?, ?> shares, String side) {
-        Object value = shares.get(side);
+    private static double number(Map<?, ?> said, String name) {
+        Object value = said.get(name);
         return value instanceof Number ? ((Number) value).doubleValue() : 0;
     }
 
@@ -270,8 +279,7 @@ final class FilmPlayer extends PhonePart {
 
     private double said(String name) {
         Object whole = place.get("whole");
-        Object value = (whole instanceof Map ? (Map<?, ?>) whole : place).get(name);
-        return value instanceof Number ? ((Number) value).doubleValue() : 0;
+        return number(whole instanceof Map ? (Map<?, ?>) whole : place, name);
     }
 
     @Override
