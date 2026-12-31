@@ -1,156 +1,111 @@
-/** Never committed: a film in the small player, the keyboard comes and goes, the screen is filmed. How long are the film's colours
- * seen where the page is not? For each picture filmed: its time, then for 20 bands from top to bottom, how many tenths are in bright colours.
- * At the usual speed, then with Android's animations ten times slower (a simulated phone draws one or two pictures a second). Takes up to 480 s. */
+/** Never committed: what is seen between two channels on the phone (4.25). The screen is filmed while a finger slides to the next one, three times.
+ * For each picture filmed: its time, then for 20 bands from top to bottom, how many tenths are in bright colours. The page's own player says when it
+ * lets the old channel go, and when the new one's first picture is there. Takes up to 300 s. */
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    HOME, adb, assert, back, byId, check, delay, forgetShots, go, key, phone, playFilm, serial, shell, shot, tapAt, until, withAccount,
-    withControls,
+    HOME, adb, asked, assert, check, delay, film, forgetShots, go, inAccount, key, moves, onScreen, phone, serial, shell, shot, withAccount,
 } from './cases-kit.mjs';
 
 const ffmpeg = createRequire(import.meta.url)('ffmpeg-static');
+const TILE = 'app-grid-list#live-channel-tiles mat-card.grid-card--tile';
 const [WIDE, HIGH, BANDS] = [60, 140, 20];
-const FILMED = '/sdcard/aurora-clavier.mp4';
+const FILMED = '/sdcard/aurora-chaines.mp4';
 
-const sight = () =>
-    phone.page.evaluate(() => ({ seen: Math.round(visualViewport.height), page: innerHeight, held: document.activeElement?.id === 'synthetic-field' }));
-const mini = () =>
-    phone.page.evaluate(() => {
-        const box = document.querySelector('video')?.getBoundingClientRect();
-        const how = document.documentElement.getAttribute('data-phone-film');
-        return box && { how, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) };
-    });
-
-/** Who plays the film (`android`: its answers are set on the element, phone-video.ts), and how far it is. */
-const state = () =>
-    phone.page.evaluate(() => {
-        const video = document.querySelector('video');
-        return {
-            how: document.documentElement.getAttribute('data-phone-film'),
-            android: !!video && Object.prototype.hasOwnProperty.call(video, 'videoWidth'),
-            ...(video && { width: video.videoWidth, at: video.currentTime, paused: video.paused, ready: video.readyState, error: video.error?.code ?? null }),
-        };
-    });
-/** No picture is decoded, the page is told: it hands every film over to Android 1.75 s later (html-video-no-picture.ts). */
-function noPicture() {
-    HTMLVideoElement.prototype.getVideoPlaybackQuality = () => ({
-        creationTime: performance.now(),
-        totalVideoFrames: 0,
-        droppedVideoFrames: 0,
-        corruptedVideoFrames: 0,
-    });
-    return navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0];
-}
-/** A film seen through the page. One that stays paused at its beginning is asked to play again; one the page plays itself is left for the next. */
-async function filmByAndroid() {
-    for (const rank of [2, 4, 8, 12]) {
-        try {
-            await playFilm(rank);
-        } catch (error) {
-            console.log(`SEEN film ${rank} did not play: ${error.message.slice(0, 200)} ; ${JSON.stringify(await state())}`);
-            await phone.page.evaluate(() => void document.querySelector('video')?.play().catch(() => undefined));
-        }
-        try {
-            const seen = await until(state, ({ how, width, at }) => how === 'big' && width > 0 && at > 0, 'Android must show the film.', 40);
-            console.log(`SEEN film ${rank} ${JSON.stringify(seen)}`);
-            return;
-        } catch (error) {
-            console.log(`SEEN film ${rank}: ${error.message.slice(0, 400)}`);
-            await shot(`film ${rank} KO`);
-        }
-    }
-    assert.fail('No film was shown by Android.');
+/** In the page: what its players say, and the finger, each with its millisecond. */
+function listen() {
+    const said = (window.syntheticSaid = []);
+    const say = (what) => said.push([Math.round(performance.now()), what]);
+    for (const name of ['loadstart', 'emptied', 'loadedmetadata', 'loadeddata', 'playing', 'waiting', 'error'])
+        document.addEventListener(name, (event) => event.target instanceof HTMLVideoElement && say(name), true);
+    document.addEventListener(
+        'loadeddata',
+        ({ target }) => target instanceof HTMLVideoElement && target.requestVideoFrameCallback?.(() => say('PICTURE')),
+        true
+    );
+    for (const name of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(name, () => say(name), true);
 }
 
 /** Every picture of the film of the screen: its time, and where bright colours are. */
 function read(movie) {
-    const said = spawnRead(['-hide_banner', '-i', movie, '-vsync', '0', '-vf', `scale=${WIDE}:${HIGH}:flags=area,showinfo`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
-    const times = [...said.err.matchAll(/pts_time:([\d.]+)/g)].map((one) => Number(one[1]));
-    const size = WIDE * HIGH * 3;
-    return times.map((at, picture) => {
-        const tall = HIGH / BANDS;
+    const err = join(tmpdir(), 'aurora-chaines.txt');
+    const args = ['-hide_banner', '-i', movie, '-vsync', '0', '-vf', `scale=${WIDE}:${HIGH}:flags=area,showinfo`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'];
+    const out = execFileSync('sh', ['-c', `"$0" "$@" 2> "${err}"`, ffmpeg, ...args], { maxBuffer: 512 * 1024 * 1024 });
+    const said = execFileSync('cat', [err], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const tall = HIGH / BANDS;
+    return [...said.matchAll(/pts_time:([\d.]+)/g)].map((one, picture) => {
         const bands = Array.from({ length: BANDS }, (_, band) => {
             let bright = 0;
             for (let dot = band * tall * WIDE; dot < (band + 1) * tall * WIDE; dot++) {
-                const [r, g, b] = said.out.subarray(picture * size + dot * 3, picture * size + dot * 3 + 3);
+                const from = picture * WIDE * HIGH * 3 + dot * 3;
+                const [r, g, b] = out.subarray(from, from + 3);
                 if (Math.max(r, g, b) - Math.min(r, g, b) > 110) bright++;
             }
             return Math.min(9, Math.round((bright * 10) / (tall * WIDE)));
         });
-        return { at, bands: bands.join('') };
+        return { number: picture, at: Number(one[1]), bands: bands.join(''), amount: bands.reduce((sum, value) => sum + value, 0) };
     });
 }
-function spawnRead(args) {
-    const err = join(tmpdir(), 'aurora-clavier.txt');
-    const out = execFileSync('sh', ['-c', `"$0" "$@" 2> "${err}"`, ffmpeg, ...args], { maxBuffer: 512 * 1024 * 1024 });
-    return { out, err: execFileSync('cat', [err], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) };
+/** The stretches without the picture's colours, between two that have them. */
+function darkOnes(pictures) {
+    const full = Math.max(...pictures.map(({ amount }) => amount));
+    const runs = [];
+    let from = -1;
+    pictures.forEach(({ amount }, number) => {
+        if (amount < full * 0.25) {
+            if (from < 0 && number > 0) from = number;
+        } else {
+            if (from > 0) runs.push([from, number]);
+            from = -1;
+        }
+    });
+    return runs;
 }
 
 await withAccount(async () => {
     forgetShots();
-    const usual = shell('settings', 'get', 'global', 'animator_duration_scale');
-    console.log(`SEEN animations ${usual} ; engine ${/versionName=(\S+)/.exec(shell('dumpsys', 'package', 'com.google.android.webview'))?.[1]}`);
-    shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
-    shell('settings', 'put', 'secure', 'stylus_handwriting_enabled', '0');
-    console.log(`SEEN no picture for the page: ${await phone.page.evaluate(noPicture)}`);
-    await filmByAndroid();
-    await withControls(() => byId('inline-player-phone-back').first().click({ timeout: 1500 }));
-    await until(mini, (box) => box?.how === 'mini' && box.w < 300, 'The small player must come.');
-    await go('/workspace/settings/general');
-    await delay(4000);
-    console.log(`SEEN small player ${JSON.stringify(await mini())}, ${JSON.stringify(await sight())}`);
-    await phone.page.evaluate(() => {
-        const field = document.createElement('input');
-        field.id = 'synthetic-field';
-        field.style.cssText = 'position:fixed;left:16px;top:120px;width:60%;height:56px;z-index:2147483647;background:#222;color:#ddd';
-        document.body.append(field);
-    });
-    await shot('A au repos');
-
-    const film = (name, scale, wait) =>
-        check(name, `the keyboard, animations x ${scale}`, async () => {
-            shell('settings', 'put', 'global', 'animator_duration_scale', String(scale));
-            await delay(1000);
-            const seconds = Math.ceil((2 * wait) / 1000) + 5;
-            const filming = spawn(join(process.env.ANDROID_HOME, 'platform-tools/adb'), ['-s', serial, 'shell', 'screenrecord', '--bit-rate', '20M', '--time-limit', String(seconds), FILMED]);
-            const ended = new Promise((resolve) => filming.once('close', resolve));
-            await delay(2500);
-            const from = await sight();
-            await tapAt(100, 148);
-            await delay(wait);
-            const open = await sight();
-            back();
-            await delay(wait);
-            const closed = await sight();
-            await ended;
-            const movie = join(tmpdir(), `${name}.mp4`);
-            adb('pull', FILMED, movie);
-            const pictures = read(movie);
-            let last = '';
-            const kept = pictures.filter(({ bands }, at) => {
-                const changes = bands !== last || at === pictures.length - 1;
-                last = bands;
-                return changes;
-            });
-            console.log(`SEEN ${name} ${JSON.stringify({ from, open, closed })}, ${pictures.length} pictures\n${kept.map(({ at, bands }) => `SEEN ${name} ${at.toFixed(3)} s ${bands}`).slice(0, 120).join('\n')}`);
-            // The pictures with the most colours, in their order: seen with one's own eyes.
-            const amount = ({ bands }) => [...bands].reduce((sum, one) => sum + Number(one), 0);
-            const most = [...new Set(kept)].sort((a, b) => amount(b) - amount(a)).slice(0, 4).sort((a, b) => a.at - b.at);
-            for (const one of most) {
-                const number = pictures.indexOf(one);
-                execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', movie, '-vsync', '0', '-vf', `select=eq(n\\,${number})`, '-frames:v', '1', join(process.env.SHOTS ?? tmpdir(), `${name} à ${one.at.toFixed(2)} s.png`)]);
+    await check('Z', 'from a channel to the next one, by a finger', async () => {
+        await go(inAccount('live'));
+        await phone.page.locator(TILE).first().waitFor({ timeout: 40000 });
+        await delay(2000);
+        await phone.page.locator(TILE).nth(1).click();
+        await moves('The channel must play.');
+        await delay(3000);
+        await shot('A chaîne');
+        await phone.page.evaluate(listen);
+        const filming = spawn(join(process.env.ANDROID_HOME, 'platform-tools/adb'), ['-s', serial, 'shell', 'screenrecord', '--bit-rate', '20M', '--time-limit', '40', FILMED]);
+        const ended = new Promise((resolve) => filming.once('close', resolve));
+        await delay(3000);
+        for (let turn = 1; turn <= 3; turn++) {
+            const box = await phone.page.locator('video').first().boundingBox();
+            const y = box.y + box.height * 0.3;
+            const [from, to] = [await onScreen(box.x + box.width * 0.75, y), await onScreen(box.x + box.width * 0.3, y)];
+            shell('input', 'swipe', ...from, ...to, '350');
+            await delay(8000);
+            console.log(`SEEN turn ${turn}: ${JSON.stringify(await film())}, asked ${asked.filter((one) => one.startsWith('/live/')).map((one) => one.split('/').pop()).join(' ')}`);
+        }
+        const said = await phone.page.evaluate(() => window.syntheticSaid);
+        const start = said[0]?.[0] ?? 0;
+        console.log(`SEEN the page: ${said.map(([ms, what]) => `${ms - start} ${what}`).join(' | ')}`);
+        await ended;
+        const movie = join(tmpdir(), 'aurora-chaines.mp4');
+        adb('pull', FILMED, movie);
+        const pictures = read(movie);
+        let last = '';
+        const kept = pictures.filter(({ bands }) => bands !== last && ((last = bands), true));
+        console.log(`SEEN ${pictures.length} pictures\n${kept.map(({ at, bands }) => `SEEN ${at.toFixed(3)} s ${bands}`).slice(0, 110).join('\n')}`);
+        const dark = darkOnes(pictures);
+        for (const [from, to] of dark.slice(0, 5)) {
+            console.log(`SEEN no channel from ${pictures[from].at.toFixed(2)} to ${pictures[to].at.toFixed(2)} s: ${(pictures[to].at - pictures[from].at).toFixed(2)} s, ${to - from} pictures`);
+            for (const number of new Set([from - 1, from, Math.floor((from + to - 1) / 2), to - 1])) {
+                const name = `${pictures[number].at.toFixed(2).padStart(5, '0')} s.png`;
+                execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', movie, '-vsync', '0', '-vf', `select=eq(n\\,${number})`, '-frames:v', '1', join(process.env.SHOTS ?? tmpdir(), name)]);
             }
-            assert.ok(open.seen < from.seen - 100 || open.page < from.page - 100, `The keyboard must come: ${JSON.stringify({ from, open, closed })}`);
-            return `${pictures.length} pictures`;
-        });
-    try {
-        await film('B normal', 1, 4000);
-        await film('C lent', 10, 7000);
-    } finally {
-        shell('settings', 'put', 'global', 'animator_duration_scale', usual === 'null' ? '1' : usual);
-    }
-    await shot('D au repos, après');
+        }
+        assert.ok(said.filter(([, what]) => what === 'PICTURE').length >= 3, 'Three channels must have come.');
+        return `${dark.length} stretches without a channel`;
+    });
     key(HOME);
 });

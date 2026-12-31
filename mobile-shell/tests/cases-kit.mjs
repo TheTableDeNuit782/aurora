@@ -147,6 +147,34 @@ function watch(res) {
     res.on('close', () => watchers.delete(res));
 }
 
+/** Three channels by their colours, one minute each. */
+const CHANNELS = [0, 1, 2].map((at) => join(FOLDER, `aurora-cases-channel-${at}.ts`));
+function makeChannels() {
+    CHANNELS.forEach((file, at) => {
+        if (existsSync(file)) return;
+        execFileSync(ffmpeg, [
+            ...['-hide_banner', '-loglevel', 'error', '-y', ...source(25), '-vf', `hue=h=${at * 120}`],
+            ...[...h264(25), '-c:a', 'aac', '-ac', '2', '-t', '60', '-f', 'mpegts', file],
+        ]);
+    });
+}
+/** As a provider gives it: three seconds at once, then as time goes. */
+function live(res, id) {
+    const bytes = readFileSync(CHANNELS[id % 3]);
+    const tenth = Math.ceil(bytes.length / 600);
+    let sent = tenth * 30;
+    res.write(bytes.subarray(0, sent));
+    const timer = setInterval(() => {
+        if (sent >= bytes.length) {
+            clearInterval(timer);
+            return res.end();
+        }
+        res.write(bytes.subarray(sent, sent + tenth));
+        sent += tenth;
+    }, 100);
+    res.on('close', () => clearInterval(timer));
+}
+
 const ACCOUNT = { username: 'synthetic-account', password: 'synthetic-secret' };
 export let site = '';
 export let asked = [];
@@ -355,7 +383,7 @@ const provider = createServer(async (req, res) => {
     }
     if (pathname.startsWith('/live/')) {
         res.writeHead(200, { ...open, 'Content-Type': 'video/mp2t' });
-        return watch(res);
+        return live(res, Number(/(\d+)(?:\.\w+)?$/.exec(pathname)?.[1] ?? 0));
     }
     return res.writeHead(404, open).end();
 });
@@ -483,6 +511,7 @@ export const reverseOff = () => adb('reverse', '--remove', `tcp:${reversed}`);
 /** The account set, its three lists read; `then` with the app open on Home. */
 export async function withAccount(then) {
     makeFilm();
+    makeChannels();
     provider.listen(0, '127.0.0.1');
     await once(provider, 'listening');
     key(WAKE);
