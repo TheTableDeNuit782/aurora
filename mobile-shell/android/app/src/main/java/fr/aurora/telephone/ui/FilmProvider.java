@@ -69,7 +69,7 @@ public final class FilmProvider extends ContentProvider {
     private static ResumedFilm make(Context context, String url, double startSeconds) {
         ResumedFilm made = new ResumedFilm(url, startSeconds, WebSettings.getDefaultUserAgent(context));
         try {
-            if (made.prepare(PREPARE_MS) && isHeard(made.sounds())) return made;
+            if (made.prepare(PREPARE_MS)) return made;
             Log.i(ShellApp.TAG, "film: this one cannot begin at a place");
         } catch (IOException | RuntimeException e) {
             Log.w(ShellApp.TAG, "film: " + DiagnosticRedactor.redact(e.toString()));
