@@ -3,6 +3,7 @@ package fr.aurora.telephone.ui;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Build;
+import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +25,11 @@ import fr.aurora.telephone.decodertest.PhoneFilm;
  */
 @UnstableApi
 final class FilmPlayer extends PhonePart {
+    /** What a finger does before the page moves its small player (inline-player-mini.component.ts), in its own points. */
+    private static final float SLOP = 6;
+    /** Let go, the page may still say a last place, and the picture is still to come there. */
+    private static final long SETTLE_MS = 500;
+
     /** Made with the first film: the app starts without it. */
     private SurfaceView picture;
     private FilmEdges edges;
@@ -42,6 +48,12 @@ final class FilmPlayer extends PhonePart {
     private boolean small;
     private boolean hidden;
     private boolean calm;
+    /** A finger came down on the small picture, there; `dragged`: it moved since, its edges are seen (FilmEdges). */
+    private boolean held;
+    private float heldX;
+    private float heldY;
+    private boolean dragged;
+    private final Runnable settled = this::settle;
 
     FilmPlayer(MainActivity app) {
         super(app);
@@ -129,6 +141,8 @@ final class FilmPlayer extends PhonePart {
 
     /** Another page, or none: the drawings still awaited are of the one before. */
     private void nowhere() {
+        held = false;
+        dragged = false;
         next = null;
         arrive(++turn, null);
     }
@@ -139,6 +153,40 @@ final class FilmPlayer extends PhonePart {
 
     private static boolean is(Map<?, ?> place, String name) {
         return Boolean.TRUE.equals(place.get(name));
+    }
+
+    /** Only under a finger does the hole leave before its picture: at rest, nothing of the film is drawn but the film. */
+    private void finger(MotionEvent touch) {
+        int what = touch.getActionMasked();
+        if (what == MotionEvent.ACTION_DOWN) {
+            int[] page = pageCorner();
+            held = edges != null && !small && mini(place) && new Rect(picture.getLeft(), picture.getTop(), picture.getRight(),
+                picture.getBottom()).contains(page[0] + (int) touch.getX(), page[1] + (int) touch.getY());
+            if (!held) return;
+            heldX = touch.getX();
+            heldY = touch.getY();
+            edges.removeCallbacks(settled);
+            edges.ready();
+        } else if (!held) {
+            return;
+        } else if (what == MotionEvent.ACTION_UP || what == MotionEvent.ACTION_CANCEL) {
+            held = false;
+            edges.postDelayed(settled, SETTLE_MS);
+        } else if (!dragged) {
+            // Not for a touch: it may close the keyboard, and the page then leaves a part of the screen bare.
+            float slop = SLOP * app.getResources().getDisplayMetrics().density;
+            dragged = Math.hypot(touch.getX() - heldX, touch.getY() - heldY) >= slop;
+            if (dragged) follow();
+        }
+    }
+
+    private void settle() {
+        if (done != turn) {
+            edges.postDelayed(settled, SETTLE_MS); // the page has yet to draw what it said
+            return;
+        }
+        dragged = false;
+        edges.leave();
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
@@ -172,7 +220,7 @@ final class FilmPlayer extends PhonePart {
             width = (int) Math.round(wide);
             height = (int) Math.round(high);
         }
-        if (hole) {
+        if (hole && dragged) {
             Rect at = new Rect(left, top, left + width, top + height);
             edges.behind(at, is(place, "across"), is(place, "down"));
         }
@@ -266,6 +314,10 @@ final class FilmPlayer extends PhonePart {
     void onPage(WebView page) {
         nowhere();
         close();
+        page.setOnTouchListener((view, touch) -> {
+            finger(touch);
+            return false; // the page's own, all of it
+        });
     }
 
     @Override
