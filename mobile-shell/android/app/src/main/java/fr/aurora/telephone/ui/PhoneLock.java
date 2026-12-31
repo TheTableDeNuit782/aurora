@@ -124,6 +124,7 @@ final class PhoneLock extends PhonePart {
     private void watch() {
         handler.removeCallbacks(comeBack);
         back = 0;
+        if (closed && small) handler.postDelayed(comeBack, small ? SMALL_MS : COVERED_MS);
     }
 
     private boolean away() {
