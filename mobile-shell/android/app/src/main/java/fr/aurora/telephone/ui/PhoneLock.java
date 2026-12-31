@@ -1,7 +1,6 @@
 package fr.aurora.telephone.ui;
 
 import android.app.ActivityManager;
-import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -12,43 +11,32 @@ import java.util.List;
 import fr.aurora.telephone.ShellApp;
 
 /**
- * The player's lock, closed, holds the whole phone (APK-MOBILE.md, 3.45 and 3.61), and asks nothing:
+ * The player's lock, closed, holds the whole phone (APK-MOBILE.md, 3.45), in two layers:
  *
- *   {@link PhoneScreen}   Android's bars away, the screen no longer turning; a finger that slips brings
- *                         the bars back for a moment, and leaves nothing
- *   {@link SmallWindow}   Home makes the film small, for a moment; under the recent apps, it goes on in its
- *                         card. An app still seen may open itself: Aurora takes the screen again. A call is
- *                         let through
+ *   {@link PhoneScreen}   at once, nothing asked: Android's bars away, the screen no longer turning; a
+ *                         finger that slips brings the bars back for a moment, and leaves nothing
+ *   the app, pinned       Home, the recent apps and the notifications held too
  *
- * Without a small window (refused in Android's settings), the app is pinned: Android asks the user every
- * time (LockTaskController.startLockTaskMode), only a phone run by a company is spared it. « No »: the first
- * layer holds alone. Back is held by the page ({@link PhoneBack}). Letting go of a pin, Android may show its
- * own lock screen: that is the user's setting (« Ask for PIN before unpinning »), and no app can change it.
+ * Android alone pins an app, and asks the user every time (LockTaskController.startLockTaskMode): only a
+ * phone run by a company is spared it. « No »: the first layer holds alone. Back is held by the page
+ * ({@link PhoneBack}). Letting go, Android may show its own lock screen: that is the user's setting (« Ask
+ * for PIN before unpinning »), and no app can change it.
  */
 final class PhoneLock extends PhonePart {
     /** An answer given once the lock is open is looked for this often, this many times. */
     private static final long LATE_MS = 1_000;
     private static final int LATE_TIMES = 60;
-    /** Android opens no screen for half a second after Home (ActivityTaskManagerService.stopAppSwitches). */
-    private static final long BACK_MS = 550;
-    private static final long BACK_AGAIN_MS = 300;
-    private static final int BACK_TIMES = 10;
 
     private final PhoneScreen screen;
-    private final SmallWindow smallWindow;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable comeBack = this::comeBack;
     private boolean closed;
     /** This lock asked for the pin. The one the user made from the recent apps is never undone here. */
     private boolean asked;
     private int late;
-    private boolean call;
-    private int back;
 
-    PhoneLock(MainActivity app, PhoneScreen screen, SmallWindow smallWindow) {
+    PhoneLock(MainActivity app, PhoneScreen screen) {
         super(app);
         this.screen = screen;
-        this.smallWindow = smallWindow;
     }
 
     /** `InlinePlayerLock` (inline-player-lock.ts) says it, closed then open. */
@@ -72,22 +60,6 @@ final class PhoneLock extends PhonePart {
     }
 
     @Override
-    void onCall(boolean on) {
-        call = on;
-    }
-
-    @Override
-    void onSmallWindow(boolean on) {
-        watch();
-    }
-
-    /** All that Android says of the recent apps: until he chooses there, it neither pauses the app nor makes it small. */
-    @Override
-    void onWindowFocus(boolean on) {
-        watch();
-    }
-
-    @Override
     void onDestroy() {
         handler.removeCallbacksAndMessages(null);
     }
@@ -97,7 +69,7 @@ final class PhoneLock extends PhonePart {
         closed = true;
         handler.removeCallbacksAndMessages(null);
         screen.lock(true);
-        if (smallWindow.hold(true) || pinned()) return;
+        if (pinned()) return;
         asked = true;
         pin(true);
     }
@@ -106,31 +78,8 @@ final class PhoneLock extends PhonePart {
         if (!closed) return;
         closed = false;
         screen.lock(false);
-        smallWindow.hold(false);
         late = 0;
         letGo();
-    }
-
-    private void watch() {
-        handler.removeCallbacks(comeBack);
-        back = 0;
-        if (closed && away()) handler.postDelayed(comeBack, BACK_MS);
-    }
-
-    private boolean away() {
-        return app.isInPictureInPictureMode() || app.seen() && !app.hasWindowFocus();
-    }
-
-    /** Over Android's own screens, as if its icon had been touched. Under its notifications, it changes nothing. */
-    private void comeBack() {
-        if (!closed || call || !away()) return;
-        try {
-            app.startActivity(new Intent(Intent.ACTION_MAIN).setClass(app, MainActivity.class));
-        } catch (RuntimeException e) {
-            Log.w(ShellApp.TAG, "lock: back", e);
-        }
-        if (++back < BACK_TIMES) handler.postDelayed(comeBack, BACK_AGAIN_MS);
-        else Log.w(ShellApp.TAG, "lock: Android keeps the screen");
     }
 
     /** Android's question can outlive the lock (the film ends under it): « OK » said then must hold nothing. */
