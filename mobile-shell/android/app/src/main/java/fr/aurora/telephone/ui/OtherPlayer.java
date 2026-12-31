@@ -72,7 +72,7 @@ final class OtherPlayer extends PhonePart {
         if (film != null && film.length() <= MAX_FILM_LENGTH) {
             OtherPlayerActivity.open(app, url, title, startSeconds, preferredPackage, film);
         } else {
-            ExternalPlayer.open(app, url, null, title, startSeconds, preferredPackage,
+            ExternalPlayer.open(app, url, title, startSeconds, preferredPackage,
                 intent -> app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         }
     }
