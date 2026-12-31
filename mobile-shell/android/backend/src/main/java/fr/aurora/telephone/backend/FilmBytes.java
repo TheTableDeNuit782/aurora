@@ -101,6 +101,7 @@ final class FilmBytes {
                     if (next == number) piece = read;
                 }
             } catch (IOException cut) {
+                System.out.println("sonde coupé au morceau " + next + " (voulu " + number + ") : " + cut);
                 // A provider lets go of a film paused for long: it is asked again, at once.
                 rest();
                 in = null;
@@ -125,9 +126,12 @@ final class FilmBytes {
         rest();
         in = null;
         long at = number * PIECE;
+        long asked = System.nanoTime();
+        System.out.println("sonde demande bytes=" + at);
         HttpURLConnection opened = FilmConnection.open(url, "bytes=" + at + "-", userAgent, URL::openConnection, this::hold);
         String range = opened.getHeaderField("Content-Range");
         int status = opened.getResponseCode();
+        System.out.println("sonde répond " + status + " " + range + " en " + (System.nanoTime() - asked) / 1000000 + " ms");
         if (closed || status != 206 || FilmConnection.startOf(range) != at) {
             opened.disconnect();
             if (status >= 400 && status != 404 && status != 410) throw new IOException("Refused: " + status);
