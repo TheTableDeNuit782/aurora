@@ -82,6 +82,7 @@ public final class ExternalPlayer {
         if (startMs > 0) {
             intent.putExtra("position", startMs);
             // Samsung's own player reads this one alone, and as a long (read in its 7.3.50, seen on a Galaxy A55).
+            intent.putExtra("resume_position", startMs);
         }
         if (preferredPackage != null && !preferredPackage.isEmpty()) intent.setPackage(preferredPackage);
         // He does not leave the app for another: no small window of ours over that player (SmallWindow).
