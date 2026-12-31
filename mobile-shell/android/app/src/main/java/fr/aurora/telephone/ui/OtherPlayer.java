@@ -82,6 +82,7 @@ final class OtherPlayer extends PhonePart {
             // First of all: its place given back, a download would take it.
             downloads.lend();
             // It is made while Aurora still shows: the account has one place.
+            if (byItself) films.letGo();
             OtherPlayerActivity.open(app, url, title, startSeconds, preferredPackage, film, byItself);
         } else if (ExternalPlayer.open(app, url, null, title, startSeconds, preferredPackage,
             intent -> app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) != null) {
