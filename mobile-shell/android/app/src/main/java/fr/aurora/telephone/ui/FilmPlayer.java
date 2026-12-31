@@ -221,7 +221,7 @@ final class FilmPlayer extends PhonePart {
             width = (int) Math.round(wide);
             height = (int) Math.round(high);
         }
-        if (hole && dragged) {
+        if (hole) {
             Rect at = new Rect(left, top, left + width, top + height);
             edges.behind(at, is(place, "across"), is(place, "down"));
         }
