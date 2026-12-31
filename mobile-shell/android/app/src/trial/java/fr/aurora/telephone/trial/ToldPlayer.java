@@ -58,9 +58,34 @@ public final class ToldPlayer extends Activity implements Player.Listener {
         player = new ExoPlayer.Builder(this).build();
         player.setVideoSurfaceView(picture);
         player.addListener(this);
+        player.addAnalyticsListener(new androidx.media3.exoplayer.util.EventLogger(TAG));
+        watch();
         player.setMediaItem(MediaItem.fromUri(film));
         player.prepare();
         player.play();
+    }
+
+    private int still;
+
+    /** La sonde : rien ne joue depuis 5 s, où attend chaque fil. */
+    private void watch() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (isDestroyed()) return;
+            still = player.isPlaying() ? 0 : still + 1;
+            Log.i(TAG, "sonde état " + player.getPlaybackState() + ", à " + player.getCurrentPosition() + ", chargé " + player.getBufferedPosition()
+                + ", charge " + player.isLoading());
+            if (still == 5 || still == 12) {
+                for (java.util.Map.Entry<Thread, StackTraceElement[]> one : Thread.getAllStackTraces().entrySet()) {
+                    String name = one.getKey().getName();
+                    if (!name.matches("(?i).*(exo|loader|film|fuse|codec|audio).*")) continue;
+                    StringBuilder out = new StringBuilder("sonde fil " + name + " " + one.getKey().getState());
+                    for (int i = 0; i < Math.min(12, one.getValue().length); i++)
+                        out.append(" < ").append(one.getValue()[i].getClassName().replaceAll(".*\\.", "")).append('.').append(one.getValue()[i].getMethodName());
+                    Log.i(TAG, out.toString());
+                }
+            }
+            watch();
+        }, 1_000);
     }
 
     /** A second after it plays on: the clock follows the sound, which begins a moment after the picture. */

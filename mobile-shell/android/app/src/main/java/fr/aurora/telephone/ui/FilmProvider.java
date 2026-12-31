@@ -31,6 +31,63 @@ import java.io.IOException;
  * meanwhile, Aurora finds the film again by what its address says; and only that player may read it.
  */
 public final class FilmProvider extends ContentProvider {
+    /** La sonde. */
+    static final class Sonde {
+        static volatile String doing;
+        static volatile long since;
+        static volatile int count;
+        static volatile String last = "";
+
+        static void said(String what) {
+            Log.i(ShellApp.TAG, "sonde " + what);
+        }
+
+        static void begins(String what) {
+            since = android.os.SystemClock.uptimeMillis();
+            doing = what;
+            count++;
+        }
+
+        static void ends(int read, int asked) {
+            long took = android.os.SystemClock.uptimeMillis() - since;
+            last = doing + " = " + read + ", " + took + " ms";
+            doing = null;
+            if (took > 300 || read != asked) said(last);
+        }
+
+        static {
+            Thread watch = new Thread(() -> {
+                String told = "";
+                long stuck = 0;
+                int times = 0;
+                while (true) {
+                    android.os.SystemClock.sleep(1000);
+                    String now = doing;
+                    long from = since;
+                    if (now != null && android.os.SystemClock.uptimeMillis() - from > 1500) {
+                        times = from == stuck ? times + 1 : 0;
+                        stuck = from;
+                        said("BLOQUÉ dans " + now + " depuis " + (android.os.SystemClock.uptimeMillis() - from) + " ms");
+                        if (times % 5 == 0) stack(reading().getLooper().getThread());
+                    } else {
+                        String line = count + " lectures, la dernière : " + last;
+                        if (!line.equals(told)) said(line);
+                        told = line;
+                    }
+                }
+            }, "sonde");
+            watch.setDaemon(true);
+            watch.start();
+        }
+
+        static void stack(Thread thread) {
+            StringBuilder out = new StringBuilder("fil " + thread.getName() + " " + thread.getState());
+            StackTraceElement[] steps = thread.getStackTrace();
+            for (int i = 0; i < Math.min(12, steps.length); i++) out.append(" < ").append(steps[i].getClassName().replaceAll(".*\\.", "")).append('.').append(steps[i].getMethodName());
+            said(out.toString());
+        }
+    }
+
     /** Longer, and the film goes by its own address: from its beginning, rather than nothing on the screen. */
     private static final int PREPARE_MS = 5_000;
     /** Nobody opened it: the account's place goes back. */
@@ -44,14 +101,17 @@ public final class FilmProvider extends ContentProvider {
 
     /** @return null when it cannot begin there by itself, or not soon enough. Never on the main thread. */
     static Uri prepare(Context context, String url, String title, double startSeconds) {
+        Sonde.said("prépare " + startSeconds);
+        long asked = android.os.SystemClock.uptimeMillis();
         ResumedFilm made = make(context, url, startSeconds);
+        Sonde.said("préparé en " + (android.os.SystemClock.uptimeMillis() - asked) + " ms : " + (made == null ? "non" : made.size() + " octets"));
         if (made == null) return null;
         String name = (title == null || title.isEmpty() ? "Aurora" : title) + (made.type().endsWith("mp4") ? ".mp4" : ".mkv");
         Uri address = new Uri.Builder().scheme("content").authority(context.getPackageName() + ".film").appendPath(name)
             .appendQueryParameter("url", url).appendQueryParameter("from", String.valueOf(startSeconds)).build();
         keep(address, made);
         reading().postDelayed(() -> {
-            if (!isOpen()) made.rest();
+            if (!isOpen()) { Sonde.said("pas ouvert : repos"); made.rest(); }
         }, UNUSED_MS);
         return address;
     }
@@ -59,7 +119,7 @@ public final class FilmProvider extends ContentProvider {
     /** Lets the account go, until the film is read. */
     public static void rest() {
         ResumedFilm last = kept(null);
-        if (last != null) reading().post(last::rest);
+        if (last != null) reading().post(() -> { Sonde.said("Aurora revient : repos"); last.rest(); });
     }
 
     private static ResumedFilm make(Context context, String url, double startSeconds) {
@@ -92,6 +152,7 @@ public final class FilmProvider extends ContentProvider {
     private static synchronized void opened(ResumedFilm one, int more) {
         if (one != film) return;
         open += more;
+        Sonde.said("ouvertures : " + open);
         if (open == 0) one.rest();
     }
 
@@ -113,6 +174,7 @@ public final class FilmProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri address, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("Read only");
+        Sonde.said("openFile par " + getCallingPackage());
         ResumedFilm kept = kept(address);
         if (kept == null) {
             try {
@@ -129,14 +191,19 @@ public final class FilmProvider extends ContentProvider {
             return getContext().getSystemService(StorageManager.class).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, new ProxyFileDescriptorCallback() {
                 @Override
                 public long onGetSize() {
+                    Sonde.said("taille");
                     return one.size();
                 }
 
                 @Override
                 public int onRead(long offset, int size, byte[] data) throws ErrnoException {
                     try {
-                        return one.read(offset, data, size);
+                        Sonde.begins("lire " + offset + "+" + size);
+                        int read = one.read(offset, data, size);
+                        Sonde.ends(read, size);
+                        return read;
                     } catch (IOException | RuntimeException e) {
+                        Sonde.ends(-1, size);
                         Log.w(ShellApp.TAG, "film: " + DiagnosticRedactor.redact(e.toString()));
                         throw new ErrnoException("read", OsConstants.EIO);
                     }

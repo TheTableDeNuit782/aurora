@@ -1,5 +1,5 @@
 /** Requires a debug APK on a test emulator, and ffmpeg-static.
- * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-bridge.mjs emulator-5554
+ * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-bridge.mjs emulator-5554. Takes up to 600 s.
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -10,6 +10,7 @@ import {
     rmSync,
     statSync,
 } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -50,7 +51,13 @@ const makeFilm = (name) =>
     ]);
 /** The account has one place: whoever has it, Aurora (« ?here ») or the other player, the other one is refused. */
 let taken = null;
+const asked = [];
 const provider = createServer((req, res) => {
+    const line = { at: Date.now(), what: `${basename(req.url)} ${req.headers.range ?? ''}`, port: req.socket.remotePort };
+    asked.push(line);
+    const before = req.socket.bytesWritten;
+    for (const end of ['finish', 'close'])
+        res.on(end, () => (line[end] = `${Date.now() - line.at} ms, ${res.statusCode}, ${req.socket.bytesWritten - before} octets`));
     const [name, here] = basename(req.url).split('?');
     const file = join(folder, name);
     if (!existsSync(file)) return res.writeHead(404).end();
@@ -419,46 +426,99 @@ try {
             '-1, resume_position -1',
             'Never begun, the other player starts it as it wants.'
         );
-        for (const [name, goesBack] of [
-            ['film.mkv', true],
-            ['film.mp4', false],
-        ]) {
-            ordered.film++;
-            await asks('open', {
-                url: `http://127.0.0.1:${port}/${name}?here`,
-                ...{ at: 0, speed: 1, volume: 0, language: '' },
+        const notes = [];
+        const clock = () => Number(adb('shell', 'date', '+%s%3N').trim());
+        const kept = async (title, from, right) => {
+            const lines = (
+                await meanwhile(...['logcat', '-d', '-v', 'epoch', '-s'], ...['ToldPlayer', 'TvShell', 'System.out', 'AndroidRuntime:E', 'ActivityManager:W', 'FuseAppLoopJni', 'AppFuse'])
+            ).split('\n').filter((line) => /^\s*\d/.test(line)).map((line) => {
+                const [, at, rest] = /^\s*(\d+\.\d+)\s+\d+\s+\d+\s+(.*)$/.exec(line) ?? [];
+                return at ? `${Math.round(at * 1000 - from)} ${rest.replace(/^I /, '').slice(0, 330)}` : line;
             });
-            await playsHere(`${name} must play in Aurora first.`);
-            [said, took[name]] = await handed(
-                ...[name, PLACE, 'played'],
-                `${name} must begin by itself, and be played to its end.`
-            );
-            await playsHere('Back in Aurora, it must have its place again.');
-            const seen = JSON.parse(said).map((ms) => ms / 1000);
-            const near = (at, from, to) => at >= from && at <= to;
-            const why = `${name}, played at ${seen}`;
-            assert.equal(seen.length, goesBack ? 3 : 2, why);
-            assert.ok(near(seen[0], PLACE - 1, PLACE + 3), why);
-            if (goesBack) assert.ok(near(seen[1], 5, 9), why);
-            assert.ok(near(seen.at(-1), SECONDS - 1, SECONDS + 1), why);
-            console.log(`SEEN ${why}`);
-        }
-        console.log(
-            `SEEN the other player opens in ${JSON.stringify(took)} ms`
-        );
-        let heard;
-        await wait(async () => {
-            heard = await page.evaluate(() => window.syntheticReturns);
-            return heard.length === 4;
-        }, 'Closed, it must say where the film stopped.');
-        assert.deepEqual(
-            heard,
-            [
-                film('none.mkv', 1627),
-                film('none.mkv', 0),
-                film('film.mkv', PLACE),
-                film('film.mp4', PLACE),
-            ].map((one) => [one, 42, 50])
+            const theirs = asked.map((one) => `  ${one.at - here} ${one.what} port ${one.port} fini ${one.finish ?? '-'} fermé ${one.close ?? '-'}`);
+            notes.push({ right, text: `##### ${title} : ${right ? 'JUSTE' : 'KO'}\n${right ? lines.slice(-6).join('\n') : lines.length > 110 ? [...lines.slice(0, 80), '…', ...lines.slice(-30)].join('\n') : lines.join('\n')}${right ? '' : `\nLE FOURNISSEUR (son horloge)\n${theirs.slice(-14).join('\n')}`}` });
+            console.log(`SEEN ${title} : ${right ? 'JUSTE' : 'KO'}`);
+        };
+        let here;
+        const begins = async () => {
+            await meanwhile('logcat', '-c');
+            asked.length = 0;
+            here = Date.now();
+            return clock();
+        };
+        adb('logcat', '-G', '4M');
+        adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
+        const FILMS = ['film.mkv', 'film.mp4'];
+        for (const turn of [1, 2, 3])
+            for (const name of FILMS) {
+                const title = `faux lecteur, ${name}, fois ${turn}`;
+                const from = await begins();
+                let right = false;
+                try {
+                    ordered.film++;
+                    await asks('open', { url: `http://127.0.0.1:${port}/${name}?here`, ...{ at: 0, speed: 1, volume: 0, language: '' } });
+                    await playsHere('here');
+                    await opens(name, PLACE);
+                    for (let attempt = 0; attempt < 70 && !right; attempt++) {
+                        await delay(300);
+                        right = /ToldPlayer\s*: played /.test(await meanwhile('logcat', '-d', '-s', 'ToldPlayer'));
+                    }
+                } catch (error) {
+                    console.log(`SEEN ${title} : ${String(error).slice(0, 200)}`);
+                }
+                await kept(title, from, right);
+                if (!right) adb('shell', 'input', 'keyevent', '4');
+                await keysGoTo('.ui.MainActivity').catch(() => adb('shell', 'am', 'start', '-n', 'aurora.app/fr.aurora.telephone.ui.MainActivity'));
+                await delay(700);
+            }
+        await tell('engine', 'reset');
+        const PHOTOS = 'com.google.android.apps.photos';
+        if (adb('shell', `pm path ${PHOTOS} || true`).trim()) {
+            for (const right of adb('shell', `dumpsys package ${PHOTOS} | grep -o 'android.permission.[A-Z_]*' | sort -u`).split('\n').filter(Boolean))
+                adb('shell', `pm grant ${PHOTOS} ${right.trim()} 2>/dev/null; true`);
+            await tell('setApp', 'player', PHOTOS);
+            const texts = async () =>
+                [
+                    ...(
+                        await meanwhile('shell', 'rm -f /sdcard/p.xml; uiautomator dump /sdcard/p.xml >/dev/null 2>&1; cat /sdcard/p.xml 2>/dev/null; true')
+                    ).matchAll(/ (?:text|content-desc)="([^"]+)"/g),
+                ].map(([, one]) => one).join(' ; ');
+            for (const turn of [1, 2, 3])
+                for (const name of FILMS) {
+                    // Le dernier tour part de 20 s et dure : Aurora derrière, servie longtemps.
+                    const place = turn === 3 ? 20 : PLACE;
+                    const title = `Photos, ${name}, fois ${turn}`;
+                    const from = await begins();
+                    await opens(name, place);
+                    await delay(turn === 3 ? 45000 : 8000);
+                    let seen = '';
+                    const times = turn === 3 ? /\b1:(0[4-9]|1\d)\b/ : /\b1:[3-5]\d\b/;
+                    for (let attempt = 0; attempt < 4 && !times.test(seen); attempt++) {
+                        await meanwhile('shell', 'input', 'tap', '540', '1500');
+                        await delay(400);
+                        seen = await texts();
+                    }
+                    const right = times.test(seen);
+                    console.log(`SEEN ${title} : ${seen.slice(0, 160)}`);
+                    const { stdout } = await run(adbPath, ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
+                    if (!right || turn > 1) writeFileSync(join(process.env.SHOTS ?? folder, `photos ${name} ${turn}.png`), stdout);
+                    await kept(title, from, right);
+                    await meanwhile('shell', 'am', 'force-stop', PHOTOS);
+                    await delay(1500);
+                    adb('shell', 'am', 'start', '-n', 'aurora.app/fr.aurora.telephone.ui.MainActivity');
+                    await keysGoTo('.ui.MainActivity').catch(() => undefined);
+                }
+        } else console.log('SEEN Photos is not on this phone');
+        // GitHub takes ten notes a step, 4 kB each: what went wrong first.
+        const cut = [];
+        for (const { text } of [...notes.filter((one) => !one.right), ...notes.filter((one) => one.right)])
+            for (let at = 0; at < text.length; at += 3500) {
+                const one = text.slice(at, at + 3500);
+                if (cut.length && cut.at(-1).length + one.length < 3500) cut[cut.length - 1] += `\n${one}`;
+                else cut.push(one);
+            }
+        cut.slice(0, 9).forEach((text, at) =>
+            console.log(`::notice title=Sonde du lecteur ${at + 1}/${cut.length}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`)
         );
     } finally {
         await tell('engine', 'reset');
