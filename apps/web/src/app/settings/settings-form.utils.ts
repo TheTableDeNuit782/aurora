@@ -30,6 +30,7 @@ import {
     type StartPictureFormat,
     StartupBehavior,
     StartupWindowMode,
+    StreamFormat,
     validateEpgSourceReferenceControl,
     VideoPlayer,
     type XtreamUpdatePeriod,
@@ -52,11 +53,12 @@ export function createSettingsForm(
     const form = formBuilder.group({
         player: [VideoPlayer.Html5Player],
         webPlayerSharedControls: true,
+        detailTrailerBackdrop: false,
         seriesAutoplay: true,
         playerUpNextRail: true,
         playerUpNextCard: true,
         fullscreenChannelPanel: true,
-        autoFailover: true,
+        vodAutoFailover: false,
         // Idea 36 (C105): « none », the stream's own default track.
         preferredAudioLanguage: '',
         preferredSubtitleLanguage: '',
@@ -69,10 +71,12 @@ export function createSettingsForm(
         ...(supportsEpg
             ? { epgUrl: new FormArray<FormControl<string | null>>([]) }
             : {}),
+        streamFormat: StreamFormat.AutoStreamFormat,
         language: DEFAULT_APP_LANGUAGE,
         showCaptions: false,
         subtitlesWhenMuted: true,
         subtitlesAfterBack: true,
+        showDashboard: true,
         dashboardRails: formBuilder.group({
             hero: DEFAULT_DASHBOARD_RAILS_SETTINGS.hero,
             continueWatching: DEFAULT_DASHBOARD_RAILS_SETTINGS.continueWatching,
@@ -99,7 +103,7 @@ export function createSettingsForm(
         showLiveSectionTitles: false,
         oneLinePerChannel: true,
         showStalkerPortals: false,
-        showM3uPlaylists: false,
+        portalConnectivityGuard: true,
         waitDuringGames: true,
         showFrenchContentOnly: true,
         coverSize: 'medium' as CoverSize,
@@ -213,11 +217,12 @@ export function createSettingsFromFormValue(
     return {
         player: value.player ?? VideoPlayer.Html5Player,
         webPlayerSharedControls: value.webPlayerSharedControls ?? true,
+        detailTrailerBackdrop: value.detailTrailerBackdrop ?? false,
         seriesAutoplay: value.seriesAutoplay !== false,
         playerUpNextRail: value.playerUpNextRail ?? true,
         playerUpNextCard: value.playerUpNextCard ?? true,
         fullscreenChannelPanel: value.fullscreenChannelPanel ?? true,
-        autoFailover: value.autoFailover ?? true,
+        vodAutoFailover: value.vodAutoFailover ?? false,
         preferredAudioLanguage: normalizePreferredTrackLanguage(
             value.preferredAudioLanguage
         ),
@@ -233,10 +238,12 @@ export function createSettingsFromFormValue(
         ),
         m3uVodDetails: value.m3uVodDetails ?? true,
         ageRatingCountry: normalizeAgeRatingCountry(value.ageRatingCountry),
+        streamFormat: value.streamFormat ?? StreamFormat.AutoStreamFormat,
         language: value.language ?? DEFAULT_APP_LANGUAGE,
         showCaptions: value.showCaptions ?? false,
         subtitlesWhenMuted: value.subtitlesWhenMuted !== false,
         subtitlesAfterBack: value.subtitlesAfterBack !== false,
+        showDashboard: value.showDashboard ?? true,
         dashboardRails: normalizeDashboardRailsSettings(value.dashboardRails),
         dashboardRailOrder: normalizeDashboardRailOrder(
             value.dashboardRailOrder
@@ -247,7 +254,7 @@ export function createSettingsFromFormValue(
         showLiveSectionTitles: value.showLiveSectionTitles === true,
         oneLinePerChannel: value.oneLinePerChannel !== false,
         showStalkerPortals: value.showStalkerPortals === true,
-        showM3uPlaylists: value.showM3uPlaylists === true,
+        portalConnectivityGuard: value.portalConnectivityGuard !== false,
         waitDuringGames: value.waitDuringGames !== false,
         showFrenchContentOnly: value.showFrenchContentOnly !== false,
         coverSize: value.coverSize ?? 'medium',

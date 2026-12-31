@@ -15,7 +15,7 @@ import {
  * téléphone tenu debout, Films s'ouvre sur sa vitrine, comme l'Accueil, avec
  * les ajouts les plus récents de CE compte, lus dans le compte (la base du
  * catalogue n'existe que dans l'app du PC) ; dans le navigateur d'un PC, Films
- * s’ouvre sur son titre, sans vitrine (Hugo, 7 déc. 2026 à 19:53, #2170 :
+ * garde son titre à la une, sans vitrine (Hugo, 7 déc. 2026 à 19:53, #2170 :
  * « fait les autres ecrans de telephone »).
  *
  * Lancer : `pnpm nx run web-e2e:e2e -- --project=chromium --grep @telephone`.
@@ -293,7 +293,7 @@ test.describe('@telephone Films au téléphone tenu debout', () => {
         page,
         request,
     }) => {
-        test.setTimeout(200_000);
+        test.setTimeout(170_000);
         await ouvrirFilms(page);
 
         await test.step('la vitrine du compte : ses cartes, sur ses ajouts les plus récents', async () => {
@@ -1048,41 +1048,6 @@ test.describe('@telephone Films au téléphone tenu debout', () => {
             await image(page, 'rafraichir-tel-series');
         });
 
-        // Hugo, 30 déc. 2026 à 14:49, #3303 : « sur tablette je n'ai pas la
-        // vitrine avec les 5 filmsou serie ». Dans l'app, elle est là à toute
-        // largeur : la page relue la demande comme l'app qui s'ouvre.
-        await test.step('l’app sur une tablette, couchée puis debout : Films et Séries ont leur vitrine', async () => {
-            const cartes = page.locator('app-grid-list mat-card .title');
-            const vitrine = page.locator('lib-catalog-hero');
-            for (const [nom, ecran] of [
-                ['couchee', { width: 1280, height: 800 }],
-                ['debout', { width: 800, height: 1280 }],
-            ] as const) {
-                await page.setViewportSize(ecran);
-                for (const genre of ['vod', 'series']) {
-                    await page.goto(
-                        page.url().replace(/\/(vod|series)\b.*$/, `/${genre}`)
-                    );
-                    await expect(cartes.first()).toBeVisible({
-                        timeout: 20_000,
-                    });
-                    await importFini(page);
-                    const points = vitrine.getByTestId('dashboard-hero-dot');
-                    await expect.soft(points.nth(1)).toBeVisible();
-                    await pictureForCase(page, `tablette-${nom}-${genre}`);
-                    await expect
-                        .poll(() =>
-                            page.evaluate(
-                                () => document.documentElement.scrollWidth
-                            )
-                        )
-                        .toBeLessThanOrEqual(ecran.width);
-                }
-            }
-            await page.setViewportSize(TELEPHONE);
-            await page.reload();
-        });
-
         // 4.46 (Hugo, 23 déc. 2026, #2704 : « faudrait adapter le pc aux
         // mobiles ») : Android ferme l'app quand il veut, le PC ne fait que
         // cacher sa fenêtre. Relue, la page a la même étape de l'historique que
@@ -1365,7 +1330,9 @@ test.describe('@telephone Films au téléphone tenu debout', () => {
 });
 
 test.describe('@telephone Films dans le navigateur du PC', () => {
-    test('aucune vitrine : Films s’ouvre sur son titre', async ({ page }) => {
+    test('aucune vitrine : Films garde son titre à la une, comme avant', async ({
+        page,
+    }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await ouvrirFilms(page);
         await expect(
@@ -1374,11 +1341,7 @@ test.describe('@telephone Films dans le navigateur du PC', () => {
                 .first()
         ).toBeVisible({ timeout: 20_000 });
         await expect(page.locator('lib-catalog-hero')).toHaveCount(0);
-        await expect(
-            page.getByTestId('catalog-showcase-placeholder')
-        ).toHaveCount(0);
-        const titre = page.locator('h1.catalog-page-title');
-        await expect(titre).toHaveText('Films');
+        await expect(page.locator('.catalog-showcase-lead')).toHaveCount(0);
         // Ni pastilles ni « · Tout » : la colonne est à côté de la grille.
         await expect(page.getByTestId('catalog-category-pills')).toHaveCount(0);
         await expect(page.getByTestId('catalog-result-scope')).toHaveCount(0);
@@ -1410,7 +1373,7 @@ test.describe('@telephone Films dans le navigateur du PC', () => {
             await importFini(page);
             const toutes = await titres.allTextContents();
             expect(toutes.length).toBeGreaterThan(3);
-            await sousLeTitre(titre, boutons.first());
+            await sousLeTitre(page.locator('.category-title'), boutons.first());
             await page.screenshot({
                 path: test.info().outputPath('plateformes-pc-toutes.png'),
                 animations: 'disabled',

@@ -304,7 +304,7 @@ describe('app routes', () => {
         expect(ask).toHaveBeenLastCalledWith('favorites');
     });
 
-    it('asks whether it is a phone held upright, or the phone app, as the workspace opens', () => {
+    it('asks whether it is a phone held upright as the workspace opens', () => {
         const factory = (
             (workspaceRoute?.providers ?? []) as unknown as Array<{
                 provide?: unknown;
@@ -335,13 +335,7 @@ describe('app routes', () => {
             ).not.toBeNull();
             phone = false;
             expect(TestBed.runInInjectionContext(() => factory?.())).toBeNull();
-            // The phone app on a tablet, wider than any phone (#3303).
-            (window as { AuroraPhone?: unknown }).AuroraPhone = {};
-            expect(
-                TestBed.runInInjectionContext(() => factory?.())
-            ).not.toBeNull();
         } finally {
-            delete (window as { AuroraPhone?: unknown }).AuroraPhone;
             if (kept) {
                 Object.defineProperty(globalThis, 'matchMedia', kept);
             } else {
@@ -476,15 +470,12 @@ describe('app routes', () => {
         expect(typeof workspaceDefaultRoute?.redirectTo).toBe('function');
     });
 
-    it('always opens the home page: no setting hides it any more', () => {
-        // Hugo, 30 Dec 2026 at 15:55 (#3332): « Afficher le tableau de bord »
-        // left the settings, and the guard of this route with it.
+    it('protects the dashboard route behind a visibility guard', async () => {
         const dashboardRoute = workspaceChildren.find(
             (route) => route.path === 'dashboard'
         );
 
-        expect(dashboardRoute).toBeDefined();
-        expect(dashboardRoute?.canActivate).toBeUndefined();
+        expect(dashboardRoute?.canActivate).toHaveLength(1);
     });
 
     it('keeps the place of the home page and of Downloads on a Back, and no other page’s of the shell’s own', () => {

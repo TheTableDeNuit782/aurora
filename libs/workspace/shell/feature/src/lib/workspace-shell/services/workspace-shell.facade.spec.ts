@@ -134,8 +134,11 @@ describe('WorkspaceShellFacade', () => {
         typeof signal<XtreamRefreshPreparationState | null>
     >;
     let stalkerStore: MockStalkerStore;
+    let showDashboardSignal: ReturnType<typeof signal<boolean>>;
     let startupPreferences: {
+        getFirstAvailableWorkspacePath: jest.Mock;
         persistLastRestorablePath: jest.Mock;
+        showDashboard: jest.Mock;
     };
     let runtime: {
         isElectron: boolean;
@@ -144,6 +147,7 @@ describe('WorkspaceShellFacade', () => {
 
     beforeEach(() => {
         navigationTrigger = 'imperative';
+        showDashboardSignal = signal(true);
         runtime = {
             isElectron: true,
             supportsDownloads: true,
@@ -199,7 +203,11 @@ describe('WorkspaceShellFacade', () => {
             }),
         };
         startupPreferences = {
+            getFirstAvailableWorkspacePath: jest.fn((showDashboard: boolean) =>
+                showDashboard ? '/workspace/dashboard' : '/workspace/sources'
+            ),
             persistLastRestorablePath: jest.fn(),
+            showDashboard: jest.fn(() => showDashboardSignal()),
         };
         storeDispatch = jest.fn();
         stalkerStore = new MockStalkerStore();
@@ -355,27 +363,6 @@ describe('WorkspaceShellFacade', () => {
             blocked.set(true);
             expect(facade.canRefreshPlaylist()).toBe(false);
             expect(pc.refresh).not.toHaveBeenCalled();
-            blocked.set(false);
-
-            // One sign, never two (Hugo, 30 Dec 2026 at 15:09: « soit l'un
-            // soit l'autre »). His account at work has its ring: nothing to
-            // press meanwhile. « Rafraîchir » turning, no ring beside it.
-            jest.useFakeTimers();
-            refreshPreparationSignal.set({
-                playlistId: 'pl-1',
-                operationId: 'xtream-refresh-op',
-                phase: 'collecting-user-data',
-            });
-            TestBed.tick();
-            jest.advanceTimersByTime(AURORA_LOADING_SCREEN_DELAY_MS);
-            TestBed.tick();
-            expect(facade.workRing()).not.toBeNull();
-            expect(facade.canRefreshPlaylist()).toBe(false);
-            preparing.set(true);
-            expect(facade.workRing()).toBeNull();
-            preparing.set(false);
-            expect(facade.workRing()).not.toBeNull();
-            refreshPreparationSignal.set(null);
 
             // A list by its address keeps the way it had.
             const m3u = createPlaylistMeta('pl-3', 'Playlist C');
@@ -385,7 +372,6 @@ describe('WorkspaceShellFacade', () => {
             expect(pc.refresh.mock.calls).toEqual([[m3u]]);
             expect(prepare).toHaveBeenCalledTimes(1);
         } finally {
-            jest.useRealTimers();
             delete phone.AuroraPhone;
         }
     });

@@ -41,7 +41,6 @@ const device = (await _android.devices({ omitDriverInstall: true })).find(
     (value) => value.serial() === serial
 );
 assert.ok(device, 'Emulator was not found.');
-assert.fail('ON PURPOSE: the second half must turn the run red.');
 const NOTICES = 'android.permission.POST_NOTIFICATIONS';
 try {
     // Never asked yet (6.2). Android stops an app whose leave it takes back: before it opens.

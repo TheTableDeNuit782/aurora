@@ -10,6 +10,7 @@ import {
     type StalkerSelectedVodItem,
 } from '@iptvnator/portal/stalker/data-access';
 import {
+    SettingsStore,
     type CrossPortalSimilarItem,
     injectTranslationTick,
 } from '@iptvnator/services';
@@ -51,6 +52,7 @@ export class StalkerSeriesHeroPresenter {
     private readonly localSimilar = inject(DETAIL_SIMILAR_SOURCE, {
         optional: true,
     });
+    private readonly settingsStore = inject(SettingsStore);
     private readonly bindings = signal<StalkerSeriesHeroBindings | null>(null);
     private readonly info = computed(
         () => this.bindings()?.displayItem()?.info ?? null
@@ -168,6 +170,12 @@ export class StalkerSeriesHeroPresenter {
     /** TMDB enrichment supplies the trailer; Stalker portals send none. */
     readonly trailerEmbedUrl = computed(() =>
         youtubeEmbedUrl(this.info()?.tmdb_trailer)
+    );
+    /** Settings → Playback → Play trailers in details background. */
+    readonly trailerBackdropUrl = computed(() =>
+        this.settingsStore.detailTrailerBackdrop?.() === true
+            ? this.trailerEmbedUrl()
+            : null
     );
 
     /**
