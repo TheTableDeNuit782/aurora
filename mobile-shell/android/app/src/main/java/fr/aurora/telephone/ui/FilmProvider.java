@@ -53,7 +53,7 @@ public final class FilmProvider extends ContentProvider {
     static Uri prepare(Context context, String url, String title, double startSeconds, boolean lateMp4) {
         ResumedFilm made = make(context, url, startSeconds);
         if (made == null) return null;
-        if (!lateMp4 && made.type().endsWith("mp4")) {
+        if (made == null && made.type().endsWith("mp4")) {
             made.close();
             return null;
         }
