@@ -187,7 +187,7 @@ final class FilmPlayer extends PhonePart {
             return;
         }
         dragged = false;
-        edges.rest();
+        edges.leave();
     }
 
     /** The picture goes where the page has its video; alone in the small window, it fills it. */
