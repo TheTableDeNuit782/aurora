@@ -362,7 +362,14 @@ try {
                 held: document.activeElement?.id === 'synthetic-field',
             };
         });
-    const before = await field();
+    // Standing, the page may still grow back to its whole height.
+    const first = await field();
+    const before = await until(
+        field,
+        ({ seen }) => Math.abs(seen - upright.height) <= 1,
+        `The page must have its whole height again, ${upright.height}.`
+    );
+    console.log(`SEEN before: first ${first.seen}, then ${before.seen}, upright ${upright.height}`);
     // An older engine: part of that room is under the page, less than half the field's height.
     const top = hears ? room : room * 0.6;
     // Google's keyboard may open its lesson, « Try out your stylus », in place of itself (Android 16).
@@ -384,7 +391,6 @@ try {
         (await field()).seen < before.seen - 100,
         'The keyboard must not close by itself.'
     );
-    adb('shell', 'input', 'keyevent', '4');
     await until(
         field,
         ({ seen }) => seen === before.seen,

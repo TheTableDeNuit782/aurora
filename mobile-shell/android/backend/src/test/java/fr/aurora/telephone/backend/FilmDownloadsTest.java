@@ -245,6 +245,41 @@ public class FilmDownloadsTest {
             bench.until("the other one is here", () -> bench.status(other).equals("completed"));
             assertEquals("VLC keeps the place", WAITS, bench.film(one).get("errorMessage"));
             bench.films.sleeps(true);
+            // Its half is here since its first time: it is coming again once its provider was asked.
+            bench.until("it goes on", () -> bench.asked.size() == 3);
+            bench.films.sleeps(false);
+            bench.until("VLC plays again, and has it back", () -> bench.status(one).equals("queued"));
+            bench.films.lend(false);
+            bench.finish(1);
+            bench.until("he is back: both are here", () -> bench.count("completed") == 2);
+            assertEquals("from where it was", Arrays.asList("1", "2", "1" + AGAIN, "1" + AGAIN), bench.asked);
+            bench.isWhole(1, one);
+        }
+    }
+
+    private void theOldWay() throws Exception {
+        try (Bench bench = new Bench()) {
+            long one = bench.ask(1);
+            long other = (Long) bench.start(2, "two", "two").get("id");
+            bench.carryAll();
+            bench.isHalfway(one);
+            bench.films.watches(Arrays.asList("one"));
+            bench.isHalfway(other);
+            assertEquals("it gave its place", "queued", bench.status(one));
+            assertEquals("and says why", WAITS, bench.film(one).get("errorMessage"));
+            bench.films.watches(Collections.emptyList());
+            assertEquals("its turn will come", null, bench.film(one).get("errorMessage"));
+            assertEquals("the other one is not cut for it", "downloading", bench.status(other));
+
+            // VLC takes his film. The page says whose place that is, maybe late, then that it closed its own player.
+            bench.films.lend(true);
+            bench.films.watches(Arrays.asList("one"));
+            bench.films.watches(Collections.emptyList());
+            bench.finish(2);
+            bench.until("the other one is here", () -> bench.status(other).equals("completed"));
+            assertEquals("VLC keeps the place", WAITS, bench.film(one).get("errorMessage"));
+            bench.films.sleeps(true);
+            // Its half is here since its first time: it is coming again once its provider was asked.
             bench.isHalfway(one);
             bench.films.sleeps(false);
             bench.until("VLC plays again, and has it back", () -> bench.status(one).equals("queued"));
@@ -253,6 +288,197 @@ public class FilmDownloadsTest {
             bench.until("he is back: both are here", () -> bench.count("completed") == 2);
             assertEquals("from where it was", Arrays.asList("1", "2", "1" + AGAIN, "1" + AGAIN), bench.asked);
             bench.isWhole(1, one);
+        }
+    }
+
+    static volatile long slow;
+
+    public void testTheOldWayMustFail() throws Exception {
+        slow = 60;
+        try {
+            theOldWay();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn01() throws Exception {
+        slow = 0;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn02() throws Exception {
+        slow = 5;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn03() throws Exception {
+        slow = 10;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn04() throws Exception {
+        slow = 15;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn05() throws Exception {
+        slow = 20;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn06() throws Exception {
+        slow = 25;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn07() throws Exception {
+        slow = 30;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn08() throws Exception {
+        slow = 35;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn09() throws Exception {
+        slow = 40;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn10() throws Exception {
+        slow = 45;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn11() throws Exception {
+        slow = 50;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn12() throws Exception {
+        slow = 55;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn13() throws Exception {
+        slow = 60;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn14() throws Exception {
+        slow = 65;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn15() throws Exception {
+        slow = 70;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn16() throws Exception {
+        slow = 75;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn17() throws Exception {
+        slow = 80;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn18() throws Exception {
+        slow = 85;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn19() throws Exception {
+        slow = 90;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
+        }
+    }
+
+    public void testTurn20() throws Exception {
+        slow = 95;
+        try {
+            testWhatHeWatchesComesFirst();
+        } finally {
+            slow = 0;
         }
     }
 
@@ -759,6 +985,11 @@ public class FilmDownloadsTest {
         @Override
         public URLConnection open(URL place) throws IOException {
             opened++;
+            try {
+                Thread.sleep(slow);
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
             return place.openConnection();
         }
 
