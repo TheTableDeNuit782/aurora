@@ -61,12 +61,15 @@ describe('ContentHeroComponent — under the top bar (C263 a)', () => {
         );
     });
 
-    it('inks the band as far under the head', () => {
+    it('inks the band as far under the head, and moves its sound toggle down', () => {
         const vignette = declarations('.hero__vignette');
         expect(vignette).toContain(`height: calc(420px + ${COVER});`);
         expect(vignette).toContain(
             `linear-gradient(180deg, transparent calc(151.2px + ${COVER}), ` +
                 `var(--surface-bg) calc(407.4px + ${COVER}))`
+        );
+        expect(declarations('.hero__trailer-mute')).toContain(
+            `top: calc(16px + ${COVER});`
         );
     });
 

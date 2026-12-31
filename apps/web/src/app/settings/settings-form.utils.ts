@@ -53,6 +53,7 @@ export function createSettingsForm(
     const form = formBuilder.group({
         player: [VideoPlayer.Html5Player],
         webPlayerSharedControls: true,
+        detailTrailerBackdrop: false,
         seriesAutoplay: true,
         playerUpNextRail: true,
         playerUpNextCard: true,
@@ -216,6 +217,7 @@ export function createSettingsFromFormValue(
     return {
         player: value.player ?? VideoPlayer.Html5Player,
         webPlayerSharedControls: value.webPlayerSharedControls ?? true,
+        detailTrailerBackdrop: value.detailTrailerBackdrop ?? false,
         seriesAutoplay: value.seriesAutoplay !== false,
         playerUpNextRail: value.playerUpNextRail ?? true,
         playerUpNextCard: value.playerUpNextCard ?? true,

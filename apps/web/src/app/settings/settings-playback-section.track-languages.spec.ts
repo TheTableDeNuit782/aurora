@@ -162,6 +162,7 @@ function createForm(player: VideoPlayer): FormGroup {
     return new FormGroup({
         player: new FormControl(player),
         webPlayerSharedControls: new FormControl(true),
+        detailTrailerBackdrop: new FormControl(false),
         showCaptions: new FormControl(false),
         subtitlesWhenMuted: new FormControl(true),
         subtitlesAfterBack: new FormControl(true),

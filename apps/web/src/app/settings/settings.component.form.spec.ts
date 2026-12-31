@@ -619,7 +619,7 @@ describe('SettingsComponent form', () => {
                     ).mockReturnValueOnce(pending);
                 }
                 component.settingsForm.patchValue({
-                    showCaptions: true,
+                    detailTrailerBackdrop: true,
                     startupWindowMode: 'maximized',
                 });
                 component.settingsForm.markAsDirty();
@@ -628,7 +628,7 @@ describe('SettingsComponent form', () => {
                 await Promise.resolve();
 
                 component.settingsForm.patchValue({
-                    showCaptions: false,
+                    detailTrailerBackdrop: false,
                     startupWindowMode: 'normal',
                 });
                 component.settingsForm.markAsDirty();
@@ -638,18 +638,18 @@ describe('SettingsComponent form', () => {
 
                 expect(component.settingsForm.dirty).toBe(true);
                 expect(component.form.changedPaths()).toEqual([
-                    'showCaptions',
+                    'detailTrailerBackdrop',
                     'startupWindowMode',
                 ]);
                 expect(restarts()).toEqual(['startupWindowMode']);
                 expect(window.electron.updateSettings).toHaveBeenCalledWith(
                     expect.objectContaining({
-                        showCaptions: true,
+                        detailTrailerBackdrop: true,
                         startupWindowMode: 'maximized',
                     })
                 );
                 component.settingsForm.patchValue({
-                    showCaptions: true,
+                    detailTrailerBackdrop: true,
                     startupWindowMode: 'maximized',
                 });
                 expect(component.form.changedPaths()).toEqual([]);
