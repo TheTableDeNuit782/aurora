@@ -1,0 +1,325 @@
+diff --git a/apps/electron-backend-e2e/src/dashboard-detail-loading.e2e.ts b/apps/electron-backend-e2e/src/dashboard-detail-loading.e2e.ts
+index 1defee4f4..c44d74d3d 100644
+--- a/apps/electron-backend-e2e/src/dashboard-detail-loading.e2e.ts
++++ b/apps/electron-backend-e2e/src/dashboard-detail-loading.e2e.ts
+@@ -1,4 +1,3 @@
+-import type { Page } from '@playwright/test';
+ import {
+     addXtreamPortal,
+     closeElectronApp,
+@@ -22,21 +21,6 @@ import { xtreamPlaylistIdFromUrl } from './xtream-import-wait';
+ const recentChannel = 'DB_GET_RECENTLY_VIEWED';
+ const playlistRecentChannel = 'DB_GET_RECENT_ITEMS';
+ 
+-/** From the title's foot to the first chip's head: what a reader sees move. */
+-const titleToChips = (page: Page, title: string, chip: string) =>
+-    page.locator('app-content-hero').evaluate(
+-        (hero, [titlePart, chipPart]) => {
+-            const foot = hero.querySelector(titlePart);
+-            const head = hero.querySelector(`.details__tags ${chipPart}`);
+-            if (!foot || !head) throw new Error('No title or no chip');
+-            return (
+-                head.getBoundingClientRect().top -
+-                foot.getBoundingClientRect().bottom
+-            );
+-        },
+-        [title, chip]
+-    );
+-
+ test('dashboard series, then movie details keep the detail skeleton through collection loading', async ({
+     dataDir,
+     request,
+@@ -151,40 +135,11 @@ test('dashboard series, then movie details keep the detail skeleton through coll
+                     body: await page.screenshot(),
+                     contentType: 'image/png',
+                 });
+-                const greyGap = await titleToChips(
+-                    page,
+-                    '.skeleton--title',
+-                    '.skeleton--chip'
+-                );
+                 await hold.release();
+                 await expect(page.getByTestId('hero-skeleton')).toHaveCount(0);
+                 await expect(page.locator('app-content-hero')).toContainText(
+                     title
+                 );
+-                // The chips come where their grey ones stood: the sheet
+-                // opens them with « Séries › Drame », which the skeleton
+-                // forgot, and a series' one kept the place of a star long
+-                // gone from under its title.
+-                await expect(page.getByTestId('detail-category')).toBeVisible();
+-                await expect(page.getByTestId('hero-pending-chip')).toHaveCount(
+-                    0
+-                );
+-                // Polled: the parts of the head may still be gliding.
+-                await expect
+-                    .poll(async () =>
+-                        Math.abs(
+-                            (await titleToChips(
+-                                page,
+-                                '.details__heading',
+-                                'app-meta-chip'
+-                            )) - greyGap
+-                        )
+-                    )
+-                    .toBeLessThanOrEqual(1);
+-                await testInfo.attach(`${contentType}-${entry.name}-loaded`, {
+-                    body: await page.screenshot(),
+-                    contentType: 'image/png',
+-                });
+                 await page.goBack();
+                 await page.waitForURL(/\/workspace\/dashboard$/);
+             }
+diff --git a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+index 20b253fc8..5b969cc20 100644
+--- a/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
++++ b/libs/portal/downloads/feature/src/lib/offline-detail/download-offline-detail.component.html
+@@ -496,7 +496,6 @@
+ } @else {
+     <app-portal-detail-shell
+         [isLoading]="showLoading()"
+-        skeleton="plain"
+         [backLabel]="'DOWNLOADS.OFFLINE_DETAIL.BACK' | translate"
+         [errorMessage]="
+             redirectFailed()
+diff --git a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+index 8bf119fc4..befd08a5c 100644
+--- a/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
++++ b/libs/portal/downloads/feature/src/lib/pc-library/pc-library-sheet.component.html
+@@ -358,7 +358,6 @@
+ } @else {
+     <app-portal-detail-shell
+         [isLoading]="loading()"
+-        skeleton="plain"
+         [backLabel]="'DOWNLOADS.PC_FILE_SHEET.BACK' | translate"
+         [errorMessage]="
+             loading()
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-collection-detail.component.ts b/libs/portal/stalker/feature/src/lib/stalker-collection-detail.component.ts
+index 8b8aa5f5f..934491319 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-collection-detail.component.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-collection-detail.component.ts
+@@ -86,7 +86,6 @@ import {
+         } @else {
+             <app-portal-detail-shell
+                 [isLoading]="true"
+-                skeleton="plain"
+                 [backAvailable]="false"
+             />
+         }
+diff --git a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
+index 9de73e8db..6516bdc96 100644
+--- a/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
++++ b/libs/portal/stalker/feature/src/lib/stalker-series-view/stalker-series-view.sheet-look.spec.ts
+@@ -94,7 +94,7 @@ describe('StalkerSeriesViewComponent, the old sheet', () => {
+     // pas »): the title star left the head for « ☆ Favoris » in the row.
+     it('puts « Favoris » in the row under the seasons, not under the title', () => {
+         expect(
+-            host().querySelector('app-content-hero app-favorites-button')
++            host().querySelector('.details__title-after app-favorites-button')
+         ).toBeNull();
+         expect(
+             host().querySelector(
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.html b/libs/ui/components/src/lib/content-hero/content-hero.component.html
+index b4f266624..bb5466f55 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.html
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.html
+@@ -14,8 +14,8 @@
+         </div>
+     } @else if (isLoading()) {
+         <!-- Placeholders at the loaded hero's geometry, bottom-aligned like
+-             it: eyebrow, title, the category's line, chips, two description
+-             lines, the action row and the credits. -->
++             it: eyebrow, title, chips, two description lines, the action
++             row and the credits. -->
+         <div
+             class="hero__content hero__content--skeleton"
+             [class.hero__content--flown]="!!flight.arrival()"
+@@ -40,14 +40,12 @@
+             <div class="details">
+                 <span class="skeleton skeleton--kind"></span>
+                 <span class="skeleton skeleton--title"></span>
++                @if (skeleton() === 'series') {
++                    <span class="details__title-after">
++                        <span class="skeleton skeleton--title-star"></span>
++                    </span>
++                }
+                 <span class="details__tags">
+-                    @if (skeleton() !== 'plain') {
+-                        <!-- « Séries › Drame »: the line the sheet opens its
+-                             chips with (sheet-category-line.component.ts). -->
+-                        <span class="skeleton-lines skeleton-lines--category">
+-                            <span class="skeleton skeleton--line"></span>
+-                        </span>
+-                    }
+                     <span class="skeleton skeleton--chip"></span>
+                     <span class="skeleton skeleton--chip"></span>
+                     <span class="skeleton skeleton--chip"></span>
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.scss b/libs/ui/components/src/lib/content-hero/content-hero.component.scss
+index c8e616ec6..806187ab3 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.scss
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.scss
+@@ -20,7 +20,6 @@
+ // The title's size, shared with its skeleton so both keep one height: the
+ // old sheet's h1, 30px / 800 / 1.1.
+ $title-size: 30px;
+-$title-size-phone: 1.5rem;
+ $title-leading: 1.1;
+ 
+ :host {
+@@ -425,6 +424,19 @@ $title-leading: 1.1;
+         letter-spacing: inherit;
+     }
+ 
++    // The old series `h1`'s star (`.favBtn.titleFav`, a flex box after the
++    // title text, so on a line of its own): 8 px in, right under the title;
++    // the chips keep their 12 px under it.
++    &__title-after {
++        display: flex;
++        align-items: center;
++        padding-left: 8px;
++
++        &:empty {
++            display: none;
++        }
++    }
++
+     // The old `.chips` (8 px apart) and `.chip`: the raised ink, a 1 px
+     // border, 3 × 10 px, 12 px of plain text at 1.5 in the text colour —
+     // the rating too (CSS:4621-4633, fiche-film.md:142-149).
+@@ -630,7 +642,7 @@ $title-leading: 1.1;
+     }
+ 
+     .details__heading {
+-        font-size: $title-size-phone;
++        font-size: 1.5rem;
+     }
+ }
+ 
+@@ -724,10 +736,6 @@ $title-leading: 1.1;
+         width: min(60%, 420px);
+         height: calc(#{$title-size} * #{$title-leading});
+         border-radius: 6px;
+-
+-        @media (max-width: 640px) {
+-            height: calc(#{$title-size-phone} * #{$title-leading});
+-        }
+     }
+ 
+     // Meta chip: 22.8px pill.
+@@ -736,8 +744,7 @@ $title-leading: 1.1;
+         height: 22.8px;
+         border-radius: 999px;
+ 
+-        // The middle one, whether or not the category's line leads them.
+-        &:nth-last-child(2) {
++        &:nth-child(2) {
+             width: 88px;
+         }
+     }
+@@ -755,6 +762,13 @@ $title-leading: 1.1;
+         height: 38px;
+         border-radius: 9px;
+     }
++
++    // A series' star under the title: the old 30 px square, radius 9.
++    &--title-star {
++        width: 30px;
++        height: 30px;
++        border-radius: 9px;
++    }
+ }
+ 
+ // The loaded sheet's spaces: 12 under the title, 14 above the plot and the
+@@ -805,17 +819,4 @@ $title-leading: 1.1;
+         max-width: 62ch;
+         margin-top: 14px;
+     }
+-
+-    // « Séries › Drame », atop the chips: the line's own box and margins
+-    // (sheet-category-line.component.ts), so the chips stay where they are.
+-    &--category {
+-        --line-box: calc(13px * 1.4);
+-
+-        flex-basis: 100%;
+-        margin: -6px 0 4px;
+-
+-        .skeleton--line {
+-            width: min(100%, 150px);
+-        }
+-    }
+ }
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts b/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
+index 4a0e91cf5..c0221008e 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.spec.ts
+@@ -3,10 +3,7 @@ import { By } from '@angular/platform-browser';
+ import { TranslateModule, TranslateService } from '@ngx-translate/core';
+ import { HeroTrailerBackdropComponent } from '../detail-ui/hero-trailer-backdrop.component';
+ import { MiniPlayerObstacles } from '../mini-player-keep-clear/mini-player-keep-clear.directive';
+-import {
+-    ContentHeroComponent,
+-    type ContentHeroSkeleton,
+-} from './content-hero.component';
++import { ContentHeroComponent } from './content-hero.component';
+ 
+ describe('ContentHeroComponent', () => {
+     let fixture: ComponentFixture<ContentHeroComponent>;
+@@ -462,7 +459,7 @@ describe('ContentHeroComponent cinematic layout', () => {
+         ]);
+     });
+ 
+-    it('lays the loading skeleton out like the loaded hero: stage height, the category line, one row of chips and actions', () => {
++    it('lays the loading skeleton out like the loaded hero: stage height, one row of chips and actions', () => {
+         fixture.componentRef.setInput('isLoading', true);
+         fixture.detectChanges();
+         const root = fixture.nativeElement as HTMLElement;
+@@ -479,27 +476,6 @@ describe('ContentHeroComponent cinematic layout', () => {
+             skeleton?.querySelectorAll('.action-buttons > .skeleton')
+         ).toHaveLength(3);
+         expect(root.querySelector('ngx-skeleton-loader')).toBeNull();
+-
+-        // What stands under the title: the category's line, then the chips —
+-        // the star the old series sheet had there is gone.
+-        const underTitle = (shape: ContentHeroSkeleton) => {
+-            fixture.componentRef.setInput('skeleton', shape);
+-            fixture.detectChanges();
+-            const next =
+-                root.querySelector('.skeleton--title')?.nextElementSibling;
+-            return [next?.className, next?.firstElementChild?.className];
+-        };
+-        const categoryFirst = [
+-            'details__tags',
+-            'skeleton-lines skeleton-lines--category',
+-        ];
+-        expect(underTitle('default')).toEqual(categoryFirst);
+-        expect(underTitle('series')).toEqual(categoryFirst);
+-        // A sheet that names no category keeps no place for one.
+-        expect(underTitle('plain')).toEqual([
+-            'details__tags',
+-            'skeleton skeleton--chip',
+-        ]);
+     });
+ 
+     // C141 a (Hugo, 25 Nov 2026 at 15:52: « c141 a »): the head drawn from
+diff --git a/libs/ui/components/src/lib/content-hero/content-hero.component.ts b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
+index e7a8f6fc3..fcc9a56c7 100644
+--- a/libs/ui/components/src/lib/content-hero/content-hero.component.ts
++++ b/libs/ui/components/src/lib/content-hero/content-hero.component.ts
+@@ -30,12 +30,12 @@ import { PosterTwins } from './poster-twins.service';
+ export type ContentHeroLayout = 'stage' | 'compact';
+ 
+ /**
+- * The loading hero's shape. `default`: a title, its category's line, its
+- * chips, the summary, the button row and the credits (a movie). `series`: no
+- * button row (it sits under the seasons) and no credits. `plain`: a movie's,
+- * for a sheet that names no category (a download, a file of the PC, Stalker).
++ * The loading hero's shape. `default`: a title, its chips, the summary, the
++ * button row and the credits (a movie). `series`: the old series sheet's
++ * head — the star under the title, no button row (it sits under the
++ * seasons) and no credits.
+  */
+-export type ContentHeroSkeleton = 'default' | 'series' | 'plain';
++export type ContentHeroSkeleton = 'default' | 'series';
+ 
+ const NO_BROKEN_POSTER: ReadonlySet<string> = new Set<string>();
+ 
