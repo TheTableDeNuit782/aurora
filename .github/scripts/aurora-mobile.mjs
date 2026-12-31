@@ -70,13 +70,18 @@ export function regrouper(textes, place = PLACE) {
 
 let tombes = 0;
 /** Une étape : la commande jouée, son temps, son annotation. Rend sa sortie ; une étape « vitale » ratée arrête tout. */
-async function etape(titre, commande, { env = {}, cwd, vitale = true, dit, muet = false } = {}) {
+export async function etape(titre, commande, { env = {}, cwd, vitale = true, dit, muet = false, reparer } = {}) {
     const t = Date.now();
-    let status, sortie;
+    let status, sortie, raison;
     let fois = 0;
-    do {
-        // un serveur de bibliothèques qui refuse (429, run 51178864152 du 22 déc.) n'est pas un essai tombé : on attend, et on rejoue
-        if (fois) await attendre(fois * 45e3);
+    /** Ce qui n'est pas un essai tombé se rejoue : sa raison, sinon rien. */
+    const pasLui = async () => {
+        if (!panneDeReseau(sortie)) return reparer?.();
+        // un serveur de bibliothèques qui refuse (429, run 51178864152 du 22 déc.) : on attend, et on rejoue
+        await attendre(fois * 45e3);
+        return 'le réseau';
+    };
+    for (;;) {
         fois++;
         const morceaux = [];
         status = await new Promise((fini) => {
@@ -94,8 +99,11 @@ async function etape(titre, commande, { env = {}, cwd, vitale = true, dit, muet 
         console.log(`##[group]${titre} : ${commande}${fois > 1 ? ` (fois ${fois})` : ''}`);
         console.log(sortie.slice(-200000));
         console.log('##[endgroup]');
-    } while (status !== 0 && fois < 3 && panneDeReseau(sortie));
-    const s = `${((Date.now() - t) / 1000).toFixed(0)} s${fois > 1 ? `, ${fois} fois, le réseau` : ''}`;
+        const pourquoi = status !== 0 && fois < 3 && (await pasLui());
+        if (!pourquoi) break;
+        raison = pourquoi;
+    }
+    const s = `${((Date.now() - t) / 1000).toFixed(0)} s${fois > 1 ? `, ${fois} fois, ${raison}` : ''}`;
     if (status === 0) {
         if (!muet) dire('notice', `Mobile ${titre} : JUSTE (${s})`, dit ? dit(sortie) : commande);
         return sortie;
@@ -183,6 +191,64 @@ async function batir() {
     if (existsSync(path.join(APP, 'tools/check-apk.mjs')))
         await etape('le contrôle de l’app', `node ${APP}/tools/check-apk.mjs ${SORTIE}/v1.apk`, { vitale: false, dit: (s) => s.trim() });
     return tombes ? 1 : 0;
+}
+
+/** En root, les cinq ports de l'app réservés : deux choses perdues quand le téléphone se rallume. */
+async function enRoot(adb) {
+    adb('root');
+    adb('wait-for-device');
+    await attendre(1500);
+    // Android donne à ses connexions un port au hasard, les cinq de l'app compris : 43332 pris deux fois le 23 déc. (la sonde de la 4,
+    // run 51430344561). Réservés, il ne les donne plus ; adb et l'app les prennent toujours.
+    adb('shell', 'sysctl', '-w', 'net.ipv4.ip_local_reserved_ports=43330-43334');
+    // Une connexion ouverte avant garde le sien (Google, 43330 puis 43332, le 28 déc. : runs 52276267970 et 52322863421) : fermée, elle se
+    // rouvre ailleurs. Prouvé sur les deux téléphones (run 52341789112) : notes/fenetre-2-travail/mobile-2812/ports/sonde-ports.mjs.
+    const rendus = adb('shell', "ss -K -t 'sport >= :43330 and sport <= :43334'");
+    if (/:433\d\d/.test(rendus)) console.log(`les ports de l’app, rendus :\n${rendus}`);
+}
+
+/**
+ * LE TÉLÉPHONE SIMULÉ S'ÉTEINT PARFOIS EN ROUTE (douze runs au 31 déc. 2026, le dernier 53046904735 ; toujours Android 16) : son programme meurt sur la
+ * machine de GitHub, et l'essai en cours comme tout ce qui suit tombait, dit rouge. Ce n'est pas un essai tombé : on dit de quoi il est mort, on le
+ * rallume (emulateur.sh, écrit par le workflow ; ses données et l'app y sont encore), et l'essai coupé se rejoue. Deux fois au plus par étape.
+ * Rend la raison de rejouer ; rien si le téléphone va bien, ou s'il ne se rallume pas.
+ */
+const ALLUMER = 'emulateur.sh';
+let eteint = 0;
+let perdu = false;
+export async function soigner(adb, pendant, { patience = 10, limite = 240 } = {}) {
+    if (perdu) return undefined;
+    for (const fin = Date.now() + patience * 1000; adb('get-state') !== 'device'; await attendre(1000)) {
+        if (Date.now() < fin) continue;
+        const sh = (c) => {
+            const r = spawnSync('bash', ['-c', c], { encoding: 'utf8', timeout: 60000 });
+            return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+        };
+        dire(
+            'warning',
+            `Mobile téléphone simulé ÉTEINT EN ROUTE (${pendant})`,
+            [
+                `adb : ${adb('get-state')}`,
+                `— la machine —\n${sh("free -m; df -h . | tail -1; pgrep -af '[q]emu-system' | cut -c1-160")}`,
+                `— son noyau —\n${sh("sudo -n dmesg | grep -iE 'oom|killed|segfault|trap|kvm|qemu' | tail -8 | cut -c1-260")}`,
+                `— le journal du téléphone simulé —\n${sh('tail -n 25 "$(ls -t emulateur*.txt | head -1)" | cut -c1-260')}`,
+            ].join('\n')
+        );
+        perdu = !existsSync(ALLUMER) || ++eteint > 2;
+        if (perdu) return undefined;
+        sh(`pkill -9 -f '[q]emu-system'; sleep 2; rm -rf "$ANDROID_AVD_HOME"/aurora.avd/*.lock; nohup bash ${ALLUMER} > emulateur-${Date.now()}.txt 2>&1 < /dev/null &`);
+        for (const tard = Date.now() + limite * 1000; adb('shell', 'getprop', 'sys.boot_completed') !== '1'; await attendre(2000)) {
+            if (Date.now() < tard) continue;
+            perdu = true;
+            dire('warning', 'Mobile téléphone simulé PAS RALLUMÉ', `rien en ${limite} s\n${sh('tail -n 15 "$(ls -t emulateur*.txt | head -1)" | cut -c1-260')}`);
+            return undefined;
+        }
+        // coupé au milieu d'un essai, il garde le Wi-Fi que cet essai avait éteint
+        adb('shell', 'svc power stayon true; wm dismiss-keyguard; svc wifi enable; svc data enable');
+        await enRoot(adb);
+        return 'le téléphone simulé éteint';
+    }
+    return undefined;
 }
 
 /** Le téléphone simulé et l'app : ce dont les deux parties se servent. */
@@ -423,16 +489,7 @@ async function essayer(serie) {
 
     // 2. le réglage qui ouvre la page à Playwright, écrit en root dans l'app finie
     await essai('réglage de l’essai', async () => {
-        adb('root');
-        adb('wait-for-device');
-        await attendre(1500);
-        // Android donne à ses connexions un port au hasard, les cinq de l'app compris : 43332 pris deux fois le 23 déc. (la sonde de la 4,
-        // run 51430344561). Réservés, il ne les donne plus ; adb et l'app les prennent toujours.
-        adb('shell', 'sysctl', '-w', 'net.ipv4.ip_local_reserved_ports=43330-43334');
-        // Une connexion ouverte avant garde le sien (Google, 43330 puis 43332, le 28 déc. : runs 52276267970 et 52322863421) : fermée, elle se
-        // rouvre ailleurs. Prouvé sur les deux téléphones (run 52341789112) : notes/fenetre-2-travail/mobile-2812/ports/sonde-ports.mjs.
-        const rendus = adb('shell', "ss -K -t 'sport >= :43330 and sport <= :43334'");
-        if (/:433\d\d/.test(rendus)) console.log(`les ports de l’app, rendus :\n${rendus}`);
+        await enRoot(adb);
         fermer();
         const prefs = `/data/data/${id}/shared_prefs/tvshell.xml`;
         const avant = adb('shell', 'cat', prefs);
@@ -542,7 +599,7 @@ export function partDe(noms, part = '1/1') {
  * par genre, 50 par job : les justes se disent ensemble, un tombé garde la sienne, entière.
  */
 async function essaisDeLApp(serie, part) {
-    const { fermer, photo } = await telephone(serie);
+    const { adb, fermer, photo } = await telephone(serie);
     const faux = path.join(APP, 'devserver/mock-provider.mjs');
     if (existsSync(faux)) spawnSync('bash', ['-c', `nohup node ${faux} --port 43331 > faux-fournisseur.txt 2>&1 &`]);
     await attendre(1500);
@@ -555,7 +612,7 @@ async function essaisDeLApp(serie, part) {
         const t = Date.now();
         // un essai long dit sa limite dans son en-tête, « Takes up to 600 s. » (android-film.mjs) ; les autres : 240 s
         const limite = /Takes up to (\d{3}) s\./.exec(readFileSync(path.join(APP, 'tests', f), 'utf8'))?.[1] ?? 240;
-        const sortie = await etape(f, `timeout ${limite} node ${APP}/tests/${f} ${serie}`, { vitale: false, env: { SHOTS: path.resolve(VUES) }, muet: true });
+        const sortie = await etape(f, `timeout ${limite} node ${APP}/tests/${f} ${serie}`, { vitale: false, env: { SHOTS: path.resolve(VUES) }, muet: true, reparer: () => soigner(adb, f) });
         if (sortie === null) await photo(f.replace(/\.mjs$/, ''));
         else justes.push(`${f} : JUSTE (${((Date.now() - t) / 1000).toFixed(0)} s)\n${lignes(/^(PASS|SEEN)/)(sortie)}`);
     }
@@ -602,6 +659,8 @@ export const ECRIRE_ET_LIRE = String(async (e) => {
 /** La mise à jour par-dessus garde tout ; la marche arrière est refusée ; l'ancien code sous un numéro plus haut passe (1.14). */
 async function misesAJour(serie) {
     const { adb, id, codes, lancer, fermer, poser, numero, avecLaPage, photo, essai } = await telephone(serie);
+    // éteint pendant le dernier essai : ses données y sont encore, la mise à jour se juge quand même
+    await soigner(adb, 'avant les mises à jour');
     // Fermée comme par l'utilisateur : les essais d'avant la tuent devant lui, et l'app compte ces arrêts (Reopen.java). Avec les deux que laisse
     // android-reopen.mjs, la mise à jour faisait le troisième : l'écran d'erreur, sans aucune page (la 2, 30 déc. 2026, run 52749026469, sa photo).
     fermer();
