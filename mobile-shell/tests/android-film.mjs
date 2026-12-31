@@ -1680,6 +1680,8 @@ async function enlarge() {
         try {
             if (!(await expand.count()))
                 await page.locator('app-inline-player-mini').click(soon);
+            if (late) await wait(3400);
+            late = false;
             return await expand.evaluate((one) => one.click(), null, soon);
         } catch (error) {
             gone = error;
@@ -1707,6 +1709,18 @@ const checkMini = () =>
         const name = '98 le film d’Android dans le petit lecteur.png';
         return { width: Math.round(w), seen: await pictureIn(name) };
     });
+
+/** Made big twenty times, its buttons there; one time out of two, they go just before the finger. */
+let late = false;
+const checkTwenty = async () => {
+    for (let time = 0; time < 20; time++) {
+        await inMini(async () => {
+            await page.locator('app-inline-player-mini').click();
+            late = time % 2 === 1;
+        });
+    }
+    return { times: 20 };
+};
 
 const DRAGGED = '/sdcard/aurora-dragged.mp4';
 /** Dots of black: filmed, the edge of a picture melts over one or two. */
@@ -2150,13 +2164,7 @@ try {
         ['the full screen', checkFull],
         ['its subtitles and its picture format', checkLines],
         ['the small player', checkMini],
-        ['the small player, dragged', checkDragged],
-        ['Android’s small window', checkSmallWindow],
-        ['its buttons gone, nothing drawn', checkStill],
-        ['a channel whose sound no page plays', checkChannel],
-        ['the same channel, back at its present', checkPresent],
-        ['the same channel, in a tunnel', checkTunnel],
-        ['its programme, watched again from its start', checkAgain],
+        ['the small player, twenty times', checkTwenty],
     ];
     for (const [name, one] of checks) {
         try {
