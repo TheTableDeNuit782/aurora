@@ -397,6 +397,10 @@ public class FilmRelayTest {
             join(name, box("moov", join(head, box("mvex", new byte[8]), picture)), film),
             join(name, box("moov", join(head, track("vide", 12_800, box("edts", box("elst", join(number(0), number(3), new byte[36]))), pictures))), film),
             join(name, index, number(0), text("mdat"), noise(300_000)),
+            // Nothing added after these would be found: a few lost bytes, a box until the end; then two indexes.
+            join(name, index, film, new byte[40]),
+            join(name, film, index, number(0), text("free"), new byte[40]),
+            join(name, index, film, index),
             // A clock too quick for a place this far; tables that say more than they hold.
             join(name, box("moov", join(head, track("vide", 10_000_000, new byte[0], table("stts", 2, 3600, 10_000_000), sizes(3600), chunks("stco", 3600)))), film),
             join(name, box("moov", join(head, broken)), film),

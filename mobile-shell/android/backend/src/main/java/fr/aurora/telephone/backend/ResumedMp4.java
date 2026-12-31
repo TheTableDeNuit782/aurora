@@ -15,7 +15,6 @@ import java.util.List;
 final class ResumedMp4 {
 
     private static final int INDEX = 0x6D6F6F76; // moov
-    private static final int FILM = 0x6D646174; // mdat
     private static final int FREE = 0x66726565; // free
     private static final int INDEX_HEAD = 0x6D766864; // mvhd
     private static final int IN_PIECES = 0x6D766578; // mvex
@@ -279,29 +278,28 @@ final class ResumedMp4 {
     }
 
     boolean prepare() throws IOException {
-        long indexAt = -1;
-        boolean pictures = false;
-        for (long at = 0; indexAt < 0 || !pictures; ) {
+        long indexAt = 0;
+        byte[] resumed = null;
+        // To its very end: a player comes to what is added there from box to box.
+        for (long at = 0; at < film.length(); ) {
             if (at + 16 > film.length()) return false;
             ByteBuffer head = ByteBuffer.wrap(film.bytes(at, 16));
             long size = head.getInt(0) & 0xFFFFFFFFL;
-            int name = head.getInt(4);
             if (size == 1) size = head.getLong(8);
             // 0: until the end of the film, where nothing can be added.
-            if (size < 8 || at + size > film.length()) return false;
-            if (name == INDEX) {
-                if (size > LONGEST_INDEX) return false;
+            if (size < 8 || size > film.length() - at) return false;
+            if (head.getInt(4) == INDEX) {
+                if (resumed != null || size > LONGEST_INDEX) return false;
                 indexAt = at;
                 index = ByteBuffer.wrap(film.bytes(at, (int) size));
+                try {
+                    resumed = resumed();
+                } catch (IndexOutOfBoundsException broken) {
+                    return false;
+                }
+                if (resumed == null) return false;
             }
-            pictures |= name == FILM;
             at += size;
-        }
-        byte[] resumed;
-        try {
-            resumed = resumed();
-        } catch (IndexOutOfBoundsException broken) {
-            return false;
         }
         if (resumed == null) return false;
         out.add(0, indexAt + 4);

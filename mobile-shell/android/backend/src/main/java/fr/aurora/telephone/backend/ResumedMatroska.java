@@ -9,8 +9,8 @@ import java.util.function.LongUnaryOperator;
 
 /**
  * A Matroska film that begins at a place ({@link ResumedFilm}): its start, its list of places, nothing for a while, the
- * film from there to its end, then the whole film again. A player reads on from the start, and meets the place first; one that goes back finds
- * in the list where that is, in the whole film, and reads on to the end from there.
+ * film from there to its end, then the whole film again. A player reads on from the start, and meets the place first;
+ * one that goes back finds in the list where that is, in the whole film, and reads on to the end from there.
  */
 final class ResumedMatroska {
 
