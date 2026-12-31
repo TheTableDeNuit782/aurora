@@ -293,10 +293,15 @@ export class VodDetailsMultiSourceUiService {
 
         this.snackBar
             .open(
-                this.translateService.instant(
-                    'PORTALS.MULTI_SOURCE.SWITCHED_TO',
-                    { playlist: notice.playlistName }
-                ) +
+                (notice.sameAccount
+                    ? this.translateService.instant(
+                          'PORTALS.MULTI_SOURCE.SWITCHED_VERSION'
+                      )
+                    : this.translateService.instant(
+                          'PORTALS.MULTI_SOURCE.SWITCHED_TO',
+                          { playlist: notice.playlistName }
+                      )) +
+                    (notice.version ? ` (${notice.version})` : '') +
                     (notice.audioMayDiffer
                         ? ` — ${this.translateService.instant(
                               'PORTALS.MULTI_SOURCE.SWITCH_AUDIO_WARNING'

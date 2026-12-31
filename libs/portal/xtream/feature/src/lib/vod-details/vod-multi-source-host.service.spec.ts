@@ -258,6 +258,31 @@ describe('VodMultiSourceHostService', () => {
         expect(service.previousSourceId()).toBe(CURRENT_A_ID);
     });
 
+    it.each([
+        [
+            'a version of the same account, its quality read off its name',
+            { playlistId: MOVIE_A.playlistId, provenance: 'parsed' as const },
+            { sameAccount: true, version: 'FR · ~720p' },
+        ],
+        [
+            'a copy of another account, its quality stated',
+            { playlistId: 'playlist-2', provenance: 'api' as const },
+            { sameAccount: false, version: 'FR · 720p' },
+        ],
+    ])('says which one took over: %s', async (_case, copy, expected) => {
+        const other = {
+            ...ALT_TWO,
+            playlistId: copy.playlistId,
+            rawTitle: 'FR - The Matrix 720p',
+            quality: { value: '720p', provenance: copy.provenance },
+        };
+        await loadMovie([other]);
+
+        await service.play(other.id);
+
+        expect(service.lastSwitch()).toEqual(expect.objectContaining(expected));
+    });
+
     it.each<
         [string, Partial<AudioFacts> | undefined, Partial<AudioFacts>, boolean]
     >([
@@ -282,7 +307,7 @@ describe('VodMultiSourceHostService', () => {
             false,
         ],
         [
-            'is silent for a guessed dub marker',
+            'is silent for a dub marker that names no language',
             { audioLanguage: PARSED_DUB },
             { audioLanguage: API_LANG_ENG },
             false,
