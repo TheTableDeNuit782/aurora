@@ -223,6 +223,47 @@ public class FilmDownloadsTest {
         }
     }
 
+    /** A programme watched again: the page does not know which of its addresses is the provider's. */
+    public void testAProgrammeIsAskedAtEachOfItsAddresses() throws Exception {
+        try (Bench bench = new Bench()) {
+            Map<String, Object> evening = bench.request(1, "one", "gone");
+            evening.put("contentType", "catchup");
+            evening.put("otherUrls", Arrays.asList(bench.address("gone", 2), bench.address("one", 3)));
+            long id = (Long) bench.films.start(evening).get("id");
+            long next = bench.ask(4);
+            bench.carryAll();
+            bench.isHalfway(id);
+            assertEquals("before the next film", Arrays.asList("1", "2", "3"), bench.asked);
+            assertEquals("nothing of it is an error", null, bench.film(id).get("errorMessage"));
+            bench.isKilled();
+            bench.finish(3);
+            bench.finish(4);
+            bench.carryAll();
+            bench.until("both are here", () -> bench.status(next).equals("completed"));
+            assertEquals("where it was found", Arrays.asList("3" + AGAIN, "4"), bench.asked);
+            assertEquals("a « .ts », as on the PC", Arrays.asList("Film 1.ts", "card.json"), names(bench.folder(id)));
+            assertTrue("byte for byte", Arrays.equals(bytes(3), Files.readAllBytes(new File(bench.folder(id), "Film 1.ts").toPath())));
+
+            // None of them gives anything: it is said once, as the one that tells the most.
+            Map<String, Object> night = bench.request(5, "one", "gone");
+            night.put("contentType", "catchup");
+            night.put("otherUrls", Arrays.asList(bench.address("one", 6), bench.address("gone", 7)));
+            bench.refused = 6;
+            bench.asked.clear();
+            long none = (Long) bench.films.start(night).get("id");
+            bench.carryAll();
+            bench.until("refused everywhere", () -> bench.status(none).equals("failed"));
+            assertEquals("each once", Arrays.asList("5", "6", "7"), bench.asked);
+            assertEquals("not that it has no such page", "DOWNLOAD_REFUSED (403)", bench.film(none).get("errorMessage"));
+            bench.refused = 0;
+            bench.finish(6);
+            bench.films.retry(none);
+            bench.carryAll();
+            bench.until("tried again, it is here", () -> bench.status(none).equals("completed"));
+            assertEquals("in the same order", Arrays.asList("5", "6", "7", "5", "6"), bench.asked);
+        }
+    }
+
     public void testWhatHeWatchesComesFirst() throws Exception {
         try (Bench bench = new Bench()) {
             long one = bench.ask(1);
@@ -245,41 +286,6 @@ public class FilmDownloadsTest {
             bench.until("the other one is here", () -> bench.status(other).equals("completed"));
             assertEquals("VLC keeps the place", WAITS, bench.film(one).get("errorMessage"));
             bench.films.sleeps(true);
-            // Its half is here since its first time: it is coming again once its provider was asked.
-            bench.until("it goes on", () -> bench.asked.size() == 3);
-            bench.films.sleeps(false);
-            bench.until("VLC plays again, and has it back", () -> bench.status(one).equals("queued"));
-            bench.films.lend(false);
-            bench.finish(1);
-            bench.until("he is back: both are here", () -> bench.count("completed") == 2);
-            assertEquals("from where it was", Arrays.asList("1", "2", "1" + AGAIN, "1" + AGAIN), bench.asked);
-            bench.isWhole(1, one);
-        }
-    }
-
-    private void theOldWay() throws Exception {
-        try (Bench bench = new Bench()) {
-            long one = bench.ask(1);
-            long other = (Long) bench.start(2, "two", "two").get("id");
-            bench.carryAll();
-            bench.isHalfway(one);
-            bench.films.watches(Arrays.asList("one"));
-            bench.isHalfway(other);
-            assertEquals("it gave its place", "queued", bench.status(one));
-            assertEquals("and says why", WAITS, bench.film(one).get("errorMessage"));
-            bench.films.watches(Collections.emptyList());
-            assertEquals("its turn will come", null, bench.film(one).get("errorMessage"));
-            assertEquals("the other one is not cut for it", "downloading", bench.status(other));
-
-            // VLC takes his film. The page says whose place that is, maybe late, then that it closed its own player.
-            bench.films.lend(true);
-            bench.films.watches(Arrays.asList("one"));
-            bench.films.watches(Collections.emptyList());
-            bench.finish(2);
-            bench.until("the other one is here", () -> bench.status(other).equals("completed"));
-            assertEquals("VLC keeps the place", WAITS, bench.film(one).get("errorMessage"));
-            bench.films.sleeps(true);
-            // Its half is here since its first time: it is coming again once its provider was asked.
             bench.isHalfway(one);
             bench.films.sleeps(false);
             bench.until("VLC plays again, and has it back", () -> bench.status(one).equals("queued"));
@@ -288,197 +294,6 @@ public class FilmDownloadsTest {
             bench.until("he is back: both are here", () -> bench.count("completed") == 2);
             assertEquals("from where it was", Arrays.asList("1", "2", "1" + AGAIN, "1" + AGAIN), bench.asked);
             bench.isWhole(1, one);
-        }
-    }
-
-    static volatile long slow;
-
-    public void testTheOldWayMustFail() throws Exception {
-        slow = 60;
-        try {
-            theOldWay();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn01() throws Exception {
-        slow = 0;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn02() throws Exception {
-        slow = 5;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn03() throws Exception {
-        slow = 10;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn04() throws Exception {
-        slow = 15;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn05() throws Exception {
-        slow = 20;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn06() throws Exception {
-        slow = 25;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn07() throws Exception {
-        slow = 30;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn08() throws Exception {
-        slow = 35;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn09() throws Exception {
-        slow = 40;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn10() throws Exception {
-        slow = 45;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn11() throws Exception {
-        slow = 50;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn12() throws Exception {
-        slow = 55;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn13() throws Exception {
-        slow = 60;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn14() throws Exception {
-        slow = 65;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn15() throws Exception {
-        slow = 70;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn16() throws Exception {
-        slow = 75;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn17() throws Exception {
-        slow = 80;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn18() throws Exception {
-        slow = 85;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn19() throws Exception {
-        slow = 90;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
-        }
-    }
-
-    public void testTurn20() throws Exception {
-        slow = 95;
-        try {
-            testWhatHeWatchesComesFirst();
-        } finally {
-            slow = 0;
         }
     }
 
@@ -853,8 +668,8 @@ public class FilmDownloadsTest {
             Headers says = exchange.getResponseHeaders();
             says.set("Connection", "close");
             says.set("Content-Type", "video/x-matroska");
-            if (film == refused) {
-                exchange.sendResponseHeaders(403, -1);
+            if (film == refused || lastPath.startsWith("/gone/")) {
+                exchange.sendResponseHeaders(film == refused ? 403 : 404, -1);
                 exchange.close();
                 return;
             }
@@ -930,8 +745,12 @@ public class FilmDownloadsTest {
             request.put("contentType", "vod");
             request.put("xtreamId", film);
             request.put("title", "Film " + film);
-            request.put("url", "http://127.0.0.1:" + server.getAddress().getPort() + "/" + place + "/" + film + ".mkv");
+            request.put("url", address(place, film));
             return request;
+        }
+
+        String address(String place, int film) {
+            return site() + "/" + place + "/" + film + ".mkv";
         }
 
         Map<String, Object> film(long id) {
@@ -985,11 +804,6 @@ public class FilmDownloadsTest {
         @Override
         public URLConnection open(URL place) throws IOException {
             opened++;
-            try {
-                Thread.sleep(slow);
-            } catch (InterruptedException e) {
-                throw new IOException(e);
-            }
             return place.openConnection();
         }
 

@@ -49,6 +49,35 @@ async function boite(locator: Locator) {
     return b;
 }
 
+/**
+ * Relève, image par image, les lignes de la page « Catégories » vues à l'écran.
+ * À poser avant d'ouvrir l'app ; ce qui est rendu lit ce relevé et le vide.
+ */
+async function lignesVues(page: Page): Promise<() => Promise<number[]>> {
+    type Releve = { __lignesVues: number[] };
+    await page.addInitScript(() => {
+        const releve = window as unknown as Releve;
+        releve.__lignesVues = [];
+        const image = () => {
+            const ligne = document.querySelector(
+                'app-workspace-shell-context-sidebar .category-item'
+            );
+            if (ligne && getComputedStyle(ligne).visibility === 'visible') {
+                const { left, right } = ligne.getBoundingClientRect();
+                if (left < innerWidth && right > 0) {
+                    releve.__lignesVues.push(Math.round(left));
+                }
+            }
+            requestAnimationFrame(image);
+        };
+        requestAnimationFrame(image);
+    });
+    return () =>
+        page.evaluate(() =>
+            (window as unknown as Releve).__lignesVues.splice(0)
+        );
+}
+
 /** Le compte, l'app en français, les chaînes du Direct. */
 async function leDirect(page: Page, compte = COMPTE): Promise<void> {
     await addXtreamPortal(page, compte);
@@ -522,6 +551,43 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
                 path: test.info().outputPath('direct-couche-emission.png'),
             });
             await laFiche(page, 'next', 'tel-direct-fiche-suivante');
+
+            // En plein écran, les commandes montraient le nom seul : le nom,
+            // l'émission et « Ensuite » y sont, sur la ligne du cadenas, et la
+            // fiche s'ouvre au-dessus
+            // (DEFAUT-TELEPHONE-DIRECT-EMISSION-ABSENTE-COUCHE-F1).
+            await expect(async () => {
+                await rangeeDuHaut(page);
+                await lecteur(page)
+                    .getByRole('button', {
+                        name: 'Passer en plein écran',
+                        exact: true,
+                    })
+                    .tap({ timeout: 1_500 });
+            }).toPass({ timeout: 15_000 });
+            await expect
+                .poll(() => page.evaluate(() => !!document.fullscreenElement))
+                .toBe(true);
+            await rangeeDuHaut(page);
+            await pictureForCase(page, 'tel-direct-plein-ecran');
+            await laFiche(page, 'next', 'tel-direct-plein-ecran-fiche');
+            const enGrand = page.locator(':fullscreen');
+            const nomEnGrand = enGrand.locator('.live-player-phone__title');
+            await expect(nomEnGrand).toHaveText(jouee);
+            await expect(
+                enGrand.locator('.player-controls__title')
+            ).toBeHidden();
+            const [n1, e1, c1] = await Promise.all([
+                boite(nomEnGrand),
+                boite(enGrand.locator('.live-player-phone__guide')),
+                boite(enGrand.locator('[data-testid="live-player-lock"]')),
+            ]);
+            expect(n1.x).toBeGreaterThanOrEqual(0);
+            expect(e1.x).toBeGreaterThan(n1.x + n1.width);
+            expect(c1.x).toBeGreaterThanOrEqual(e1.x + e1.width);
+            const milieu = c1.y + c1.height / 2;
+            expect(Math.abs(n1.y + n1.height / 2 - milieu)).toBeLessThan(4);
+            expect(Math.abs(e1.y + e1.height / 2 - milieu)).toBeLessThan(4);
         });
 
         // DEFAUT-LISTE-CHAINES-PERDUE-AU-RETOUR (24 déc. 2026) : les chaînes
@@ -531,6 +597,7 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
         }, testInfo) => {
             test.setTimeout(90_000);
             await chainesQuiJouent(page);
+            const vues = await lignesVues(page);
             await leDirect(page, LONGUE);
             // La page Catégories de la maquette (`categories-tel.png`), que
             // le Direct seul ouvre encore : Films et Séries ouvrent leur boîte
@@ -539,8 +606,25 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
             // ferme (le Retour d'Android : phone-back-closes.spec.ts).
             const tiroir = page.getByTestId('context-drawer-toggle');
             const colonne = page.locator('app-workspace-shell-context-sidebar');
+            const dessous = page.locator('main.workspace-content');
+            // Fermée, elle attend hors de l'écran, ses lignes déjà dessinées
+            // et hors d'atteinte (5-TEL-DIRECT-CATEGORIES-141MS-F1).
+            await expect(colonne).toHaveAttribute('inert', '');
+            await expect(colonne.locator('.category-item').first()).toHaveCSS(
+                'visibility',
+                'visible'
+            );
+            // read once: lire vide le relevé, relire cacherait une ligne vue.
+            expect(await vues(), 'en arrivant, rien ne traverse').toEqual([]);
+            expect((await boite(colonne)).x).toBeGreaterThanOrEqual(
+                page.viewportSize()?.width ?? 0
+            );
             await tiroir.tap();
             await expect(colonne).toHaveClass(/drawer-open/);
+            // Ouverte : elle seule à portée, le focus entré dedans.
+            await expect(colonne).not.toHaveAttribute('inert');
+            await expect(dessous).toHaveAttribute('inert', '');
+            await expect(colonne.locator(':focus')).toHaveCount(1);
             await expect
                 .poll(async () => (await colonne.boundingBox())?.x)
                 .toBe(0);
@@ -556,6 +640,9 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
             ).toHaveCount(0);
             await page.getByTestId('context-category-page-back').tap();
             await expect(colonne).not.toHaveClass(/drawer-open/);
+            await expect(dessous).not.toHaveAttribute('inert');
+            await expect(colonne).toHaveAttribute('inert', '');
+            await expect(tiroir).toBeFocused();
 
             await tiroir.tap();
             const categorie = page
@@ -587,6 +674,7 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
                 await page.getByTestId(onglet).tap();
                 await expect(page).toHaveURL(adresse);
                 await expect(chaines).toHaveCount(0);
+                await vues();
                 await (await boutonDuMini(page, 'mini-expand')).click();
                 await toutLEcran(page, DEBOUT);
                 await expect(
@@ -595,6 +683,8 @@ test.describe('@telephone le lecteur du Direct au téléphone', () => {
                 await reduire(page);
                 await expect(mini(page)).toBeVisible();
                 await expect(tuiles(page).first()).toBeAttached();
+                // read once: lire vide le relevé, relire cacherait une ligne.
+                expect(await vues(), par).toEqual([]);
                 await page.screenshot({
                     path: testInfo.outputPath(`chaines-retour-${par}.png`),
                 });
