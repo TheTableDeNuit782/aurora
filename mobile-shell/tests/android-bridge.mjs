@@ -1,129 +1,109 @@
-/** Never committed (3.33, P10 and P9): a film plays; fingers come from the four edges of the screen, upright then lying, in full screen. Does the film jump, or
- * shrink, when the finger only wanted Android? Then two apps share the screen, and « full screen » is asked there. Takes up to 420 s. */
+/** Never committed: whose are the two black seconds between two channels on the simulated phone (4.25), the app's or the phone's? Nothing films the
+ * screen here. The page says when the new channel's pictures are in its player (« held »), and when the first one shows. The witness: a bare film of
+ * the same size, put in the page with nothing of ours around it, from its address to its first picture. Takes up to 300 s. */
 import {
-    FR, HOME, adb, assert, check, delay, forgetShots, front, inFront, key, moves, openIt, phone, playFilm, reach, shell, shot, until, withAccount, withControls,
+    HOME, assert, check, delay, film, forgetShots, go, inAccount, key, moves, onScreen, phone, shell, shot, site, withAccount,
 } from './cases-kit.mjs';
 
-const system = (name, value) => shell('settings', 'put', 'system', name, String(value));
-const state = () =>
-    phone.page.evaluate(() => {
+const TILE = 'app-grid-list#live-channel-tiles mat-card.grid-card--tile';
+
+/** In the page: what its players say, the finger, what the player holds, and the page's own long works, each with its millisecond. */
+function listen() {
+    const said = (window.syntheticSaid = []);
+    const say = (what, when = performance.now()) => said.push([Math.round(when), what]);
+    for (const name of ['loadstart', 'emptied', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'error'])
+        document.addEventListener(name, (event) => event.target instanceof HTMLVideoElement && say(name), true);
+    document.addEventListener(
+        'loadeddata',
+        ({ target }) => target instanceof HTMLVideoElement && target.requestVideoFrameCallback?.(() => say('PICTURE')),
+        true
+    );
+    for (const name of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(name, () => say(name), true);
+    new PerformanceObserver((list) => {
+        for (const one of list.getEntries()) if (one.duration >= 100) say(`(page busy ${Math.round(one.duration)})`, one.startTime);
+    }).observe({ type: 'longtask' });
+    let before = '';
+    setInterval(() => {
         const video = document.querySelector('video');
-        const box = video?.getBoundingClientRect();
-        return {
-            path: location.pathname.split('/').slice(4).join('/'),
-            whole: document.fullscreenElement !== null,
-            page: `${innerWidth}x${innerHeight}`,
-            ...(video && { at: Number(video.currentTime.toFixed(1)), paused: video.paused, box: [box.x, box.y, box.width, box.height].map(Math.round).join(' ') }),
+        if (!video) return;
+        const { buffered } = video;
+        const seconds = buffered.length ? buffered.end(buffered.length - 1) - buffered.start(0) : 0;
+        const step = [2.5, 1, 0.5, 0.01].find((one) => seconds >= one) ?? 0;
+        const now = `held ${step}, ready ${video.readyState}`;
+        if (now !== before) say(now);
+        before = now;
+    }, 15);
+}
+
+/** The witness: a bare player, from its address to its first picture. */
+function bare(address) {
+    return new Promise((resolve) => {
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.style.cssText = 'position:fixed;left:0;top:200px;width:100vw;z-index:99999';
+        const from = performance.now();
+        const said = [];
+        const say = (what) => said.push(`${Math.round(performance.now() - from)} ${what}`);
+        const end = () => {
+            video.removeAttribute('src');
+            video.load();
+            video.remove();
+            resolve(said.join(' | '));
         };
+        for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'error']) video.addEventListener(name, () => say(name));
+        video.requestVideoFrameCallback(() => {
+            say('PICTURE');
+            end();
+        });
+        setTimeout(end, 15000);
+        document.body.append(video);
+        video.src = address;
+        void video.play().catch((error) => say(error.name));
     });
-const focus = () => /mCurrentFocus=.*?(\S+)\}/.exec(shell('dumpsys', 'window', 'displays'))?.[1]?.split('/').pop() ?? 'nothing';
-const small = ({ box }, { page }) => !box || Number(box.split(' ')[2]) < Number(page.split('x')[0]) * 0.7;
-
-/** The small player made big, by a finger on it: its buttons come with a touch, and go by themselves. */
-async function enlarge() {
-    const expand = phone.page.locator('[data-testid="mini-expand"]');
-    if (!(await expand.count())) await phone.page.locator('app-inline-player-mini').click({ timeout: 5000 });
-    await expand.click({ timeout: 5000 });
-    await until(state, (now) => now.box && !small(now, now), 'The film must be big again.');
-}
-/** The film big again, whatever the finger before did. */
-async function again() {
-    shell('cmd', 'statusbar', 'collapse');
-    if (!inFront()) openIt();
-    await delay(700);
-    const now = await state();
-    if (now.at === undefined) await playFilm(0);
-    else if (small(now, now)) await enlarge();
-    if ((await state()).paused) await phone.page.evaluate(() => void document.querySelector('video').play().catch(() => undefined));
-    await moves('The film must go on.');
-}
-const [SHORT, LONG] = /(\d+)x(\d+)/.exec(shell('wm', 'size').split('\n').pop()).slice(1).map(Number).sort((a, b) => a - b);
-
-/** `times` fingers from one edge to the middle: what each did. */
-async function edge(name, wide, high, way, times) {
-    const middle = [Math.round(wide / 2), Math.round(high / 2)];
-    const from = { top: [middle[0], 1], bottom: [middle[0], high - 2], left: [1, Math.round(high * 0.35)], right: [wide - 2, Math.round(high * 0.35)] }[way];
-    const to = way === 'left' || way === 'right' ? [middle[0], from[1]] : middle;
-    const seen = [];
-    for (let turn = 0; turn < times; turn++) {
-        try {
-            await again();
-        } catch (error) {
-            seen.push(`LOST: ${error.message.split('\n')[0].slice(0, 160)}`);
-            await shot(`${name} ${way} LOST`);
-            await playFilm(0).catch(() => undefined);
-            continue;
-        }
-        const before = await state();
-        const began = Date.now();
-        shell('input', 'swipe', ...[...from, ...to].map(String), String([120, 250, 400, 250, 700][turn % 5]));
-        await delay(900);
-        const window = focus();
-        const after = await state();
-        const went = (Date.now() - began) / 1000;
-        const jumped = after.at === undefined ? null : Number((after.at - before.at - went).toFixed(1));
-        seen.push(`${window}${small(after, after) ? ' SMALL' : ''}${after.whole === before.whole ? '' : ' FULL SCREEN CHANGED'}${jumped !== null && Math.abs(jumped) > 3 ? ` JUMPED ${jumped}` : ''}${after.paused ? ' paused' : ''}`);
-        if (turn === 1) await shot(`${name} ${way}`);
-    }
-    console.log(`SEEN ${name}, from the ${way}: ${seen.join(' | ')}`);
 }
 
 await withAccount(async () => {
     forgetShots();
-    console.log(`SEEN navigation_mode ${shell('settings', 'get', 'secure', 'navigation_mode')}, ${SHORT}x${LONG}`);
-    system('accelerometer_rotation', 0);
-    system('user_rotation', 0);
-    try {
-        await check('E', 'upright, from the four edges', async () => {
-            await playFilm(0);
-            console.log(`SEEN upright ${JSON.stringify(await state())}`);
-            await edge('upright', SHORT, LONG, 'top', 5);
-            await edge('upright', SHORT, LONG, 'bottom', 5);
-            await edge('upright', SHORT, LONG, 'left', 3);
-            await edge('upright', SHORT, LONG, 'right', 3);
-        });
-        await check('F', 'lying, from the four edges', async () => {
-            await again();
-            system('user_rotation', 1);
-            await delay(2500);
-            console.log(`SEEN lying ${JSON.stringify(await state())}`);
-            await shot('lying');
-            await edge('lying', LONG, SHORT, 'top', 5);
-            await edge('lying', LONG, SHORT, 'bottom', 5);
-            await edge('lying', LONG, SHORT, 'left', 3);
-            await edge('lying', LONG, SHORT, 'right', 3);
-        });
-        await check('G', 'two apps on the screen', async () => {
-            system('user_rotation', 0);
+    await check('Z', 'whose are the black seconds between two channels', async () => {
+        await go('/workspace/dashboard');
+        await delay(4000);
+        for (let turn = 1; turn <= 4; turn++) {
+            console.log(`SEEN bare film ${turn}: ${await phone.page.evaluate(bare, `${site}/movie/synthetic-account/synthetic-secret/${turn}.mp4`)}`);
             await delay(1500);
-            await again();
-            const task = / t(\d+)/.exec(front())?.[1];
-            const wm = (...said) => shell('dumpsys', 'activity', 'service', 'SystemUIService', 'WMShell', ...said);
-            const help = wm('help').split('\n').filter((line) => /split|SideStage/i.test(line)).map((line) => line.trim());
-            console.log(`SEEN split help: ${help.slice(0, 14).join(' / ') || 'nothing'}`);
-            openIt();
-            shell('am', 'start', '-W', '-a', 'android.settings.SETTINGS');
-            await delay(1500);
-            console.log(`SEEN split said: ${wm('splitscreen', 'moveToSideStage', task, '0').slice(0, 200)}`);
-            await delay(3000);
-            const split = await state();
-            console.log(`SEEN split ${JSON.stringify(split)}, focus ${focus()}`);
-            await shot('G two apps');
-            assert.ok(Number(split.page.split('x')[1]) < 700, `The screen must be shared: ${split.page}`);
-            await phone.page.evaluate(() => void document.querySelector('video')?.play().catch(() => undefined));
-            await withControls(() => phone.page.getByRole('button', { name: FR.EMBEDDED_MPV.PLAYER.ENTER_FULLSCREEN }).first().click({ timeout: 1500 }));
-            await delay(2500);
-            console.log(`SEEN split, full screen asked ${JSON.stringify(await state())}, focus ${focus()}`);
-            await shot('G full screen asked');
-            await until(state, ({ at }) => at > 0, 'The film must still be there.');
-            const fallen = adb('shell', 'logcat', '-b', 'crash', '-d').split('\n').filter((line) => line.includes('aurora')).slice(0, 3);
-            return `crashes: ${fallen.join(' / ') || 'none'}`;
-        });
-    } finally {
-        system('user_rotation', 0);
-        system('accelerometer_rotation', 1);
-        if (!inFront()) openIt();
-        await reach().catch(() => undefined);
-    }
+        }
+        await go(inAccount('live'));
+        await phone.page.locator(TILE).first().waitFor({ timeout: 40000 });
+        await delay(2000);
+        await phone.page.evaluate(listen);
+        await phone.page.locator(TILE).nth(1).click();
+        await moves('The channel must play.');
+        await delay(4000);
+        for (let turn = 1; turn <= 6; turn++) {
+            const box = await phone.page.locator('video').first().boundingBox();
+            const y = box.y + box.height * 0.3;
+            const [from, to] = [await onScreen(box.x + box.width * 0.75, y), await onScreen(box.x + box.width * 0.3, y)];
+            shell('input', 'swipe', ...from, ...to, '350');
+            await delay(7000);
+            console.log(`SEEN turn ${turn}: ${JSON.stringify(await film())}`);
+        }
+        const said = await phone.page.evaluate(() => window.syntheticSaid);
+        let start = said[0]?.[0] ?? 0;
+        let line = [];
+        const lines = [];
+        for (const [ms, what] of said.toSorted((a, b) => a[0] - b[0])) {
+            if (what === 'pointerup') {
+                lines.push(line.join(' | '));
+                line = [];
+                start = ms;
+            }
+            line.push(`${ms - start} ${what}`);
+        }
+        lines.push(line.join(' | '));
+        lines.forEach((one, at) => console.log(`SEEN channel ${at}: ${one.slice(0, 900)}`));
+        await shot('Z fin');
+        assert.ok(said.filter(([, what]) => what === 'PICTURE').length >= 6, 'The channels must have come.');
+        return `${lines.length - 1} changes`;
+    });
     key(HOME);
 });
