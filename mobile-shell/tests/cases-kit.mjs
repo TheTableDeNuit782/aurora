@@ -434,7 +434,7 @@ export async function imported() {
         { polling: 100, timeout: 60000 }
     );
 }
-const keepAccount = () =>
+export const keepAccount = () =>
     phone.page.evaluate(
         (playlist) =>
             new Promise((resolve, reject) => {

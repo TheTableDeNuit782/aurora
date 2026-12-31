@@ -1,114 +1,10 @@
-/** Never committed. Two cases of TESTS.md, in the app: the options gone from Settings (#3332), M3U hidden, shown, hidden again (#3309).
- * Between them, a channel then a film, seven times: who leaves the film in pause at 0:00 on Android 17.
- * Takes up to 600 s. */
+/** Never committed. The first film of the app stays in pause at 0:00 now and then, on Android 16 and 17 (DEFAUT-TELEPHONE-FILM-PAUSE-A-ZERO-F5).
+ * The app closed and opened again each time, every other time emptied first; who asks for that pause is said.
+ * Takes up to 900 s. */
 import {
-    CARD, HOME, assert, byId, check, delay, forgetShots, go, imported, inAccount, key, phone, shell, shot, until, withAccount,
+    CARD, HOME, API, assert, byId, check, delay, forgetShots, go, imported, inAccount, keepAccount, key, openApp, phone, reach, shell, shot, withAccount,
 } from './cases-kit.mjs';
 
-const TILE = 'app-grid-list#live-channel-tiles mat-card.grid-card--tile';
-const GONE = /Format du flux|Stream Format|Afficher le tableau de bord|Show dashboard|Suspendre les requêtes/i;
-const row = (id) => phone.page.locator(`[data-setting-id="${id}"]`);
-const toggle = () => phone.page.locator('[data-test-id="show-m3u-playlists-toggle"] [role="switch"]');
-
-/** One page of Settings, there once this row of it is. */
-async function settings(part, id) {
-    await go(`/workspace/settings/${part}`);
-    await row(id).first().waitFor({ timeout: 25000 });
-    await delay(1000);
-}
-const rows = () => phone.page.evaluate(() => [...document.querySelectorAll('[data-setting-id]')].map((one) => one.getAttribute('data-setting-id')));
-/** What the page says of M3U: its words seen, the names of its buttons, and « ⋯ », whose panel is closed. */
-const saysM3u = () =>
-    phone.page.evaluate(() => {
-        const named = [...document.querySelectorAll('[aria-label], [placeholder], [title]')]
-            .filter((one) => one.getClientRects().length)
-            .flatMap((one) => ['aria-label', 'placeholder', 'title'].map((name) => one.getAttribute(name) ?? ''));
-        const more = document.querySelector('#rail-more-panel')?.textContent ?? '';
-        return [...new Set([...document.body.innerText.split('\n'), ...named, more])]
-            .map((line) => line.replace(/\s+/g, ' ').trim())
-            .filter((line) => /m3u/i.test(line));
-    });
-const dialog = () => phone.page.getByRole('dialog');
-async function addAccount() {
-    await go('/workspace/sources');
-    await byId('account-add').first().click({ timeout: 30000 });
-    await dialog().locator('[data-test-id="welcome-account"]').waitFor({ timeout: 20000 });
-    await delay(1200);
-}
-async function closeDialog() {
-    await phone.page.keyboard.press('Escape');
-    await until(() => dialog().count(), (count) => count === 0, 'The dialog must close.');
-}
-/** Where the small player, the bar that saves and its button are, in the page's points: left, top, right, bottom. */
-const places = () =>
-    phone.page.evaluate(() => {
-        const box = (one) => {
-            const at = one?.getBoundingClientRect();
-            return at?.width ? [at.left, at.top, at.right, at.bottom].map(Math.round) : null;
-        };
-        return {
-            mini: box(document.querySelector('.mini-parking video')),
-            bar: box(document.querySelector('[data-test-id="settings-unsaved-bar"]')),
-            save: box(document.querySelector('[data-test-id="save-settings"]')),
-        };
-    });
-const cross = (one, other) => Boolean(one && other) && one[0] < other[2] && other[0] < one[2] && one[1] < other[3] && other[1] < one[3];
-/** Settings, « Général »: its switch touched, then « Enregistrer », as he would. The small player is there, and in nobody's way. */
-async function turn(on, name) {
-    await settings('general', 'show-m3u-playlists');
-    assert.equal(await toggle().getAttribute('aria-checked'), String(!on), 'Its switch before the touch.');
-    const before = await places();
-    await row('show-m3u-playlists').scrollIntoViewIfNeeded();
-    await toggle().click();
-    await until(() => toggle().getAttribute('aria-checked'), (is) => is === String(on), 'The switch must move.');
-    const save = byId('save-settings').first();
-    await save.waitFor({ timeout: 5000 });
-    await delay(700);
-    const during = await places();
-    await shot(`${name}, avant d’enregistrer`);
-    await save.click({ noWaitAfter: true, timeout: 8000 });
-    await save.waitFor({ state: 'hidden', timeout: 10000 });
-    await delay(800);
-    const after = await places();
-    console.log(`SEEN ${name}, small player ${JSON.stringify({ before: before.mini, during, after: after.mini })}`);
-    assert.ok(!cross(during.mini, during.save), `The small player covers « Enregistrer »: ${JSON.stringify(during)}`);
-}
-/** Every screen where M3U could be read, but its own switch: all that says it. */
-async function everywhere() {
-    const said = {};
-    const read = async (name) => {
-        const found = await saysM3u();
-        if (found.length) said[name] = found;
-    };
-    for (const [name, path] of [
-        ['Accueil', '/workspace/dashboard'],
-        ['Films', inAccount('vod')],
-        ['Direct', inAccount('live')],
-        ['Favoris', '/workspace/global-favorites'],
-        ['Historique', '/workspace/global-recent'],
-        ['Comptes', '/workspace/sources'],
-        ['Réglages', '/workspace/settings'],
-    ]) {
-        await go(path);
-        await until(() => phone.page.evaluate(() => location.pathname), (at) => at.startsWith(path), `${name} must open.`);
-        await delay(2000);
-        await read(name);
-    }
-    // « about » opens « Général », where its own switch is: not one of these.
-    for (const part of ['appearance', 'playback', 'epg', 'dashboard', 'tmdb', 'phone-app', 'backup']) {
-        await go(`/workspace/settings/${part}`);
-        await delay(1500);
-        const at = await phone.page.evaluate(() => location.pathname);
-        if (!at.endsWith(part)) console.log(`SEEN « ${part} » opened ${at}`);
-        await read(`Réglages, ${part}`);
-    }
-    await addAccount();
-    await read('Ajouter un compte');
-    await closeDialog();
-    return said;
-}
-
-// ------------------------------------------------------- a channel, then a film
 /** In the page, once: each video by its number, what it is asked, by whom, and what it says. Nothing of the app's is replaced but `play`, passed on. */
 function watchVideos() {
     if (window.syntheticWatch) return 'already there';
@@ -255,131 +151,79 @@ function focus() {
     const events = all.filter((line) => /(request|abandon)AudioFocus|dispatch.*focus|hardening/i.test(line)).slice(-14);
     return [...all.slice(from, from + 8), '…', ...events].map((line) => line.trim().slice(0, 240)).join(' | ');
 }
-let before = null;
-/** A channel, then another film each time; what was seen of it: 'plays', 'BLOCKED', or where it stopped before. */
-async function round(turnOf) {
-    await phone.page.evaluate(() => window.syntheticWatch.fresh());
-    shell('logcat', '-c');
-    await go(inAccount('live'));
-    await phone.page.locator(TILE).first().waitFor({ timeout: 40000 });
-    await delay(turnOf === 1 ? 2000 : 1200);
-    await phone.page.locator(TILE).nth(1 + (turnOf % 3)).click({ timeout: 15000 });
-    const channel = await plays((one) => one.channel, 30);
-    if (!channel) return { said: `no channel ${JSON.stringify(await videos())}` };
-    if (turnOf === 1) await shot('A chaîne');
-    else await delay(800);
+/** The first film since the app opened: what was seen of it, and how long after the click. */
+async function first(turnOf) {
+    const watched = await phone.page.evaluate(watchVideos);
+    if (turnOf === 1) console.log(`SEEN watch: ${watched}, Android API ${API}`);
     await go(inAccount('vod'));
     await imported();
-    await phone.page.locator(CARD).nth(1 + turnOf).click({ timeout: 20000 });
+    await phone.page.evaluate(() => window.syntheticWatch.fresh());
+    shell("logcat -c; true");
+    await phone.page.locator(CARD).nth(turnOf % 6).click({ timeout: 20000 });
     await byId('vod-primary-action').first().click({ timeout: 30000 });
-    const isNew = (one) => one.film && one.film !== before;
-    const film = await plays(isNew, 15);
-    before = (film ?? (await videos()).find(isNew))?.film ?? before;
-    if (film) return { film: true, said: `film ${film.film} at ${film.at} s, the channel was at ${channel.at} s` };
+    const from = Date.now();
+    const film = await plays((one) => one.film, 15);
+    const took = `${((Date.now() - from) / 1000).toFixed(1)} s after the click`;
+    if (film) return { film: true, said: `film ${film.film} at ${film.at} s, ${took}` };
     return { film: false, said: `BLOCKED ${JSON.stringify(await videos())}` };
 }
-async function rounds() {
-    const end = Date.now() + 235_000;
-    const seen = [];
-    let right = 0;
-    let blocked = 0;
-    for (let turnOf = 1; turnOf <= 7 && Date.now() < end; turnOf++) {
-        const from = Date.now();
-        let now;
-        try {
-            now = await round(turnOf);
-        } catch (error) {
-            now = { said: `stopped: ${error.message.split('\n')[0]}` };
-        }
-        seen.push(now);
-        console.log(`SEEN round ${turnOf} (${((Date.now() - from) / 1000).toFixed(0)} s): ${now.said}`);
-        const page = async () => (await phone.page.evaluate(() => window.syntheticWatch.read())).join(' ; ');
-        if (now.film && (right += 1) === 1) tell(`round ${turnOf}, right, the page`, await page(), 5400);
-        if (now.film || (blocked += 1) > 2) continue;
-        await shot(`A film bloqué ${turnOf}`);
-        tell(`round ${turnOf}, NOT right, the page`, await page());
-        tell(`round ${turnOf}, NOT right, Android`, android(), 5400);
-        tell(`round ${turnOf}, NOT right, its sound`, focus(), 3600);
-        if (now.film !== false) continue;
-        // As Android's own button would.
-        await phone.page.evaluate(() => window.AuroraPhone.receive('media', ['play', 0]));
-        const again = await plays((one) => one.film === before, 8);
-        console.log(`SEEN round ${turnOf}, « Lecture » pressed: ${again ? `it plays, ${again.at} s` : `STILL ${JSON.stringify(await videos())}`}`);
-    }
-    return seen;
+/** Closed as Android closes it, opened again; `empty`: nothing kept, its account and its lists read anew. */
+async function again(empty) {
+    await phone.device?.close().catch(() => undefined);
+    phone.device = undefined;
+    if (empty) shell('pm', 'clear', 'aurora.app');
+    else shell('am', 'force-stop', 'aurora.app');
+    await openApp();
+    if (empty) await keepAccount();
+    await phone.page.goto(new URL(inAccount('vod'), phone.page.url()).href);
+    await reach();
+    await imported();
 }
 
 await withAccount(async () => {
     forgetShots();
-    console.log(`SEEN language ${await phone.page.evaluate(() => `${document.documentElement.lang}, ${innerWidth} x ${innerHeight}`)}`);
-    console.log(`SEEN watch: ${await phone.page.evaluate(watchVideos)}`);
-
-    await check('A1', 'the options gone from « Lecture » and « Tableau de bord »', async () => {
-        for (const [part, id, gone] of [['playback', 'show-captions', 'stream-format'], ['dashboard', 'dashboard-hero', 'show-dashboard'], ['general', 'show-m3u-playlists', 'portal-connectivity-guard']]) {
-            await settings(part, id);
-            const ids = await rows();
-            await shot(`A ${part}, en haut`);
-            assert.ok(!ids.includes(gone), `${gone} is still there: ${ids}`);
-            const words = await phone.page.evaluate(() => document.body.innerText);
-            assert.ok(!GONE.test(words), `Still said: ${GONE.exec(words)?.[0]}`);
+    shell("logcat -G 8M; true");
+    await check('F', 'the first film of the app plays by itself', async () => {
+        const end = Date.now() + 640_000;
+        const seen = [];
+        let right = 0;
+        let blocked = 0;
+        for (let turnOf = 1; turnOf <= 24 && Date.now() < end; turnOf++) {
+            const from = Date.now();
+            const empty = turnOf % 2 === 1;
+            let now;
+            try {
+                if (turnOf > 1) await again(empty);
+                now = await first(turnOf);
+            } catch (error) {
+                now = { said: `stopped: ${error.message.split('\n')[0]}` };
+            }
+            seen.push(now);
+            console.log(`SEEN first ${turnOf}, ${empty ? 'emptied' : 'opened again'} (${((Date.now() - from) / 1000).toFixed(0)} s): ${now.said}`);
+            const page = async () => (await phone.page.evaluate(() => window.syntheticWatch.read())).join(' ; ');
+            try {
+                if (now.film && (right += 1) === 1) {
+                    tell(`first ${turnOf}, right, the page`, await page(), 5400);
+                    tell(`first ${turnOf}, right, Android`, android(), 3600);
+                }
+                if (now.film || (blocked += 1) > 3) continue;
+                await shot(`F film bloqué ${turnOf}`);
+                tell(`first ${turnOf}, NOT right, the page`, await page());
+                tell(`first ${turnOf}, NOT right, Android`, android(), 5400);
+                tell(`first ${turnOf}, NOT right, its sound`, focus(), 3600);
+                if (now.film !== false) continue;
+                await phone.page.evaluate(() => window.AuroraPhone.receive('media', ['play', 0]));
+                const after = await plays((one) => one.film, 8);
+                console.log(`SEEN first ${turnOf}, « Lecture » pressed: ${after ? `it plays, ${after.at} s` : `STILL ${JSON.stringify(await videos())}`}`);
+            } catch (error) {
+                console.log(`SEEN first ${turnOf}, not read: ${error.message.split('\n')[0]}`);
+            }
         }
-        return 'none of the three is there, by its row or by its words';
-    });
-    await check('A2', 'a channel then a film play as before, Home is there', async () => {
-        await go('/workspace/dashboard');
-        await until(() => phone.page.evaluate(() => location.pathname), (at) => at === '/workspace/dashboard', 'Home must open.');
-        const seen = await rounds();
-        await shot('A film');
-        const played = seen.filter(({ film }) => film).length;
-        assert.equal(played, seen.length, `${played} films out of ${seen.length} played by themselves.`);
-        return `${played} films out of ${seen.length} played by themselves`;
-    });
-
-    await check('B1', 'M3U off from the start: nothing says it', async () => {
-        await settings('general', 'show-m3u-playlists');
-        assert.equal(await toggle().getAttribute('aria-checked'), 'false', 'Off from the start.');
-        const own = await saysM3u();
-        await row('show-m3u-playlists').scrollIntoViewIfNeeded();
-        await delay(500);
-        await shot('B1 Général, éteint');
-        const said = await everywhere();
-        await addAccount();
-        await shot('B1 Ajouter un compte, éteint');
-        const kinds = await byId('welcome-kind-m3u').count();
-        await closeDialog();
-        assert.deepEqual(said, {}, `Still said: ${JSON.stringify(said)}`);
-        assert.equal(kinds, 0, 'No choice between two kinds.');
-        return `its own row alone: ${JSON.stringify(own)}`;
-    });
-    await check('B2', 'switched on: the choice comes back, and « ⋯ », and « Métadonnées »', async () => {
-        await turn(true, 'B2 Général, allumé');
-        await addAccount();
-        await byId('welcome-kind-xtream').first().waitFor({ timeout: 5000 });
-        await byId('welcome-kind-m3u').first().waitFor({ timeout: 5000 });
-        await shot('B2 Ajouter un compte, allumé');
-        await byId('welcome-kind-m3u').first().click();
-        await delay(1000);
-        const form = await dialog().innerText();
-        await closeDialog();
-        const more = await phone.page.evaluate(() => ({
-            button: Boolean(document.querySelector('[data-test-id="rail-more"]')?.getClientRects().length),
-            tab: document.querySelector('[data-test-id="rail-more-tab-m3u"]')?.textContent.trim() ?? null,
-        }));
-        await settings('tmdb', 'tmdb-m3u-vod-details');
-        assert.match(form, /m3u/i);
-        assert.equal(more.tab !== null, true, 'Its page must be under « ⋯ ».');
-        return `« ⋯ » ${JSON.stringify(more)}; « Métadonnées » has its row; the form: ${form.replace(/\s+/g, ' ').slice(0, 160)}`;
-    });
-    await check('B3', 'switched off again: nothing says it any more', async () => {
-        await turn(false, 'B3 Général, éteint de nouveau');
-        const said = await everywhere();
-        await addAccount();
-        await shot('B3 Ajouter un compte, éteint de nouveau');
-        const kinds = await byId('welcome-kind-m3u').count();
-        await closeDialog();
-        assert.deepEqual(said, {}, `Still said: ${JSON.stringify(said)}`);
-        assert.equal(kinds, 0, 'No choice between two kinds.');
-        return 'nothing left';
+        const films = seen.filter(({ film }) => film !== undefined);
+        const played = films.filter(({ film }) => film).length;
+        console.log(`SEEN total: ${played} first films out of ${films.length} played by themselves, ${seen.length - films.length} rounds stopped before.`);
+        assert.equal(played, films.length, `${played} first films out of ${films.length} played by themselves.`);
+        return `${played} out of ${films.length}`;
     });
     key(HOME);
 });
