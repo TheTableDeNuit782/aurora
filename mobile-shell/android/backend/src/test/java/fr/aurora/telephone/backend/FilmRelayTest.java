@@ -299,6 +299,183 @@ public class FilmRelayTest {
         }
     }
 
+    /** Google Photos reads no place it is told: the film it is given begins there by itself, and it can go back in it. */
+    public void testAFilmBeginsByItselfAtAPlace() throws Exception {
+        for (boolean listFirst : new boolean[] {false, true}) {
+            int[] clusters = new int[7];
+            byte[] film = listed(listFirst, clusters, 2_500_000);
+            int end = clusters[6];
+            try (Provider provider = new Provider(film)) {
+                ResumedFilm resumed = new ResumedFilm(provider.at("/moved"), 27, AGENT);
+                provider.refusals.set(3);
+                assertTrue("it can be done, once the place Aurora just gave back is free", resumed.prepare(5_000));
+                assertEquals("type", "video/x-matroska", resumed.type());
+                int prepared = provider.asked.get();
+                assertEquals("its start, its list when it is at its end, its place", listFirst ? 2 : 3, prepared);
+
+                byte[] played = readOn(resumed, 0);
+                assertTrue("from its place to its end", Arrays.equals(Arrays.copyOfRange(film, clusters[2], end), Arrays.copyOfRange(played, clusterAt(played), played.length)));
+                assertEquals("on the connection its place was read on", prepared, provider.asked.get());
+                assertEquals("one list of its places", 1, count(Arrays.copyOf(played, clusterAt(played)), bytes(0x1C, 0x53, 0xBB, 0x6B)));
+                assertEquals("nothing of what the start said", 0, count(played, bytes(0x11, 0x4D, 0x9B, 0x74)));
+
+                int base = find(played, bytes(0x18, 0x53, 0x80, 0x67)) + 12;
+                assertEquals("its size", resumed.size() - base, Matroska.value(played, base - 7, 7));
+                for (int i = 0; i < 6; i++) {
+                    // As the list says it: its time, its track, then where.
+                    int place = find(played, join(element(0xB3, bytes(10_000 * i >> 8, 10_000 * i)), bytes(0xB7, 0x8D, 0xF7, 0x81, 1, 0xF1, 0x88)));
+                    assertTrue("listed, " + i, place > 0);
+                    byte[] there = readOn(resumed, base + Matroska.value(played, place + 11, 8));
+                    assertTrue("from there to its end, " + i, Arrays.equals(Arrays.copyOfRange(film, clusters[i], end), there));
+                }
+                resumed.rest();
+                provider.refusals.set(3);
+                assertTrue("let go, it is asked again", Arrays.equals(played, readOn(resumed, 0)));
+                resumed.close();
+            }
+        }
+    }
+
+    public void testAnMp4WaitsUntilItsPlace() throws Exception {
+        byte[] name = box("ftyp", text("isom0000"));
+        byte[] head = box("mvhd", join(new byte[12], number(1000), number(3_600_000), new byte[80]));
+        byte[] picture = box("tkhd", new byte[84]);
+        byte[] media = box("mdia", box("mdhd", join(new byte[12], number(12_800), number(46_080_000), new byte[4])));
+        byte[] sound = box("mdia", box("mdhd", join(bytes(1, 0, 0, 0), new byte[16], number(48_000), new byte[12])));
+        // The picture leaves 1024 ticks out; the first sound waits 200 ms; the second one nothing.
+        byte[] cut = box("edts", box("elst", join(number(0), number(1), number(3_600_000), number(1024), number(0x10000))));
+        byte[] late = box("edts", box("elst", join(number(0), number(2), number(200), number(-1), number(0x10000), number(3_599_800), number(0), number(0x10000))));
+        byte[] index = box("moov", join(head, box("trak", join(picture, cut, media)), box("trak", join(picture, late, sound)), box("trak", join(picture, sound))));
+        byte[] expected = box("moov", join(head, box("trak", join(picture, waits(12_800L * 1627 + 1024), media)),
+            box("trak", join(picture, waits(48_000L * 1627 - 9600), sound)), box("trak", join(picture, waits(48_000L * 1627), sound))));
+        byte[] pictures = box("mdat", noise(3_000_000));
+        for (byte[] film : new byte[][] {join(name, index, pictures), join(name, pictures, index)}) {
+            byte[] hidden = film.clone();
+            int at = find(film, text("moov"));
+            System.arraycopy(text("free"), 0, hidden, at, 4);
+            try (Provider provider = new Provider(film)) {
+                ResumedFilm resumed = new ResumedFilm(provider.at("/moved"), 1627, AGENT);
+                assertTrue("it can be done", resumed.prepare(5_000));
+                assertEquals("type", "video/mp4", resumed.type());
+                assertEquals("asked", at < 100 ? 1 : 2, provider.asked.get());
+                assertTrue("the film, then what it waits for", Arrays.equals(join(hidden, expected), readOn(resumed, 0)));
+            }
+        }
+        for (byte[] film : new byte[][] {
+            // Past its end; written in pieces; a list of its own; its pictures until the end of the film, whatever that is.
+            join(name, box("moov", join(box("mvhd", join(new byte[12], number(1000), number(1_600_000))), box("trak", join(picture, media)))), pictures),
+            join(name, box("moov", join(head, box("mvex", new byte[8]), box("trak", join(picture, media)))), pictures),
+            join(name, box("moov", join(head, box("trak", join(picture, box("edts", box("elst", join(number(0), number(3), new byte[36]))), media)))), pictures),
+            join(name, index, number(0), text("mdat"), noise(300_000)),
+        }) assertTrue("given as it is", !begins(film, 1627));
+    }
+
+    /** Anything else goes by its own address, as before; and a broken film stops nothing. */
+    public void testAFilmThatCannotBeginAtAPlace() throws Exception {
+        int[] clusters = new int[7];
+        byte[] good = listed(false, clusters, 9000);
+        assertTrue("it can", begins(good, 27));
+        assertTrue("its very beginning", !begins(good, 9));
+        assertTrue("without its list", !begins(Arrays.copyOf(good, clusters[6]), 27));
+        assertTrue("not a film", !begins(text("<html><body>403 Forbidden</body></html>"), 27));
+        assertTrue("another kind", !begins(join(bytes(0x47, 0x40, 0x00, 0x10), noise(20_000)), 27));
+        try (Provider provider = new Provider(good)) {
+            for (String no : new String[] {"/refused", "/endless"}) {
+                try {
+                    new ResumedFilm(provider.at(no), 27, AGENT).prepare(500);
+                    assertTrue("no place can be asked: " + no, false);
+                } catch (IOException expected) {
+                    // As before, by its own address.
+                }
+            }
+        }
+        Random random = new Random(1627);
+        byte[] film = good.clone();
+        try (Provider provider = new Provider(film)) {
+            for (int turn = 0; turn < 600; turn++) {
+                System.arraycopy(good, 0, film, 0, good.length);
+                for (int n = 0; n <= turn % 4; n++) {
+                    int at = random.nextInt(clusters[0] + good.length - clusters[6]);
+                    film[at < clusters[0] ? at : at - clusters[0] + clusters[6]] = (byte) random.nextInt(256);
+                }
+                ResumedFilm resumed = new ResumedFilm(provider.at("/film"), 27, AGENT);
+                if (resumed.prepare(5_000)) readOn(resumed, 0);
+                resumed.close();
+            }
+        }
+    }
+
+    private static boolean begins(byte[] film, double seconds) throws Exception {
+        try (Provider provider = new Provider(film)) {
+            return new ResumedFilm(provider.at("/film"), seconds, AGENT).prepare(5_000);
+        }
+    }
+
+    /** As a player reads through Android: by whole pages, on from there until nothing comes. */
+    private static byte[] readOn(ResumedFilm film, long from) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] piece = new byte[128 * 1024];
+        int before = (int) (from % 4096);
+        for (long at = from - before; ; ) {
+            int read = film.read(at, piece, piece.length);
+            out.write(piece, before, Math.max(0, read - before));
+            before = 0;
+            at += read;
+            if (read < piece.length) {
+                assertEquals("the end stays the end", 0, film.read(at, piece, at < film.size() ? 4096 : 0));
+                return out.toByteArray();
+            }
+        }
+    }
+
+    /**
+     * Six clusters, ten seconds each, and where they are, said at the end or first; {@code clusters}: where each one
+     * begins, then where the last one ends. A sound's own place, at 24 s, is not one where the pictures can begin.
+     */
+    private static byte[] listed(boolean listFirst, int[] clusters, int each) {
+        byte[] name = element(0x1A45DFA3, element(0x4282, text("matroska")));
+        byte[] tracks = join(element(0x1549A966, element(0x2AD7B1, bytes(0x0F, 0x42, 0x40))), element(0x1654AE6B, join(
+            element(0xAE, join(element(0xD7, bytes(2)), element(0x83, bytes(2)))), element(0xAE, join(element(0xD7, bytes(1)), element(0x83, bytes(1)))))));
+        byte[][] pictures = new byte[6][];
+        for (int i = 0; i < 6; i++) pictures[i] = cluster(10_000 * i, simple(1, 0, noise(each + i)));
+        byte[] film = new byte[0];
+        // Twice: what it says of where things are does not change how long it is.
+        for (int turn = 0; turn < 2; turn++) {
+            int base = name.length + 12;
+            byte[][] places = new byte[8][];
+            places[7] = element(0xBF, bytes(1, 2, 3, 4));
+            for (int i = 0; i < 6; i++) places[i] = place(10_000 * i, 1, clusters[i] - base);
+            places[6] = place(24_000, 2, clusters[3] - base);
+            byte[] list = element(0x1C53BB6B, join(places[7], places[0], places[1], places[2], places[6], places[3], places[4], places[5]));
+            byte[] said = element(0x114D9B74, join(element(0xBF, bytes(1, 2, 3, 4)), element(0x4DBB, join(element(0x53AB, bytes(0x15, 0x49, 0xA9, 0x66)), element(0x53AC, number(60)))),
+                element(0x4DBB, join(element(0x53AB, bytes(0x1C, 0x53, 0xBB, 0x6B)), element(0x53AC, number(clusters[6] - base))))));
+            byte[] start = listFirst ? join(list, tracks) : join(said, tracks);
+            clusters[0] = base + start.length;
+            for (int i = 0; i < 6; i++) clusters[i + 1] = clusters[i] + pictures[i].length;
+            byte[] segment = join(start, join(pictures), listFirst ? new byte[0] : join(list, element(0x1254C367, new byte[30])));
+            film = join(name, bytes(0x18, 0x53, 0x80, 0x67, 0x01, 0, 0, 0), number(segment.length), segment);
+        }
+        return film;
+    }
+
+    private static byte[] place(int milliseconds, int track, int at) {
+        return element(0xBB, join(element(0xB3, bytes(milliseconds >> 8, milliseconds)), element(0xB7, join(element(0xF7, bytes(track)), element(0xF1, number(at))))));
+    }
+
+    /** Nothing until 1627 s, then the film from this place on. */
+    private static byte[] waits(long from) {
+        return box("edts", box("elst", join(bytes(1, 0, 0, 0), number(2), number(0), number(1_627_000), number(-1), number(-1), number(0x10000),
+            number(0), number(3_600_000 - 1_627_000), number(0), number((int) from), number(0x10000))));
+    }
+
+    private static byte[] box(String name, byte[] inside) {
+        return join(number(8 + inside.length), text(name), inside);
+    }
+
+    private static byte[] number(int value) {
+        return bytes(value >> 24, value >> 16, value >> 8, value);
+    }
+
     public void testWhatTheProviderRefusesIsSaidAsIs() throws Exception {
         try (Provider provider = new Provider(new byte[10])) {
             FilmRelay.Answer refused = new FilmRelay().open(provider.at("/refused"), 0, "bytes=0-", AGENT);
@@ -356,6 +533,8 @@ public class FilmRelayTest {
         volatile String agent;
         volatile String cookie;
         final AtomicInteger asked = new AtomicInteger();
+        /** So many times yet, the account's place is counted as taken. */
+        final AtomicInteger refusals = new AtomicInteger();
         /** Counted down when the endless film being sent is let go. */
         volatile CountDownLatch cut = new CountDownLatch(1);
 
@@ -368,6 +547,11 @@ public class FilmRelayTest {
             redirect("/moved", "/film");
             redirect("/circles", "/circles");
             server.createContext("/film", exchange -> {
+                if (refusals.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                    exchange.sendResponseHeaders(403, -1);
+                    exchange.close();
+                    return;
+                }
                 asked.incrementAndGet();
                 agent = exchange.getRequestHeaders().getFirst("User-Agent");
                 cookie = exchange.getRequestHeaders().getFirst("Cookie");
@@ -540,7 +724,10 @@ public class FilmRelayTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (int shift = 24; shift >= 0; shift -= 8) if (id >>> shift != 0) out.write(id >>> shift);
         if (inside.length < 127) out.write(0x80 | inside.length);
-        else {
+        else if (inside.length >= 0x3FFF) {
+            out.write(0x10 | inside.length >> 24);
+            for (int shift = 16; shift >= 0; shift -= 8) out.write(inside.length >> shift);
+        } else {
             out.write(0x40 | inside.length >> 8);
             out.write(inside.length);
         }
