@@ -207,8 +207,9 @@ derrière elle ses propres bords étirés (`FilmEdges`) s'y voient à la place d
 Samsung lisent la minute qu'on leur dit, chacun dans son mot. Google Photos n'en lit aucun : il reçoit un film qui part de là tout
 seul (`FilmProvider`, `ResumedFilm`), les octets du fournisseur servis au fur et à mesure, avec quelques-uns à nous qui disent où
 sont les choses. Un .mkv garde tout le film derrière, pour reculer ; un .mp4 ne recule pas avant sa place. Le compte n'en a qu'une :
-Aurora lâche son film avant de préparer l'autre, et « Lecture » le redemande au retour. Pas prêt en 5 s, ou d'une autre sorte, le
-film part par son adresse, comme pour les autres.
+Aurora lâche son film avant de préparer l'autre, et « Lecture » le redemande au retour. Pas prêt en 5 s, d'une autre sorte, ou
+sans un son que ce téléphone sache lire (le lecteur prend l'heure du son : l'image attendrait sa place, l'heure à 0:00), le film
+part par son adresse, comme pour les autres.
 
 **Une chaîne rend sa connexion dès que l'app est cachée** (`phone-live-connection.ts`) : en pause, son moteur téléchargerait
 encore, et un compte n'a souvent qu'une connexion. Au retour, celle qui jouait repart au direct ; celle en pause attend

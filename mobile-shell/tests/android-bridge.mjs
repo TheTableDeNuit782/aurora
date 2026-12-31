@@ -1,10 +1,9 @@
 /** Requires a debug APK on a test emulator, and ffmpeg-static.
- * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-bridge.mjs emulator-5554. Takes up to 900 s.
+ * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-bridge.mjs emulator-5554
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
-    copyFileSync,
     createReadStream,
     existsSync,
     mkdtempSync,
@@ -40,13 +39,13 @@ const ffmpeg = createRequire(import.meta.url)('ffmpeg-static');
 const folder = mkdtempSync(join(tmpdir(), 'bridge-'));
 const SECONDS = 120;
 const PLACE = 91;
-const makeFilm = (name) =>
+const makeFilm = (name, ...sound) =>
     run(ffmpeg, [
         ...['-hide_banner', '-loglevel', 'error', '-y'],
         ...['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25'],
         ...['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000'],
         ...['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
-        ...['-bf', '2', '-g', '50', '-c:a', 'aac', '-ac', '2'],
+        ...['-bf', '2', '-g', '50', '-ac', '2', '-c:a', ...sound],
         ...['-t', String(SECONDS), join(folder, name)],
     ]);
 /** The account has one place: whoever has it, Aurora (« ?here ») or the other player, the other one is refused. */
@@ -323,7 +322,11 @@ try {
     // trial app alone (ToldPlayer.java), says them and answers as VLC does. It is none of those known to read them:
     // it is given a film that begins there by itself (ResumedFilm.java), when the provider's can be made so.
     await keysGoTo('.ui.MainActivity');
-    await Promise.all([makeFilm('film.mkv'), makeFilm('film.mp4')]);
+    await Promise.all([
+        makeFilm('film.mkv', 'aac'),
+        makeFilm('film.mp4', 'aac'),
+        makeFilm('dts.mkv', 'dca', '-strict', '-2'),
+    ]);
     await new Promise((ready) => provider.listen(0, '127.0.0.1', ready));
     port = adb('reverse', 'tcp:0', `tcp:${provider.address().port}`).trim();
     await page.evaluate(() => {
@@ -402,90 +405,74 @@ try {
         );
     };
     try {
-        const PHOTOS = 'com.google.android.apps.photos';
-        const big = async (...args) => (await run(adbPath, ['-s', serial, ...args], { timeout: 60000, maxBuffer: 256 * 1024 * 1024 })).stdout;
-        for (const one of ['plain']) copyFileSync(join(folder, 'film.mp4'), join(folder, `film-${one}.mp4`));
-        adb('logcat', '-G', '16M');
-        adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed');
-        const version = adb('shell', `dumpsys package ${PHOTOS} | grep -m1 versionName || true`).trim();
-        console.log(`SEEN Photos ${version || 'absent'}`);
-        for (const right of adb('shell', `dumpsys package ${PHOTOS} | grep -o 'android.permission.[A-Z_]*' | sort -u || true`).split('\n').filter(Boolean))
-            adb('shell', `pm grant ${PHOTOS} ${right.trim()} 2>/dev/null; true`);
-        await tell('setApp', 'player', PHOTOS);
-        const texts = async () =>
+        let said;
+        // Nothing there: it goes by its address, as to the players that read a place.
+        [said, took.none] = await handed(
+            ...['none.mkv', 1627, 'position', 'The other player must open.']
+        );
+        assert.equal(
+            said,
+            '1627000, resume_position 1627000',
+            'The film goes on in the other player.'
+        );
+        [said, took.address] = await handed(
+            ...['none.mkv', 0, 'position', 'The other player must open.']
+        );
+        assert.equal(
+            said,
+            '-1, resume_position -1',
+            'Never begun, the other player starts it as it wants.'
+        );
+        // No simulated phone decodes DTS: beginning by itself, its picture would wait for its place, the time at 0:00.
+        [said, took.unheard] = await handed(
+            ...['dts.mkv', PLACE, 'given', 'The other player must open.']
+        );
+        assert.equal(
+            said,
+            'http',
+            'A film whose sound the phone cannot read goes by its address.'
+        );
+        for (const [name, goesBack] of [
+            ['film.mkv', true],
+            ['film.mp4', false],
+        ]) {
+            ordered.film++;
+            await asks('open', {
+                url: `http://127.0.0.1:${port}/${name}?here`,
+                ...{ at: 0, speed: 1, volume: 0, language: '' },
+            });
+            await playsHere(`${name} must play in Aurora first.`);
+            [said, took[name]] = await handed(
+                ...[name, PLACE, 'played'],
+                `${name} must begin by itself, and be played to its end.`
+            );
+            await playsHere('Back in Aurora, it must have its place again.');
+            const seen = JSON.parse(said).map((ms) => ms / 1000);
+            const near = (at, from, to) => at >= from && at <= to;
+            const why = `${name}, played at ${seen}`;
+            assert.equal(seen.length, goesBack ? 3 : 2, why);
+            assert.ok(near(seen[0], PLACE - 1, PLACE + 3), why);
+            if (goesBack) assert.ok(near(seen[1], 5, 9), why);
+            assert.ok(near(seen.at(-1), SECONDS - 1, SECONDS + 1), why);
+            console.log(`SEEN ${why}`);
+        }
+        console.log(
+            `SEEN the other player opens in ${JSON.stringify(took)} ms`
+        );
+        let heard;
+        await wait(async () => {
+            heard = await page.evaluate(() => window.syntheticReturns);
+            return heard.length === 5;
+        }, 'Closed, it must say where the film stopped.');
+        assert.deepEqual(
+            heard,
             [
-                ...(
-                    await meanwhile('shell', 'rm -f /sdcard/p.xml; uiautomator dump /sdcard/p.xml >/dev/null 2>&1; cat /sdcard/p.xml 2>/dev/null; true')
-                ).matchAll(/ (?:text|content-desc)="([^"]+)"/g),
-            ].map(([, one]) => one).join(' ; ');
-        const MEDIA = /NuPlayer|GenericSource|MediaPlayer|ExoPlayer|Media3|MediaCodec|CCodec|Codec2|C2|Extractor|SampleTable|AudioTrack|AudioSink|Renderer|VideoFrame|EventLogger|MediaClock|TvShell|LoadControl|FrameEvents|BufferQueue/i;
-        const short = [];
-        const long = {};
-        const first = {};
-        const tries = async (name, from, turn) => {
-            const title = `${name} de ${from} s, fois ${turn}`;
-            await meanwhile('logcat', '-c');
-            const start = Number(adb('shell', 'date', '+%s%3N').trim());
-            await opens(name, from);
-            await delay(5000);
-            let seen = '';
-            let right = false;
-            let after = 0;
-            // Le tout premier : une minute, plus lent seulement ?
-            const most = first.any ? 5 : 16;
-            first.any = true;
-            for (let attempt = 0; attempt < most && !right; attempt++) {
-                await meanwhile('shell', 'input', 'tap', '540', '1500');
-                await delay(400);
-                seen = await texts();
-                after = Number(adb('shell', 'date', '+%s%3N').trim()) - start;
-                right = [...seen.matchAll(/\b(\d+):(\d\d)\b/g)].map(([, m, s]) => m * 60 + Number(s)).some((at) => at !== SECONDS && at >= from + 2 && at <= from + 75);
-                if (!right) await delay(800);
-            }
-            const pid = adb('shell', `pidof ${PHOTOS} || true`).trim().split(' ')[0];
-            const threads = pid ? [...new Set((await meanwhile('shell', `ps -T -p ${pid} -o CMD || true`)).split('\n').map((one) => one.trim()))].filter((one) => /exo|load|codec|media|play|video|audio|NuP|film/i.test(one)) : [];
-            const lines = (await big('logcat', '-d', '-v', 'epoch')).split('\n').map((line) => /^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+([VDIWEF])\s+(.*?)\s*: (.*)$/.exec(line)).filter(Boolean)
-                .map(([, at, of, level, tag, what]) => ({ at: Math.round(at * 1000 - start), mine: of === pid, level, tag, what }));
-            const count = (word) => lines.filter((one) => one.tag.includes(word)).length;
-            const told = `${title} : ${right ? 'JUSTE' : 'KO'} à ${after} ms ; Exo ${count('ExoPlayer')}, NuPlayer ${count('NuPlayer')}, MediaPlayer ${count('MediaPlayer')}, image posée : ${lines.some((one) => one.what.includes('onSetVideoSurface')) ? 'oui' : 'non'}`;
-            console.log(`SEEN ${told} ; ${seen.slice(0, 90)}`);
-            short.push(`${told}\n  ${seen.slice(0, 110)}\n  fils : ${threads.join(', ').slice(0, 300)}\n  ${lines.filter((one) => /sonde (\d+|ouv)/.test(one.what)).slice(-3).map((one) => `${one.at} ${one.what}`).join(' | ')}`);
-            const kind = right ? (name === 'film.mp4' ? 'juste' : name) : name === 'film.mp4' ? 'ko' : 'ko ' + name;
-            if (!long[kind]) {
-                const tags = new Map();
-                for (const one of lines) if (one.mine) tags.set(one.tag, (tags.get(one.tag) ?? 0) + 1);
-                const kept = [];
-                let last = '';
-                for (const one of lines) {
-                    if (!MEDIA.test(one.tag) && !(one.mine && /[WEF]/.test(one.level) && /video|play|media|codec|decod|buffer|stuck/i.test(one.what))) continue;
-                    const same = one.tag + one.what.replace(/\d+/g, '');
-                    if (same === last && !/sonde/.test(one.what)) continue;
-                    last = same;
-                    kept.push(`${one.at} ${one.level} ${one.tag}: ${one.what.slice(0, 170)}`);
-                }
-                let stacks = '';
-                if (!right && pid) {
-                    const dump = await big('shell', `su 0 sh -c 'kill -3 ${pid}; sleep 2; f=$(ls -t /data/anr | head -1); cat /data/anr/$f' 2>&1 || true`).catch((error) => String(error));
-                    stacks = dump.split(/\n\n/).filter((one) => /^"[^"]*(exo|load|codec|media|play|video|film)/i.test(one.trim())).map((one) => one.split('\n').filter((line) => /^"|^\s+(at|- wait|native)/.test(line)).slice(0, 9).map((line) => line.trim().slice(0, 110)).join(' < ')).join('\n').slice(0, 5000) || `sans pile : ${dump.slice(0, 200)}`;
-                }
-                long[kind] = `##### ${told}\nÉTIQUETTES ${[...tags].sort((a, b) => b[1] - a[1]).slice(0, 45).map(([tag, n]) => `${tag}×${n}`).join(' ')}\n${(kept.length > 95 ? [...kept.slice(0, 80), '…', ...kept.slice(-15)] : kept).join('\n')}${stacks ? `\nPILES\n${stacks}` : ''}`;
-            }
-            await meanwhile('shell', 'am', 'force-stop', PHOTOS);
-            await delay(1200);
-            adb('shell', 'am', 'start', '-n', 'aurora.app/fr.aurora.telephone.ui.MainActivity');
-            await keysGoTo('.ui.MainActivity').catch(() => undefined);
-        };
-        const turns = {};
-        if (version)
-            // Le témoin (23:12) : le nôtre à 91 s ; « plain », le film d'origine par la même voie ; 5 s, le film par son adresse, comme avant.
-            for (const [name, from] of Array.from({ length: 24 }, (_, at) => [['film.mp4', 91], ['film-plain.mp4', 6], ['film.mp4', 5]][(at + Math.floor(at / 3)) % 3]))
-                await tries(name, from, (turns[name + from] = (turns[name + from] ?? 0) + 1)).catch((error) => console.log(`SEEN ${name} de ${from} : ${String(error).slice(0, 250)}`));
-        // GitHub prend dix notes par étape, de 4 Ko chacune : le résumé, le premier raté en entier, puis les autres.
-        const parts = [short.join('\n'), long.ko, long.juste, long['film-later.mp4'], long['ko film-later.mp4'], ...Object.values(long)];
-        const cut = [];
-        for (const text of new Set(parts.filter(Boolean))) for (let at = 0; at < text.length; at += 3400) cut.push(text.slice(at, at + 3400));
-        cut.slice(0, 9).forEach((text, at) =>
-            console.log(`::notice title=Sonde du lecteur ${at + 1}/${cut.length}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`)
+                film('none.mkv', 1627),
+                film('none.mkv', 0),
+                film('dts.mkv', PLACE),
+                film('film.mkv', PLACE),
+                film('film.mp4', PLACE),
+            ].map((one) => [one, 42, 50])
         );
     } finally {
         await tell('engine', 'reset');

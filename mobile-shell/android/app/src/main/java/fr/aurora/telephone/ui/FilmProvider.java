@@ -5,6 +5,8 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -24,6 +26,8 @@ import fr.aurora.telephone.backend.ResumedFilm;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * A film for a player that reads no place it is told ({@link ExternalPlayer}): one that begins there by itself
@@ -36,8 +40,6 @@ public final class FilmProvider extends ContentProvider {
     /** Nobody opened it: the account's place goes back. */
     private static final int UNUSED_MS = 10_000;
 
-    private static int reads;
-    private static boolean waited;
     private static Handler reading;
     private static Uri given;
     private static ResumedFilm film;
@@ -67,13 +69,25 @@ public final class FilmProvider extends ContentProvider {
     private static ResumedFilm make(Context context, String url, double startSeconds) {
         ResumedFilm made = new ResumedFilm(url, startSeconds, WebSettings.getDefaultUserAgent(context));
         try {
-            if (made.prepare(PREPARE_MS)) return made;
+            if (made.prepare(PREPARE_MS) && isHeard(made.sounds())) return made;
             Log.i(ShellApp.TAG, "film: this one cannot begin at a place");
         } catch (IOException | RuntimeException e) {
             Log.w(ShellApp.TAG, "film: " + DiagnosticRedactor.redact(e.toString()));
         }
         made.close();
         return null;
+    }
+
+    /**
+     * A player takes its time from the sound. With none, or none this phone decodes, it counts from the film's start, on a
+     * picture that waits for its place: 0:21 after 25 s, seen in Photos (31 Dec 2026).
+     */
+    private static boolean isHeard(Set<String> sounds) {
+        for (MediaCodecInfo codec : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (codec.isEncoder()) continue;
+            for (String type : codec.getSupportedTypes()) if (sounds.contains(type.toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
     }
 
     private static synchronized void keep(Uri address, ResumedFilm made) {
@@ -94,9 +108,6 @@ public final class FilmProvider extends ContentProvider {
     private static synchronized void opened(ResumedFilm one, int more) {
         if (one != film) return;
         open += more;
-        reads = 0;
-        waited = false;
-        Log.i(ShellApp.TAG, "sonde ouvertures : " + open);
         if (open == 0) one.rest();
     }
 
@@ -140,13 +151,7 @@ public final class FilmProvider extends ContentProvider {
                 @Override
                 public int onRead(long offset, int size, byte[] data) throws ErrnoException {
                     try {
-                        if (!waited && offset >= 4_100_000 && offset < 5_600_000 && address.toString().contains("-slow")) {
-                            waited = true;
-                            android.os.SystemClock.sleep(700);
-                        }
-                        int read = one.read(offset, data, size);
-                        if (++reads <= 45 || reads % 25 == 0) Log.i(ShellApp.TAG, "sonde " + reads + " : " + offset + "+" + read);
-                        return read;
+                        return one.read(offset, data, size);
                     } catch (IOException | RuntimeException e) {
                         Log.w(ShellApp.TAG, "film: " + DiagnosticRedactor.redact(e.toString()));
                         throw new ErrnoException("read", OsConstants.EIO);

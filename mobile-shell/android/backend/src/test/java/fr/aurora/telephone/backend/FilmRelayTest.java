@@ -311,6 +311,7 @@ public class FilmRelayTest {
                 provider.refusals.set(3);
                 assertTrue("it can be done, once the place Aurora just gave back is free", resumed.prepare(5_000));
                 assertEquals("type", "video/x-matroska", resumed.type());
+                assertEquals("its sound", "[audio/vnd.dts]", resumed.sounds().toString());
                 int prepared = provider.asked.get();
                 assertEquals("its start, its list when it is at its end, its place", listFirst ? 2 : 3, prepared);
 
@@ -378,6 +379,7 @@ public class FilmRelayTest {
                 ResumedFilm resumed = new ResumedFilm(provider.at("/moved"), 1627, AGENT);
                 assertTrue("it can be done", resumed.prepare(5_000));
                 assertEquals("type", "video/mp4", resumed.type());
+                assertEquals("its sounds", "[audio/eac3]", resumed.sounds().toString());
                 assertEquals("asked", at < 100 ? 1 : 2, provider.asked.get());
                 byte[] played = readOn(resumed, 0);
                 assertTrue("nothing in the film moves", Arrays.equals(hidden, Arrays.copyOf(played, hidden.length)));
@@ -473,7 +475,7 @@ public class FilmRelayTest {
     private static byte[] listed(boolean listFirst, int[] clusters, int each) {
         byte[] name = element(0x1A45DFA3, element(0x4282, text("matroska")));
         byte[] tracks = join(element(0x1549A966, element(0x2AD7B1, bytes(0x0F, 0x42, 0x40))), element(0x1654AE6B, join(
-            element(0xAE, join(element(0xD7, bytes(2)), element(0x83, bytes(2)))), element(0xAE, join(element(0xD7, bytes(1)), element(0x83, bytes(1)))))));
+            element(0xAE, join(element(0xD7, bytes(2)), element(0x83, bytes(2)), element(0x86, text("A_DTS")))), element(0xAE, join(element(0xD7, bytes(1)), element(0x83, bytes(1)))))));
         byte[][] pictures = new byte[6][];
         for (int i = 0; i < 6; i++) pictures[i] = cluster(10_000 * i, simple(1, 0, noise(each + i)));
         byte[] film = new byte[0];
@@ -502,8 +504,9 @@ public class FilmRelayTest {
 
     /** A track of an MP4 film: its kind, its clock, its edits, its tables. */
     private static byte[] track(String kind, int tick, byte[] edits, byte[]... tables) {
+        byte[] formats = join(number(0), number(1), box(kind.equals("soun") ? "ec-3" : "avc1", noise(70)));
         byte[] media = join(box("mdhd", join(new byte[12], number(tick), new byte[8])), box("hdlr", join(new byte[8], text(kind), new byte[12])),
-            box("minf", join(box("dinf", new byte[4]), box("stbl", join(box("stsd", noise(90)), join(tables))))));
+            box("minf", join(box("dinf", new byte[4]), box("stbl", join(box("stsd", formats), join(tables))))));
         return box("trak", join(box("tkhd", new byte[84]), edits, box("mdia", media)));
     }
 

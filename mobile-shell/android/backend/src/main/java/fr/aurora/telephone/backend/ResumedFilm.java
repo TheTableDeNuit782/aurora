@@ -3,7 +3,9 @@ package fr.aurora.telephone.backend;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * A film that begins by itself at a given place, for a player that reads no place it is told (Google Photos, Hugo, 30
@@ -16,6 +18,19 @@ public final class ResumedFilm {
     static final int HOLE = 1024 * 1024;
     /** Whoever starts this near to its end jumped to what follows: Android reads by whole pages, from a little before. */
     private static final int BEFORE_NEXT = 256 * 1024;
+    /** How Android's decoders call each sound, then how a film does: a Matroska one, an MP4 one. Any other is rare. */
+    private static final String[][] SOUNDS = {
+        {"audio/mp4a-latm", "A_AAC", "mp4a"},
+        {"audio/ac3", "A_AC3", "ac-3"},
+        {"audio/eac3", "A_EAC3", "ec-3"},
+        {"audio/vnd.dts", "A_DTS", "dts"},
+        {"audio/true-hd", "A_TRUEHD", "mlpa"},
+        {"audio/mpeg", "A_MPEG/L3", ".mp3"},
+        {"audio/mpeg-l2", "A_MPEG/L2"},
+        {"audio/opus", "A_OPUS", "Opus"},
+        {"audio/vorbis", "A_VORBIS"},
+        {"audio/flac", "A_FLAC", "fLaC"},
+    };
 
     /** So many bytes of ours, of the provider's, or of nothing. */
     private static final class Part {
@@ -35,8 +50,8 @@ public final class ResumedFilm {
 
     final FilmBytes film;
     final double seconds;
-    final String sonde;
     private final List<Part> parts = new ArrayList<Part>();
+    private final Set<String> sounds = new HashSet<String>();
     private String type;
 
     public ResumedFilm(String url, double seconds, String userAgent) {
@@ -46,7 +61,6 @@ public final class ResumedFilm {
     ResumedFilm(String url, double seconds, String userAgent, int silentMs) {
         this.film = new FilmBytes(url, userAgent, silentMs);
         this.seconds = seconds;
-        this.sonde = url;
     }
 
     /**
@@ -75,11 +89,6 @@ public final class ResumedFilm {
     }
 
     private boolean begins() throws IOException {
-        if (sonde.contains("-plain")) {
-            type = "video/mp4";
-            add(0, film.length());
-            return true;
-        }
         byte[] start = film.bytes(0, (int) Math.min(8, film.length()));
         if (start.length < 8) return false;
         if (Matroska.value(start, 0, 4) == 0x1A45DFA3) {
@@ -92,6 +101,11 @@ public final class ResumedFilm {
 
     public String type() {
         return type;
+    }
+
+    /** Its sounds, as Android's decoders call them, in small letters. */
+    public Set<String> sounds() {
+        return sounds;
     }
 
     public long size() {
@@ -122,6 +136,11 @@ public final class ResumedFilm {
 
     public void close() {
         film.close();
+    }
+
+    /** @param name what the film calls one of its sounds. */
+    void hears(String name) {
+        for (String[] sound : SOUNDS) for (int i = 1; i < sound.length; i++) if (name.startsWith(sound[i])) sounds.add(sound[0]);
     }
 
     void add(byte[] ours) {

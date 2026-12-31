@@ -3,6 +3,7 @@ package fr.aurora.telephone.backend;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,6 +26,7 @@ final class ResumedMp4 {
     private static final int MEDIA_HEAD = 0x6D646864; // mdhd
     private static final int KIND = 0x68646C72; // hdlr
     private static final int PICTURES = 0x76696465; // vide
+    private static final int SOUND = 0x736F756E; // soun
     private static final int MEDIA_INSIDE = 0x6D696E66; // minf
     private static final int TABLES = 0x7374626C; // stbl
     private static final int FORMATS = 0x73747364; // stsd
@@ -101,13 +103,16 @@ final class ResumedMp4 {
             Box head = needed(ofMedia, MEDIA_HEAD);
             mediaTick = index.getInt(head.body + (index.get(head.body) == 1 ? 20 : 12)) & 0xFFFFFFFFL;
             if (mediaTick == 0) throw new IndexOutOfBoundsException();
-            if (out.sonde.contains("-rate") && index.get(head.body) == 0) index.putInt(head.body + 16, (int) ((120 - out.seconds) * mediaTick));
             Box kind = needed(ofMedia, KIND);
             pictures = index.getInt(kind.body + 8) == PICTURES;
             inside = needed(ofMedia, MEDIA_INSIDE);
             tables = needed(inside(inside.body, inside.end), TABLES);
             samples = index.getInt(needed(inside(tables.body, tables.end), SIZES).body + 8);
             if (samples < 0 || samples > MOST_SAMPLES) throw new IndexOutOfBoundsException();
+            if (index.getInt(kind.body + 8) == SOUND) {
+                Box formats = needed(inside(tables.body, tables.end), FORMATS);
+                if (count(formats, 4, 8) > 0) out.hears(new String(index.array(), formats.body + 12, 4, StandardCharsets.ISO_8859_1));
+            }
             Box edits = one(parts, EDITS);
             Box list = edits == null ? null : one(inside(edits.body, edits.end), EDIT_LIST);
             if (list != null) moves = moves(list);
@@ -342,8 +347,7 @@ final class ResumedMp4 {
                 continue;
             }
             Track track = tracks.get(next++);
-            if (track != shown) track.beginAt(out.sonde.contains("-later") ? out.seconds : from);
-            if (track != shown && out.sonde.contains("-mute")) continue;
+            if (track != shown) track.beginAt(from);
             if (track.first == 0) copy(all, part);
             else put(all, track.whole());
         }

@@ -123,6 +123,7 @@ final class ResumedMatroska {
                 for (Matroska track : inside(start, part)) {
                     FilmTrack said = FilmTrack.in(start, track);
                     if (said.kind == FilmTrack.PICTURES && pictures == 0) pictures = said.number;
+                    if (said.kind == FilmTrack.SOUND) out.hears(said.codec);
                 }
             }
             at = part.end;
