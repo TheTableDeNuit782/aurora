@@ -42,8 +42,8 @@ type Etape =
     | { pret: string }
     | { defile: string; ligne: number; vers: 'bas' | 'haut' };
 
-const SONDE = join(__dirname, '../../../tools/aurora-speed');
-const SORTIE = join(__dirname, '../dist/geste-refaite');
+const SONDE = process.env['SONDE_DOSSIER'] ?? '';
+const SORTIE = process.env['SONDE_SORTIE'] ?? '';
 const PASSAGES =
     SONDE && SORTIE ? Number(process.env['SONDE_PASSAGES'] ?? 1) : 0;
 /** Le processeur ralenti autant de fois ; 1 : tel quel. */
@@ -683,7 +683,6 @@ async function fauxPc(
 
 const DEPART = 'sonde-telephone-depart';
 
-test.describe.configure({ retries: 0 });
 test.use({
     serviceWorkers: 'block',
     testIdAttribute: 'data-test-id',
@@ -709,17 +708,14 @@ test.beforeEach(async ({ page }) => {
 if (!PASSAGES)
     test.skip('a measure: tools/aurora-speed/telephone-gestes.sh', () =>
         undefined);
-const seul = (titre: string, corps: Parameters<typeof test>[2]) => {
-    if (titre.includes('l’app du téléphone rouverte')) test(titre, corps);
-};
 for (let n = 1; n <= PASSAGES; n++) {
     for (const mode of ['normal', 'reduit'] as const) {
         const media = async (page: Page) =>
             page.emulateMedia({
-                reducedMotion: 'reduce',
+                reducedMotion: mode === 'reduit' ? 'reduce' : 'no-preference',
             });
 
-        seul(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
+        test(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
             page,
             request,
         }) => {
@@ -768,11 +764,11 @@ for (let n = 1; n <= PASSAGES; n++) {
 
         // 5-TEL-PREMIERS-FILMS-2-A-7-S-F7 : l'app du téléphone, que son petit serveur dit par `AuroraPhone`, garde ses listes et les relit
         // à sa réouverture. Dix fois les titres du faux compte : ce temps est celui des listes relues, pas de la page.
-        seul(`${n} ${mode} : l’app du téléphone rouverte, Films la 1re fois`, async ({
+        test(`${n} ${mode} : l’app du téléphone rouverte, Films la 1re fois`, async ({
             page,
             request,
         }) => {
-            test.setTimeout(900_000);
+            test.setTimeout(420_000);
             const c = carnet(n, mode);
             await media(page);
             await request.post(
@@ -801,7 +797,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                     `${MOCK_SERVER}/player_api.php?username=${COMPTE.username}&password=${COMPTE.password}&action=get_vod_streams`
                 )
             ).json()) as Array<{ name: string }>;
-            const avant = await ralentir(page, 4);
+            const avant = await ralentir(page);
             // L'app rouverte sur son Accueil, au repos : rien n'est encore relu.
             const rouvrir = async () => {
                 await page.goto('/');
@@ -810,36 +806,45 @@ for (let n = 1; n <= PASSAGES; n++) {
                 });
                 await pause(5000);
             };
-            const temps: string[] = [`libre ${Math.round(avant)}`];
-            for (const tour of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+            for (const tour of [1, 2]) {
                 await rouvrir();
-                // avant, après, après, avant : une machine qui change de vitesse pèse autant sur les deux
-                const ancienne = tour % 4 < 2;
-                await page.evaluate((x) => {
-                    Object.assign(window, { __avant: x });
-                }, ancienne);
-                const r = await collerAussitot(
+                const geste: Geste = {
+                    geste: 'films-ouvrir-app-rouverte',
+                    ligne: 11,
+                    sur: T('bottom-tab-movies'),
+                    vu: 'app-grid-list mat-card',
+                };
+                await c.noter(
                     page,
-                    films[films.length - 1].name
-                ).catch((x) => ({ erreur: phrase(x) }) as Resultat);
-                const jetees = await page.evaluate(
-                    () =>
-                        (window as unknown as { __jetees?: number })
-                            .__jetees ?? 0
+                    geste.geste,
+                    geste.ligne,
+                    tour,
+                    await unGeste(page, geste).catch((x) => ({
+                        erreur: phrase(x),
+                    }))
                 );
-                // son frein à lui, aussitôt après : la même boucle que freinTient
-                const boucle = Math.round(await vitesse(page));
-                temps.push(
-                    `${ancienne ? 'V' : 'N'} ${r.erreur ?? r.contenu}/${boucle}/${jetees}`
+                // 5-TEL-1RE-RECHERCHE-PLIE-TOUS-LES-NOMS-F7 : la Recherche d'abord, un titre entier collé.
+                await rouvrir();
+                const cherche = {
+                    geste: 'recherche-coller-app-rouverte',
+                    ligne: 11,
+                };
+                await c.noter(
+                    page,
+                    cherche.geste,
+                    cherche.ligne,
+                    tour,
+                    await collerAussitot(
+                        page,
+                        films[films.length - 1].name
+                    ).catch((x) => ({ erreur: phrase(x) }))
                 );
             }
             await freinTient(page, avant, c, 'app-rouverte');
-            expect(
-                `${temps.join(' | ')} | ${c.rates.join(' ')}`
-            ).toBe('SES TEMPS');
+            expect(c.rates).toEqual([]);
         });
 
-        seul(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
+        test(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -863,7 +868,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             expect(c.rates).toEqual([]);
         });
 
-        seul(`${n} ${mode} : se relier au PC`, async ({ page }) => {
+        test(`${n} ${mode} : se relier au PC`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -946,7 +951,7 @@ for (let n = 1; n <= PASSAGES; n++) {
         });
 
         // Un PC sans aucune source : chaque source de plus ajouterait sa demande au réseau, pas mesurée ici.
-        seul(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
+        test(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
             test.setTimeout(300_000);
             const c = carnet(n, mode);
             await media(page);

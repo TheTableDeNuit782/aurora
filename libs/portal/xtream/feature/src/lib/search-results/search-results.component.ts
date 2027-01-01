@@ -613,7 +613,7 @@ export class SearchResultsComponent implements AfterViewInit {
                     }
                 });
             }
-            if (listsIn > 0 && !termChanged && this.xtreamStore.isSearching() && !(ready && (globalThis as { __avant?: boolean }).__avant)) {
+            if (listsIn > 0 && !termChanged && this.xtreamStore.isSearching()) {
                 wasCatalogReady = wasCatalogReady && ready;
                 return;
             }
@@ -634,8 +634,6 @@ export class SearchResultsComponent implements AfterViewInit {
             searchedLists = listsIn;
             untracked(() => {
                 if (term.length >= this.minSearchLength) {
-                    const vu = globalThis as { __jetees?: number };
-                    if (this.xtreamStore.isSearching()) vu.__jetees = (vu.__jetees ?? 0) + 1;
                     this.executeSearch(this.isAnswered(term));
                 } else if (termChanged) {
                     this.clearResultsOnly();
