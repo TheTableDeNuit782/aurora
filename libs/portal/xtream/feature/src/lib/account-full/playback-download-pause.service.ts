@@ -87,8 +87,7 @@ type PhoneAccount = PlaybackPauseAccount & AccountPlanTarget;
  *
  * IDEE-160 (« Une longue pause rend ta place », his choice of 22 Dec 2026):
  * a film asleep in a long pause has closed its connection. What this service
- * paused for it goes on; it pauses again once he plays the film. The same
- * for a film handed to VLC on his PC (DEFAUT-PC-VLC-PERD-LA-PLACE-F5).
+ * paused for it goes on; it pauses again once he plays the film.
  */
 @Injectable({ providedIn: 'root' })
 export class PlaybackDownloadPauseService {
@@ -106,7 +105,7 @@ export class PlaybackDownloadPauseService {
 
     constructor() {
         effect(() => {
-            this.anywhere.openNow();
+            this.anywhere.playingNow();
             this.anywhere.connectedNow();
             this.downloads.downloads();
             untracked(() => this.follow());
@@ -225,7 +224,7 @@ export class PlaybackDownloadPauseService {
     }
 
     private follow(): void {
-        const reading = this.anywhere.openNow();
+        const reading = this.anywhere.playingNow();
         const connected = this.anywhere.connectedNow();
         const list = this.downloads.downloads();
         for (const hold of this.holds.values()) {
@@ -357,7 +356,7 @@ export class PlaybackDownloadPauseService {
         const connected = untracked(this.anywhere.connectedNow);
         if (reads(connected, hold)) return;
         // Asleep, still on screen: the hold stays, for his « Lecture ».
-        hold.lent = reads(untracked(this.anywhere.openNow), hold);
+        hold.lent = reads(this.anywhere.playingUrls(), hold);
         if (!hold.lent) this.holds.delete(hold.account._id);
         this.tellPhone();
         this.tellPlace(connected);
