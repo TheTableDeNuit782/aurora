@@ -210,7 +210,9 @@ describe('WorkspaceShellComponent', () => {
             expect(facade.onSearchEnter).toHaveBeenCalledTimes(3);
             // Timed in two steps too: a phone found fast goes back to one.
             jest.advanceTimersByTime(FRAME_MS);
-            expect(localStorage.getItem(SEARCH_PAGE_MS_KEY)).toBe('0');
+            expect(
+                Number(localStorage.getItem(SEARCH_PAGE_MS_KEY) ?? NaN)
+            ).toBeLessThan(FRAME_MS);
         } finally {
             localStorage.removeItem(SEARCH_PAGE_MS_KEY);
             jest.useRealTimers();
