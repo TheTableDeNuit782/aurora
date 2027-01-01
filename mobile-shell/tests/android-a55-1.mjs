@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const serial = process.argv[2];
 if (!serial?.startsWith('emulator-') || !process.env.ANDROID_HOME) throw new Error('Set ANDROID_HOME and pass an emulator serial.');
 const which = /-(\d)\.mjs$/.exec(process.argv[1])?.[1];
-const parts = {"1":"films,inside,openings,compiled,decoding,screens,live,cards,options,chrome","2":"chrome,options,openings,live,cards,screens,compiled,inside"}[which];
+const parts = {"1":"films,inside,openings,compiled,screens,live,options,cards,chrome,decoding","2":"chrome,options,openings,live,cards,screens,compiled,inside"}[which];
 const openings = {"1":"4","2":"2"}[which] ?? '2';
 if (!parts) throw new Error(`Which part? ${process.argv[1]}`);
 const bin = join(process.env.ANDROID_HOME, 'platform-tools/adb');

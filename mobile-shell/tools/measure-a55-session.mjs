@@ -4,7 +4,7 @@
  * inside: three openings as the page saw them; openings: ten from nothing, five back to an app still there;
  * compiled: the same once Android has prepared all the app's code (4.42);
  * decoding: the first scroll of five openings, the posters decoded beside the drawing or not;
- * screens: every screen opened by the finger, three rounds, and what held the page meanwhile (3.18);
+ * screens: every screen opened by the finger, two rounds, and what held the page meanwhile (3.18);
  * live: the channels scrolled, with and without their red dots that beat (4.75);
  * cards, chrome: the same cards in the app and in Chrome; options: where Android keeps its line about developers it does not know.
  * A measure, not a test: it says every figure as soon as it has it, and what could not be read.
@@ -98,7 +98,7 @@ const SITE = 'http://synthetic.invalid';
 const ACCOUNT = 'synthetic-session';
 const CARDS = 300;
 const FLICKS = 14;
-const ROUNDS = 3;
+const ROUNDS = 2;
 const HELD = 300;
 const begun = Date.now();
 /** Google takes its phone back after 15 min: nothing goes on after 12 (or MINUTES), and no part begins in the last one and a half.
@@ -1000,9 +1000,25 @@ try {
             const back = [];
             const other = [];
             for (let again = 1; again <= 5; again++) {
+                const since = adb('shell', "date '+%m-%d %H:%M:%S.000'");
                 const { state, first } = launchOf(start());
                 if (state !== 'HOT') other.push(`retour ${again} : ${state}`);
                 back.push(first);
+                // Far past the goal: who held it, in the words of Android, of the page's engine and of the app.
+                if (first > 1000)
+                    say(
+                        `retour ${again}, ce qui s’est écrit pendant ses ${first} ms`,
+                        adb('logcat', '-d', '-v', 'time', '-T', since)
+                            .split('\n')
+                            .filter((line) =>
+                                / [VDIWEF]\/(ActivityTaskManager|ActivityManager|WindowManager\w*|ShellTransitions|Transition\w*|BLASTSyncEngine|Choreographer|OpenGLRenderer|HWUI|Looper|TvShell|chromium|cr_\w+)\s*\(/.test(
+                                    line
+                                )
+                            )
+                            .slice(0, 18)
+                            .map((line) => line.slice(6, 176).trim())
+                            .join(' | ')
+                    );
                 await delay(1000);
                 home();
                 await delay(1500);
