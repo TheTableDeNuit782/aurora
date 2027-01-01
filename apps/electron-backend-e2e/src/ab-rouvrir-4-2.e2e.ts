@@ -1,8 +1,0 @@
-// THROWAWAY (window 3): one machine, see ab-gestes.ts.
-import { test } from './electron-test-fixtures';
-import { compareGestures } from './ab-gestes';
-
-test('@electron the gestures « rouvrir-4 », before against after (2)', async ({
-    dataDir,
-    request,
-}) => compareGestures('rouvrir-4', 2, dataDir, request));
