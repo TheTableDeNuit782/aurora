@@ -185,7 +185,7 @@ final class FilmPlayer extends PhonePart {
         double wide = Math.max(number(place, "w"), number(place, "h") * 16 / 9);
         double aside = touch.getX() / scale - number(place, "x") - number(place, "w") / 2;
         double below = touch.getY() / scale - number(place, "y") - number(place, "h") / 2;
-        return Math.abs(aside) <= wide / 2 && Math.abs(below) <= wide * 9 / 32;
+        return Math.abs(aside) <= wide / 2 && Math.abs(below) <= number(place, "h") / 2;
     }
 
     private void settle() {
