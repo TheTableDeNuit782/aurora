@@ -37,28 +37,28 @@ import {
 } from './xtream-import-wait';
 
 // ---------------------------------------------------------------------------
-// The part « places » of the speed locks on GitHub's machines (window 3, 29 Dec
-// 2026, C731), after « programmes » (programmes.e2e.ts, in notes/): the PC's own
-// probe, tools/aurora-speed/gestures-f4/gestes-place/sonde.cjs, untouched, on
-// the real app opened in turn with each side: what a click shows first, at its
-// place or not: a row of the Home, the guide under the player, the channels'
-// list. A measure played once, never committed.
+// The part « programmes » of the speed locks on GitHub's machines (window 3, 29
+// Dec 2026, C731), after « pages » (pages.e2e.ts, in notes/): the PC's own
+// probe, tools/aurora-speed/measure-programmes.cjs, untouched, on the real app
+// opened in turn with each side: what is on air, on the Home's row, in three
+// categories of Direct, in its tiles and in its lines. A measure played once,
+// never committed.
 //
 // One build, three copies of the same files: C, the app; D, the same; L, the
-// same too, but its page works 40 ms for nothing at each click, and shows what
-// the click opens at a wrong place for two pictures, put there from outside,
-// through the connection that also answers for TMDB. The judge (juger.cjs) reads
-// the locks of places-ceilings-f4.json over the six machines together. The
-// file's name says the mode and the machine; « voir », the first look. With
-// f3-places-avant.json beside it, A, the app before a change the PC has already
-// judged, takes the place of L.
+// same too, but its page works 40 ms for nothing at each click, and shows each
+// programme 40 ms after its channel, put there from outside, through the
+// connection that also answers for TMDB. The judge (juger.cjs) reads the locks of
+// programmes-ceilings-f2.json over the six machines together: they are all
+// without animations, so the file's name says « reduit » and the machine;
+// « voir », the first look. With f3-programmes-avant.json beside it, A, the app
+// before a change the PC has already judged, takes the place of L.
 //
 // The machine has nothing of his: a made-up catalog, a made-up TMDB.
 // ---------------------------------------------------------------------------
 
 type Side = 'A' | 'C' | 'D' | 'L';
 /** The files as the app before had them; null: it did not have the file. */
-const BEFORE_FILE = join(__dirname, 'f3-places-avant.json');
+const BEFORE_FILE = join(__dirname, 'f3-programmes-avant.json');
 const BEFORE = existsSync(BEFORE_FILE)
     ? (JSON.parse(readFileSync(BEFORE_FILE, 'utf8')) as {
           backend: boolean;
@@ -71,12 +71,11 @@ const THIRD: Side = BEFORE ? 'A' : 'L';
 /** Every order once over the six machines, each then played backwards. */
 const ORDERS = ['CDL', 'LDC', 'DLC', 'CLD', 'LCD', 'DCL'];
 const [, MODE = 'reduit', NUMBER = '1'] =
-    /-places-(reduit|normal|voir)-(\d)\.e2e\./.exec(basename(__filename)) ??
+    /-programmes-(reduit|voir)-(\d)\.e2e\./.exec(basename(__filename)) ??
     [];
 const MACHINE = Number(NUMBER);
-/** The first look: one pass of C and one of L, nothing judged; machine 1 without animations, machine 2 with. */
+/** The first look: one pass of C and one of L, nothing judged, on one machine. */
 const LOOK = MODE === 'voir';
-const REDUCED = LOOK ? MACHINE === 1 : MODE === 'reduit';
 const ORDER = ORDERS[(MACHINE - 1) % ORDERS.length]
     .replace('L', THIRD)
     .split('') as Side[];
@@ -92,9 +91,19 @@ for (const turn of LOOK ? [1] : [1, 2])
 const LAST_START_MS = 33 * 60_000;
 const SLOWER_MS = 40;
 /** What a probe says that the judge reads. */
-const KEPT = ['contenu', 'images'];
+const KEPT = [
+    'attente',
+    'clic',
+    'arret',
+    'perdues',
+    'liste',
+    'premier',
+    'moitie',
+    'tous',
+    'contenu',
+];
 const WEB = join(workspaceRoot, 'dist/apps/web');
-const HOME = join(workspaceRoot, 'dist/course-places');
+const HOME = join(workspaceRoot, 'dist/course-programmes');
 const SIDES = join(HOME, 'cotes');
 /** Where the probes look for the profile (AURORA_MAIN, SPEED_WINDOW). */
 const PROFILE = join(HOME, '.aurora/profil-mesure-speed-course');
@@ -112,7 +121,7 @@ const ELECTRON = join(
 );
 const TOOLS = join(workspaceRoot, 'tools/aurora-speed');
 const SCREENS = join(TOOLS, 'measure.cjs');
-const PLACES = join(TOOLS, 'gestures-f4/gestes-place/sonde.cjs');
+const PROGRAMMES = join(TOOLS, 'measure-programmes.cjs');
 /** TMDB's names lead nowhere: what the fake does not answer in time fails here. */
 const NOWHERE =
     '--host-resolver-rules=MAP api.themoviedb.org 127.0.0.1:9,MAP image.tmdb.org 127.0.0.1:9';
@@ -135,24 +144,29 @@ interface Pass {
     vue?: object;
 }
 
-/** The first categories, those the probe opens (it wants sixty channels or more): two hundred channels each. */
-const WIDE_CATEGORIES = 6;
+/** The categories the probe opens, and those the favorites come from (semer-programmes.cjs): two hundred channels each. */
+const CATEGORIES = [
+    'BELGIQUE HD',
+    'BELGIUM WL',
+    'BELGIUM VL',
+    'FRANCE 4K',
+    'FRANCE DOCUMENTAIRE',
+    'CANADA FR',
+];
+const FIRST_CATEGORY = 301;
 const IN_A_CATEGORY = 200;
 /** Their channels: the middle of the list, that « Tout » shows neither first nor last, whatever its order. */
 const FIRST_CHANNEL = 10_001;
 
-/** Six categories get their channels, the last one those they had; every channel gets a guide number of its own. */
+/** Every channel gets a guide number of its own; six categories get their names and their channels, the others keep the rest. */
 function dressed(lists: Record<string, Buffer>): Record<string, Buffer> {
     const named: { category_id: string; category_name: string }[] = JSON.parse(
         lists['get_live_categories'].toString()
     );
-    // « 002 » after « 001 », whether they are sorted by name or not.
     for (const category of named)
-        category.category_name = category.category_name.replace(
-            /\d+$/,
-            (number) => number.padStart(3, '0')
-        );
-    const last = named[named.length - 1].category_id;
+        category.category_name =
+            CATEGORIES[Number(category.category_id) - FIRST_CATEGORY] ??
+            category.category_name;
     const channels: {
         category_id: string;
         epg_channel_id: string | null;
@@ -163,10 +177,10 @@ function dressed(lists: Record<string, Buffer>): Record<string, Buffer> {
         const rank = Math.floor(
             (channel.stream_id - FIRST_CHANNEL) / IN_A_CATEGORY
         );
-        if (rank >= 0 && rank < WIDE_CATEGORIES)
-            channel.category_id = String(rank + 1);
-        else if (Number(channel.category_id) <= WIDE_CATEGORIES)
-            channel.category_id = last;
+        if (CATEGORIES[rank])
+            channel.category_id = String(FIRST_CATEGORY + rank);
+        else if (CATEGORIES[Number(channel.category_id) - FIRST_CATEGORY])
+            channel.category_id = '1';
     }
     return {
         ...lists,
@@ -175,11 +189,40 @@ function dressed(lists: Record<string, Buffer>): Record<string, Buffer> {
     };
 }
 
-/** The guide of the PC's probe is on air too near the top of its day around midnight (f4-passages.sh waits then). */
-function nearMidnight(): boolean {
-    const now = new Date();
-    const minute = now.getHours() * 60 + now.getMinutes();
-    return minute >= 23 * 60 + 10 || minute < 25;
+/** The channels asked for: since when, and the last time. */
+const opened = new Map<string, { seen: number; since: number }>();
+/** A channel of defile-serveur.cjs: a list that slides, as at a real provider, and its pieces. False: another address. */
+function channel(path: string, response: ServerResponse): boolean {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { demande, listeDe } = require(join(TOOLS, 'defile-serveur.cjs')) as {
+        demande: (path: string) => { liste?: string; morceau?: string } | null;
+        listeDe: (age: number, channel: string) => string;
+    };
+    const asked = demande(path);
+    if (!asked) return false;
+    const answer = (type: string, body: Buffer) => {
+        response.writeHead(200, {
+            'access-control-allow-headers': '*',
+            'access-control-allow-origin': '*',
+            'cache-control': 'no-store',
+            'content-length': body.length,
+            'content-type': type,
+        });
+        response.end(body);
+    };
+    if (asked.liste) {
+        const now = Date.now();
+        const before = opened.get(asked.liste);
+        // Nobody asked for ten seconds: it starts again from its beginning.
+        const since =
+            before && now - before.seen < 10_000 ? before.since : now;
+        opened.set(asked.liste, { seen: now, since });
+        answer(
+            'application/vnd.apple.mpegurl',
+            Buffer.from(listeDe((now - since) / 1000, asked.liste))
+        );
+    } else answer('video/mp2t', readFileSync(asked.morceau ?? ''));
+    return true;
 }
 
 /** A provider with the catalog of chargement-serveur.cjs, and its posters. */
@@ -192,14 +235,9 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
     const { repondre } = require(join(TOOLS, 'lecteur-serveur.cjs')) as {
         repondre: (action: string, id?: string, extension?: string) => unknown;
     };
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { estUneChaine, guide } = require(
-        join(TOOLS, 'gestures-f4/gestes-place/serveur.cjs')
-    ) as {
-        estUneChaine: (path: string) => boolean;
-        guide: (id: number, now: number, limit?: number) => object;
-    };
     let lists: Record<string, Buffer> = {};
+    /** How many programmes the app asked this provider for: the probe reads it. */
+    let programmes = 0;
     const send = (
         response: ServerResponse,
         type: string,
@@ -229,30 +267,25 @@ async function serveCatalog(): Promise<{ origin: string; server: Server }> {
                 status
             );
         if (request.method === 'OPTIONS') return json({});
-        // Read by the probe at its end, never judged.
-        if (url.pathname === '/mesure') return json({});
-        // Never answered: neither the guide nor the list waits for a picture.
-        if (estUneChaine(url.pathname)) return;
+        if (url.pathname === '/mesure') return json({ programmes });
+        if (channel(url.pathname, response)) return;
         if (url.pathname !== '/player_api.php') return json({}, 404);
         const action = url.searchParams.get('action') ?? '';
         const list = lists[action];
         if (list) return send(response, 'application/json', list);
-        const id = Number(url.searchParams.get('stream_id'));
-        if (action === 'get_simple_data_table')
-            return json(guide(id, Date.now()));
-        if (action === 'get_short_epg')
-            return json(
-                guide(
-                    id,
-                    Date.now(),
-                    Number(url.searchParams.get('limit')) || 4
-                )
-            );
+        if (/epg|table/.test(action)) {
+            // None here: what is shown comes from the guide of this machine.
+            programmes++;
+            return json({ epg_listings: [] });
+        }
         const answer = repondre(
             action,
             url.searchParams.get('vod_id') ?? '1',
             'mp4'
-        );
+        ) as { user_info?: { allowed_output_formats?: string[] } } | null;
+        // The only format served here: the app, on automatic, asks for it.
+        if (answer?.user_info)
+            answer.user_info.allowed_output_formats = ['m3u8'];
         return answer ? json(answer) : json({}, 404);
     });
     await new Promise<void>((ready) =>
@@ -364,14 +397,13 @@ function tmdb(url: URL): object {
 
 /**
  * In L's page, before the probe: 40 ms of work for nothing at each click, and
- * what the click opens at a wrong place for two pictures, then at its own.
+ * each programme 40 ms after both it and its channel are there. Late on its
+ * request, it would not be seen: the app writes it before the channel comes.
  *
- * The probe asks, after each paint, whether a mark (what is on air, the channel
- * that plays) is inside its frame. A style moves the mark out, put on as soon as
- * the frame is there: the app's own scroll is not touched, so it takes nothing
- * for a hand on it. The Home's row is judged on its scroll: it is scrolled, by
- * an observer made after the app's, that puts the row at its start in the very
- * same frame.
+ * The probe reads the birth of a programme (a MutationObserver, called after
+ * this one, that was there first) or its text, by its class. So its class is
+ * taken off at its birth, and it is hidden; its time come, it gets them back
+ * and is put in its own place again: a birth, for the probe.
  */
 function defects(ms: number): void {
     const marked = window as unknown as { __defects?: boolean };
@@ -386,99 +418,101 @@ function defects(ms: number): void {
         true
     );
 
-    /** Before the third paint from now. */
-    const afterTwoPictures = (then: () => void) =>
-        requestAnimationFrame(() =>
-            requestAnimationFrame(() => requestAnimationFrame(then))
-        );
-    const RIBBON =
-        '.epg-timeline__ribbon:not(.epg-timeline__ribbon--skeleton)';
-    const LIST = '.g-list:not(.g-list--skeleton)';
-    const COLUMN = '.scroll-viewport-portals';
-    const frames = [
-        {
-            away: '-9999px 0',
-            frame: RIBBON,
-            mark: '.epg-timeline__playhead',
-            shown: RIBBON,
-            there: false,
-        },
-        {
-            away: '0 -9999px',
-            frame: LIST,
-            mark: '[data-when="now"]',
-            shown: `${LIST} app-epg-list-view-row`,
-            there: false,
-        },
-        {
-            away: '0 -9999px',
-            frame: COLUMN,
-            mark: '.channel-list-item.active',
-            shown: `${COLUMN} [data-test-id="channel-item"]`,
-            there: false,
-        },
+    const NAMES = [
+        'channel-tile-now-title',
+        'epg-title--now',
+        'rail__channel-time',
     ];
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(
-        frames
-            .map(
-                ({ away, frame, mark }) =>
-                    `${frame}[data-late] ${mark} { translate: ${away} !important; }`
-            )
-            .join('\n')
-    );
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    const TITLES = NAMES.map((name) => `.${name}`).join(',');
+    const CARDS =
+        'app-grid-list mat-card.grid-card--tile,[data-test-id="channel-item"],[data-test-id="dashboard-live-favorites-rail-card"]';
+    interface Card {
+        /** Its programme, and the class taken off it. */
+        hidden: Map<HTMLElement, string>;
+        /** 0: out of sight; 1: a little in sight; 2: half or more. */
+        seen: number;
+        timer: number;
+    }
+    const cards = new WeakMap<Element, Card>();
+    /** Put back by us: not to be hidden again. */
+    const ours = new WeakSet<Element>();
 
-    const visible = (what: string) =>
-        [...document.querySelectorAll(what)].some((element) => {
-            const { height, width } = element.getBoundingClientRect();
-            return height > 0 && width > 0;
-        });
-    const misplace = (frame: string) => {
-        const found = [...document.querySelectorAll(frame)];
-        for (const one of found) one.setAttribute('data-late', '');
-        afterTwoPictures(() => {
-            for (const one of found) {
-                one.removeAttribute('data-late');
-                // The list looked for its mark meanwhile: it looks again.
-                if (frame === LIST) one.dispatchEvent(new Event('scroll'));
-            }
-        });
-    };
-
-    const ROW = '[data-test-id="dashboard-favorite-vod-rail-track"]';
-    let firstCard = '';
-    const scrollAway = (row: Element) => {
-        const to = (left: number) =>
-            row.scrollTo({ behavior: 'instant', left });
-        const afterTheApp = new ResizeObserver(() => to(200));
-        afterTheApp.observe(row);
-        afterTwoPictures(() => {
-            afterTheApp.disconnect();
-            to(0);
-        });
-    };
-
-    const look = () => {
-        for (const one of frames) {
-            const there = visible(one.shown);
-            if (there && !one.there) misplace(one.frame);
-            one.there = there;
+    const show = (state: Card) => {
+        for (const [title, name] of state.hidden) {
+            title.classList.add(name);
+            title.style.removeProperty('display');
+            const { nextSibling, parentNode } = title;
+            if (!parentNode) continue;
+            ours.add(title);
+            title.remove();
+            parentNode.insertBefore(title, nextSibling);
         }
-        const row = document.querySelector(ROW);
-        const card =
-            row
-                ?.querySelector('[data-card-id]')
-                ?.getAttribute('data-card-id') ?? '';
-        if (row && card && firstCard && card !== firstCard) scrollAway(row);
-        firstCard = card;
+        state.hidden.clear();
     };
-    new MutationObserver(look).observe(document, {
-        attributeFilter: ['class', 'data-card-id'],
-        childList: true,
-        subtree: true,
-    });
-    if (document.documentElement) look();
+    const plan = (state: Card) => {
+        if (!state.hidden.size || !state.seen) return;
+        clearTimeout(state.timer);
+        // A card that only shows its edge ends up with its programme too.
+        state.timer = window.setTimeout(
+            () => show(state),
+            state.seen === 2 ? ms : 10 * ms
+        );
+    };
+    const eyes = new IntersectionObserver(
+        (entries) => {
+            for (const entry of entries) {
+                const state = cards.get(entry.target);
+                if (!state) continue;
+                const seen = !entry.isIntersecting
+                    ? 0
+                    : entry.intersectionRatio >= 0.5
+                      ? 2
+                      : 1;
+                const more = seen > state.seen;
+                state.seen = seen;
+                if (more) plan(state);
+            }
+        },
+        { threshold: [0, 0.5] }
+    );
+    const within = (root: Element, what: string) => [
+        ...(root.matches(what) ? [root] : []),
+        ...root.querySelectorAll(what),
+    ];
+    const born = (root: Element) => {
+        // A card put in the page, again or not: it has not been seen yet.
+        for (const card of within(root, CARDS)) {
+            const before = cards.get(card);
+            clearTimeout(before?.timer);
+            cards.set(card, {
+                hidden: before?.hidden ?? new Map(),
+                seen: 0,
+                timer: 0,
+            });
+            eyes.unobserve(card);
+            eyes.observe(card);
+        }
+        for (const title of within(root, TITLES)) {
+            if (ours.delete(title) && title === root) continue;
+            const state = cards.get(title.closest(CARDS) ?? title);
+            const name = NAMES.find((one) => title.classList.contains(one));
+            if (!state || !name) continue;
+            title.classList.remove(name);
+            (title as HTMLElement).style.setProperty(
+                'display',
+                'none',
+                'important'
+            );
+            state.hidden.set(title as HTMLElement, name);
+            plan(state);
+        }
+    };
+    new MutationObserver((batches) => {
+        for (const { addedNodes } of batches)
+            for (const node of addedNodes)
+                if (node instanceof Element && node.isConnected) born(node);
+    }).observe(document, { childList: true, subtree: true });
+    if (document.documentElement) born(document.documentElement);
 }
 
 /**
@@ -701,7 +735,7 @@ async function probe(
             script,
             String(port),
             result,
-            ...(REDUCED ? ['--sans-animations'] : []),
+            '--sans-animations',
         ],
         {
             cwd: workspaceRoot,
@@ -720,7 +754,7 @@ async function probe(
     const tooLong = setTimeout(() => measure.kill(), 9 * 60_000);
     const code = await new Promise((done) => measure.once('exit', done));
     clearTimeout(tooLong);
-    // Code 1 of the probe of the places: a step failed, said in the file; the others are there.
+    // Code 1 of measure-programmes.cjs: a step failed, said in the file; the others are there.
     if (!existsSync(result) || (code !== 0 && script === SCREENS))
         throw new Error(`${basename(script)}, code ${code}: ${said.slice(-400)}`);
     return JSON.parse(readFileSync(result, 'utf8'));
@@ -793,12 +827,12 @@ async function drawSheet(
         .toFile(path);
 }
 
-test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}, ${MODE} (la 3, une mesure)`, async () => {
+test(`@electron @aurora « programmes », la même app deux fois et ${BEFORE ? "celle d'avant" : 'une ralentie'}, ${MODE} (la 3, une mesure)`, async () => {
     test.setTimeout(40 * 60_000);
     const started = Date.now();
     const seconds = () => Math.round((Date.now() - started) / 1000);
     const lines = [
-        `PLACES ${JSON.stringify({ machine: MACHINE, mode: REDUCED ? 'reduit' : 'normal', paire: !!BEFORE, passes: PASSES.length, voir: LOOK })}`,
+        `PROGRAMMES ${JSON.stringify({ machine: MACHINE, mode: 'reduit', paire: !!BEFORE, passes: PASSES.length, voir: LOOK })}`,
     ];
     const missed: string[] = [];
     const errors: string[] = [];
@@ -809,6 +843,14 @@ test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "cell
     rmSync(HOME, { force: true, recursive: true });
     mkdirSync(PROFILE, { recursive: true });
     mkdirSync(SIDES, { recursive: true });
+    // Read by the PC's tools as they load: the channel is made and kept there.
+    process.env['AURORA_MAIN'] = HOME;
+    execFileSync(
+        process.execPath,
+        [join(TOOLS, 'defile-serveur.cjs'), '--flux'],
+        { cwd: workspaceRoot, stdio: 'inherit' }
+    );
+    note('la chaîne fabriquée');
     const { origin, server } = await serveCatalog();
     process.env['SPEED_PROVIDER_PORT'] = new URL(origin).port;
     const kept = (name: string) => join(HOME, `profil-${name}`);
@@ -875,6 +917,14 @@ test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "cell
         } finally {
             await closeElectronApp(app);
         }
+        note(
+            execFileSync(
+                process.execPath,
+                [join(TOOLS, 'semer-programmes.cjs'), PROFILE],
+                { cwd: workspaceRoot, encoding: 'utf8' }
+            ).trim()
+        );
+
         buildApp();
         for (const side of BEFORE ? ['D'] : ['D', 'L'])
             for (const [part, folder] of Object.entries(BUILT))
@@ -927,16 +977,12 @@ test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "cell
                 missed.push(`${name} : plus le temps`);
                 continue;
             }
-            if (nearMidnight()) {
-                missed.push(`${name} : trop près de minuit, pas joué`);
-                continue;
-            }
             passes.set(port + 1, { name, side });
             try {
                 const { etapes, vue } = await play(
                     side,
                     kept(side),
-                    (at) => probe(PLACES, at),
+                    (at) => probe(PROGRAMMES, at),
                     side === 'L'
                 );
                 if (!seen && vue) {
@@ -953,8 +999,6 @@ test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "cell
                             measures[measure] = Math.round(value * 10) / 10;
                         else if (value === null) measures[measure] = null;
                     }
-                    // Born, and never at its place: the app before may do so.
-                    if (step['jamais']) measures['jamais'] = 1;
                     return [key(step), measures];
                 };
                 lines.push(
@@ -1010,7 +1054,7 @@ test(`@electron @aurora « places », la même app deux fois et ${BEFORE ? "cell
             })
             .sort((a, b) => a.rank - b.rank);
         await drawSheet(
-            test.info().outputPath('places-planche.png'),
+            test.info().outputPath('programmes-planche.png'),
             pictures
         );
         server.closeAllConnections();
