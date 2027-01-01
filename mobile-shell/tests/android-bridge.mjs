@@ -1,172 +1,457 @@
-/** Never committed (3.12, the fall of android-media-buttons on Android 17, run 53060414377). The player closes as the app is left, its small window opens empty
- * and goes; the app is opened again at four moments of it. Does the user get his app back, whole, and is there one of it? Takes up to 470 s. */
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { API, HOME, adb, assert, check, closeApp, delay, forgetShots, key, openApp, openIt, phone, shell, shot, until, withAccount } from './cases-kit.mjs';
+/** Never committed (TESTS.md, the six boxes a window can try, 1 Jan 2027): the categories, the small player over « Enregistrer », and the films kept on the phone
+ * (their card, its « Pause », without internet, on the Wi-Fi alone), each by a real finger. What is seen is said, and photographed. Takes up to 900 s. */
+import {
+    API, CARD, adb, assert, byId, check, closeApp, delay, film, filmSize, filmsAsked, forgetShots, go, imported, inAccount, inFront, moves, nodes, openApp, pace,
+    phone, playFilm, reverseOff, reverseOn, shell, shot, swipeAway, tapAt, touch, until, withAccount, withControls,
+} from './cases-kit.mjs';
 
 const began = Date.now();
-const LONGEST = 400000;
-
-function clip() {
-    const folder = mkdtempSync(join(tmpdir(), 'reopen-'));
+const LONGEST = 800000;
+const said = (text) => console.log(`SEEN ${text}`);
+const flat = (text) => String(text ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+const tried = (what) => {
     try {
-        const file = join(folder, 'clip.webm');
-        execFileSync(createRequire(import.meta.url)('ffmpeg-static'), [
-            ...['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25'],
-            ...['-c:v', 'libvpx', '-deadline', 'realtime', '-b:v', '1M', '-t', '5', file],
-        ]);
-        return readFileSync(file).toString('base64');
-    } finally {
-        rmSync(folder, { recursive: true, force: true });
+        return what();
+    } catch (error) {
+        return said(`not done: ${flat(error.message).slice(0, 200)}`);
     }
-}
-const FILM = clip();
-
-/** What Android has of the app: each of its activities (its name, what Android writes after it), the one in front, a small window or not. */
-function activities() {
-    const said = shell('dumpsys', 'activity', 'activities');
-    const all = {};
-    for (const [, id, rest] of said.matchAll(/ActivityRecord\{(\w+) u0 aurora\.app\/\S*MainActivity([^}]*)\}/g)) all[id] = rest.trim();
-    const top = /topResumedActivity=ActivityRecord\{(\w+) \S+ (\S+)/.exec(said);
-    return { all, front: top ? (top[2].includes('aurora.app') ? top[1] : 'another app') : 'none', pinned: said.includes('mode=pinned') };
-}
-const service = () => shell('dumpsys', 'activity', 'services', 'aurora.app').includes('MediaButtonsService');
-
-/** Every page of the app, old or new; one that does not answer is said too. */
-const pages = () =>
-    Promise.all(
-        phone.page
-            .context()
-            .pages()
-            .map((page) =>
-                Promise.race([
-                    page
-                        .evaluate(() => ({ width: innerWidth, hidden: document.hidden, small: window.AuroraPhone?.small === true, age: Math.round(performance.now() / 1000) }))
-                        .catch((error) => ({ lost: error.message.slice(0, 50) })),
-                    delay(1500).then(() => ({ silent: true })),
-                ]).then((said) => ({ first: page === phone.page, ...said }))
-            )
-    );
-
-/** A player as ours is to the page (android-media-buttons.mjs), playing. */
-const play = () =>
-    phone.page.evaluate(async (base64) => {
-        if (!window.syntheticFilm) {
-            const video = document.createElement('video');
-            video.muted = true;
-            video.loop = true;
-            video.style.cssText = 'position:fixed;top:120px;left:0;width:100%;height:220px;z-index:2147483647;background:#000';
-            video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))], { type: 'video/webm' }));
-            window.syntheticFilm = video;
-            navigator.mediaSession.setActionHandler('play', () => video.play());
-            navigator.mediaSession.setActionHandler('pause', () => video.pause());
-            navigator.mediaSession.metadata = new MediaMetadata({ title: 'Synthetic film', artist: 'Synthetic line' });
-            navigator.mediaSession.setPositionState({ position: 60, duration: 3000 });
-        }
-        document.body.append(window.syntheticFilm);
-        await window.syntheticFilm.play();
-    }, FILM);
-
-/** What Android did with the app, in its own words. */
-const events = () =>
-    adb('logcat', '-b', 'events', '-d', '-v', 'time')
-        .split('\n')
-        .filter((line) => /\bwm_/.test(line) && (/aurora/.test(line) || /wm_task_(removed|created|moved)|wm_enter_pip|wm_exit_pip/.test(line)))
-        .map((line) => line.trim().replace(/fr\.aurora\.telephone\.ui\./g, '').replace(/\s+/g, ' ').slice(6, 190));
-
-const WAYS = {
-    // The test, word for word: no small window any more, no card any more, then its icon.
-    test: async () => {
-        await until(activities, ({ pinned }) => !pinned, 'Empty, the small window must close.');
-        await until(service, (runs) => !runs, 'Its card must go with it.');
-    },
-    // The very moment it is no longer there.
-    once: async () => {
-        while (activities().pinned) await delay(20);
-    },
-    // The page has just asked for it to go: it is still there, or leaving.
-    during: () => phone.page.evaluate(() => undefined),
-    // A finger that takes its time.
-    later: async () => {
-        await until(activities, ({ pinned }) => !pinned, 'Empty, the small window must close.');
-        await delay(1200);
-    },
 };
+const shade = (what) => shell('cmd', 'statusbar', what);
+const wifi = (on) => shell('svc', 'wifi', on ? 'enable' : 'disable');
+const plane = (on) => shell('cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable');
 
-let shots = 0;
-let told = false;
-async function turn(way, number) {
-    const before = activities();
-    const id = before.front;
-    assert.ok(before.all[id] !== undefined, `The app must be in front before: ${JSON.stringify(before)}`);
-    const full = await phone.page.evaluate(() => innerWidth);
-    await play();
-    await delay(1200);
-    adb('logcat', '-b', 'events', '-c');
-    await phone.page.evaluate(() => {
-        setTimeout(() => {
-            window.syntheticFilm.remove();
-            const busy = performance.now() + 4000;
-            while (performance.now() < busy);
+/** A real finger in the middle of it, once it is still and nothing is over it. */
+async function finger(locator, what) {
+    const one = locator.first();
+    await one.waitFor({ state: 'visible', timeout: 25000 });
+    const middle = () =>
+        one.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+            const hit = document.elementFromPoint(x, y);
+            return { x, y, free: !!hit && (node.contains(hit) || hit.contains(node)), over: hit ? `${hit.tagName}.${hit.className}`.slice(0, 90) : 'the edge' };
         });
+    if (!(await middle()).free) await one.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    let spot = await middle();
+    for (let turn = 0; turn < 12; turn++) {
+        await delay(150);
+        const now = await middle();
+        const still = Math.abs(now.x - spot.x) + Math.abs(now.y - spot.y) < 1;
+        spot = now;
+        if (still && turn > 0) break;
+    }
+    assert.ok(spot.free, `${what} is under ${spot.over}`);
+    await tapAt(spot.x, spot.y);
+}
+
+// ------------------------------------------------------------------ the films
+const order = (what) =>
+    phone.page.evaluate(async (body) => (await fetch('/api/films', { method: 'POST', body })).json(), JSON.stringify(what));
+const list = async () => (await order({ do: 'list' })).films;
+const row = async (id) => (await list()).find((one) => one.id === id);
+const number = (one) => String(one.xtreamId);
+/** What the phone itself asked of this film: the page reads its first seconds ahead. */
+const asks = (one) => filmsAsked.filter(({ film: which, page }) => which === number(one) && !page);
+const far = (one) => Math.max(0, ...asks(one).map(({ to }) => to));
+const told = (one) => asks(one).map(({ from, to, done }) => `${from}>${to}${done ? ' whole' : ''}`).join(', ');
+const slow = () => Math.ceil(filmSize() / 240);
+
+/** The page of a film, then « Télécharger »: its line in the list. */
+async function ask(rank, then = async () => undefined) {
+    const before = new Set((await list()).map(({ id }) => id));
+    await go(inAccount('vod'));
+    await imported();
+    // The same ranks each time, whatever category was chosen before.
+    const all = await byId('catalog-category-pill').evaluateAll((pills) => {
+        const one = pills.find(({ dataset }) => !dataset.categoryId);
+        if (one && !one.classList.contains('is-chosen')) one.click();
+        return one?.innerText.trim() ?? 'none';
     });
-    key(HOME);
-    await until(activities, ({ pinned }) => pinned, 'Not told yet, Android must open it.', 24);
-    await WAYS[way]();
-    const from = Date.now();
-    openIt();
-    const opened = Date.now() - from;
-    const seen = [];
-    let said;
-    // As it was within three seconds, it stays so; anything else is followed for fifteen.
-    while (Date.now() - from < 15000) {
-        const now = activities();
-        said = { at: Date.now() - from, ids: Object.entries(now.all).map(([one, rest]) => `${one === id ? 'old' : 'NEW'}(${rest})`), front: now.front === id ? 'old' : now.front, pages: await pages() };
-        said.front = now.all[now.front] !== undefined && now.front !== id ? 'NEW' : said.front;
-        seen.push(said);
-        const first = said.pages.find(({ first: one }) => one);
-        said.same = said.ids.length === 1 && said.front === 'old' && first?.width === full && first.hidden === false;
-        if (said.same && said.at > 3000) break;
-        if (!said.same && said.at > 2000 && shots < 5) await shot(`${way} ${number} at ${said.at} ms (${++shots})`);
-        await delay(300);
+    await delay(800);
+    await imported();
+    await finger(phone.page.locator(CARD).nth(rank), `film ${rank} of « ${all} »`);
+    const start = byId('vod-download-start').first();
+    await start.waitFor({ state: 'visible', timeout: 30000 });
+    await until(() => start.isEnabled(), Boolean, '« Télécharger » must be ready.');
+    await finger(start, '« Télécharger »');
+    await then();
+    return until(async () => (await list()).find(({ id }) => !before.has(id)), Boolean, `Film ${rank} must be in the list.`, 80);
+}
+/** Nothing under way, the app in front, for the next one. */
+async function settle() {
+    pace.all = 0;
+    pace.of = {};
+    shade('collapse');
+    if (!phone.device || !inFront()) await openApp();
+    await until(list, (all) => all.every(({ status }) => status !== 'queued' && status !== 'downloading'), 'The films must be done.', 200);
+}
+const tab = async (which) => {
+    await go('/workspace/downloads');
+    await finger(byId(`downloads-tab-${which}`), which);
+    await delay(900);
+};
+const line = (one) => byId(`download-queue-item-${one.id}`).first();
+
+// ------------------------------------------------------------------- its card
+const written = () =>
+    nodes().map((node) => {
+        const box = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(node).slice(1).map(Number);
+        const text = (/ text="([^"]*)"/.exec(node)?.[1] ?? '').replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&amp;/g, '&');
+        return { text: flat(text), opens: node.includes('android:id/expand_button'), at: [(box[0] + box[2]) >> 1, (box[1] + box[3]) >> 1] };
+    });
+/** The shade down, its card unfolded: what it says, and its « Pause ». It stays down, for the picture. */
+async function card(one) {
+    const title = flat(one.title);
+    let texts = [];
+    for (let turn = 0; turn < 12; turn++) {
+        shade('expand-notifications');
+        await delay(900);
+        const all = written();
+        texts = all.map(({ text }) => text).filter(Boolean);
+        const name = all.find(({ text }) => text.length > 6 && title.startsWith(text.replace(/…$/, '')));
+        const pause = all.find(({ text }) => /^Pause$/i.test(text));
+        if (name && pause) return { texts, pause: pause.at };
+        const away = ({ at }) => Math.abs(at[1] - name.at[1]);
+        const [folded] = name ? all.filter(({ opens }) => opens).sort((a, b) => away(a) - away(b)) : [];
+        if (folded) shell('input', 'tap', ...folded.at.map(String));
+        await delay(600);
     }
-    const what = said.same ? (seen.length > 1 && !seen[0].same ? 'same, late' : 'same') : said.front === 'NEW' ? 'NEW' : said.front === 'old' ? 'NARROW' : 'BEHIND';
-    console.log(`SEEN ${way} ${number} ${what}, opened in ${opened} ms, whole at ${full}`);
-    if (what !== 'same' || !told) {
-        for (const one of seen.filter((_, at) => at < 4 || at % 6 === 0 || at === seen.length - 1))
-            console.log(`SEEN ${way} ${number} ${one.at} ms: ${one.ids.join(' ')}, front ${one.front}, ${JSON.stringify(one.pages)}`);
-        for (const line of events().slice(0, 60)) console.log(`SEEN ${way} ${number} | ${line}`);
-        told ||= what === 'same';
-    }
-    if (!said.same) {
+    return assert.fail(`The card of « ${title} » is not there. On the screen: ${texts.join(' / ')}`);
+}
+
+// ------------------------------------------------------------- what a finger does
+/** From the finger lifted: when each of these is there (`text`: when its words are others), and all that moved by itself. */
+const look = (marks) =>
+    phone.page.evaluate((wanted) => {
+        const words = (css) => document.querySelector(css)?.innerText ?? '';
+        const before = Object.fromEntries(Object.entries(wanted).map(([name, { css }]) => [name, words(css)]));
+        const seen = { up: null, at: {}, moved: [] };
+        window.syntheticLook = seen;
+        addEventListener('pointerup', (event) => (seen.up = event.timeStamp), { capture: true, once: true });
+        new PerformanceObserver((entries) => {
+            for (const entry of entries.getEntries())
+                seen.moved.push({
+                    at: entry.startTime,
+                    size: entry.value,
+                    what: entry.sources.slice(0, 3).map(({ node, previousRect: from, currentRect: to }) => `${node?.nodeName}.${String(node?.className ?? '').slice(0, 40)} ${[from.x, from.y, from.width, from.height].map(Math.round)} > ${[to.x, to.y, to.width, to.height].map(Math.round)}`),
+                });
+        }).observe({ type: 'layout-shift' });
+        const end = performance.now() + 12000;
+        const turn = () => {
+            for (const [name, { css, text }] of Object.entries(wanted)) {
+                if (seen.at[name] !== undefined) continue;
+                const box = document.querySelector(css)?.getBoundingClientRect();
+                if (box && box.width * box.height > 0 && (!text || words(css) !== before[name])) seen.at[name] = performance.now();
+            }
+            if (performance.now() < end) requestAnimationFrame(turn);
+        };
+        requestAnimationFrame(turn);
+    }, marks);
+const looked = () =>
+    phone.page.evaluate(() => {
+        const { up, at, moved } = window.syntheticLook;
+        return {
+            up: up !== null,
+            at: Object.fromEntries(Object.entries(at).map(([name, when]) => [name, Math.round(when - up)])),
+            moved: moved.filter(({ at: when }) => when >= up).map(({ at: when, size, what }) => `${Math.round(when - up)} ms ${size.toFixed(4)} ${what.join(' ; ')}`),
+        };
+    });
+const both = (id) => `:is([data-test-id="${id}"],[data-testid="${id}"])`;
+
+const boxes = () =>
+    phone.page.evaluate(() => {
+        const drawn = (node) => {
+            if (!node) return null;
+            const at = node.getBoundingClientRect();
+            if (at.width * at.height > 0) return at;
+            for (const child of node.children) {
+                const one = drawn(child);
+                if (one) return one;
+            }
+            return null;
+        };
+        const of = (css) => {
+            const at = drawn(document.querySelector(css));
+            return at && { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.width), h: Math.round(at.height) };
+        };
+        const save = document.querySelector('[data-test-id="settings-unsaved-bar"] [data-test-id="save-settings"]');
+        const at = save?.getBoundingClientRect();
+        const points = at ? [[0.5, 0.5], [0.05, 0.2], [0.95, 0.2], [0.05, 0.8], [0.95, 0.8]].map(([x, y]) => [at.x + at.width * x, at.y + at.height * y]) : [];
+        return {
+            mini: of('app-inline-player-mini'),
+            bar: of('[data-test-id="settings-unsaved-bar"]'),
+            save: of('[data-test-id="settings-unsaved-bar"] [data-test-id="save-settings"]'),
+            free: points.filter(([x, y]) => save.contains(document.elementFromPoint(x, y))).length,
+            page: `${innerWidth}x${innerHeight}`,
+        };
+    });
+const meet = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** A finger on the line of time, at this part of the film. */
+async function seek(part) {
+    const place = () => phone.page.evaluate(() => { const video = document.querySelector('video'); return video ? video.currentTime / video.duration : -1; });
+    await withControls(async () => {
+        const bar = phone.page.locator('app-player-timeline').first();
+        await bar.waitFor({ state: 'visible', timeout: 1500 });
+        const inner = bar.locator('input[type="range"], [role="slider"]').first();
+        const box = await ((await inner.count()) ? inner : bar).boundingBox();
+        await tapAt(box.x + box.width * part, box.y + box.height / 2);
+        await until(place, (now) => Math.abs(now - part) < 0.08, `A finger at ${part} must take the film there.`, 12);
+    });
+    await moves(`The film must go on from ${part}.`);
+    return (await film()).at.toFixed(0);
+}
+
+const CASES = {
+    E: ['l. 13, the categories of Live, then another one of Films', async () => {
+        await finger(byId('bottom-tab-live'), 'Live');
+        await byId('context-drawer-toggle').first().waitFor({ state: 'visible', timeout: 30000 });
+        await delay(3000);
+        const open = 'app-workspace-shell-context-sidebar.drawer-open .category-item';
+        await look({ open: { css: open } });
+        await finger(byId('context-drawer-toggle'), '« Catégories »');
+        await until(() => phone.page.locator(open).count(), (count) => count > 0, 'The categories must open.');
+        await shot('E1 the categories of Live');
+        await delay(1500);
+        const live = await looked();
+        said(`E live ${JSON.stringify(live).slice(0, 900)}`);
+        await finger(byId('context-category-page-back'), 'back');
+        await delay(800);
+        await finger(byId('bottom-tab-movies'), 'Films');
+        await imported();
+        await delay(1500);
+        const pills = await byId('catalog-category-pill').evaluateAll((all) => all.map((one) => ({ id: one.dataset.categoryId, chosen: one.classList.contains('is-chosen'), text: one.innerText.trim() })));
+        said(`E pills ${JSON.stringify(pills)}`);
+        const other = pills.find(({ id, chosen }) => id && !chosen);
+        assert.ok(other, 'Another category must be there.');
+        const pill = `${both('catalog-category-pill')}[data-category-id="${other.id}"]`;
+        await shot('E2 before');
+        await look({ lit: { css: `${pill}.is-chosen` }, films: { css: CARD, text: true } });
+        await finger(phone.page.locator(pill), other.text);
+        await until(() => phone.page.locator(`${pill}.is-chosen`).count(), (count) => count > 0, 'It must light up.');
+        await shot('E3 just after');
+        await delay(2000);
+        const films = await looked();
+        said(`E films ${JSON.stringify(films).slice(0, 900)}`);
+        await shot('E4 two seconds after');
+        assert.ok(live.up && films.up && films.at.films !== undefined, 'Its films must come.');
+        return `live open at ${live.at.open} ms, ${live.moved.length} moves ; « ${other.text} » lit at ${films.at.lit} ms, its films at ${films.at.films} ms, ${films.moved.length} moves`;
+    }],
+    F: ['l. 15, the small player over « Enregistrer »', async () => {
+        await playFilm(0);
+        await phone.page.locator('[data-testid="inline-player-phone-back"]').first().evaluate((one) => one.click());
+        await phone.page.locator('app-inline-player-mini').first().waitFor({ state: 'attached', timeout: 15000 });
+        await go('/workspace/settings/playback');
+        const toggle = byId('subtitles-when-muted-toggle').locator('button');
+        await toggle.first().waitFor({ state: 'visible', timeout: 30000 });
+        await delay(1500);
+        const before = await boxes();
+        await finger(toggle, 'a setting');
+        await until(boxes, ({ bar }) => bar, 'The bar must come.');
+        await delay(1200);
+        const over = await boxes();
+        said(`F before ${JSON.stringify(before)}`);
+        said(`F with the bar ${JSON.stringify(over)}`);
+        await shot('F1 the small player and the bar');
+        assert.ok(over.mini, 'The small player must be there.');
+        assert.ok(!meet(over.mini, over.bar) && !meet(over.mini, over.save), 'The small player must be off the bar.');
+        assert.equal(over.free, 5, '« Enregistrer » must be free, its corners too.');
+        assert.ok(over.mini.y + over.mini.h <= over.bar.y, 'The small player must be above the bar.');
+        await finger(phone.page.locator('[data-test-id="settings-unsaved-bar"] [data-test-id="save-settings"]'), '« Enregistrer »');
+        await until(boxes, ({ bar }) => !bar, 'Saved, the bar must go.', 80);
+        await delay(1500);
+        const after = await boxes();
+        said(`F saved ${JSON.stringify(after)}`);
+        await shot('F2 saved');
+        assert.ok(after.mini && Math.abs(after.mini.y - before.mini.y) < 3 && Math.abs(after.mini.x - before.mini.x) < 3, 'It must be back at its place.');
+        await moves('The film must still play.');
+        return `small player ${before.mini.y} > ${over.mini.y} (the bar from ${over.bar.y}) > ${after.mini.y}`;
+    }, async () => {
+        // A film that plays would keep the account's only place from the films that come.
         await closeApp();
         await openApp();
-    }
-    return what;
-}
+    }],
+    A: ['l. 29, a film goes on without the app', async () => {
+        pace.all = slow();
+        const first = await ask(0, async () => {
+            if (API < 33) return;
+            await until(() => written().find(({ text }) => /^(Autoriser|Allow)$/i.test(text)), Boolean, 'Android must ask about the notifications.', 30);
+            await shot('A1 the question');
+            await touch('Autoriser|Allow');
+        });
+        said(`A its line ${JSON.stringify(first).slice(0, 600)}`);
+        const second = await ask(1);
+        await until(() => far(first), (bytes) => bytes > filmSize() * 0.02, 'The first film must come.', 200);
+        said(`A asked ${JSON.stringify(filmsAsked.slice(-4)).slice(0, 500)}`);
+        await swipeAway();
+        const gone = far(first);
+        const { texts } = await card(first);
+        await shot('A2 its card, the app swiped away');
+        said(`A card ${texts.join(' / ').slice(0, 500)}`);
+        shade('collapse');
+        const later = far(first);
+        assert.ok(later > gone, `It must go on without the app: ${gone} then ${later}.`);
+        assert.ok(texts.some((text) => /\d.* (sur|of) \d/.test(text)), 'The card must say how much has come.');
+        assert.ok(texts.some((text) => /(En attente|Waiting) ?: 1/.test(text)), 'The card must say how many wait.');
+        pace.all = 0;
+        await until(() => [first, second].map((one) => asks(one).at(-1)?.done === true), (all) => all.every(Boolean), 'Both must come whole, the app away.', 300);
+        said(`A asked, first ${told(first)} ; second ${told(second)}`);
+        await openApp();
+        await until(list, (all) => [first, second].every(({ id }) => all.find((one) => one.id === id)?.status === 'completed'), 'Both must be done.', 120);
+        await tab('disk');
+        const cards = await until(() => phone.page.locator('.download-library__card').allInnerTexts(), (all) => all.length > 1, 'Both must be on the phone.');
+        await delay(1200);
+        await shot('A3 on the phone');
+        return `${gone} bytes as it was swiped, ${later} then ; on the phone: ${cards.map(flat).join(' | ')}`;
+    }],
+    B: ['l. 31, « Pause » on its card', async () => {
+        pace.all = slow();
+        const first = await ask(2);
+        const second = await ask(3);
+        await until(() => far(first), (bytes) => bytes > filmSize() * 0.03, 'The first film must come.', 200);
+        await tab('active');
+        const { texts, pause } = await card(first);
+        await shot('B1 its card');
+        said(`B card ${texts.join(' / ').slice(0, 400)}`);
+        shell('input', 'tap', ...pause.map(String));
+        // Shut at once, the shade takes the touch back before the button has it.
+        await delay(1200);
+        shade('collapse');
+        await until(list, (all) => all.find(({ id }) => id === first.id)?.status === 'paused' && all.find(({ id }) => id === second.id)?.status === 'downloading', 'The first must stop, the second must start.', 160);
+        const stopped = (await row(first.id)).bytesDownloaded;
+        const asked = asks(first).length;
+        await until(async () => flat(await line(first).innerText()), (text) => text.includes('En pause'), 'The page must say it.');
+        await delay(1000);
+        await shot('B2 paused, the other comes');
+        await finger(line(first).locator('[data-test-action="resume"]:visible'), '« Reprendre »');
+        pace.of[number(second)] = 0;
+        const again = await until(() => asks(first)[asked], Boolean, 'It must be asked again.', 240);
+        await delay(1500);
+        await shot('B3 it comes again');
+        pace.all = 0;
+        await until(() => row(first.id), (one) => one.status === 'completed', 'It must come whole.', 200);
+        const whole = (await row(first.id)).bytesDownloaded;
+        said(`B asked, first ${told(first)} ; second ${told(second)}`);
+        assert.ok(again.from > 0 && Math.abs(again.from - stopped) < filmSize() * 0.02, `It must go on from ${stopped}, not ${again.from}.`);
+        assert.equal(whole, filmSize(), 'Whole.');
+        return `stopped at ${stopped}, asked again from ${again.from}, whole at ${whole}`;
+    }],
+    C: ['l. 33, a film without internet', async () => {
+        if (!(await list()).some(({ status }) => status === 'completed')) {
+            const one = await ask(0);
+            await until(() => row(one.id), ({ status }) => status === 'completed', 'A film must be there.', 200);
+        }
+        await closeApp();
+        plane(true);
+        reverseOff();
+        try {
+            const before = filmsAsked.length;
+            await openApp();
+            await tab('disk');
+            const one = phone.page.locator('.download-library__card').first();
+            await one.waitFor({ state: 'visible', timeout: 20000 });
+            await delay(1500);
+            const poster = await one.evaluate((node) => { const image = node.querySelector('.download-library__artwork-button img'); return image ? `${image.naturalWidth}x${image.naturalHeight}` : 'none'; });
+            await shot('C1 in airplane mode');
+            said(`C airplane ${shell('settings', 'get', 'global', 'airplane_mode_on')}, its poster ${poster}, ${flat(await one.innerText())}`);
+            await finger(one.locator('.download-library__artwork-button'), 'its poster');
+            await byId('offline-play').first().waitFor({ state: 'visible', timeout: 20000 });
+            await delay(1200);
+            await shot('C2 its page');
+            await finger(byId('offline-play'), '« Lire »');
+            await moves('It must play without internet.');
+            const start = (await film()).at.toFixed(0);
+            await shot('C3 it plays');
+            const places = [await seek(0.5), await seek(0.1), await seek(0.96)];
+            await shot('C4 near its end');
+            const end = await until(
+                () => phone.page.evaluate(() => { const video = document.querySelector('video'); return video ? { at: video.currentTime, left: video.duration - video.currentTime, ended: video.ended } : { gone: true }; }),
+                (now) => now.gone || now.ended || now.left < 0.6,
+                'It must reach its end.',
+                240
+            );
+            await delay(1500);
+            await shot('C5 at its end');
+            assert.ok(/^[1-9]\d*x[1-9]/.test(poster), `Its poster must be there: ${poster}`);
+            assert.equal(filmsAsked.length, before, 'Nothing was asked of the provider.');
+            return `from ${start} s, then ${places.join(' s, ')} s, its end ${JSON.stringify(end)}`;
+        } finally {
+            plane(false);
+            reverseOn();
+        }
+    }, async () => {
+        await closeApp();
+        await openApp();
+    }],
+    D: ['l. 35, on the Wi-Fi alone', async () => {
+        const toggle = () => byId('phone-wifi-only').locator('button').first();
+        const set = async (on) => {
+            await go('/workspace/settings/phone-app');
+            await toggle().waitFor({ state: 'visible', timeout: 30000 });
+            if ((await toggle().getAttribute('aria-checked')) !== String(on)) await finger(toggle(), '« Wi-Fi seulement »');
+            await until(() => toggle().getAttribute('aria-checked'), (now) => now === String(on), `The setting must be ${on}.`);
+        };
+        await set(true);
+        await delay(800);
+        await shot('D1 the setting');
+        try {
+            pace.all = slow();
+            const one = await ask(4);
+            await until(() => far(one), (bytes) => bytes > filmSize() * 0.03, 'On the Wi-Fi, it must come.', 240);
+            await tab('active');
+            shell('svc', 'data', 'enable');
+            wifi(false);
+            const from = Date.now();
+            const words = await until(async () => flat(await line(one).innerText()), (text) => text.includes('Il attend le Wi-Fi, puis continuera tout seul.'), 'It must say that it waits.', 160);
+            const waited = Date.now() - from;
+            await delay(1000);
+            await shot('D2 it waits for the Wi-Fi');
+            said(`D ${waited} ms after: ${words}`);
+            const quiet = asks(one).length;
+            await delay(15000);
+            assert.equal(asks(one).length, quiet, 'Nothing by the mobile data.');
+            const stopped = (await row(one.id)).bytesDownloaded;
+            wifi(true);
+            const back = Date.now();
+            const again = await until(() => asks(one)[quiet], Boolean, 'The Wi-Fi back, it must go on by itself.', 400);
+            const took = Date.now() - back;
+            await delay(1500);
+            await shot('D3 the Wi-Fi is back');
+            pace.all = 0;
+            await until(() => row(one.id), ({ status }) => status === 'completed', 'It must come whole.', 200);
+            said(`D asked ${told(one)}`);
+            assert.ok(again.from > 0, `It must go on from ${stopped}, not ${again.from}.`);
+            return `stopped at ${stopped}, asked again from ${again.from}, ${took} ms after the Wi-Fi came back`;
+        } finally {
+            wifi(true);
+            await set(false);
+        }
+    }],
+};
 
+// Asked again, as on his phone: before the app opens, for it ends the app.
+tried(() => shell('pm', 'revoke', 'aurora.app', 'android.permission.POST_NOTIFICATIONS'));
+tried(() => shell('pm', 'clear-permission-flags', 'aurora.app', 'android.permission.POST_NOTIFICATIONS', 'user-set', 'user-fixed'));
+if (API >= 37) tried(() => shell('pm', 'grant', 'aurora.app', 'android.permission.ACCESS_LOCAL_NETWORK'));
+wifi(true);
+shell('svc', 'data', 'enable');
 await withAccount(async () => {
     forgetShots();
-    await check('R', 'the player closed as the app is left, then the app opened again', async () => {
-        const all = { test: [], once: [], during: [], later: [] };
-        for (let number = 1; number <= 7; number++)
-            for (const way of Object.keys(all)) {
-                if (Date.now() - began > LONGEST) break;
-                try {
-                    all[way].push(await turn(way, number));
-                } catch (error) {
-                    all[way].push('KO');
-                    console.log(`SEEN ${way} ${number} KO ${error.message.replace(/\s+/g, ' ').slice(0, 300)}`);
-                    for (const line of events().slice(-40)) console.log(`SEEN ${way} ${number} | ${line}`);
-                    await closeApp();
-                    await openApp();
-                }
-            }
-        return `Android ${API}: ${Object.entries(all)
-            .map(([way, list]) => `${way}: ${list.join(', ')}`)
-            .join(' ; ')}`;
-    });
+    said(`Android ${API}, a film of ${filmSize()} bytes, the app open at ${Math.round((Date.now() - began) / 1000)} s`);
+    for (const [id, [title, body, after]] of Object.entries(CASES)) {
+        if (Date.now() - began > LONGEST) {
+            said(`case ${id} not played: ${Math.round((Date.now() - began) / 1000)} s already`);
+            continue;
+        }
+        await check(id, title, body);
+        try {
+            await after?.();
+            await settle();
+        } catch (error) {
+            said(`after ${id}: ${flat(error.message).slice(0, 300)}`);
+            await closeApp();
+            await openApp();
+        }
+    }
+    said(`crashes: ${adb('shell', 'logcat', '-b', 'crash', '-d').split('\n').filter((one) => one.includes('aurora')).slice(0, 3).join(' / ') || 'none'}`);
 });

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
-    createReadStream,
     existsSync,
     readFileSync,
     readdirSync,
@@ -12,6 +11,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -348,6 +348,39 @@ async function picture(name) {
 }
 /** The films being answered, one by connection: as many places at a provider. */
 export const places = new Set();
+export const filmSize = () => statSync(FILM).size;
+/** Bytes by second, for all the films or for one by its number; 0 gives it at once. Read again ten times a second: a film is let go while it comes. */
+export const pace = { all: 0, of: {} };
+/** Each request for a film: from where, by the page or by the phone itself, how far it has been given (to), and given whole (done). */
+export const filmsAsked = [];
+const room = (res) =>
+    new Promise((resolve) => {
+        const go = () => {
+            res.off('drain', go);
+            res.off('close', go);
+            resolve();
+        };
+        res.on('drain', go);
+        res.on('close', go);
+    });
+async function give(res, one, last) {
+    const file = await open(FILM);
+    try {
+        while (one.to <= last && !res.destroyed) {
+            const speed = pace.of[one.film] ?? pace.all;
+            const size = Math.min(speed ? Math.ceil(speed / 10) : 1 << 18, last - one.to + 1);
+            const { buffer } = await file.read(Buffer.alloc(size), 0, size, one.to);
+            if (!res.write(buffer) && !res.destroyed) await room(res);
+            if (res.destroyed) break;
+            one.to += size;
+            if (speed) await delay(100);
+        }
+        one.done = one.to > last;
+        res.end();
+    } finally {
+        await file.close();
+    }
+}
 const provider = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://provider');
     const open = { 'Access-Control-Allow-Origin': '*' };
@@ -379,7 +412,11 @@ const provider = createServer(async (req, res) => {
             'Accept-Ranges': 'bytes',
             ...(part && { 'Content-Range': `bytes ${from}-${to}/${size}` }),
         });
-        return createReadStream(FILM, { start: from, end: to }).pipe(res);
+        if (req.method === 'HEAD') return res.end();
+        const agent = req.headers['user-agent'] ?? '';
+        const one = { film: place.film, from, to: from, page: agent.includes('Mozilla'), agent: agent.slice(0, 40), at: Date.now(), done: false };
+        filmsAsked.push(one);
+        return give(res, one, to).catch((error) => console.log(`SEEN a film not given: ${error.message}`));
     }
     if (pathname.startsWith('/live/')) {
         res.writeHead(200, { ...open, 'Content-Type': 'video/mp2t' });
