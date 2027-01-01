@@ -1286,15 +1286,17 @@ the mock request ledger.
 **What typing does.** The header search box
 (`app-workspace-shell-header .search-field input[type="search"]`) applies
 its term at each letter on the account's search
-(`/workspace/xtreams/<id>/search`, on the PC, whose database answers), and
-writes it to the URL as `q` once the typing has paused for
-`SEARCH_INPUT_DEBOUNCE_MS` (300 ms, `WorkspaceShellSearchSyncService`).
+(`/workspace/xtreams/<id>/search`: the database answers on the PC, the lists
+held in memory on a phone or the web), and writes it to the URL as `q` once
+the typing has paused for `SEARCH_INPUT_DEBOUNCE_MS` (300 ms,
+`WorkspaceShellSearchSyncService`).
 `SearchResultsComponent` runs `executeSearch` as soon as the applied term
 reaches the store, from two letters on, which calls the `dbSearchContent`
 bridge method once (`XtreamStore.searchContent`). A newer term supersedes a
 query still in flight: its result is dropped by the store's request version.
 On the PC only one query runs at a time: of the terms typed meanwhile, the
-store asks for the last one only.
+store asks for the last one only. In memory, the newer term stops the older
+search.
 The last answer stays on screen until the next one lands, and the spinner
 shows past 400 ms (`search-held-answer.ts`).
 
@@ -1507,7 +1509,45 @@ together, since the first alone would blink at every letter:
   answers in line and drops nothing, so letters faster than its answers would
   leave the last term behind all the others.
 
-Stalker's search and the web build ask a server: they keep the pause.
+Stalker's search asks a server: it keeps the pause.
+
+The phone and the web build follow each letter too since 1 Jan 2027
+(5-TEL-TAPER-RECHERCHE-ATTENTE-F5). They ask no server: an Xtream account's
+search reads the lists held in memory (`pwa-title-search.ts`). On the same
+thread as the typing, it had to let the letters through first:
+
+- a search works 8 ms at most at once (`SearchTurn`), all its lists and steps
+  together, then lets a touch, a letter or the image in. At 40 ms, the second
+  letter, which reads the whole list, went from 16 to 48 ms at a fourfold
+  slowdown. The next slice comes by `scheduler.postTask`, in turn with the
+  image: a timer waits 4 ms from the fifth in a row on, and what follows
+  `scheduler.yield` goes before the image. `isInputPending` does not see a
+  letter of Android's keyboard;
+- it reads no title before the image of the letter just typed (50 ms at most:
+  a hidden page draws none);
+- the next letter stops it there (an `AbortSignal`, from the store down);
+- a longer word reads only the titles that held the shorter one (`holding`):
+  a title without « ince » has no « incep »;
+- a phone held upright draws 18 titles of an answer, more than its screen
+  shows, then the rest of the first 60 by 18, once no letter has followed for
+  300 ms (`injectDrawnResults`). Sixty at each letter piled up at a fourfold
+  slowdown: the last answer came later than with the pause;
+- the page times that first draw, up to its image (`onFirstDrawn`). Over 80 ms,
+  the device is too slow to follow the letters: the search keeps the pause,
+  until an answer is drawn in time again (`followsTyping`);
+- the page reads the typing in the field, not in the term searched
+  (`injectTypedByLetter`): on a device that waits for the pause, that term
+  stands still under the letters, and the space after a word is never in it;
+- no new poster is asked for between two letters, nor while the whole name is
+  searched (`injectPicturedTitles`, the card's `pictureHeld`): they leave
+  together 300 ms after the last letter. Asked
+  for at each letter, a name downloaded five times as much, and the right ones
+  waited behind those the next letter put away.
+
+Measured on GitHub (run 53129297887), 153,983 fake titles, CPU slowed 2x and 4x,
+a letter every 150 or 80 ms: from the last letter to its results, 383 to 491 ms
+before, 46 to 170 ms now; the slowest letter answers in 16 to 32 ms, 56 to 72 ms
+on the very first word at 4x.
 
 The query alone, on a copy of a real library of 153,344 titles (Windows,
 22 Dec 2026; 78 terms of three letters and more, seven runs each): the
