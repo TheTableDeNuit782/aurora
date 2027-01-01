@@ -201,6 +201,11 @@ try {
         window.addEventListener('aurora:leave', ({ detail }) => {
             window.syntheticPlayed = detail.playing.length;
         });
+        window.syntheticLeft = false;
+        window.addEventListener('aurora:app', ({ detail: { order } }) => {
+            if (order === 'leave' || order === 'back')
+                window.syntheticLeft = order === 'leave';
+        });
         const { mediaSession } = navigator;
         const both = (what) => () => {
             sound[what]();
@@ -243,12 +248,15 @@ try {
         const { at } = await read();
         await until(read, (value) => value.at !== at, message);
     };
-    /** Left, the page cuts whatever starts, until Android has told it that it is seen again (phone.js). */
-    const unseen = () => page.evaluate(() => document.hidden);
+    /**
+     * Left, the page cuts whatever starts, until Android has told it « back » (phone.js). Its `document.hidden`
+     * says nothing here: Playwright has the engine hold the page as seen.
+     */
+    const isLeft = () => page.evaluate(() => window.syntheticLeft);
     const reopen = async () => {
         open();
         await until(
-            unseen,
+            isLeft,
             (is) => !is,
             'Back in the app, the page must know it.'
         );
@@ -569,6 +577,7 @@ try {
     // ----------------------------------------------------- left without a window
     const hidden = async (message) => {
         await until(read, stopped, message);
+        await until(isLeft, Boolean, 'The page must know it is left.');
         assert.equal((await read()).alone, false, 'No small window here.');
         const said = await until(
             card,
@@ -587,6 +596,9 @@ try {
         }, on);
     await loops(false);
     await until(read, ({ over }) => over, 'The film must come to its end.');
+    // Android opens it on the last it was told: left at that very moment, the film would still play for it.
+    await until(card, stopped, 'The card must show it paused.');
+    await delay(1000);
     key(HOME);
     await hidden('Over, the film opens no small window.');
     await reopen();
@@ -727,7 +739,7 @@ try {
         'Empty, the small window must close.'
     );
     await until(service, (runs) => !runs, 'Its card must go with it.');
-    await until(unseen, Boolean, 'The page must know it is left.');
+    await until(isLeft, Boolean, 'The page must know it is left.');
     await reopen();
     await page.evaluate(async () => {
         document.body.append(window.syntheticFilm);

@@ -1,7 +1,7 @@
 /** The headset's and the locked screen's buttons, and the small window, on a test emulator with the
  * app installed (MediaButtons.java, SmallWindow.java, PhoneLock.java, SpareMemory.java, phone.js). Requires ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-media-buttons.mjs emulator-5554
- * SHOTS=/a/folder keeps an image of the card and of the small window. Takes up to 700 s.
+ * SHOTS=/a/folder keeps an image of the card and of the small window. Takes up to 900 s.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -202,6 +202,11 @@ try {
         window.addEventListener('aurora:leave', ({ detail }) => {
             window.syntheticPlayed = detail.playing.length;
         });
+        window.syntheticLeft = false;
+        window.addEventListener('aurora:app', ({ detail: { order } }) => {
+            if (order === 'leave' || order === 'back')
+                window.syntheticLeft = order === 'leave';
+        });
         const { mediaSession } = navigator;
         const both = (what) => () => {
             sound[what]();
@@ -244,13 +249,16 @@ try {
         const { at } = await read();
         await until(read, (value) => value.at !== at, message);
     };
-    /** Left, the page cuts whatever starts, until Android has told it that it is seen again (phone.js). */
-    const unseen = () => page.evaluate(() => document.hidden);
+    /**
+     * Left, the page cuts whatever starts, until Android has told it « back » (phone.js). Its `document.hidden`
+     * says nothing here: Playwright has the engine hold the page as seen.
+     */
+    const isLeft = () => page.evaluate(() => window.syntheticLeft);
     const reopen = async () => {
         if (late) adb('shell', `(sleep 1; am start -n ${APP}) >/dev/null 2>&1 &`);
         else open();
         await until(
-            unseen,
+            isLeft,
             (is) => !is,
             'Back in the app, the page must know it.'
         );
@@ -283,6 +291,40 @@ try {
     const slow = turn % 2 === 1;
     late = slow;
     await until(service, Boolean, 'The card must be there.');
+    await until(read, plays, 'The film must play, at first.');
+    await delay(1500);
+    // ----------------------------------------------------- left without a window
+    const hidden = async (message) => {
+        await until(read, stopped, message);
+        await until(isLeft, Boolean, 'The page must know it is left.');
+        assert.equal((await read()).alone, false, 'No small window here.');
+        const said = await until(
+            card,
+            ({ about }) => !about.includes('Synthetic line'),
+            'The card must say to touch it.'
+        );
+        assert.ok(!said.plays && said.about.includes('Synthetic film'));
+    };
+    const loops = (on) =>
+        page.evaluate((loop) => {
+            for (const id of ['synthetic-video', 'synthetic-sound']) {
+                const media = document.getElementById(id);
+                media.loop = loop;
+                if (!loop) media.currentTime = media.duration - 0.3;
+            }
+        }, on);
+    await loops(false);
+    await until(read, ({ over }) => over, 'The film must come to its end.');
+    // Android opens it on the last it was told: left at that very moment, the film would still play for it.
+    await until(card, stopped, 'The card must show it paused.');
+    await delay(1000);
+    key(HOME);
+    await hidden('Over, the film opens no small window.');
+    await reopen();
+    await loops(true);
+    press('play');
+    await until(read, plays, 'The headset must play the film.');
+    console.log('PASS the film over, no small window opens by itself');
     await delay(1500);
     // ------------------------------------------------- left as the player closes
     // The page is busy closing it: Android, not told yet, opens the small window all the same.
@@ -302,7 +344,7 @@ try {
         'Empty, the small window must close.'
     );
     await until(service, (runs) => !runs, 'Its card must go with it.');
-    await until(unseen, Boolean, 'The page must know it is left.');
+    await until(isLeft, Boolean, 'The page must know it is left.');
     await reopen();
     await page.evaluate(async () => {
         document.body.append(window.syntheticFilm);
