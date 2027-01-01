@@ -487,6 +487,24 @@ test('each gesture of the round says what to touch and what must come of it', ()
     // The same word twice would bring nothing new the second time.
     for (const { types = [] } of ROUND)
         assert.equal(new Set(types).size, types.length);
+    // Before its last letter a word finds nothing: two letters find only the titles that begin with them. Whole, it finds some.
+    const titles = [
+        'get_vod_streams',
+        'get_live_streams',
+        'get_series',
+    ].flatMap((list) =>
+        answerOf(new URLSearchParams(`action=${list}`), '').map(({ name }) =>
+            name.toLowerCase()
+        )
+    );
+    for (const word of ROUND.flatMap(({ types = [] }) => types)) {
+        assert.equal(word.length, 3, word);
+        assert.ok(
+            !titles.some((title) => title.startsWith(word.slice(0, 2))) &&
+                titles.some((title) => title.includes(` ${word}`)),
+            word
+        );
+    }
     // Each effect is taken off by rules the page's own cannot win over.
     for (const rules of [...Object.values(WITHOUT), WITHOUT_BEATS])
         assert.ok(rules.split(';').every((rule) => /!important/.test(rule)));

@@ -692,10 +692,11 @@ async function touched(corner, { touch: what, types, ...effect }, round = 1) {
         `Nothing to touch: ${what}`,
         12
     );
-    await page.run(watchTouch, { ...effect, types: !!types });
+    const word = types?.[(round - 1) % types.length];
+    await page.run(watchTouch, { ...effect, types: word });
     const before = await counters(page);
     const { x, y, scale } = found;
-    if (types) adb('shell', 'input', 'text', types[(round - 1) % types.length]);
+    if (word) adb('shell', 'input', 'text', word);
     else
         adb(
             'shell',

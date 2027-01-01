@@ -12,6 +12,8 @@ const FIELD = '#workspace-shell-search-input';
 
 /** One round of the screens, each ready for the next. `seen`: one of these that was not there before; `gone`: none left;
  * `rests`: the panel that slides, and must have stopped; `types`: a word for each round, typed by Android, timed from its last letter.
+ * Three letters, no more: Android may type slower than the app waits (300 ms), and a search made on the way would be taken for the word's own.
+ * Two letters find only the titles that begin with them, and none does.
  * The same gestures as the PC's (telephone-ceilings-f8.json). */
 export const ROUND = [
     { name: 'Films', touch: T('bottom-tab-movies'), seen: CARDS },
@@ -61,7 +63,7 @@ export const ROUND = [
     {
         name: 'un mot cherché',
         touch: FIELD,
-        types: ['film', 'series'],
+        types: ['fil', 'ser'],
         seen: '[data-search-titles] app-content-card',
     },
     { name: 'l’Accueil', touch: T('bottom-tab-home'), seen: '.rails-page' },
@@ -320,7 +322,7 @@ export function readyToType(selector) {
     field?.select();
     return !!field && !field.disabled && document.activeElement === field;
 }
-/** Before the finger: from the touch (or from the last key, when it `types`) to the picture that shows what was asked, and what held the page meanwhile. */
+/** Before the finger: from the touch (or from the last key of the word it `types`) to the picture that shows what was asked, and what held the page meanwhile. */
 export function watchTouch({ seen, gone, rests, types }) {
     const drew = (node) => node.getClientRects().length > 0;
     // There but hidden, it is not there yet.
@@ -331,7 +333,11 @@ export function watchTouch({ seen, gone, rests, types }) {
                   .map((node) => [node, node.textContent])
             : []
     );
-    const shows = (node) => before.get(node) !== node.textContent && drew(node);
+    // A card of the word before this one, come back late, is not what was asked.
+    const asked = (node) =>
+        !types || node.textContent.toLowerCase().includes(types);
+    const shows = (node) =>
+        before.get(node) !== node.textContent && asked(node) && drew(node);
     const there = () =>
         gone
             ? !document.querySelector(gone)
