@@ -9,12 +9,13 @@ import {
     statSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { extname, join, sep } from 'node:path';
+import { basename, extname, join, sep } from 'node:path';
 import { expect, test, workspaceRoot } from './electron-test-fixtures';
 
-// UNE MESURE JETABLE, jamais commitée (la 5, 1er janv. 2027) : le trou du petit lecteur au téléphone, chez GitHub. Le lanceur vient de
+// UNE MESURE JETABLE, jamais commitée (la 5, 1er janv. 2027) : les gestes de tous les jours au téléphone, chez GitHub. Le lanceur vient de
 // la 6 (f6-tel-profil-boite). Rien ne se juge ici : des chiffres, écrits sur la page du run (« ::notice »), le seul chemin de retour.
-const TREES = join(workspaceRoot, 'dist/f5-telephone-trou');
+const QUOI = /^f5-tel-profil-(\w+)\./.exec(basename(__filename))?.[1] ?? '';
+const TREES = join(workspaceRoot, 'dist/f5-telephone');
 const BUILT = join(workspaceRoot, 'dist/apps/web');
 const PLAYWRIGHT = join(workspaceRoot, 'node_modules/@playwright/test/cli.js');
 const PORT = 4387;
@@ -150,7 +151,7 @@ async function jouer(
             '--retries=0',
             '--workers=1',
             `--output=${join(TREES, 'sorties')}`,
-            '[\\\\/]f5-tel-trou-page\\.e2e\\.ts$',
+            '[\\\\/]f5-tel-gestes\\.e2e\\.ts$',
         ],
         {
             cwd: join(workspaceRoot, 'apps/web-e2e'),
@@ -200,8 +201,8 @@ async function jouer(
 const milieu = (l: number[]) =>
     [...l].sort((a, b) => a - b)[Math.floor((l.length - 1) / 2)];
 
-test.describe('Le trou du petit lecteur au téléphone', () => {
-    test('trou', async () => {
+test.describe('Les gestes de tous les jours au téléphone', () => {
+    test(QUOI ? `profil ${QUOI}` : 'quotidien', async () => {
         test.setTimeout(44 * 60_000);
         const started = Date.now();
         const kept = join(TREES, 'electron');
@@ -228,7 +229,12 @@ test.describe('Le trou du petit lecteur au téléphone', () => {
                 ],
                 {
                     cwd: workspaceRoot,
-                    env: { ...process.env, NX_DAEMON: 'false' },
+                    env: {
+                        ...process.env,
+                        NX_DAEMON: 'false',
+                        // les fonctions gardent leur nom : le profil les lit
+                        ...(QUOI ? { NG_BUILD_MANGLE: 'false' } : {}),
+                    },
                     ms: 12 * 60_000,
                 }
             );
@@ -236,54 +242,105 @@ test.describe('Le trou du petit lecteur au téléphone', () => {
             cpSync(BUILT, join(TREES, 'app'), { recursive: true });
             server = await serve(join(TREES, 'app'));
 
+            if (QUOI) {
+                // Une chaîne ne s'ouvre qu'une fois par page : la trace et le profil ont chacun la leur.
+                const dits = new Map<string, string[]>();
+                for (const outil of QUOI === 'chaine'
+                    ? ['trace', 'profil']
+                    : ['tout']) {
+                    const nom = `profil-${outil}`;
+                    const lu = await jouer(nom, {
+                        SONDE_QUOI: QUOI,
+                        SONDE_OUTIL: outil,
+                        SONDE_BATI: join(TREES, 'app'),
+                        SONDE_MODE: 'reduit',
+                        SONDE_FREIN: '4',
+                        SONDE_TOURS: '3',
+                    });
+                    if (lu.rate) rates.push(...lu.rate.split('\n'));
+                    const f = join(TREES, 'passages', nom, 'lignes.json');
+                    if (!existsSync(f)) continue;
+                    for (const [geste, lignes] of Object.entries(
+                        JSON.parse(readFileSync(f, 'utf8')) as Record<
+                            string,
+                            string[]
+                        >
+                    ))
+                        dits.set(geste, [
+                            ...(dits.get(geste) ?? []),
+                            ...lignes,
+                        ]);
+                }
+                for (const [geste, lignes] of dits)
+                    announce(
+                        `Profil ${geste}`,
+                        lignes.map((l) => l.slice(0, 118)).join('\n'),
+                        4
+                    );
+                expect(rates).toEqual([]);
+                return;
+            }
             const tous: Record<string, unknown>[] = [];
             const freins: string[] = [];
             let passages = 0;
+            // Un frein de 4, comme les plafonds ; puis de 2, plus près de ce que les fiches disent de son A55 (P3).
             for (const frein of ['4', '2'])
-                for (let n = 1; n <= 2; n++) {
-                    if (Date.now() - started > LAST_START_MS) break;
-                    const lu = await jouer(`${frein}-${n}`, {
-                        SONDE_TOURS: '2',
-                        SONDE_FREIN: frein,
-                    });
-                    passages++;
-                    freins.push(
-                        `${frein} ${n} : ${lu.frein} (${lu.boucle} ms, libre ${lu.libre})`
-                    );
-                    if (lu.rate) rates.push(...lu.rate.split('\n'));
-                    tous.push(
-                        ...lu.temps
-                            .filter((t) => typeof t['cout'] === 'number')
-                            .map((t) => ({ ...t, frein }))
-                    );
-                }
-            const lignes = [
-                'ms par image ; milieu (du plus court au plus long, combien) ; « racine » : comme aujourd’hui ; « page » : sur app-root seul ; « sans » : aucun trou',
-            ];
-            for (const frein of ['4', '2'])
-                for (const geste of [
-                    ...new Set(tous.map((t) => String(t['geste']))),
-                ].sort()) {
-                    const l = tous.filter(
-                        (t) => t['frein'] === frein && t['geste'] === geste
-                    );
-                    if (!l.length) continue;
-                    lignes.push(
-                        `frein ${frein} ${geste} (${l[0]['elements']} éléments) : ${[
-                            'cout',
-                            'pire',
-                            'image',
-                            'longue',
-                            'manquees',
-                        ]
-                            .map((m) => {
-                                const v = l.map((t) => Number(t[m]));
-                                return `${m} ${milieu(v)} (${Math.min(...v)} à ${Math.max(...v)}, ${v.length})`;
-                            })
-                            .join(' ; ')}`
-                    );
-                }
-            announce('Trou', lignes.join('\n'), 3);
+                for (let n = 1; n <= (frein === '4' ? 3 : 2); n++)
+                    for (const mode of ['normal', 'reduit']) {
+                        if (Date.now() - started > LAST_START_MS) break;
+                        const lu = await jouer(`${frein}-${mode}-${n}`, {
+                            SONDE_MODE: mode,
+                            SONDE_TOURS: '3',
+                            SONDE_FREIN: frein,
+                        });
+                        passages++;
+                        freins.push(
+                            `${frein} ${mode} ${n} : ${lu.frein} (${lu.boucle} ms, libre ${lu.libre})`
+                        );
+                        if (lu.rate) rates.push(...lu.rate.split('\n'));
+                        tous.push(
+                            ...lu.temps
+                                .filter(
+                                    (t) => typeof t['contenu'] === 'number'
+                                )
+                                .map((t) => ({ ...t, frein }))
+                        );
+                    }
+            const gestes = [...new Set(tous.map((t) => String(t['geste'])))];
+            const MESURES = ['contenu', 'complet', 'reponse', 'trou'];
+            for (const frein of ['4', '2']) {
+                const lignes = [
+                    'ms depuis le doigt levé ; milieu (du plus court au plus long, combien) ; « 1re » : la première fois de la page',
+                ];
+                for (const geste of gestes)
+                    for (const mode of ['normal', 'reduit'])
+                        for (const fois of ['1re', 'ensuite']) {
+                            const l = tous.filter(
+                                (t) =>
+                                    t['frein'] === frein &&
+                                    t['geste'] === geste &&
+                                    t['mode'] === mode &&
+                                    (t['tour'] === 1) === (fois === '1re')
+                            );
+                            if (!l.length) continue;
+                            lignes.push(
+                                `${geste} ${mode} ${fois} : ${MESURES.map(
+                                    (m) => {
+                                        const v = l
+                                            .map((t) => t[m])
+                                            .filter(
+                                                (x): x is number =>
+                                                    typeof x === 'number'
+                                            );
+                                        return v.length
+                                            ? `${m} ${milieu(v)} (${Math.min(...v)} à ${Math.max(...v)}, ${v.length})`
+                                            : `${m} rien`;
+                                    }
+                                ).join(' ; ')}`
+                            );
+                        }
+                announce(`Quotidien frein ${frein}`, lignes.join('\n'), 3);
+            }
             announce(
                 'Freins',
                 `${passages} passages\n${freins.join('\n')}`,
@@ -307,7 +364,7 @@ test.describe('Le trou du petit lecteur au téléphone', () => {
                 2
             );
             announce(
-                'Machine trou',
+                'Machine quotidien',
                 `${Math.round((Date.now() - started) / 1000)} s en tout ; ${rates.length} ratés`,
                 1
             );
