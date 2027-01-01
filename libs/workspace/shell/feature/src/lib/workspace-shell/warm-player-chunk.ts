@@ -149,6 +149,22 @@ function warmMedia(
 
 type XtreamFeature = typeof import('@iptvnator/portal/xtream/feature');
 
+let xtreamFeatureKept: XtreamFeature | undefined;
+
+/**
+ * 5-TEL-FILMS-BOITE-CATEGORIES-177MS-F6: the code of the Xtream screens, kept
+ * once it is there. `import()` answers a task later even then, and a phone's
+ * page draws an image meanwhile, with nothing of what the tap opens. A load
+ * that failed is not kept: the next one asks again.
+ */
+export async function xtreamFeature(
+    load: () => Promise<XtreamFeature> = () =>
+        import('@iptvnator/portal/xtream/feature')
+): Promise<XtreamFeature> {
+    xtreamFeatureKept ??= await load();
+    return xtreamFeatureKept;
+}
+
 /**
  * Then the code of the bar's other pages, which the first click on each read
  * from the disk (5-PAGES-CODE-AU-REPOS-F3): `loadBarPages`, itself loaded
@@ -170,7 +186,7 @@ export function warmBarPages(
             | 'keepNewTitlesReady'
             | 'loadBarPages'
         >
-    > = () => import('@iptvnator/portal/xtream/feature'),
+    > = xtreamFeature,
     schedule: (run: () => void) => void = afterPhoneRests
 ): void {
     const load = async () => {

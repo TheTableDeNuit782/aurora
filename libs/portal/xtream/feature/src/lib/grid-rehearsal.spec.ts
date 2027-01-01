@@ -456,6 +456,13 @@ describe('The player drawn once before the first film', () => {
 describe('« Catégories à afficher » drawn once before the first tap', () => {
     const box = () => document.querySelector<HTMLElement>('[data-rehearsal]');
     const inBox = (part: string) => box()?.querySelectorAll(part).length ?? 0;
+    /** What the click would put back before its first image: the sheets. */
+    const sheets = () =>
+        ['.mat-mdc-dialog-surface', '.mat-mdc-checkbox'].filter((part) =>
+            Array.from(document.head.querySelectorAll('style')).some((sheet) =>
+                sheet.textContent?.includes(part)
+            )
+        );
     const now = () => Promise.resolve();
     const runtime = { supportsXtreamSqliteDataSource: false };
     /** The account's lists: made only if somebody asks for them. */
@@ -488,10 +495,12 @@ describe('« Catégories à afficher » drawn once before the first tap', () => 
         document.querySelector('mat-dialog-container')?.remove();
     });
 
-    it('draws one category, then each kind of row, out of sight and of reach, and leaves nothing', async () => {
+    it('draws its frame, one category, then each kind of row, out of sight and of reach, and leaves only its sheets', async () => {
         const before = page();
         const app = TestBed.inject(ApplicationRef);
         const views = app.viewCount;
+        const focused = document.activeElement;
+        expect(sheets()).toEqual([]);
         // Kept here and checked after: whatever throws in a step is dropped.
         const steps: {
             box: HTMLElement | null;
@@ -504,7 +513,8 @@ describe('« Catégories à afficher » drawn once before the first tap', () => 
                 box: box(),
                 onThePage: box()?.parentElement === document.body,
                 drawn: [
-                    inBox('.search-inline'),
+                    inBox('.mat-mdc-dialog-surface'),
+                    inBox('.mat-mdc-dialog-surface .search-inline'),
                     inBox('.category-tag-head'),
                     inBox('.category-item'),
                     inBox('.category-language'),
@@ -512,12 +522,14 @@ describe('« Catégories à afficher » drawn once before the first tap', () => 
             });
         });
 
-        // Its search and its buttons, then the list: one moment for each.
+        // Material's frame, its search and its buttons, then the list: one
+        // moment for each.
         expect(steps.map(({ drawn }) => drawn)).toEqual([
-            [0, 0, 0, 0],
-            [0, 0, 0, 0],
-            [1, 0, 1, 0],
-            [1, 2, 9, 3],
+            [0, 0, 0, 0, 0],
+            [1, 0, 0, 0, 0],
+            [1, 0, 0, 0, 0],
+            [1, 1, 0, 1, 0],
+            [1, 1, 2, 9, 3],
         ]);
         expect(steps[0].box).toBeNull();
         for (const { box, onThePage } of steps.slice(1)) {
@@ -528,27 +540,41 @@ describe('« Catégories à afficher » drawn once before the first tap', () => 
             expect(box?.style.position).toBe('fixed');
             // No dialog of his: nothing that looks for one finds it.
             expect(box?.localName).toBe('div');
+            expect(box?.hasAttribute('role')).toBe(false);
+            expect(box?.querySelector('[role="dialog"]')).toBeNull();
         }
-        // Nothing is asked of his account.
+        // Nothing is asked of his account, nor moved under his finger.
         expect(account).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(focused);
         expect(page()).toEqual(before);
         expect(app.viewCount).toBe(views);
+        // The first dialog finds them there, its page's style worked out.
+        expect(sheets()).toEqual([
+            '.mat-mdc-dialog-surface',
+            '.mat-mdc-checkbox',
+        ]);
     });
 
-    it('stops as soon as a dialog of his is there', async () => {
-        let moments = 0;
-        await rehearseCategoryDialog(TestBed.inject(Injector), async () => {
-            moments += 1;
-            if (moments === 3) {
-                document.body.append(
-                    document.createElement('mat-dialog-container')
-                );
-            }
-        });
+    // Its frame alone, then its rows drawn too.
+    it.each([2, 5])(
+        'stops as soon as a dialog of his is there, at moment %i',
+        async (last) => {
+            let moments = 0;
+            await rehearseCategoryDialog(TestBed.inject(Injector), async () => {
+                moments += 1;
+                if (moments === last) {
+                    document.body.append(
+                        document.createElement('mat-dialog-container')
+                    );
+                }
+            });
 
-        expect(moments).toBe(3);
-        expect(box()).toBeNull();
-    });
+            expect(moments).toBe(last);
+            expect(box()).toBeNull();
+            // Given up on the way: nothing of it stays, not even its sheets.
+            expect(sheets()).toEqual([]);
+        }
+    );
 
     it('leaves the page as soon as he goes elsewhere', async () => {
         const clicks = TestBed.inject(Router).events as Subject<RouterEvent>;
@@ -564,7 +590,7 @@ describe('« Catégories à afficher » drawn once before the first tap', () => 
         expect(there).toEqual([false, true, true, false]);
     });
 
-    it.each([2, 4])(
+    it.each([2, 3, 5])(
         'drops whatever goes wrong at moment %i, its box taken away',
         async (last) => {
             const before = page();
