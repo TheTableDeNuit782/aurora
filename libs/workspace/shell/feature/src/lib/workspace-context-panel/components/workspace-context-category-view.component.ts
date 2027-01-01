@@ -21,9 +21,21 @@ import { MatListModule } from '@angular/material/list';
 import { TranslatePipe } from '@ngx-translate/core';
 import { CatalogShowcaseLayoutService } from '@iptvnator/portal/shared/util';
 import { stripCategoryLabel } from '@iptvnator/shared/interfaces';
-import { touchPhone } from '@iptvnator/workspace/shell/util';
+import {
+    followMedia,
+    touchPhone,
+    WorkspaceShellContextDrawerService,
+} from '@iptvnator/workspace/shell/util';
+import { CONTEXT_DRAWER_MEDIA } from '../../workspace-shell/components/workspace-shell-context-sidebar/drawer-layout';
 import { keepListEndInWindow } from './category-list-room';
-import { groupCategoriesByPrefix } from './category-prefix-groups';
+import {
+    categoryPageFirstRows,
+    categoryPageInView,
+} from './category-page-first-rows';
+import {
+    firstOfPrefixGroups,
+    groupCategoriesByPrefix,
+} from './category-prefix-groups';
 import { WorkspaceContextErrorViewComponent } from './workspace-context-error-view.component';
 
 export interface WorkspaceCategoryViewItem {
@@ -116,6 +128,40 @@ export class WorkspaceContextCategoryViewComponent {
               )
             : null
     );
+
+    private readonly layout = inject(CatalogShowcaseLayoutService);
+    private readonly inView = categoryPageInView(
+        inject(WorkspaceShellContextDrawerService, { optional: true })
+            ?.isOpen ?? signal(false)
+    );
+    private readonly drawer = followMedia(CONTEXT_DRAWER_MEDIA);
+    /** The phone's page, off the screen until it opens; wider, a column. */
+    private readonly page = computed(() => this.phone() && this.drawer());
+    /**
+     * Films and Series on a phone: their pills choose the category, no button
+     * opens this page. Direct alone has one, and alone keeps its lead fixed.
+     */
+    readonly unseen = computed(
+        () =>
+            this.page() &&
+            this.showcase() &&
+            !this.layout.fixedLead() &&
+            !this.inView()
+    );
+    readonly firstRows = categoryPageFirstRows({
+        total: computed(() => this.items().length),
+        page: this.page,
+        unseen: this.unseen,
+        chosen: computed(() => this.selectedCategoryId() != null),
+    });
+    /** The rows built now: the flat list's, and each group's. */
+    readonly rows = computed(() =>
+        this.items().slice(0, this.firstRows.built())
+    );
+    readonly drawnGroups = computed(() => {
+        const grouped = this.unseen() ? null : this.prefixGroups();
+        return grouped && firstOfPrefixGroups(grouped, this.firstRows.built());
+    });
     /** The folded groups: all open at first, as the old column's were. */
     private readonly foldedGroups = signal<ReadonlySet<string>>(new Set());
 
@@ -164,7 +210,7 @@ export class WorkspaceContextCategoryViewComponent {
         // was judged with the column at the top, then went under the window's
         // foot with it. It is judged again as that height comes, until the
         // list is touched or the page left (a sheet's Back finds it as it was).
-        const layout = inject(CatalogShowcaseLayoutService);
+        const { layout } = this;
         let following = false;
         let revealedLead = 0;
         const measureRoom = keepListEndInWindow({
@@ -189,6 +235,7 @@ export class WorkspaceContextCategoryViewComponent {
             // Track the rows too: while they are still loading there is no
             // selected row to reveal, and their arrival must retry.
             this.items();
+            this.firstRows.built();
             const inPage = this.showcase() && !this.phone();
             const lead = inPage ? layout.leadHeight() : 0;
             if (selectedCategory == null) {
