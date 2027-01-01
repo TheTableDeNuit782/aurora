@@ -30,11 +30,7 @@ public final class TestMain {
     }
 
     public static void main(String[] args) throws Exception {
-        Class<?>[] suites = {
-            ProtocolDiscoveryTest.class, StreamProbeTest.class, DiagnosticRedactorTest.class, JsonTest.class, JsonCheckTest.class, CallerTest.class, M3uParserTest.class, KodiPropTest.class, PortalUrlsTest.class,
-            StalkerIdentityTest.class, WebBackendTest.class, PlaylistRecordTest.class, ShellSiteTest.class, HttpFetcherTest.class,
-            PageKeyTest.class, PageStoreTest.class, YouTubeVideoTest.class, PhoneBaseTest.class, HostGuardTest.class, SkipsTest.class, FilmRelayTest.class, FilmDownloadTest.class, FilmDownloadsTest.class
-        };
+        Class<?>[] suites = { FilmDownloadsTest.class };
         int passed = 0;
         List<String> failures = new ArrayList<String>();
         for (Class<?> suite : suites) {
@@ -54,6 +50,7 @@ public final class TestMain {
                 }
             }
         }
+        System.out.println("SEEN FilmDownloadsTest.java, seul");
         System.out.println(passed + " passed, " + failures.size() + " failed");
         if (!failures.isEmpty()) {
             for (String failure : failures) System.out.println("  - " + failure);

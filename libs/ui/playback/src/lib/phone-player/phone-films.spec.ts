@@ -134,29 +134,20 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
         page.AuroraPhone = { ...app, filmLanguages };
         const counts = (sounds: number, subtitles: number, address?: string) =>
             filmLanguages.mockResolvedValueOnce({ sounds, subtitles, address });
-        /** For so many seconds of silence (`PhoneFilmSilence`). */
-        const count = () => films.countsFirst(12);
-        const counted = async () => {
-            const said = await count();
-            return said && 'more' in said ? said.more : said;
-        };
+        const counted = async () => (await films.countsFirst())?.more;
         try {
             by = 'page';
             counts(1, 0, '/film?u=1');
             // The page goes on where they were read.
-            await expect(count()).resolves.toEqual({
+            await expect(films.countsFirst()).resolves.toEqual({
                 more: false,
                 address: '/film?u=1',
             });
-            expect(filmLanguages).toHaveBeenLastCalledWith(FILM, 12);
-            expect(count()).toBeNull();
+            expect(filmLanguages).toHaveBeenLastCalledWith(FILM);
+            expect(films.countsFirst()).toBeNull();
 
-            // Its provider says nothing, or the app could not tell: asked
-            // again the next time.
+            // The app could not tell: asked again the next time.
             film = 'http://provider.test/movie/2.mkv?token=a.b';
-            const silence = { silent: true };
-            filmLanguages.mockResolvedValueOnce(silence);
-            await expect(counted()).resolves.toBe(silence);
             filmLanguages.mockResolvedValueOnce(null);
             await expect(counted()).resolves.toBe(false);
             filmLanguages.mockRejectedValueOnce(new Error('gone'));
@@ -177,7 +168,7 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
             refused = true;
             expect(films.makesUpFor(UNREADABLE)).toBe(true);
             expect(by).toBe('page');
-            expect(count()).toBeNull();
+            expect(films.countsFirst()).toBeNull();
             // Clicked again, the page may ask for it ahead (`FilmAhead`).
             expect(isToCount(film)).toBe(false);
 
@@ -185,7 +176,7 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
             // here, an app from before, a browser.
             film = 'http://provider.test/movie/4.mkv';
             live = true;
-            expect(count()).toBeNull();
+            expect(films.countsFirst()).toBeNull();
             live = false;
             for (const other of [
                 'http://provider.test/movie/film.mp4',
@@ -193,15 +184,15 @@ describe('PhoneFilms: which films Android’s player takes (4.19)', () => {
                 'blob:http://127.0.0.1/film.mkv',
             ]) {
                 film = other;
-                expect(count()).toBeNull();
+                expect(films.countsFirst()).toBeNull();
             }
             film = 'http://provider.test/movie/4.mkv';
             page.AuroraPhone = app;
-            expect(count()).toBeNull();
+            expect(films.countsFirst()).toBeNull();
             there = false;
             page.AuroraPhone = { ...app, filmLanguages };
-            expect(count()).toBeNull();
-            expect(filmLanguages).toHaveBeenCalledTimes(6);
+            expect(films.countsFirst()).toBeNull();
+            expect(filmLanguages).toHaveBeenCalledTimes(5);
         } finally {
             delete page.AuroraPhone;
         }
