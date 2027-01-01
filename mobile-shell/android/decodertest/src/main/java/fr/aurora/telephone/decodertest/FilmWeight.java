@@ -24,7 +24,6 @@ final class FilmWeight {
 
     /** A film: all of it, wherever it is asked from; 0 when its provider does not say. */
     void opened(Map<String, List<String>> answer) {
-        heard++;
         if (channel) {
             bytes = 0;
             return;
@@ -41,7 +40,6 @@ final class FilmWeight {
 
     /** A channel has no end: what came of it since it opened. */
     void came(int more) {
-        heard += more;
         if (channel) bytes += more;
     }
 
