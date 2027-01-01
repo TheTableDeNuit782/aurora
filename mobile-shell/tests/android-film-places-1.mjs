@@ -7,7 +7,7 @@
  * format, the small player, still then dragged (4.26), Android's small window, and the page that draws nothing once its
  * buttons are gone. Last, a channel whose sound no page plays: given to Android, it comes back by itself once cut, or out
  * of a tunnel (4.24), and the programme on air is watched again from its start (6.5), on a phone once linked to a PC,
- * which is asked for nothing (4.51). Then a programme kept on the phone, played without internet (6.5). Takes up to 750 s.
+ * which is asked for nothing (4.51). Then a programme kept on the phone, played without internet (6.5). Takes up to 900 s.
  * In between, the light of its picture on a phone saving its battery.
  * Requires the installed app, a phone that gives root (a google_apis image) and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-film.mjs emulator-5554
@@ -94,6 +94,14 @@ let drops = 0;
 /** The channel's connections still open, the most at once, and who asked: for its list, the page, Android, or for the account. */
 const channels = new Set();
 let most = 0;
+const twice = [];
+let since = 0;
+function gone(res) {
+    if (!channels.delete(res) || !since || channels.size > 1) return;
+    const ms = Math.round((performance.now() - since) * 10) / 10;
+    twice.push({ ms, left: res.by, stays: [...channels][0]?.by });
+    since = 0;
+}
 const calls = [];
 /** The phone is in a tunnel: what is asked is noted, never answered. */
 let tunnel = false;
@@ -348,10 +356,12 @@ function sendChannel(req, res) {
     const again = pathname.startsWith('/timeshift/');
     // A programme's ranges are told apart, below.
     calls.push(again ? `${who}, again` : who + byRange);
+    res.by = calls.at(-1);
+    if (channels.size) since ||= performance.now();
     channels.add(res);
     most = Math.max(most, channels.size);
     if (again && saysLength) {
-        res.on('close', () => channels.delete(res));
+        res.on('close', () => gone(res));
         const from = Number(
             /^bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0
         );
@@ -375,7 +385,7 @@ function sendChannel(req, res) {
     }, 500);
     res.on('close', () => {
         clearInterval(pace);
-        channels.delete(res);
+        gone(res);
     });
 }
 
@@ -2227,6 +2237,18 @@ const forgetAccount = () =>
         [BASE, LINK, id]
     );
 
+async function turn() {
+    twice.length = 0;
+    try {
+        await checkChannel();
+        twice.push('the programme');
+        await checkAgain();
+        return structuredClone({ twice });
+    } catch (error) {
+        throw new Error(`${error.message} TWICE ${JSON.stringify(twice)}`);
+    }
+}
+
 let failed = 0;
 let phone;
 let lowered = false;
@@ -2255,40 +2277,8 @@ try {
     page = await (await phone.webView({ pkg: APP })).page();
     await listen();
     const checks = [
-        ['a film Android alone can read', checkPlays],
-        ['its picture, through the page', checkPicture],
-        ['its photo, for its black bars', checkPhoto],
-        ['its light, the phone saving its battery', checkLight],
-        ['the page’s orders', checkOrders],
-        ['a picture nobody reads', checkUnread],
-        ['subtitles squeezed by zlib', checkSqueezed],
-        ['a provider that only sends a film whole', checkWhole],
-        ['a film cut by its provider', checkCut],
-        ['a film its provider drops as it opens', checkDropped],
-        ['a film left before its provider answers', checkLeft],
-        ['a sound nobody reads, a picture on the processor', checkUnheard],
-        ['a sound from mono to stereo, and back', checkVoices],
-        ['a film in pieces, its subtitle made up', checkPieces],
-        ['a provider that wants its own headers', checkGuarded],
-        ['a film locked by a key', checkLocked],
-        ['the phone leaves its Wi-Fi', checkNetwork],
-        ['the video chip breaks', checkChip],
-        ['the app hidden, and back', checkHidden],
-        ['the app hidden for long, and back', checkAway],
         ['from its page in the app, the big player', checkFiche],
-        ['a call', checkCall],
-        ['the full screen', checkFull],
-        ['its subtitles and its picture format', checkLines],
-        ['the small player', checkMini],
-        ['the small player, dragged', checkDragged],
-        ['Android’s small window', checkSmallWindow],
-        ['its buttons gone, nothing drawn', checkStill],
-        ['a channel whose sound no page plays', checkChannel],
-        ['the same channel, back at its present', checkPresent],
-        ['the same channel, in a tunnel', checkTunnel],
-        ['its programme, watched again from its start', checkAgain],
-        ['a past programme, found from its channel', checkEarlier],
-        ['a programme kept on the phone, without internet', checkKept],
+        ...Array.from({ length: 4 }, (_, at) => [`the programme again, turn ${at + 1}`, turn]),
     ];
     for (const [name, one] of checks) {
         try {

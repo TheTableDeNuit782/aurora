@@ -318,6 +318,7 @@ public final class TvShellServer extends NanoHTTPD {
     private Response leaveFilm(IHTTPSession session) {
         String url = asked(session, "u");
         if (url == null) return error(Response.Status.BAD_REQUEST, "A film is left by its address");
+        films.leave(url);
         return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", "{}");
     }
 
