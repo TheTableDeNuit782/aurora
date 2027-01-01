@@ -836,6 +836,7 @@ async function weigh(form, terms) {
     for (const still of [3000, 2000]) for (const term of terms) shown.push([term, await searched(ID, term, still)]);
     held.push(await said('searched'));
     console.log('SEEN the app, ' + form + ': ' + JSON.stringify({ held, opening }));
+    short.push([form, held.map(({ where: _where, ...rest }) => Object.values(rest).join('/')).join(' '), Object.values(opening).join('/'), shown.map(([, { ms }]) => ms).join('/')]);
     console.log('SEEN shown, ' + form + ': ' + JSON.stringify(shown.map(([term, { ms }]) => [term.slice(0, 4), ms])));
     const counted = JSON.stringify(shown.map(([, { counts }]) => counts));
     answers.counted ??= counted;
@@ -843,6 +844,7 @@ async function weigh(form, terms) {
 }
 
 const answers = {};
+const short = [];
 /** One form, in the page alone. */
 async function alone(form, terms) {
     await choose(form);
@@ -916,8 +918,10 @@ try {
     await part('import', () => importBig(ID, order[0]));
     for (const [at, form] of order.entries()) {
         await part(form, () => weigh(form, terms));
-        await part('leave ' + form, () => leaveFor(order[at + 1] ?? 'today'));
+        // The last one stays open: the account is forgotten in its page.
+        if (order[at + 1]) await part('leave ' + form, () => leaveFor(order[at + 1]));
     }
+    console.log('SEEN every form, in short: ' + JSON.stringify(short));
     await part('forgotten', forget);
     assert.deepEqual(failed, [], 'Each part must say what it saw.');
     console.log('PASS the app opened again, in each form');
