@@ -103,10 +103,7 @@ export function categoryPageInView(isOpen: Signal<boolean>): Signal<boolean> {
     const view = inject(DOCUMENT).defaultView;
     const gone = signal(true);
     effect((onCleanup) => {
-        if (isOpen()) {
-            gone.set(false);
-            return;
-        }
+        if (isOpen()) return gone.set(false);
         if (!view || untracked(gone)) return;
         const slid = view.setTimeout(() => gone.set(true), DRAWER_SLIDE_MS);
         onCleanup(() => view.clearTimeout(slid));

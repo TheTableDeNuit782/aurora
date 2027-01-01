@@ -7,7 +7,6 @@ import {
     TOUCH_PHONE_MEDIA,
     WorkspaceShellContextDrawerService,
 } from '@iptvnator/workspace/shell/util';
-import { DRAWER_SLIDE_MS } from '../../workspace-shell/category-page-ahead';
 import { CONTEXT_DRAWER_MEDIA } from '../../workspace-shell/components/workspace-shell-context-sidebar/drawer-layout';
 import { CATEGORY_PAGE_SIZES } from './category-page-first-rows';
 import {
