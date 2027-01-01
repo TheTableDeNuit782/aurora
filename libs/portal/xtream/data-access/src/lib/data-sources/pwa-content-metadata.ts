@@ -61,7 +61,7 @@ export function findPwaCachedContent(
 export const providerTitle = (item: XtreamCachedContentItem): string =>
     item.title ?? item.name ?? item.stream_display_name ?? '';
 
-/** Provider rows are normalized only when a catalog is fetched or saved. */
+/** Every field kept: the PC's rows, already light, and a few of the provider's. */
 export function normalizePwaCatalogContent(
     items: readonly XtreamCachedContentItem[],
     type: 'live' | 'movie' | 'series'
@@ -69,164 +69,128 @@ export function normalizePwaCatalogContent(
     return items.map((item) => completeRow({ ...item }, type));
 }
 
-// --- C781, PROTOTYPE (never for master): the form of the rows is chosen by `localStorage['synthetic-light']`.
-// nothing: today's rows; '1': only the fields the app reads, one copy of each repeated word; '2': the same, and the
-// addresses of the pictures in two pieces, the start shared by all.
-type LightKind = 'live' | 'movie' | 'series';
-type LooseRow = Record<string, unknown>;
+/** What a provider's row may hold besides, that the screens read of a list. */
+interface ProviderRow
+    extends
+        XtreamCachedContentItem,
+        Partial<
+            Pick<
+                XtreamContentItem,
+                | 'added_at'
+                | 'direct_source'
+                | 'epg_channel_id'
+                | 'num'
+                | 'original_title'
+                | 'rating_imdb'
+                | 'release_year'
+                | 'tmdb_id'
+                | 'tv_archive'
+                | 'tv_archive_duration'
+            >
+        > {
+    readonly backdrop_path?: unknown;
+    readonly container_extension?: string;
+    readonly releaseDate?: string;
+}
+type LightRow = {
+    -readonly [Field in keyof ProviderRow]: ProviderRow[Field];
+};
 
-const lightWords = new Map<string, string>();
-/** One copy of a word many rows repeat: read from the phone, each row has its own. */
-function oneCopy(value: unknown): unknown {
-    if (typeof value !== 'string' || value.length > 16) return value;
-    const known = lightWords.get(value);
-    if (known !== undefined) return known;
-    if (lightWords.size < 20_000) lightWords.set(value, value);
-    return value;
+/**
+ * A whole list of the provider as the screens read it, the lightest (C781,
+ * Hugo, 1 Jan 2027 at 04:33: « si on peut, rapide et consommer moins »): only
+ * the fields they read of a list — neither plot nor cast, which a title's own
+ * page asks for. What the phone keeps stays whole (`writeKept`).
+ * Words the rows repeat are held once: read from the phone, each row has its
+ * own « 7.5 », « mkv » and category.
+ *
+ * Each row is built small, never the provider's copied whole: the 106,623
+ * films of a real account, copied, held the phone 1.2 to 1.9 s
+ * (5-TEL-PREMIERS-FILMS-2-A-7-S-F7). A field the row lacks is never written,
+ * not even empty: a favorite would lose its own (`mergeCollectionItem`).
+ */
+export function lightPwaCatalogContent(
+    items: readonly XtreamCachedContentItem[],
+    type: 'live' | 'movie' | 'series'
+): XtreamContentItem[] {
+    const one: OneCopy =
+        localStorage.getItem('synthetic-light') === '2'
+            ? (word) => word
+            : oneCopyOfEach();
+    return items.map((item) => lightRow(item, type, one));
 }
 
-let lastDate: unknown;
-/** Titles come by lots: five films in six were added at the same second as the one before. */
-const sameDate = (date: unknown): unknown =>
-    date === lastDate ? lastDate : (lastDate = date);
+type OneCopy = <T>(word: T) => T;
 
-/** A copy that holds no longer text alive: V8 keeps the whole of what a long slice was cut from. */
-const ownText = (text: string): string =>
-    text.length < 13 ? text : [text.slice(0, 1), text.slice(1)].join('');
-const lightStarts = new Map<string, string>();
-let lastStart = '';
-function inTwoPieces(address: string): string {
-    const cut = address.lastIndexOf('/') + 1;
-    if (cut < 13 || address.length - cut < 1) return address;
-    if (lastStart.length !== cut || !address.startsWith(lastStart)) {
-        const start = address.slice(0, cut);
-        let kept = lightStarts.get(start);
-        if (kept === undefined) {
-            if (lightStarts.size >= 1000) return address;
-            kept = ownText(start);
-            lightStarts.set(kept, kept);
-        }
-        lastStart = kept;
-    }
-    return lastStart + ownText(address.slice(cut));
+function oneCopyOfEach(): OneCopy {
+    const words = new Map<unknown, unknown>();
+    return <T>(word: T): T => {
+        if (typeof word !== 'string') return word;
+        const known = words.get(word);
+        if (known !== undefined) return known as T;
+        words.set(word, word);
+        return word;
+    };
 }
 
 function lightRow(
-    given: XtreamCachedContentItem,
-    type: LightKind,
-    pieces: boolean
+    row: ProviderRow,
+    type: 'live' | 'movie' | 'series',
+    one: OneCopy
 ): XtreamContentItem {
-    const row = given as unknown as LooseRow;
-    const id = cachedContentIdentity(given, type);
-    const title = providerTitle(given);
-    const address = (given.poster_url ??
-        given.stream_icon ??
-        given.cover ??
-        given.cover_big ??
-        given.movie_image ??
-        given.poster ??
-        '') as string;
-    const poster = pieces ? inTwoPieces(address) : address;
-    const same = (picture: unknown): unknown =>
-        picture === address ? poster : picture;
-    const name = row['name'] ?? title;
-    const rating = oneCopy(String(row['rating'] ?? ''));
-    const added = sameDate(row['added'] ?? row['last_modified'] ?? '');
-    const category = oneCopy(row['category_id'] ?? '');
-    let light: LooseRow;
-    if (type === 'movie') {
-        light = {
-            id,
-            xtream_id: id,
-            type,
-            title,
-            name,
-            poster_url: poster,
-            rating,
-            added,
-            category_id: category,
-            stream_id: row['stream_id'],
-            stream_icon: same(row['stream_icon']),
-            container_extension: oneCopy(row['container_extension']),
-        };
-    } else if (type === 'series') {
-        const behind = row['backdrop_path'];
-        light = {
-            id,
-            xtream_id: id,
-            type,
-            title,
-            name,
-            poster_url: poster,
-            rating,
-            added,
-            category_id: category,
-            series_id: row['series_id'],
-            cover: same(row['cover']),
-            last_modified: row['last_modified'],
-            releaseDate: oneCopy(row['releaseDate']),
-            backdrop_path:
-                pieces && Array.isArray(behind)
-                    ? behind.map((one) =>
-                          typeof one === 'string' ? inTwoPieces(one) : one
-                      )
-                    : behind,
-        };
-    } else {
-        light = {
-            id,
-            xtream_id: id,
-            type,
-            title,
-            name,
-            poster_url: poster,
-            rating,
-            added,
-            category_id: category,
-            stream_id: row['stream_id'],
-            stream_icon: same(row['stream_icon']),
-            num: row['num'],
-            epg_channel_id: row['epg_channel_id'],
-            tv_archive: row['tv_archive'],
-            tv_archive_duration: oneCopy(row['tv_archive_duration']),
-            direct_source: row['direct_source'],
-        };
-    }
-    if (row['tmdb_id'] !== undefined || row['release_year'] !== undefined) {
-        light['tmdb_id'] = row['tmdb_id'];
-        light['release_year'] = row['release_year'];
-        Object.assign(
-            light,
-            normalizeCollectionIdentity(light as unknown as XtreamContentItem)
-        );
-    }
-    if (row['original_title'] !== undefined)
-        light['original_title'] = row['original_title'];
-    if (row['backdrop_url'] !== undefined)
-        light['backdrop_url'] = row['backdrop_url'];
-    if (row['rating_imdb'] !== undefined)
-        light['rating_imdb'] = row['rating_imdb'];
-    if (row['added_at'] !== undefined) light['added_at'] = row['added_at'];
-    return light as unknown as XtreamContentItem;
+    const xtreamId = cachedContentIdentity(row, type);
+    const title = providerTitle(row);
+    const light: LightRow = {
+        id: xtreamId,
+        xtream_id: xtreamId,
+        type,
+        title,
+        name: row.name ?? title,
+        poster_url: providerPoster(row),
+        rating: one(String(row.rating ?? '')),
+        added: one(row.added ?? row.last_modified ?? ''),
+        category_id: one(row.category_id ?? ''),
+    };
+    if (row.stream_id !== undefined) light.stream_id = row.stream_id;
+    if (row.stream_icon !== undefined) light.stream_icon = row.stream_icon;
+    if (row.container_extension !== undefined)
+        light.container_extension = one(row.container_extension);
+    if (row.series_id !== undefined) light.series_id = row.series_id;
+    if (row.cover !== undefined) light.cover = row.cover;
+    if (row.last_modified !== undefined)
+        light.last_modified = one(row.last_modified);
+    if (row.releaseDate !== undefined) light.releaseDate = one(row.releaseDate);
+    if (row.backdrop_path !== undefined)
+        light.backdrop_path = row.backdrop_path;
+    // Providers number films and series too, which nothing shows.
+    if (type === 'live' && row.num !== undefined) light.num = row.num;
+    if (row.epg_channel_id !== undefined)
+        light.epg_channel_id = row.epg_channel_id;
+    if (row.tv_archive !== undefined) light.tv_archive = row.tv_archive;
+    if (row.tv_archive_duration !== undefined)
+        light.tv_archive_duration = one(row.tv_archive_duration);
+    if (row.direct_source !== undefined)
+        light.direct_source = row.direct_source;
+    // Most providers' lists carry none of these.
+    if (row.tmdb_id !== undefined || row.release_year !== undefined)
+        Object.assign(light, normalizeCollectionIdentity(row));
+    if (row.original_title !== undefined)
+        light.original_title = row.original_title;
+    if (row.backdrop_url !== undefined) light.backdrop_url = row.backdrop_url;
+    if (row.rating_imdb !== undefined) light.rating_imdb = row.rating_imdb;
+    if (row.added_at !== undefined) light.added_at = row.added_at;
+    return light as XtreamContentItem;
 }
 
-function completePwaCatalogContentToday(
-    items: XtreamCachedContentItem[],
-    type: LightKind
-): XtreamContentItem[] {
-    for (const item of items) completeRow(item, type);
-    return items as XtreamContentItem[];
-}
-
-export function completePwaCatalogContent(
-    items: XtreamCachedContentItem[],
-    type: LightKind
-): XtreamContentItem[] {
-    const form = localStorage.getItem('synthetic-light');
-    if (form !== '1' && form !== '2')
-        return completePwaCatalogContentToday(items, type);
-    return items.map((item) => lightRow(item, type, form === '2'));
-}
+/** The picture a provider's row gives its title. */
+const providerPoster = (row: XtreamCachedContentItem): string =>
+    row.poster_url ??
+    row.stream_icon ??
+    row.cover ??
+    row.cover_big ??
+    row.movie_image ??
+    row.poster ??
+    '';
 
 /** What the screens read and the provider's row lacks, or names its own way. */
 function completeRow(
@@ -235,14 +199,7 @@ function completeRow(
 ): XtreamContentItem {
     const xtreamId = cachedContentIdentity(row, type);
     const title = providerTitle(row);
-    const posterUrl =
-        row.poster_url ??
-        row.stream_icon ??
-        row.cover ??
-        row.cover_big ??
-        row.movie_image ??
-        row.poster ??
-        '';
+    const posterUrl = providerPoster(row);
     const item = row as XtreamContentItem;
     // Most providers' lists carry neither.
     if (item.tmdb_id !== undefined || item.release_year !== undefined)
@@ -443,4 +400,15 @@ function enrichColdRecent(
         },
         { userEdit: false }
     );
+}
+
+// --- C781, MEASURED ONLY (never for master): the form chosen by `localStorage['synthetic-light']`, as in 9.17.
+export function completePwaCatalogContent(
+    items: XtreamCachedContentItem[],
+    type: 'live' | 'movie' | 'series'
+): XtreamContentItem[] {
+    const form = localStorage.getItem('synthetic-light');
+    if (form === '1' || form === '2') return lightPwaCatalogContent(items, type);
+    for (const item of items) completeRow(item, type);
+    return items as XtreamContentItem[];
 }
