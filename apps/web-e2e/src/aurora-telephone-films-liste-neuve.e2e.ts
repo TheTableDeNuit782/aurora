@@ -107,45 +107,47 @@ async function defiler(page: Page, top: number): Promise<void> {
         .toBe(top);
 }
 
+/** Combien de films a chaque catégorie, chez le faux fournisseur. */
+async function filmsParCategorie(page: Page): Promise<Map<string, number>> {
+    const { username, password } = COMPTE;
+    const reponse = await page.request.get(
+        `${MOCK_SERVER}/player_api.php?username=${username}&password=${password}&action=get_vod_streams`
+    );
+    const films: { category_id: string | number }[] = await reponse.json();
+    const nombres = new Map<string, number>();
+    for (const film of films) {
+        const id = String(film.category_id);
+        nombres.set(id, (nombres.get(id) ?? 0) + 1);
+    }
+    return nombres;
+}
+
 /**
  * La pastille d'une catégorie, touchée : Films filtré. `rang` : sa place dans
- * la colonne (hors de l'écran au téléphone, elle seule dit combien de titres a
- * chacune), ou « la plus grande » (le plus de titres, « Tout » à part) — une
- * liste de 6 titres ne laisse pas la page descendre jusqu'aux filtres
- * (essai-1129 : la vitrine encore 110 px à l'écran, la page au bout).
+ * la rangée, « Tout » en tête (0), ou « la plus grande » (le plus de titres) —
+ * une liste de 6 titres ne laisse pas la page descendre jusqu'aux filtres
+ * (essai-1129 : la vitrine encore 110 px à l'écran, la page au bout). Les
+ * pastilles ne comptent pas leurs titres, et la colonne, que rien n'ouvre ici,
+ * n'a plus de ligne (5-TEL-ONGLET-1RE-FOIS-LENT-F5) : le fournisseur les dit.
  */
 async function choisirUneCategorie(
     page: Page,
     rang: number | 'la plus grande'
 ): Promise<void> {
-    const pageCategories = page.locator('app-workspace-shell-context-sidebar');
-    const lignes = pageCategories.locator('.category-item');
-    await expect.poll(() => lignes.count()).toBeGreaterThan(1);
+    const pastilles = page.getByTestId('catalog-category-pill');
+    await expect.poll(() => pastilles.count()).toBeGreaterThan(2);
     let place = rang;
     if (place === 'la plus grande') {
-        await expect(
-            pageCategories.locator('.item-count--loading')
-        ).toHaveCount(0);
-        const nombres = await lignes.evaluateAll((items) =>
-            items.map((item) =>
-                Number(
-                    item
-                        .querySelector('.item-count')
-                        ?.textContent?.replace(/\D/g, '') || 0
-                )
-            )
+        const films = await filmsParCategorie(page);
+        const ids = await pastilles.evaluateAll((toutes) =>
+            toutes.map((une) => une.getAttribute('data-category-id') ?? '')
         );
-        // « Tout » en tête compte tout le compte : pas une liste neuve.
-        place = nombres.reduce(
-            (meilleure, n, i) =>
-                i > 0 && n > nombres[meilleure] ? i : meilleure,
-            1
-        );
+        const combien = ids.map((id) => films.get(id) ?? 0);
+        const plus = Math.max(...combien);
+        expect(plus, 'une catégorie a des films').toBeGreaterThan(0);
+        place = combien.indexOf(plus);
     }
-    const id = await lignes.nth(place).getAttribute('data-category-id');
-    const pastille = page.locator(
-        `[data-test-id="catalog-category-pill"][data-category-id="${id}"]`
-    );
+    const pastille = pastilles.nth(place);
     const nom = (await pastille.innerText()).trim();
     await pastille.tap();
     await expect(page.getByTestId('catalog-result-scope')).toHaveText(

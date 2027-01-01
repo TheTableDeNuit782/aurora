@@ -151,6 +151,44 @@ const XTREAM: Etape[] = [
 ];
 
 /**
+ * Les onglets du bas et le retour d'une fiche (5-TEL-ONGLETS-LENTS-F5, 5-TEL-RETOUR-DE-FICHE-LENT-F5) : au 1er tour, chaque page se bâtit ;
+ * au 2e, elle revient comme on l'a laissée, et c'est lui que les plafonds lisent.
+ */
+const AFFICHES = 'app-grid-list:not(#live-channel-tiles) mat-card';
+const FICHE = 'app-content-hero';
+const REVENIR = T('workspace-header-back');
+const ONGLETS: Etape[] = [
+    {
+        geste: 'onglet-films',
+        ligne: 11,
+        sur: T('bottom-tab-movies'),
+        vu: AFFICHES,
+    },
+    { va: AFFICHES, jusqua: FICHE },
+    { geste: 'fiche-film-retour', ligne: 11, sur: REVENIR, vu: AFFICHES },
+    {
+        geste: 'onglet-direct',
+        ligne: 11,
+        sur: T('bottom-tab-live'),
+        vu: CHAINES,
+    },
+    {
+        geste: 'onglet-series',
+        ligne: 11,
+        sur: T('bottom-tab-series'),
+        vu: AFFICHES,
+    },
+    { va: AFFICHES, jusqua: FICHE },
+    { geste: 'fiche-serie-retour', ligne: 11, sur: REVENIR, vu: AFFICHES },
+    {
+        geste: 'onglet-accueil',
+        ligne: 11,
+        sur: T('bottom-tab-home'),
+        vu: '.rails-page',
+    },
+];
+
+/**
  * Le Direct d'un portail Stalker : au téléphone, ses catégories sont une page, comme celles d'un compte Xtream (05f8819613, 19 déc. 2026) ;
  * plus de tiroir, donc ni ✕ ni voile à toucher : le ‹ la ferme.
  */
@@ -1091,6 +1129,36 @@ for (let n = 1; n <= PASSAGES; n++) {
                 }
             }
             await freinTient(page, c, 'petit-lecteur');
+            expect(c.rates).toEqual([]);
+        });
+
+        test(`${n} ${mode} : les onglets du bas et le retour d’une fiche`, async ({
+            page,
+            request,
+        }) => {
+            test.setTimeout(300_000);
+            const c = carnet(n, mode);
+            await media(page);
+            await request.post(
+                `${MOCK_SERVER}/reset?username=${COMPTE.username}&password=${COMPTE.password}`
+            );
+            await page.goto('/');
+            await interceptXtreamRequests(page);
+            await commeSonCompte(page);
+            await addXtreamPortal(page, COMPTE);
+            await importFini(page);
+            await semerAccueil(page, request);
+            await enFrancais(page);
+            await page.reload();
+            await expect(page.locator(TOUTES)).toBeVisible({ timeout: 60_000 });
+            await importFini(page);
+            await page.locator(T('bottom-tab-home')).tap();
+            await expect(page.locator('.rails-page')).toBeVisible();
+            // Le temps que l'app finisse ce qu'elle prépare d'avance.
+            await pause(6000);
+            await ralentir(page);
+            await jouer(page, ONGLETS, c);
+            await freinTient(page, c, 'onglets');
             expect(c.rates).toEqual([]);
         });
 
