@@ -201,7 +201,8 @@ les bords sont coupés pour remplir, « video » dit aussi où va l'image entiè
 coupe juste les barres noires du film, comme au PC : la page demande « photo », une petite image du film seul (`FilmPhoto`), ou d'une
 place de la page pour un film qu'elle joue elle-même mais n'a pas le droit de lire, et elle y mesure les barres (`picture-bars.ts`).
 Le petit lecteur se voit par un trou de la page (« video » dit `mini`) ; glissé, ce trou a un peu d'avance sur l'image, et
-derrière elle ses propres bords étirés (`FilmEdges`) s'y voient à la place du noir.
+derrière elle ses propres bords étirés (`FilmEdges`) s'y voient à la place du noir ; sous un doigt seulement : au repos, ils se
+verraient partout où la page n'est pas, quand le clavier vient et s'en va.
 
 **Une chaîne rend sa connexion dès que l'app est cachée** (`phone-live-connection.ts`) : en pause, son moteur téléchargerait
 encore, et un compte n'a souvent qu'une connexion. Au retour, celle qui jouait repart au direct ; celle en pause attend
