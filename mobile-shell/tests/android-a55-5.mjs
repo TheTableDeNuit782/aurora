@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const serial = process.argv[2];
 if (!serial?.startsWith('emulator-') || !process.env.ANDROID_HOME) throw new Error('Set ANDROID_HOME and pass an emulator serial.');
-const parts = {"1":"films","2":"screens","3":"inside,openings,compiled","4":"cards,options","5":"chrome"}[/-(\d)\.mjs$/.exec(process.argv[1])?.[1]];
+const parts = {"1":"films,live","2":"screens","3":"inside,openings,compiled","4":"cards,options","5":"chrome","6":"decoding"}[/-(\d)\.mjs$/.exec(process.argv[1])?.[1]];
 if (!parts) throw new Error(`Which part? ${process.argv[1]}`);
 const bin = join(process.env.ANDROID_HOME, 'platform-tools/adb');
 const adb = (...args) => execFileSync(bin, ['-s', serial, ...args], { encoding: 'utf8', timeout: 30000, maxBuffer: 1 << 26 }).trim();

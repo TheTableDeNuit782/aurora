@@ -68,6 +68,10 @@ export const WITHOUT = {
         '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important }',
 };
 
+/** The same for the channels: a red dot beats three times on each card that comes, beside its programme. */
+export const WITHOUT_BEATS =
+    '.channel-tile-live-dot { animation: none !important }';
+
 /** As many titles and categories as the PC's measure has (aurora-telephone-gestes-vitesse.e2e.ts): an account like a real one. */
 const KINDS = {
     vod: { categories: 142, first: 20001, title: 'Synthetic film' },
@@ -116,14 +120,37 @@ const titleOf = (kind, at, site) => {
         tv_archive_duration: 0,
     };
 };
+/** What is on that channel now. Xtream writes its texts in base64, its hours twice. */
+const onAir = (stream, now = Math.floor(Date.now() / 1000)) => {
+    const [start, stop] = [now - 600, now + 5400];
+    const written = (time) =>
+        new Date(time * 1000).toISOString().slice(0, 19).replace('T', ' ');
+    return {
+        id: `${stream}-1`,
+        epg_id: '1',
+        title: btoa('Synthetic programme'),
+        lang: 'en',
+        start: written(start),
+        end: written(stop),
+        description: btoa('A synthetic programme.'),
+        channel_id: '',
+        start_timestamp: String(start),
+        stop_timestamp: String(stop),
+    };
+};
 /** What the synthetic provider says; `signedIn` for what is not a list. */
 export function answerOf(query, site, signedIn) {
     const action = query.get('action') ?? '';
     const [, kind, what] =
         /^get_(vod|live|series)(?:_(categories|streams|info))?$/.exec(action) ??
         [];
-    if (!kind)
-        return /epg|table/.test(action) ? { epg_listings: [] } : signedIn();
+    if (!kind) {
+        if (!/epg|table/.test(action)) return signedIn();
+        const stream = query.get('stream_id');
+        return {
+            epg_listings: action === 'get_short_epg' ? [onAir(stream)] : [],
+        };
+    }
     const { categories, title, first } = KINDS[kind];
     if (what === 'categories')
         return Array.from({ length: categories }, (_, at) => ({
@@ -325,6 +352,58 @@ export async function readTouch(slides) {
                     sourceFunctionName,
                 ].join(' ')
         ),
+    };
+}
+/** What the processor really gives: one loop, timed five times, in ms. The loop is the PC's own, letter for letter (« vitesse() » of
+ * aurora-telephone-gestes-vitesse.e2e.ts), where a processor slowed down four times stands for a phone: the two are compared. */
+export function readSpeed() {
+    const times = [];
+    for (let turn = 0; turn < 5; turn++) {
+        const t = performance.now();
+        let x = 1;
+        for (let i = 0; i < 5_000_000; i++) x = (x * 31 + i) % 1_000_003;
+        times.push(performance.now() - t + (x < 0 ? 1 : 0));
+    }
+    return times.map((time) => Math.round(time * 10) / 10);
+}
+/** Before the page begins: it gives its posters itself, as a phone gives those it has kept. Through the cable of a phone that is far away,
+ * each would come late, and the list would scroll half empty. One file for each title: the engine decodes a poster once for each address. */
+export function keepPosters(site, poster, decoding) {
+    const COUNT = 600;
+    const whole = new Blob([
+        Uint8Array.from(atob(poster), (sign) => sign.charCodeAt(0)),
+    ]);
+    const files = Array.from({ length: COUNT }, (_, at) =>
+        URL.createObjectURL(
+            new Blob([whole, new Uint8Array([at >> 8, at & 255])], {
+                type: 'image/jpeg',
+            })
+        )
+    );
+    const pictures = HTMLImageElement.prototype;
+    const { get, set } = Object.getOwnPropertyDescriptor(pictures, 'src');
+    const read = pictures.getAttribute;
+    const bound = new WeakMap();
+    const given = (window.syntheticPosters = { given: 0 });
+    Object.defineProperty(pictures, 'src', {
+        configurable: true,
+        enumerable: true,
+        get() {
+            return bound.get(this) ?? get.call(this);
+        },
+        set(address) {
+            const [, number] = String(address).split(`${site}/poster/`);
+            bound.delete(this);
+            if (!number) return set.call(this, address);
+            bound.set(this, address);
+            given.given++;
+            this.decoding = decoding;
+            set.call(this, files[parseInt(number, 10) % COUNT]);
+        },
+    });
+    // The app reads the address as it wrote it.
+    pictures.getAttribute = function (name) {
+        return (name === 'src' && bound.get(this)) || read.call(this, name);
     };
 }
 /** One effect taken off every screen, or given back (''). */

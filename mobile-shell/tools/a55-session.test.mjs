@@ -18,9 +18,12 @@ import {
     answerOf,
     askedOf,
     cornerOf,
+    keepPosters,
     preparedOf,
+    readSpeed,
     ROUND,
     WITHOUT,
+    WITHOUT_BEATS,
     workOf,
 } from './a55-gestures.mjs';
 
@@ -274,6 +277,67 @@ test('the work between two readings of the page’s counters, in ms', () => {
     assert.ok(Number.isNaN(workOf(read(1, 2, 3, 4), []).code));
 });
 
+test('the speed of the processor is the same loop timed five times', () => {
+    const each = readSpeed();
+    assert.equal(each.length, 5);
+    assert.ok(
+        each.every((time) => time > 1 && time < 5000),
+        String(each)
+    );
+});
+
+test('the page gives its posters itself, each title its own, the app none the wiser', (t) => {
+    const shown = new WeakMap();
+    class Picture {
+        decoding = 'auto';
+        get src() {
+            return shown.get(this) ?? '';
+        }
+        set src(address) {
+            shown.set(this, address);
+        }
+        getAttribute(name) {
+            return name === 'src' ? shown.get(this) : name;
+        }
+    }
+    Object.assign(globalThis, {
+        HTMLImageElement: Picture,
+        window: globalThis,
+    });
+    t.after(() =>
+        ['HTMLImageElement', 'window', 'syntheticPosters'].forEach(
+            (name) => delete globalThis[name]
+        )
+    );
+    keepPosters('http://synthetic.invalid', btoa('a picture'), 'async');
+    const [first, second, other] = [
+        'http://synthetic.invalid/poster/1.jpg',
+        'http://synthetic.invalid/poster/2.jpg',
+        '/assets/logo.svg',
+    ].map((src) => Object.assign(new Picture(), { src }));
+    assert.match(shown.get(first), /^blob:/);
+    assert.notEqual(shown.get(first), shown.get(second));
+    assert.deepEqual(
+        [first.src, first.getAttribute('src'), first.getAttribute('alt')],
+        [
+            'http://synthetic.invalid/poster/1.jpg',
+            'http://synthetic.invalid/poster/1.jpg',
+            'alt',
+        ]
+    );
+    assert.deepEqual(
+        [shown.get(other), other.src, other.getAttribute('src')],
+        ['/assets/logo.svg', '/assets/logo.svg', '/assets/logo.svg']
+    );
+    assert.deepEqual(
+        [first.decoding, other.decoding, window.syntheticPosters.given],
+        ['async', 'auto', 2]
+    );
+    // A card used again for something else forgets its poster.
+    first.src = '/assets/logo.svg';
+    assert.equal(first.src, '/assets/logo.svg');
+});
+
 test('the synthetic provider has as many titles as a real one, each in its category', () => {
     const ask = (said) =>
         answerOf(
@@ -282,9 +346,21 @@ test('the synthetic provider has as many titles as a real one, each in its categ
             () => 'signed in'
         );
     assert.equal(ask('action=get_account_info'), 'signed in');
-    assert.deepEqual(ask('action=get_short_epg&stream_id=1'), {
+    assert.deepEqual(ask('action=get_simple_data_table&stream_id=1'), {
         epg_listings: [],
     });
+    // A programme on air, without which no red dot beats; its two hours say the same.
+    const [programme] = ask('action=get_short_epg&stream_id=7').epg_listings;
+    const now = Date.now() / 1000;
+    assert.ok(
+        Number(programme.start_timestamp) < now &&
+            now < Number(programme.stop_timestamp)
+    );
+    assert.equal(
+        Date.parse(`${programme.end.replace(' ', 'T')}Z`) / 1000,
+        Number(programme.stop_timestamp)
+    );
+    assert.equal(atob(programme.title), 'Synthetic programme');
     for (const [kind, list, count, id] of [
         ['vod', 'get_vod_streams', 142, 'stream_id'],
         ['live', 'get_live_streams', 369, 'stream_id'],
@@ -323,6 +399,6 @@ test('each gesture of the round says what to touch and what must come of it', ()
     for (const { name, touch, seen, gone } of ROUND)
         assert.ok(touch && !seen !== !gone, name);
     // Each effect is taken off by rules the page's own cannot win over.
-    for (const rules of Object.values(WITHOUT))
+    for (const rules of [...Object.values(WITHOUT), WITHOUT_BEATS])
         assert.ok(rules.split(';').every((rule) => /!important/.test(rule)));
 });

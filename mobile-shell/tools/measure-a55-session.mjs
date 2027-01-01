@@ -1,12 +1,14 @@
 /** The monthly session on Google's A55 (APK-MOBILE.md, 3.34), in one command, in parts that are played alone or together:
  * films: Films scrolled three times as it is, and once without each of its effects (4.75, 3.21);
+ * live: the channels scrolled, with and without their red dots that beat (4.75);
  * screens: every screen opened by the finger, three rounds, and what held the page meanwhile (3.18);
+ * decoding: the first scroll of five openings, the posters decoded beside the drawing or not;
  * inside: three openings as the page saw them; openings: ten from nothing, five back to an app still there;
  * compiled: the same once Android has prepared all the app's code (4.42); cards, chrome: the same cards in the app and in Chrome;
  * options: where Android keeps its line about developers it does not know.
  * A measure, not a test: it says every figure as soon as it has it, and what could not be read.
  * Rehearsed whole on a test emulator, the app just installed and never opened with an account of ours:
- * ANDROID_HOME=/path/to/sdk node mobile-shell/tools/measure-a55-session.mjs emulator-5554 [openings] [films,screens,…]
+ * ANDROID_HOME=/path/to/sdk node mobile-shell/tools/measure-a55-session.mjs emulator-5554 [openings] [films,live,…]
  * One part missed is played again alone. SHOTS=/some/folder : the screen of each part that fails is kept there.
  */
 import assert from 'node:assert/strict';
@@ -36,13 +38,16 @@ import {
     askedOf,
     cornerOf,
     dress,
+    keepPosters,
     placeToTouch,
     preparedOf,
     readOpening,
+    readSpeed,
     readTouch,
     ROUND,
     watchTouch,
     WITHOUT,
+    WITHOUT_BEATS,
     workOf,
 } from './a55-gestures.mjs';
 
@@ -50,8 +55,10 @@ const serial = process.argv[2];
 const openings = Number(process.argv[3] ?? 10);
 const PARTS = [
     'films',
+    'live',
     'screens',
     'inside',
+    'decoding',
     'openings',
     'compiled',
     'cards',
@@ -92,11 +99,16 @@ const FLICKS = 14;
 const ROUNDS = 3;
 const HELD = 300;
 const begun = Date.now();
-/** Google takes its phone back after 15 min: no part begins after 9, and none goes on after 12. */
+/** Google takes its phone back after 15 min: nothing goes on after 12 (or MINUTES), and no part begins in the last 3. */
+const LAST = Number(process.env.MINUTES ?? 12);
+assert.ok(
+    LAST > 3 && LAST <= 12,
+    `MINUTES: from 4 to 12, not ${process.env.MINUTES}`
+);
 const late = (minutes) => !simulated && Date.now() - begun > minutes * 60000;
 setInterval(() => {
-    if (!late(12)) return;
-    say('la séance', 'ARRÊTÉE à 12 min');
+    if (!late(LAST)) return;
+    say('la séance', `ARRÊTÉE à ${LAST} min`);
     process.exit(1);
 }, 1000).unref();
 const say = (what, value) =>
@@ -132,7 +144,7 @@ function shown(name) {
 /** One part that fails must not hide the others: on that phone, each minute counts. */
 async function part(name, does) {
     const from = Date.now();
-    if (late(9)) {
+    if (late(LAST - 3)) {
         process.exitCode = 1;
         return say(name, 'PAS JOUÉE, plus le temps');
     }
@@ -369,18 +381,30 @@ const signedIn = () => ({
     },
 });
 /** What the page asks of the provider is answered here: no server in the phone, nothing on the network. */
-async function provide(page) {
+async function provide(page, decoding = 'auto') {
+    // As big as a real one (342 by 513), and as heavy: flat colours would cost nothing to decode.
     const poster = await page.run(() => {
         const canvas = Object.assign(document.createElement('canvas'), {
-            width: 600,
-            height: 900,
+            width: 342,
+            height: 513,
         });
         const pen = canvas.getContext('2d');
-        for (let line = 0; line < 45; line++) {
-            pen.fillStyle = `hsl(${line * 8} 60% 40%)`;
-            pen.fillRect(0, line * 20, 600, 20);
+        let written = '';
+        for (const grain of [12, 9, 7, 5, 4, 3]) {
+            for (let y = 0; y < 513; y += grain)
+                for (let x = 0; x < 342; x += grain) {
+                    pen.fillStyle = `hsl(${(x + y) % 360} 50% ${25 + ((x * 73 + y * 151) % 31)}%)`;
+                    pen.fillRect(x, y, grain, grain);
+                }
+            written = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+            if (written.length > 48000) break;
         }
-        return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+        return written;
+    });
+    say('une affiche d’essai, en Ko', Math.round((poster.length * 3) / 4096));
+    await page.send('Page.enable');
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(${keepPosters})(...${JSON.stringify([SITE, poster, decoding])})`,
     });
     const asked = { catalogue: 0, posters: 0 };
     page.on('Fetch.requestPaused', ({ requestId, request }) => {
@@ -406,7 +430,9 @@ async function provide(page) {
             body: image
                 ? poster
                 : Buffer.from(JSON.stringify(body)).toString('base64'),
-        }).catch(() => {}); // the page left meanwhile
+        }).catch(() => {
+            // The page left meanwhile.
+        });
     });
     await page.send('Fetch.enable', {
         patterns: ['*/api/provider-targets*', '*/api/xtream*', `${SITE}/*`].map(
@@ -566,8 +592,8 @@ let page;
 let already = false;
 let kept = false;
 /** The synthetic account in the app, and Films ready in front. */
-async function enter() {
-    const requests = await provide(page);
+async function enter(decoding) {
+    const requests = await provide(page, decoding);
     kept = true;
     await keepAccount(page);
     const origin = await page.run(() => location.origin);
@@ -594,6 +620,14 @@ async function enter() {
     };
     await until(stays, 'Films never kept its cards.', 90);
     return requests;
+}
+/** The phone's own speed, beside the PC's slowed down: cold, then once the screens have warmed it up. */
+async function speed(when) {
+    const each = await page.run(readSpeed);
+    say(`la vitesse du processeur, ${when}, en ms`, {
+        best: Math.min(...each),
+        chacune: each,
+    });
 }
 /** One thing touched by Android's own finger, timed by the page from the moment the phone felt it. */
 async function touched(corner, { touch: what, ...effect }) {
@@ -664,6 +698,7 @@ try {
     say('le téléphone', {
         model,
         android: adb('shell', 'getprop', 'ro.build.version.release'),
+        oneui: adb('shell', 'getprop', 'ro.build.version.oneui'),
         fabricant: adb('shell', 'getprop', 'ro.vendor.api_level'),
         app: version(APP),
         moteur: version('com.google.android.webview'),
@@ -676,27 +711,87 @@ try {
         await part('la prise de débogage', async () => {
             ({ page, already } = await openDoor());
             say('la prise de débogage, déjà ouverte', already);
+            await delay(1000);
+            await speed('au début');
         });
     if (asked.includes('films'))
         await part('Films dans l’app', async () => {
             const requests = await enter();
             const list = 'app-grid-list';
+            const asItIs = (pass) =>
+                scroll(`Films dans l’app, ${pass}`, page, APP, list);
+            // An app's page keeps nothing of what the graphics chip prepared at the last opening: the first scroll is never counted with the others.
+            await asItIs('le premier après une ouverture');
             // As it is, then without one of its effects, and again: the phone that warms up weighs on both.
             for (const [pass, [without, rules]] of Object.entries(
                 WITHOUT
             ).entries()) {
-                await scroll(`Films dans l’app, ${pass + 1}`, page, APP, list);
+                await asItIs(pass + 1);
                 await page.run(dress, rules);
                 await delay(500);
                 await scroll(`Films dans l’app, ${without}`, page, APP, list);
                 await page.run(dress, '');
                 await delay(500);
             }
+            await asItIs(Object.keys(WITHOUT).length + 1);
+            requests.given = await page.run(
+                () => window.syntheticPosters.given
+            );
+            assert.ok(
+                requests.given > 60,
+                `The page gave only ${requests.given} posters`
+            );
             say('demandé au faux fournisseur', requests);
             memory(
                 'l’app après Films',
                 APP,
                 'com.google.android.webview:sandboxed_process'
+            );
+        });
+    if (asked.includes('live'))
+        await part('le Direct dans l’app', async () => {
+            if (!kept) await enter();
+            await page.run(() =>
+                document
+                    .querySelector('[data-test-id="bottom-tab-live"]')
+                    .click()
+            );
+            const beats = () =>
+                page.run(
+                    () =>
+                        document
+                            .getAnimations()
+                            .filter(
+                                ({ animationName, playState }) =>
+                                    playState === 'running' &&
+                                    animationName?.includes(
+                                        'channel-tile-pulse'
+                                    )
+                            ).length
+                );
+            await until(beats, 'No red dot beats beside a programme.', 20);
+            const pass = async (name) => {
+                await scroll(
+                    `Le Direct dans l’app, ${name}`,
+                    page,
+                    APP,
+                    'app-grid-list#live-channel-tiles'
+                );
+                // The cards that have just come still beat.
+                return beats();
+            };
+            await pass('le premier après une ouverture');
+            const dots = [await pass(1)];
+            await page.run(dress, WITHOUT_BEATS);
+            await delay(500);
+            dots.push(await pass('sans les points qui battent'));
+            await page.run(dress, '');
+            await delay(500);
+            dots.push(await pass(2));
+            say('les points qui battent, à chaque passage', dots);
+            assert.ok(
+                dots[0] && !dots[1] && dots[2],
+                `The dots did not beat as asked: ${dots}`
             );
         });
     if (asked.includes('screens'))
@@ -739,6 +834,7 @@ try {
                     await delay(400);
                 }
             say('du doigt à l’image, en ms, chaque tour', times);
+            await speed('après les écrans');
             // Held back on purpose: a slow touch that these times would not see makes them all worthless.
             await page.run((hold) => {
                 const wait = () => {
@@ -782,6 +878,40 @@ try {
                         pret: ready,
                         ...read,
                     });
+            }
+        });
+    if (asked.includes('decoding'))
+        await part('les affiches décodées à part', async () => {
+            // A poster is decoded once by opening: only the first scroll says it. The first opening warms the phone up and is not counted.
+            for (const [at, decoding] of [
+                'auto',
+                'async',
+                'auto',
+                'async',
+                'auto',
+            ].entries()) {
+                page.close();
+                await openFromNothing();
+                await delay(1500);
+                page = await door(ownDoor());
+                await enter(decoding);
+                await scroll(
+                    `Films au 1er défilement, ${at + 1}, ${decoding === 'async' ? 'décodées à part' : 'telles quelles'}`,
+                    page,
+                    APP,
+                    'app-grid-list'
+                );
+                const said = await page.run(() =>
+                    [
+                        ...document.querySelectorAll(
+                            'app-grid-list img.stream-icon'
+                        ),
+                    ].map((image) => image.decoding)
+                );
+                assert.ok(
+                    said.length && said.every((how) => how === decoding),
+                    `The posters are not decoded as asked (${decoding}): ${[...new Set(said)]}`
+                );
             }
         });
     if (asked.includes('cards'))
