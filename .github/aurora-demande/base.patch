@@ -1,0 +1,170 @@
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+index 404cf74b2..33c59ec53 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-data-source.ts
+@@ -174,7 +174,6 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+         Promise<PwaCatalogAnswer>
+     >();
+     private catalogKit?: Promise<PwaCatalogKit>;
+-    private pcLists?: XtreamPcCategoryLists;
+     /** `<playlist>-<type>`: the PC's catalogs asked again (`pwa-catalog-follow`). */
+     private readonly catalogsFollowed = new Map<string, FollowedPcCatalog>();
+     private readonly destroyRef = inject(DestroyRef);
+@@ -593,13 +592,11 @@ export class PwaXtreamDataSource implements IXtreamDataSource {
+      * 3R-TEL-CATEGORIES-GERER-F5: the PC's own lists, for the phone's
+      * « Gérer les catégories ». Their code loads with the dialog, never at
+      * startup (the startup bytes' ratchet: +1,175 bytes when it was here).
+-     * Then kept: `import()` answers a task later even once it is there.
+      */
+-    async pcCategoryLists(): Promise<XtreamPcCategoryLists> {
+-        this.pcLists ??= (
+-            await import('./pwa-pc-category-lists')
+-        ).pcCategoryLists(this);
+-        return this.pcLists;
++    pcCategoryLists(): Promise<XtreamPcCategoryLists> {
++        return import('./pwa-pc-category-lists').then((lists) =>
++            lists.pcCategoryLists(this)
++        );
+     }
+ 
+     /**
+diff --git a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-pc-categories.spec.ts b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-pc-categories.spec.ts
+index 67823cc4b..208154387 100644
+--- a/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-pc-categories.spec.ts
++++ b/libs/portal/xtream/data-access/src/lib/data-sources/pwa-xtream-pc-categories.spec.ts
+@@ -217,11 +217,6 @@ describe('PwaXtreamDataSource and the PC’s categories (3R-TEL-CATEGORIES-GERER
+             { xtreamId: 201, name: 'Action', hidden: false, fr: 1 },
+             { xtreamId: 202, name: 'Krimi', hidden: true, fr: 1 },
+         ]);
+-        // Their code once there, no `import()` again: it answers a task
+-        // later, before the phone's dialog opens (the 177 ms of its box).
+-        expect(await dataSource.pcCategoryLists()).toBe(
+-            await dataSource.pcCategoryLists()
+-        );
+ 
+         const categories = await dataSource.getCategories(
+             ACCOUNT,
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+index 0c5e47a53..964bde2fe 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.component.ts
+@@ -63,7 +63,6 @@ import {
+ import { foldSearchText } from '@iptvnator/shared/interfaces';
+ import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
+ import { formatLocalizedNumber } from '../workspace-shell/services/helpers/workspace-shell-import-labels';
+-import { xtreamFeature } from '../workspace-shell/warm-player-chunk';
+ 
+ /** The loading screen's counts, the phone's category page says them too. */
+ const PHONE_COUNT_KEY = 'WORKSPACE.SHELL.AURORA_LOADING';
+@@ -669,7 +668,7 @@ export class WorkspaceContextPanelComponent {
+ 
+     /** The dynamic import; a field so specs can substitute it. */
+     loadXtreamCategoryDialog = (): Promise<Type<unknown>> =>
+-        xtreamFeature().then(
++        import('@iptvnator/portal/xtream/feature').then(
+             (module) => module.CategoryManagementDialogComponent
+         );
+ 
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+index 29adde62f..6993821a2 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-context-panel/workspace-context-panel.shown-count.spec.ts
+@@ -1,4 +1,4 @@
+-import { computed, Injector, signal } from '@angular/core';
++import { computed, signal } from '@angular/core';
+ import { ComponentFixture, TestBed } from '@angular/core/testing';
+ import { MatDialog } from '@angular/material/dialog';
+ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+@@ -22,10 +22,6 @@ import {
+ } from './every-xtream-category.service';
+ import { WorkspaceContextPanelComponent } from './workspace-context-panel.component';
+ import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
+-import {
+-    warmBarPages,
+-    xtreamFeature,
+-} from '../workspace-shell/warm-player-chunk';
+ 
+ /**
+  * C69 A (Hugo, 18 Nov 2026 at 14:00): the old « Catégories (N) », lit while
+@@ -419,45 +415,6 @@ describe('WorkspaceContextPanelComponent: the categories shown while some are ma
+         expect(read).not.toHaveBeenCalled();
+     });
+ 
+-    // The same: `import()` answers a task later even once the code is there,
+-    // and the page drew an image without the dialog meanwhile.
+-    it('opens the dialog from the code already loaded, at rest or by a first tap, and never keeps a load that failed', async () => {
+-        class DialogStub {}
+-        const barPageLoaders = jest.fn(() => []);
+-        const code = {
+-            CategoryManagementDialogComponent: DialogStub,
+-            barPageLoaders,
+-            loadBarPages: () => new Promise(() => undefined),
+-        } as unknown as Awaited<ReturnType<typeof xtreamFeature>>;
+-        const load = jest
+-            .fn(async () => code)
+-            .mockRejectedValueOnce(new Error('offline'));
+-        await expect(xtreamFeature(load)).rejects.toThrow('offline');
+-        expect(await xtreamFeature(load)).toBe(code);
+-        expect(await xtreamFeature(load)).toBe(code);
+-        expect(load).toHaveBeenCalledTimes(2);
+-
+-        open();
+-        const dialog = TestBed.inject(MatDialog).open as jest.Mock;
+-        dialog.mockReturnValueOnce({ afterClosed: () => of(false) });
+-        await fixture.componentInstance.openManageCategories();
+-        expect(dialog.mock.lastCall?.[0]).toBe(DialogStub);
+-
+-        // The rest loads that same code: the first tap finds it there.
+-        warmBarPages(
+-            {
+-                config: [],
+-                events: new Subject(),
+-                navigated: true,
+-            } as unknown as Router,
+-            TestBed.inject(Injector),
+-            undefined,
+-            (run) => run()
+-        );
+-        await settle();
+-        expect(barPageLoaders).toHaveBeenCalledTimes(1);
+-    });
+-
+     // 5-CATEGORIES-LIGNE-AUTRE-LANGUE-TARD-F3: at each visit the button came
+     // without its number, and the dialog read its list, until the base spoke.
+     it('has its number, and the dialog its list, from the first image of another visit', async () => {
+diff --git a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+index 48fd38862..52ae11bec 100644
+--- a/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
++++ b/libs/workspace/shell/feature/src/lib/workspace-shell/warm-player-chunk.ts
+@@ -149,22 +149,6 @@ function warmMedia(
+ 
+ type XtreamFeature = typeof import('@iptvnator/portal/xtream/feature');
+ 
+-let xtreamFeatureKept: XtreamFeature | undefined;
+-
+-/**
+- * 5-TEL-FILMS-BOITE-CATEGORIES-177MS-F6: the code of the Xtream screens, kept
+- * once it is there. `import()` answers a task later even then, and a phone's
+- * page draws an image meanwhile, with nothing of what the tap opens. A load
+- * that failed is not kept: the next one asks again.
+- */
+-export async function xtreamFeature(
+-    load: () => Promise<XtreamFeature> = () =>
+-        import('@iptvnator/portal/xtream/feature')
+-): Promise<XtreamFeature> {
+-    xtreamFeatureKept ??= await load();
+-    return xtreamFeatureKept;
+-}
+-
+ /**
+  * Then the code of the bar's other pages, which the first click on each read
+  * from the disk (5-PAGES-CODE-AU-REPOS-F3): `loadBarPages`, itself loaded
+@@ -186,7 +170,7 @@ export function warmBarPages(
+             | 'keepNewTitlesReady'
+             | 'loadBarPages'
+         >
+-    > = xtreamFeature,
++    > = () => import('@iptvnator/portal/xtream/feature'),
+     schedule: (run: () => void) => void = afterPhoneRests
+ ): void {
+     const load = async () => {
