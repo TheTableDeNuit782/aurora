@@ -8,7 +8,7 @@ import {
 const began = Date.now();
 const LONGEST = 800000;
 /** The second time (1 Jan 2027, 03:45): A, C and D were right on both phones. */
-const PLAYED = ['E', 'F', 'B'];
+const PLAYED = ['G'];
 const said = (text) => console.log(`SEEN ${text}`);
 const flat = (text) => String(text ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim();
 const tried = (what) => {
@@ -427,6 +427,30 @@ const CASES = {
         assert.equal(whole, filmSize(), 'Whole.');
         assert.equal(missed, 0, 'No finger may miss.');
         return `stopped at ${stopped}, asked again from ${again.from}, whole at ${whole}, 13 fingers, none missed`;
+    }],
+    // Not a box: played alone, by ../6.31 (the list must not move as the rate goes under half the record and back).
+    G: ['the warning of a low rate', async () => {
+        const [fast, low] = [Math.ceil(filmSize() / 50), Math.ceil(filmSize() / 400)];
+        pace.all = fast;
+        const one = await ask(4, allowed);
+        await tab('active');
+        await until(() => far(one), (bytes) => bytes > filmSize() * 0.12, 'It must come, for a record.', 200);
+        const told = () => phone.page.evaluate(() => !!document.querySelector('[data-test-id="downloads-throughput-slow"]'));
+        const place = () => line(one).evaluate((node) => Math.round(node.getBoundingClientRect().y * 10) / 10);
+        const places = [];
+        for (let round = 1; round <= 3; round++)
+            for (const [name, speed, right] of [['told', low, true], ['silent', fast, false]]) {
+                pace.all = speed;
+                await until(told, (now) => now === right, `The warning must be ${name}.`, 120);
+                await delay(600);
+                places.push([name, await place()]);
+                await delay(300);
+                if (round === 1) await shot(`G ${name}`);
+            }
+        said(`G the film's line, from the top: ${places.map(([name, y]) => `${name} ${y}`).join(', ')}`);
+        const heights = places.map(([, y]) => y);
+        assert.ok(Math.max(...heights) - Math.min(...heights) < 1, `The list moves by ${(Math.max(...heights) - Math.min(...heights)).toFixed(1)} points.`);
+        return `the list stays at ${heights[0]}, six times`;
     }],
     C: ['l. 33, a film without internet', async () => {
         if (!(await list()).some(({ status }) => status === 'completed')) {
