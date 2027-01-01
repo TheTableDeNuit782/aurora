@@ -1112,6 +1112,100 @@ async function unProfil(page: Page, mots: string[]): Promise<void> {
     expect(rates).toEqual([]);
 }
 
+/** Chaque page d'onglet, tout affichée, mise de côté puis remise : le temps de sa première image. */
+async function garder(page: Page): Promise<void> {
+    const pages: [string, string, string][] = [
+        ['accueil', ACCUEIL, '.rails-page'],
+        ['films', FILMS, GRILLE],
+        ['direct', DIRECT, TUILES],
+        ['series', SERIES, GRILLE],
+    ];
+    const lignes: Record<string, string[]> = {};
+    const rates: string[] = [];
+    try {
+        for (const [nom, sur, vu] of pages) {
+            await page.locator(sur).first().tap({ timeout: 20_000 });
+            await pause(5000);
+            const lu = await page.evaluate(async (vu) => {
+                let hote: HTMLElement | null = document.querySelector(vu);
+                while (
+                    hote &&
+                    hote.previousElementSibling?.tagName !== 'ROUTER-OUTLET'
+                )
+                    hote = hote.parentElement;
+                const parent = hote?.parentElement;
+                if (!hote || !parent) return 'la page de cet onglet est introuvable';
+                const h = hote;
+                const attendre = (ms: number) =>
+                    new Promise((r) => setTimeout(r, ms));
+                const image = () =>
+                    new Promise<number>((r) =>
+                        requestAnimationFrame(() => {
+                            const c = new MessageChannel();
+                            c.port1.onmessage = () => r(performance.now());
+                            c.port2.postMessage(0);
+                        })
+                    );
+                const apres = h.nextSibling;
+                const facons: Record<string, [() => void, () => void]> = {
+                    rien: [() => undefined, () => undefined],
+                    otee: [
+                        () => h.remove(),
+                        () => parent.insertBefore(h, apres),
+                    ],
+                    cachee: [
+                        () => h.style.setProperty('display', 'none', 'important'),
+                        () => h.style.removeProperty('display'),
+                    ],
+                    sautee: [
+                        () => h.style.setProperty('content-visibility', 'hidden'),
+                        () => h.style.removeProperty('content-visibility'),
+                    ],
+                };
+                const temps: Record<string, number[]> = {};
+                const pose: Record<string, number[]> = {};
+                // Six tours croisés ; le premier ne compte pas.
+                for (let tour = 0; tour < 6; tour++)
+                    for (const [facon, [oter, remettre]] of Object.entries(
+                        facons
+                    )) {
+                        oter();
+                        await image();
+                        await attendre(400);
+                        await image();
+                        const t0 = performance.now();
+                        remettre();
+                        // La mise en page seule, avant le dessin.
+                        void h.offsetHeight;
+                        const t1 = performance.now();
+                        const t2 = await image();
+                        if (tour) {
+                            (pose[facon] ??= []).push(t1 - t0);
+                            (temps[facon] ??= []).push(t2 - t0);
+                        }
+                        await attendre(400);
+                    }
+                const dire = (l: number[]) => {
+                    const s = [...l].sort((a, b) => a - b);
+                    return `${Math.round(s[2])} (${Math.round(s[0])} à ${Math.round(s[4])})`;
+                };
+                return [
+                    `${h.tagName.toLowerCase()}, ${h.querySelectorAll('*').length} éléments`,
+                    ...Object.keys(facons).map(
+                        (f) =>
+                            `${f} : image finie ${dire(temps[f])} ms, dont style et mise en page ${dire(pose[f])}`
+                    ),
+                ].join('\n');
+            }, vu);
+            if (!lu.includes('\n')) rates.push(`${nom} : ${lu}`);
+            lignes[`garder ${nom}`] = lu.split('\n');
+        }
+    } finally {
+        writeFileSync(join(SORTIE, 'lignes.json'), JSON.stringify(lignes));
+    }
+    expect(rates).toEqual([]);
+}
+
 test.use({
     serviceWorkers: 'block',
     testIdAttribute: 'data-test-id',
@@ -1172,6 +1266,7 @@ else
         await pause(6000);
         await ralentir(page);
 
+        if (QUOI === 'garder') return garder(page);
         if (QUOI) return unProfil(page, mots);
         const rates: string[] = [];
         const temps: Record<string, unknown>[] = [];
