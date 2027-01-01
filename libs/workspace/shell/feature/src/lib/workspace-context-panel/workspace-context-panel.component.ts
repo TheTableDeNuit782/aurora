@@ -63,15 +63,10 @@ import {
 import { foldSearchText } from '@iptvnator/shared/interfaces';
 import { WorkspaceShellSearchSyncService } from '../workspace-shell/services/workspace-shell-search-sync.service';
 import { formatLocalizedNumber } from '../workspace-shell/services/helpers/workspace-shell-import-labels';
+import { xtreamFeature } from '../workspace-shell/warm-player-chunk';
 
 /** The loading screen's counts, the phone's category page says them too. */
 const PHONE_COUNT_KEY = 'WORKSPACE.SHELL.AURORA_LOADING';
-/** What each section's categories hold. */
-const PHONE_COUNTED: Readonly<Record<string, string>> = {
-    live: 'COUNT_CHANNELS',
-    vod: 'COUNT_MOVIES',
-    series: 'COUNT_SERIES',
-};
 
 type WorkspaceProvider = 'xtreams' | 'stalker' | 'playlists';
 
@@ -510,7 +505,14 @@ export class WorkspaceContextPanelComponent {
                 (sum, pill) => sum + (counts.get(Number(pill.id)) ?? 0),
                 0
             );
-            line.push(words(PHONE_COUNTED[this.section()], total));
+            line.push(
+                words(
+                    this.section() === 'series'
+                        ? 'COUNT_SERIES'
+                        : 'COUNT_MOVIES',
+                    total
+                )
+            );
         }
         return line.join(' · ');
     });
@@ -667,7 +669,7 @@ export class WorkspaceContextPanelComponent {
 
     /** The dynamic import; a field so specs can substitute it. */
     loadXtreamCategoryDialog = (): Promise<Type<unknown>> =>
-        import('@iptvnator/portal/xtream/feature').then(
+        xtreamFeature().then(
             (module) => module.CategoryManagementDialogComponent
         );
 
@@ -707,7 +709,11 @@ export class WorkspaceContextPanelComponent {
                 : section === 'live'
                   ? 'live'
                   : 'vod';
-        const dialogComponent = await this.loadXtreamCategoryDialog();
+        const request = categoryListRequest(context.playlistId, section);
+        const [dialogComponent, phoneList] = await Promise.all([
+            this.loadXtreamCategoryDialog(),
+            request && this.everyXtreamCategory.phoneList(request),
+        ]);
         if (!unchanged()) {
             return;
         }
@@ -718,6 +724,7 @@ export class WorkspaceContextPanelComponent {
                 contentType,
                 itemCounts: this.xtreamStore.getCategoryItemCounts(),
                 known: this.knownXtreamCategories(),
+                phoneList,
             },
             // The old `.modalBox` (films.md § 5.5).
             width: '480px',
