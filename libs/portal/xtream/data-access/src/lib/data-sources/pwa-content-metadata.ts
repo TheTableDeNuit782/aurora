@@ -101,8 +101,9 @@ type LightRow = {
  * Hugo, 1 Jan 2027 at 04:33: « si on peut, rapide et consommer moins »): only
  * the fields they read of a list — neither plot nor cast, which a title's own
  * page asks for. What the phone keeps stays whole (`writeKept`).
- * Words the rows repeat are held once: read from the phone, each row has its
- * own « 7.5 », « mkv » and category.
+ * A word the row before has too is held once: read from the phone, each row
+ * has its own « 7.5 », « mkv » and category. Rows come in runs of them: no
+ * table of every word to fill.
  *
  * Each row is built small, never the provider's copied whole: the 106,623
  * films of a real account, copied, held the phone 1.2 to 1.9 s
@@ -113,31 +114,24 @@ export function lightPwaCatalogContent(
     items: readonly XtreamCachedContentItem[],
     type: 'live' | 'movie' | 'series'
 ): XtreamContentItem[] {
-    const one: OneCopy =
-        localStorage.getItem('synthetic-light') === '2'
-            ? (word) => word
-            : oneCopyOfEach();
-    return items.map((item) => lightRow(item, type, one));
+    sharing = localStorage.getItem('synthetic-light') !== '2';
+    let before: LightRow | undefined;
+    return items.map((item) => {
+        before = lightRow(item, type, before);
+        return before as XtreamContentItem;
+    });
 }
 
-type OneCopy = <T>(word: T) => T;
-
-function oneCopyOfEach(): OneCopy {
-    const words = new Map<unknown, unknown>();
-    return <T>(word: T): T => {
-        if (typeof word !== 'string') return word;
-        const known = words.get(word);
-        if (known !== undefined) return known as T;
-        words.set(word, word);
-        return word;
-    };
-}
+let sharing = true;
+/** The word of the row before, when it is the same one. */
+const shared = <T>(word: T, before: unknown): T =>
+    sharing && word === before ? (before as T) : word;
 
 function lightRow(
     row: ProviderRow,
     type: 'live' | 'movie' | 'series',
-    one: OneCopy
-): XtreamContentItem {
+    before: LightRow | undefined
+): LightRow {
     const xtreamId = cachedContentIdentity(row, type);
     const title = providerTitle(row);
     const light: LightRow = {
@@ -147,19 +141,23 @@ function lightRow(
         title,
         name: row.name ?? title,
         poster_url: providerPoster(row),
-        rating: one(String(row.rating ?? '')),
-        added: one(row.added ?? row.last_modified ?? ''),
-        category_id: one(row.category_id ?? ''),
+        rating: shared(String(row.rating ?? ''), before?.rating),
+        added: shared(row.added ?? row.last_modified ?? '', before?.added),
+        category_id: shared(row.category_id ?? '', before?.category_id),
     };
     if (row.stream_id !== undefined) light.stream_id = row.stream_id;
     if (row.stream_icon !== undefined) light.stream_icon = row.stream_icon;
     if (row.container_extension !== undefined)
-        light.container_extension = one(row.container_extension);
+        light.container_extension = shared(
+            row.container_extension,
+            before?.container_extension
+        );
     if (row.series_id !== undefined) light.series_id = row.series_id;
     if (row.cover !== undefined) light.cover = row.cover;
     if (row.last_modified !== undefined)
-        light.last_modified = one(row.last_modified);
-    if (row.releaseDate !== undefined) light.releaseDate = one(row.releaseDate);
+        light.last_modified = shared(row.last_modified, before?.last_modified);
+    if (row.releaseDate !== undefined)
+        light.releaseDate = shared(row.releaseDate, before?.releaseDate);
     if (row.backdrop_path !== undefined)
         light.backdrop_path = row.backdrop_path;
     // Providers number films and series too, which nothing shows.
@@ -168,7 +166,10 @@ function lightRow(
         light.epg_channel_id = row.epg_channel_id;
     if (row.tv_archive !== undefined) light.tv_archive = row.tv_archive;
     if (row.tv_archive_duration !== undefined)
-        light.tv_archive_duration = one(row.tv_archive_duration);
+        light.tv_archive_duration = shared(
+            row.tv_archive_duration,
+            before?.tv_archive_duration
+        );
     if (row.direct_source !== undefined)
         light.direct_source = row.direct_source;
     // Most providers' lists carry none of these.
@@ -179,7 +180,7 @@ function lightRow(
     if (row.backdrop_url !== undefined) light.backdrop_url = row.backdrop_url;
     if (row.rating_imdb !== undefined) light.rating_imdb = row.rating_imdb;
     if (row.added_at !== undefined) light.added_at = row.added_at;
-    return light as XtreamContentItem;
+    return light;
 }
 
 /** The picture a provider's row gives its title. */
