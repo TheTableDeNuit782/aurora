@@ -788,82 +788,140 @@ const termsOf = () => {
     return [movie[50_000].name.replace(/^.. - | \(\d+\)$/g, ''), words[0], words[1] + ' ' + words[7], words[200].slice(0, 4), 'zzqxw kjhgf'];
 };
 
-/** One reading, at once: the phone is hidden, nothing may wait. */
-const weighed = () => {
-    const held = { app: 0, page: 0 };
-    for (const line of adb('shell', 'ps', '-A', '-o', 'PID,ARGS').split('\n')) {
-        const [pid, name = ''] = line.trim().split(/\s+/);
-        const whose = name === 'aurora.app' ? 'app' : name.includes(':sandboxed_process') ? 'page' : null;
-        if (whose) held[whose] += Number(/TOTAL PSS:\s+(\d+)/.exec(adb('shell', 'dumpsys', 'meminfo', pid))?.[1] ?? 0) / 1024;
-    }
-    return { app: Math.round(held.app), page: Math.round(held.page) };
-};
-
-/** The lists held or dropped while the app is hidden; then, back, the first search. */
-async function away(form, drop, term) {
-    await choose(form);
-    await page.evaluate((id) => readLists(id), ID);
-    await page.evaluate(async (kinds) => {
-        for (const type of kinds) await titleForms.foldList(heldLists[type]);
-    }, KINDS);
-    const own = await heap();
-    const seen = { open: { ...(await memory()), own } };
-    await page.evaluate(
-        ({ id, drop, term, kinds }) => {
-            globalThis.backSaid = null;
-            const told = [];
-            const changed = async () => {
-                told.push([document.visibilityState, Math.round(performance.now())]);
-                if (document.hidden) {
-                    if (drop) globalThis.heldLists = null;
-                    return;
-                }
-                document.removeEventListener('visibilitychange', changed);
-                const began = performance.now();
-                const read = globalThis.heldLists ? 0 : (await readLists(id)).read;
-                let found = 0;
-                const start = performance.now();
-                for (const type of kinds) found += (await titleForms.searchTitles(heldLists[type], term)).length;
-                const now = performance.now();
-                globalThis.backSaid = { read, search: Math.round(now - start), all: Math.round(now - began), found, told };
+/** From the address changed to the first cards, and what they say. */
+const opened = (path) =>
+    page.evaluate(async (to) => {
+        const cards = () => [...document.querySelectorAll('app-grid-list .grid-list__grid > mat-card')];
+        const frame = () => new Promise((drawn) => requestAnimationFrame(drawn));
+        const left = performance.now();
+        while (cards().length && performance.now() - left < 10000) await frame();
+        const began = performance.now();
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        for (;;) {
+            await frame();
+            const now = performance.now();
+            const shown = cards().length > 0 && !document.querySelector('.aurora-loading, .aurora-loading-placeholder');
+            if (!shown && now - began < 60000) continue;
+            await new Promise((done) => setTimeout(done, 3000));
+            return {
+                ms: Math.round(now - began),
+                cards: cards().slice(0, 12).map((card) => card.textContent.replace(/\s+/g, ' ').trim() + ' ' + (card.querySelector('img')?.src ?? '')),
             };
-            document.addEventListener('visibilitychange', changed);
-        },
-        { id: ID, drop, term, kinds: KINDS }
-    );
-    key(HOME_KEY);
-    let waited = 0;
-    for (const seconds of [5, 30, 60]) {
-        await delay((seconds - waited) * 1000);
-        waited = seconds;
-        seen[seconds + ' s'] = weighed();
+        }
+    }, path);
+
+const firstCards = {};
+/** The app opened again, holding its lists in this form. */
+async function weigh(form, terms) {
+    await home(form);
+    const held = [await said('home')];
+    const opening = {};
+    for (const kind of ['vod', 'series']) {
+        const { ms, cards } = await opened('/workspace/xtreams/' + ID + '/' + kind);
+        opening[kind] = ms;
+        const before = (firstCards[kind] ??= JSON.stringify(cards));
+        if (before !== JSON.stringify(cards) || cards.length === 0)
+            console.log('SEEN OTHER CARDS, ' + form + ', ' + kind + ': ' + JSON.stringify(cards).slice(0, 600) + ' INSTEAD OF ' + before.slice(0, 600));
+        await delay(4000);
+        await go('/workspace/dashboard');
+        await delay(1500);
     }
-    adb('shell', 'am', 'start', '-W', '-n', 'aurora.app/fr.aurora.telephone.ui.MainActivity');
-    await page.waitForFunction(() => globalThis.backSaid, null, { timeout: 60000 });
-    const back = await page.evaluate(() => globalThis.backSaid);
-    await page.evaluate(() => (globalThis.heldLists = null));
-    await delay(3000);
-    console.log('SEEN away, ' + form + (drop ? ', dropped' : ', kept') + ': ' + JSON.stringify({ seen, back }));
+    await go('/workspace/xtreams/' + ID + '/live');
+    await delay(8000);
+    await go('/workspace/dashboard');
+    await quiet();
+    held.push(await said('home, each page seen'));
+    const shown = [];
+    for (const still of [5000, 2000]) for (const term of terms) shown.push([term, await searched(ID, term, still)]);
+    held.push(await said('searched'));
+    console.log('SEEN the app, ' + form + ': ' + JSON.stringify({ held, opening }));
+    console.log('SEEN shown, ' + form + ': ' + JSON.stringify(shown.map(([term, { ms, counts }]) => [term, ms, counts])));
 }
+
+const answers = {};
+/** One form, in the page alone. */
+async function alone(form, terms) {
+    await choose(form);
+    const before = await heap();
+    const read = await page.evaluate((id) => readLists(id), ID);
+    const lists = (await heap()) - before;
+    const fold = await page.evaluate(async ({ kinds, blocks }) => {
+        const began = performance.now();
+        for (const type of kinds) await (blocks ? titleForms.blocks.foldInBlocks : titleForms.foldList)(heldLists[type]);
+        return Math.round(performance.now() - began);
+    }, { kinds: KINDS, blocks: form === 'blocks' });
+    const folded = (await heap()) - before;
+    const searches = await page.evaluate(async ({ kinds, blocks, terms }) => {
+        const search = blocks ? titleForms.blocks.searchTitles : titleForms.searchTitles;
+        const times = [];
+        let found = '';
+        for (const term of terms) {
+            const each = [];
+            for (let turn = 0; turn < 5; turn++) {
+                const began = performance.now();
+                const all = [];
+                for (const type of kinds) all.push(...(await search(heldLists[type], term)));
+                each.push(Math.round((performance.now() - began) * 10) / 10);
+                if (turn === 0) found += term + ':' + all.length + ':' + all.slice(0, 400).map((row) => row.id).join() + ';';
+            }
+            times.push([term.slice(0, 4), each.toSorted((a, b) => a - b)[2]]);
+        }
+        let sum = 0;
+        for (let at = 0; at < found.length; at++) sum = (Math.imul(sum, 31) + found.charCodeAt(at)) | 0;
+        return { times, sum };
+    }, { kinds: KINDS, blocks: form === 'blocks', terms });
+    const after = (await heap()) - before;
+    await page.evaluate(() => (globalThis.heldLists = null));
+    answers.sum ??= searches.sum;
+    if (answers.sum !== searches.sum) console.log('SEEN OTHER ANSWERS, ' + form);
+    console.log('SEEN alone, ' + form + ': ' + JSON.stringify({ ...read, lists, fold, folded, after, searches: searches.times }));
+}
+
+/** What the app reads of a title is the same in each form. */
+const compared = (form) =>
+    page.evaluate(
+        async ({ id, value }) => {
+            localStorage.removeItem('synthetic-light');
+            await readLists(id);
+            const today = globalThis.heldLists;
+            localStorage.setItem('synthetic-light', value);
+            await readLists(id);
+            const light = globalThis.heldLists;
+            globalThis.heldLists = null;
+            const other = {};
+            let rows = 0;
+            for (const type of ['movie', 'series', 'live'])
+                for (let at = 0; at < today[type].length; at++) {
+                    rows++;
+                    for (const field of Object.keys(light[type][at]))
+                        if (JSON.stringify(light[type][at][field]) !== JSON.stringify(today[type][at][field])) other[type + '.' + field] = (other[type + '.' + field] ?? 0) + 1;
+                }
+            return { rows, other, left: Object.fromEntries(Object.keys(today).map((type) => [type, Object.keys(today[type][0]).filter((field) => !(field in light[type][0])).join()])) };
+        },
+        { id: ID, value: FORMS[form] }
+    );
 
 try {
     ready();
     const sdk = Number(adb('shell', 'getprop', 'ro.build.version.sdk'));
-    console.log('SEEN the phone: Android ' + sdk);
-    const [term] = termsOf();
+    // The one first opened never the same: what comes first may be the slower.
+    const order = sdk % 2 ? ['pieces', 'light', 'today'] : ['today', 'light', 'pieces'];
+    console.log('SEEN the phone: Android ' + sdk + ', ' + order.join(', '));
+    const terms = termsOf();
     await part('import', () => importBig(ID, 'today'));
-    await part('away', async () => {
+    await part('alone', async () => {
         await home('today');
         await bring();
-        const none = { ...(await memory()), own: await heap() };
-        console.log('SEEN nothing read: ' + JSON.stringify(none));
-        const turns = [['today', false], ['today', true], ['pieces', false], ['pieces', true]];
-        for (const [form, drop] of sdk % 2 ? turns.toReversed() : turns) await part(form + drop, () => away(form, drop, term));
+        console.log('SEEN the same titles, light: ' + JSON.stringify(await compared('light')));
+        console.log('SEEN the same titles, pieces: ' + JSON.stringify(await compared('pieces')));
+        const turn = order;
+        for (const form of [...turn, ...turn.toReversed(), ...turn, ...turn.toReversed()]) await alone(form, terms);
         await choose('today');
     });
     await part('forgotten', forget);
     assert.deepEqual(failed, [], 'Each part must say what it saw.');
-    console.log('PASS the lists held or dropped while the app is hidden');
+    console.log('PASS the lists alone, in each form');
 } finally {
     await giveBack();
 }

@@ -833,10 +833,13 @@ async function weigh(form, terms) {
     await quiet();
     held.push(await said('home, each page seen'));
     const shown = [];
-    for (const still of [5000, 2000]) for (const term of terms) shown.push([term, await searched(ID, term, still)]);
+    for (const still of [3000, 2000]) for (const term of terms) shown.push([term, await searched(ID, term, still)]);
     held.push(await said('searched'));
     console.log('SEEN the app, ' + form + ': ' + JSON.stringify({ held, opening }));
-    console.log('SEEN shown, ' + form + ': ' + JSON.stringify(shown.map(([term, { ms, counts }]) => [term, ms, counts])));
+    console.log('SEEN shown, ' + form + ': ' + JSON.stringify(shown.map(([term, { ms }]) => [term.slice(0, 4), ms])));
+    const counted = JSON.stringify(shown.map(([, { counts }]) => counts));
+    answers.counted ??= counted;
+    if (answers.counted !== counted) console.log('SEEN OTHER COUNTS, ' + form + ': ' + counted.slice(0, 300) + ' INSTEAD OF ' + answers.counted.slice(0, 300));
 }
 
 const answers = {};
@@ -906,7 +909,8 @@ try {
     ready();
     const sdk = Number(adb('shell', 'getprop', 'ro.build.version.sdk'));
     // The one first opened never the same: what comes first may be the slower.
-    const order = sdk % 2 ? ['pieces', 'light', 'today'] : ['today', 'light', 'pieces'];
+    const once = sdk % 2 ? ['pieces', 'light', 'today'] : ['today', 'light', 'pieces'];
+    const order = [...once, ...once.toReversed()];
     console.log('SEEN the phone: Android ' + sdk + ', ' + order.join(', '));
     const terms = termsOf();
     await part('import', () => importBig(ID, order[0]));
@@ -914,18 +918,9 @@ try {
         await part(form, () => weigh(form, terms));
         await part('leave ' + form, () => leaveFor(order[at + 1] ?? 'today'));
     }
-    await part('alone', async () => {
-        await home('today');
-        await bring();
-        console.log('SEEN the same titles, light: ' + JSON.stringify(await compared('light')));
-        console.log('SEEN the same titles, pieces: ' + JSON.stringify(await compared('pieces')));
-        const turn = ['today', 'light', 'pieces', 'blocks'];
-        for (const form of [...turn, ...turn.toReversed(), ...turn]) await alone(form, terms);
-        await choose('today');
-    });
     await part('forgotten', forget);
     assert.deepEqual(failed, [], 'Each part must say what it saw.');
-    console.log('PASS the lists of a real catalogue, in each form');
+    console.log('PASS the app opened again, in each form');
 } finally {
     await giveBack();
 }
