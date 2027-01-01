@@ -257,7 +257,7 @@ public final class FilmDownloads {
 
         long id = Math.max(last + 1, System.currentTimeMillis());
         Item item = same != null ? same : new Item(id, new File(root, Long.toString(id)));
-        item.asked = same == null || same.silent > 99 ? asked : asked;
+        item.asked = same == null ? asked : whereItWas(same, asked);
         item.silent = 0;
         // What is here of it goes on under the name it has.
         if (same == null || !item.part().isFile()) {
