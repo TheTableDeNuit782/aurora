@@ -74,13 +74,25 @@ export const WITHOUT_BEATS =
 
 /** As many titles and categories as the PC's measure has (aurora-telephone-gestes-vitesse.e2e.ts): an account like a real one. */
 const KINDS = {
-    vod: { categories: 142, first: 20001, title: 'Synthetic film' },
-    live: { categories: 369, first: 110001, title: 'Synthetic channel' },
-    series: { categories: 97, first: 210001, title: 'Synthetic series' },
+    vod: { categories: 142, from: 1001, first: 20001, title: 'Synthetic film' },
+    live: {
+        categories: 369,
+        from: 2001,
+        first: 110001,
+        title: 'Synthetic channel',
+    },
+    series: {
+        categories: 97,
+        from: 3001,
+        first: 210001,
+        title: 'Synthetic series',
+    },
 };
 const TITLES = 4000;
 const ADDED = 1700000000;
-const categoryOf = (kind, at) => `${kind}-${(at % KINDS[kind].categories) + 1}`;
+/** A number, written in letters, as every provider says it: the app reads no other, and its categories would all be empty. */
+const categoryOf = (kind, at) =>
+    String(KINDS[kind].from + (at % KINDS[kind].categories));
 const titleOf = (kind, at, site) => {
     const { first, title } = KINDS[kind];
     const picture = `${site}/poster/${at + 1}.jpg`;
@@ -263,6 +275,7 @@ export function watchTouch({ seen, gone, rests }) {
         return now - took >= 60 && Math.max(took, watch.effect);
     };
     const watch = (window.syntheticTouch = {
+        asked: seen ?? gone,
         touched: 0,
         effect: 0,
         rest: 0,
@@ -327,6 +340,13 @@ export async function readTouch(slides) {
     const held = scripts.sort((a, b) => b.duration - a.duration).slice(0, 3);
     return {
         effect: since(watch.effect),
+        // Nothing came: was the finger felt, and how many of what was asked are on the page?
+        ...(watch.effect
+            ? {}
+            : {
+                  felt: watch.touched > 0,
+                  there: document.querySelectorAll(watch.asked).length,
+              }),
         ...(slides ? { rest: since(watch.rest) } : {}),
         picture: Math.round(watch.picture),
         blocked: Math.round(

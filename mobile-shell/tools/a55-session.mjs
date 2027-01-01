@@ -15,11 +15,12 @@ export function drawnOf(log) {
     const drawn = /Fully drawn aurora\.app\/\S+ \+(?:(\d+)s)?(\d+)ms/.exec(log);
     return drawn && Number(drawn[1] ?? 0) * 1000 + Number(drawn[2]);
 }
-/** « dumpsys gfxinfo »: the pictures Android saw drawn, and those it calls late. */
+/** « dumpsys gfxinfo »: the pictures Android saw drawn, those it calls late, and what draws them (OpenGL or Vulkan; null when it does not say). */
 export const androidPicturesOf = (said) => ({
     drawn: Number(/Total frames rendered: (\d+)/.exec(said)?.[1] ?? NaN),
     late: Number(/Janky frames: (\d+)/.exec(said)?.[1] ?? NaN),
     slowest: Number(/99th percentile: (\d+)ms/.exec(said)?.[1] ?? NaN),
+    pipeline: /^\s*Pipeline=(.+?)\s*$/m.exec(said)?.[1] ?? null,
 });
 /** « dumpsys meminfo », in MB. The graphics chip's part is null where the phone does not tell it. */
 export function memoryOf(said) {

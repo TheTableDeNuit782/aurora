@@ -60,11 +60,14 @@ test('the page is ready when Android says so, never before', () => {
 test('the pictures and the memory, as Android tells them', () => {
     const pictures =
         'Total frames rendered: 412\nJanky frames: 9 (2.18%)\nJanky frames (legacy): 31 (7.52%)\n90th percentile: 12ms\n99th percentile: 48ms\n';
-    assert.deepEqual(androidPicturesOf(pictures), {
-        drawn: 412,
-        late: 9,
-        slowest: 48,
-    });
+    assert.deepEqual(
+        androidPicturesOf(
+            `${pictures}\nPipeline=Skia (Vulkan)\n\nMemory policy:\n`
+        ),
+        { drawn: 412, late: 9, slowest: 48, pipeline: 'Skia (Vulkan)' }
+    );
+    // A phone that does not tell what draws: « not told », never a guess.
+    assert.equal(androidPicturesOf(pictures).pipeline, null);
     const memory = (chip) =>
         `         Java Heap:     9216                          21000\n${chip}\n           TOTAL PSS:   100218            TOTAL RSS:   304656      TOTAL SWAP (KB):        0`;
     assert.deepEqual(
@@ -379,6 +382,13 @@ test('the synthetic provider has as many titles as a real one, each in its categ
         );
         assert.ok(
             titles.every(({ category_id }) => categories.includes(category_id))
+        );
+        // The app reads a category by its number, as a real provider's.
+        assert.ok(
+            categories.every(
+                (category) => String(Number(category)) === category
+            ),
+            categories[0]
         );
         const one = ask(`action=${list}&category_id=${categories[1]}`);
         assert.ok(
