@@ -69,17 +69,163 @@ export function normalizePwaCatalogContent(
     return items.map((item) => completeRow({ ...item }, type));
 }
 
-/**
- * The same on the rows themselves, for who just read them and lends them to
- * nobody. Copied whole, the 106,623 films of a real account held the phone
- * 1.2 to 1.9 s, and 0.2 s to read them (5-TEL-PREMIERS-FILMS-2-A-7-S-F7).
- */
-export function completePwaCatalogContent(
+// --- C781, PROTOTYPE (never for master): the form of the rows is chosen by `localStorage['synthetic-light']`.
+// nothing: today's rows; '1': only the fields the app reads, one copy of each repeated word; '2': the same, and the
+// addresses of the pictures in two pieces, the start shared by all.
+type LightKind = 'live' | 'movie' | 'series';
+type LooseRow = Record<string, unknown>;
+
+const lightWords = new Map<string, string>();
+/** One copy of a word many rows repeat: read from the phone, each row has its own. */
+function oneCopy(value: unknown): unknown {
+    if (typeof value !== 'string' || value.length > 16) return value;
+    const known = lightWords.get(value);
+    if (known !== undefined) return known;
+    if (lightWords.size < 20_000) lightWords.set(value, value);
+    return value;
+}
+
+let lastDate: unknown;
+/** Titles come by lots: five films in six were added at the same second as the one before. */
+const sameDate = (date: unknown): unknown =>
+    date === lastDate ? lastDate : (lastDate = date);
+
+/** A copy that holds no longer text alive: V8 keeps the whole of what a long slice was cut from. */
+const ownText = (text: string): string =>
+    text.length < 13 ? text : [text.slice(0, 1), text.slice(1)].join('');
+const lightStarts = new Map<string, string>();
+let lastStart = '';
+function inTwoPieces(address: string): string {
+    const cut = address.lastIndexOf('/') + 1;
+    if (cut < 13 || address.length - cut < 1) return address;
+    if (lastStart.length !== cut || !address.startsWith(lastStart)) {
+        const start = address.slice(0, cut);
+        let kept = lightStarts.get(start);
+        if (kept === undefined) {
+            if (lightStarts.size >= 1000) return address;
+            kept = ownText(start);
+            lightStarts.set(kept, kept);
+        }
+        lastStart = kept;
+    }
+    return lastStart + ownText(address.slice(cut));
+}
+
+function lightRow(
+    given: XtreamCachedContentItem,
+    type: LightKind,
+    pieces: boolean
+): XtreamContentItem {
+    const row = given as unknown as LooseRow;
+    const id = cachedContentIdentity(given, type);
+    const title = providerTitle(given);
+    const address = (given.poster_url ??
+        given.stream_icon ??
+        given.cover ??
+        given.cover_big ??
+        given.movie_image ??
+        given.poster ??
+        '') as string;
+    const poster = pieces ? inTwoPieces(address) : address;
+    const same = (picture: unknown): unknown =>
+        picture === address ? poster : picture;
+    const name = row['name'] ?? title;
+    const rating = oneCopy(String(row['rating'] ?? ''));
+    const added = sameDate(row['added'] ?? row['last_modified'] ?? '');
+    const category = oneCopy(row['category_id'] ?? '');
+    let light: LooseRow;
+    if (type === 'movie') {
+        light = {
+            id,
+            xtream_id: id,
+            type,
+            title,
+            name,
+            poster_url: poster,
+            rating,
+            added,
+            category_id: category,
+            stream_id: row['stream_id'],
+            stream_icon: same(row['stream_icon']),
+            container_extension: oneCopy(row['container_extension']),
+        };
+    } else if (type === 'series') {
+        const behind = row['backdrop_path'];
+        light = {
+            id,
+            xtream_id: id,
+            type,
+            title,
+            name,
+            poster_url: poster,
+            rating,
+            added,
+            category_id: category,
+            series_id: row['series_id'],
+            cover: same(row['cover']),
+            last_modified: row['last_modified'],
+            releaseDate: oneCopy(row['releaseDate']),
+            backdrop_path:
+                pieces && Array.isArray(behind)
+                    ? behind.map((one) =>
+                          typeof one === 'string' ? inTwoPieces(one) : one
+                      )
+                    : behind,
+        };
+    } else {
+        light = {
+            id,
+            xtream_id: id,
+            type,
+            title,
+            name,
+            poster_url: poster,
+            rating,
+            added,
+            category_id: category,
+            stream_id: row['stream_id'],
+            stream_icon: same(row['stream_icon']),
+            num: row['num'],
+            epg_channel_id: row['epg_channel_id'],
+            tv_archive: row['tv_archive'],
+            tv_archive_duration: oneCopy(row['tv_archive_duration']),
+            direct_source: row['direct_source'],
+        };
+    }
+    if (row['tmdb_id'] !== undefined || row['release_year'] !== undefined) {
+        light['tmdb_id'] = row['tmdb_id'];
+        light['release_year'] = row['release_year'];
+        Object.assign(
+            light,
+            normalizeCollectionIdentity(light as unknown as XtreamContentItem)
+        );
+    }
+    if (row['original_title'] !== undefined)
+        light['original_title'] = row['original_title'];
+    if (row['backdrop_url'] !== undefined)
+        light['backdrop_url'] = row['backdrop_url'];
+    if (row['rating_imdb'] !== undefined)
+        light['rating_imdb'] = row['rating_imdb'];
+    if (row['added_at'] !== undefined) light['added_at'] = row['added_at'];
+    return light as unknown as XtreamContentItem;
+}
+
+function completePwaCatalogContentToday(
     items: XtreamCachedContentItem[],
-    type: 'live' | 'movie' | 'series'
+    type: LightKind
 ): XtreamContentItem[] {
     for (const item of items) completeRow(item, type);
     return items as XtreamContentItem[];
+}
+
+export function completePwaCatalogContent(
+    items: XtreamCachedContentItem[],
+    type: LightKind
+): XtreamContentItem[] {
+    const form = localStorage.getItem('synthetic-light');
+    if (form !== '1' && form !== '2')
+        return completePwaCatalogContentToday(items, type);
+    return items.map((item) => lightRow(item, type, form === '2'));
 }
 
 /** What the screens read and the provider's row lacks, or names its own way. */
