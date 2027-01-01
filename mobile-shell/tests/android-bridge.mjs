@@ -8,7 +8,7 @@ import {
 const began = Date.now();
 const LONGEST = 800000;
 /** The second time (1 Jan 2027, 03:45): A, C and D were right on both phones. */
-const PLAYED = ['G'];
+const PLAYED = ['G', 'B'];
 const said = (text) => console.log(`SEEN ${text}`);
 const flat = (text) => String(text ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim();
 const tried = (what) => {
@@ -95,10 +95,12 @@ const tab = async (which) => {
 };
 const line = (one) => byId(`download-queue-item-${one.id}`).first();
 /** Android asks once, at the first « Télécharger » since the app opened. */
+let agreed = false;
 const allowed = async () => {
-    if (API < 33) return;
+    if (API < 33 || agreed) return;
     await until(() => written().find(({ text }) => /^(Autoriser|Allow)$/i.test(text)), Boolean, 'Android must ask about the notifications.', 30);
     await touch('Autoriser|Allow');
+    agreed = true;
 };
 
 /** From now on: what each finger lands on, where the buttons of the lines are then, and each time the page moves by itself. */
