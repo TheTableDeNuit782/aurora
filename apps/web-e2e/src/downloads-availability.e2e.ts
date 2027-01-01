@@ -256,13 +256,15 @@ test.describe('dans l’app du téléphone (6.3)', () => {
         await expect(
             page.locator('[data-testid="view-in-portal"]')
         ).toHaveCount(0);
-        expect(
-            await page.evaluate(
-                () =>
-                    document.documentElement.scrollWidth <=
-                    document.documentElement.clientWidth
+        await expect
+            .poll(() =>
+                page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth <=
+                        document.documentElement.clientWidth
+                )
             )
-        ).toBe(true);
+            .toBe(true);
         const { x, width } = (await passee.boundingBox()) ?? {
             x: -1,
             width: 0,

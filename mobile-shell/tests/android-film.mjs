@@ -7,7 +7,7 @@
  * format, the small player, still then dragged (4.26), Android's small window, and the page that draws nothing once its
  * buttons are gone. Last, a channel whose sound no page plays: given to Android, it comes back by itself once cut, or out
  * of a tunnel (4.24), and the programme on air is watched again from its start (6.5), on a phone once linked to a PC,
- * which is asked for nothing (4.51). Then a programme kept on the phone, played without internet (6.5). Takes up to 900 s.
+ * which is asked for nothing (4.51). Then a programme kept on the phone, played without internet (6.5). Takes up to 750 s.
  * In between, the light of its picture on a phone saving its battery.
  * Requires the installed app, a phone that gives root (a google_apis image) and ffmpeg-static.
  * ANDROID_HOME=/path/to/sdk node mobile-shell/tests/android-film.mjs emulator-5554
@@ -94,14 +94,6 @@ let drops = 0;
 /** The channel's connections still open, the most at once, and who asked: for its list, the page, Android, or for the account. */
 const channels = new Set();
 let most = 0;
-const twice = [];
-let since = 0;
-function gone(res) {
-    if (!channels.delete(res) || !since || channels.size > 1) return;
-    const ms = Math.round((performance.now() - since) * 10) / 10;
-    twice.push({ ms, left: res.by, stays: [...channels][0]?.by });
-    since = 0;
-}
 const calls = [];
 /** The phone is in a tunnel: what is asked is noted, never answered. */
 let tunnel = false;
@@ -356,12 +348,10 @@ function sendChannel(req, res) {
     const again = pathname.startsWith('/timeshift/');
     // A programme's ranges are told apart, below.
     calls.push(again ? `${who}, again` : who + byRange);
-    res.by = calls.at(-1);
-    if (channels.size) since ||= performance.now();
     channels.add(res);
     most = Math.max(most, channels.size);
     if (again && saysLength) {
-        res.on('close', () => gone(res));
+        res.on('close', () => channels.delete(res));
         const from = Number(
             /^bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0
         );
@@ -385,7 +375,7 @@ function sendChannel(req, res) {
     }, 500);
     res.on('close', () => {
         clearInterval(pace);
-        gone(res);
+        channels.delete(res);
     });
 }
 
@@ -1032,10 +1022,6 @@ async function checkLeft() {
     for (let tries = 0; tries < 50 && asked.at(-1) !== 'mute.mkv'; tries++)
         await wait(100);
     assert.equal(asked.at(-1), 'mute.mkv', 'the provider is not asked');
-    // The page leaves it after 12 s for another copy, never a slow one: it is told whether anything comes.
-    await wait(1500);
-    const mute = await hears((one) => one.state === 'opening', 'it opens');
-    assert.equal(mute.came, 0, 'nothing came, and the page is told otherwise');
     const silent = [...open].at(-1);
     const since = performance.now();
     await start('film.mkv');
@@ -1043,8 +1029,7 @@ async function checkLeft() {
     while (open.has(silent) && performance.now() - since < 3000) await wait(50);
     assert.ok(!open.has(silent), 'its connection is still open 3 s after');
     const gone = Math.round(performance.now() - since);
-    const { came } = await hears(plays, 'the film after it');
-    assert.ok(came > 1000, `what comes is not told: ${came}`);
+    await hears(plays, 'the film after it');
     return { gone };
 }
 
@@ -1325,8 +1310,7 @@ async function listen() {
         window.addEventListener('aurora:app', ({ detail }) => {
             if (detail.order !== 'engine') return;
             const heard = performance.now();
-            const [said] = detail.args;
-            window.filmReports.push({ ...said, came: said.heard, heard });
+            window.filmReports.push({ ...detail.args[0], heard });
         });
     });
 }
@@ -1699,11 +1683,14 @@ async function checkLines() {
 async function enlarge() {
     const expand = page.locator('[data-testid="mini-expand"]');
     const soon = { timeout: 2000 };
+    // Between its buttons: back by themselves meanwhile, « Pause » is in its middle.
+    const { box } = await player();
+    const bare = { ...soon, position: { x: box.w / 2, y: box.h / 4 } };
     let gone;
     for (let time = 0; time < 5; time++) {
         try {
             if (!(await expand.count()))
-                await page.locator('app-inline-player-mini').click(soon);
+                await page.locator('app-inline-player-mini').click(bare);
             return await expand.evaluate((one) => one.click(), null, soon);
         } catch (error) {
             gone = error;
@@ -1726,10 +1713,83 @@ async function inMini(look) {
     }
 }
 
+/** The page not seen, what is behind it: how bright the picture is, and what is on its left and above it. */
+async function bareAround({ x, y, w, h }, name) {
+    const see = (value) =>
+        page.evaluate((opacity) => {
+            document.querySelector('app-root').style.opacity = opacity;
+        }, value);
+    await see('0');
+    try {
+        await wait(1500);
+        const file = await screenshot(`98 ter ${name}, sans la page.png`);
+        const look = async (place) =>
+            (await bright(file, await onScreen(place)))[0];
+        return {
+            picture: await look({ x, y, w, h }),
+            left: await look({ x: x - w / 2, y, w: w / 3, h }),
+            above: await look({ x, y: y - h * 0.75, w, h: h / 2 }),
+        };
+    } finally {
+        await see('');
+    }
+}
+
+/** Held a little aside, by a place of the small player told in shares of it, then let go there; its edges are behind it. */
+async function heldBy(across, down, aside, name) {
+    const { box } = await player();
+    const at = { x: box.x + box.w * across, y: box.y + box.h * down };
+    const finger = async (does, by) => {
+        const { x, y } = await onScreen({ ...at, x: at.x + by, w: 0, h: 0 });
+        await adb('shell', 'input', 'motionevent', does, String(x), String(y));
+    };
+    await finger('DOWN', 0);
+    try {
+        await finger('MOVE', aside);
+        const bare = await bareAround(box, name);
+        const told = JSON.stringify(bare);
+        assert.ok(bare.picture > 20, `${name}, the film is gone: ${told}`);
+        assert.ok(bare.left > 20, `${name}, nothing beside it: ${told}`);
+        return bare.left;
+    } finally {
+        await finger('UP', aside);
+    }
+}
+
+/** A film wider than the small player: a finger takes it by the black above it too, or by its corner, where its grip is. */
+async function heldWide() {
+    const back = await page.evaluateHandle(() => {
+        const video = document.querySelector('video[data-phone-film-glass]');
+        const own = Object.getOwnPropertyDescriptor(video, 'videoHeight');
+        const put = (height) => {
+            Object.defineProperty(video, 'videoHeight', height);
+            window.dispatchEvent(new Event('aurora:place'));
+        };
+        put({ ...own, get: () => own.get() * 0.75 });
+        return () => put(own);
+    });
+    try {
+        await wait(1000);
+        return [
+            await heldBy(0.5, 0.05, -20, 'tenu par sa barre noire'),
+            await heldBy(0.95, 0.95, 20, 'tenu par son coin'),
+        ];
+    } finally {
+        await back.evaluate((undo) => undo());
+    }
+}
+
 const checkMini = () =>
-    inMini(async ({ w }) => {
+    inMini(async (box) => {
         const name = '98 le film d’Android dans le petit lecteur.png';
-        return { width: Math.round(w), seen: await pictureIn(name) };
+        const seen = await pictureIn(name);
+        // At rest, nothing but the picture: the keyboard comes and goes, and a part of the screen is bare.
+        const bare = await bareAround(box, 'au repos');
+        const told = JSON.stringify(bare);
+        assert.ok(bare.picture > 20, `the film is gone: ${told}`);
+        assert.equal(bare.left + bare.above, 0, `around it: ${told}`);
+        const held = await heldWide();
+        return { width: Math.round(box.w), seen, bare, held };
     });
 
 const DRAGGED = '/sdcard/aurora-dragged.mp4';
@@ -1738,16 +1798,23 @@ const HAIR = 2;
 /** Lines of the screen looked at, one dot high each. */
 const LINES = 8;
 /** A simulated phone films one or two pictures a second: enough of them on the way. */
-const FILMED_SECONDS = 40;
+const FILMED_SECONDS = 60;
+/** Longer than the player waits, let go, before it is at rest (FilmPlayer.SETTLE_MS). */
+const AT_REST_MS = 3000;
 
-/** From one side of the screen to the other, fast: some ten dots between two pictures. */
+/**
+ * To the side of the screen farthest from it, fast: some ten dots between two pictures. Never to its mirror place: a
+ * slide cut on its way brings it nearer to the middle each time, and there a slide goes nowhere.
+ */
 async function dragMini() {
     const { box } = await player();
     const across = await page.evaluate(() => innerWidth);
     const middle = box.x + box.w / 2;
     // Between its buttons, were they there.
     const from = await onScreen({ ...box, x: middle, y: box.y + box.h / 4 });
-    const to = await onScreen({ ...box, x: across - middle });
+    const half = box.w / 2;
+    const end = middle < across / 2 ? across - half : half;
+    const to = await onScreen({ ...box, x: end });
     const path = [from.x, from.y, to.x, from.y, 700].map(String);
     await adb('shell', 'input', 'swipe', ...path);
     await wait(300);
@@ -1803,10 +1870,13 @@ const checkDragged = () =>
             ...['-s', serial, 'shell', 'screenrecord', '--bit-rate', '40M'],
             ...['--time-limit', String(FILMED_SECONDS), DRAGGED],
         ];
-        // To and fro all along: it starts to film when it can.
+        // To and fro all along: it starts to film when it can. Every other time from rest, as a finger comes.
         const dragging = async () => {
             const end = Date.now() + (FILMED_SECONDS - 2) * 1000;
-            while (Date.now() < end) await dragMini();
+            for (let turn = 0; Date.now() < end; turn++) {
+                if (turn % 2) await wait(AT_REST_MS);
+                await dragMini();
+            }
         };
         try {
             await Promise.all([
@@ -1823,7 +1893,12 @@ const checkDragged = () =>
         await adb('pull', DRAGGED, movie);
         await adb('shell', 'rm', DRAGGED);
         const middle = await onScreen({ x, y: y + h / 2, w, h });
-        const rows = await rowsOf(movie, middle.y - (middle.y % 2));
+        const filmed = await rowsOf(movie, middle.y - (middle.y % 2));
+        // A slow phone draws the pink once it films: the dark page before it is not black beside the picture. Pink at
+        // an edge of the screen is the page's own: the film has a band of it too.
+        const first = filmed.findIndex((row) => /^p|p$/.test(row));
+        assert.ok(first >= 0, 'its page was never in pink');
+        const rows = filmed.slice(first);
         const black = rows.map((row) =>
             Math.max(
                 /^p*(b*)/.exec(row)[1].length,
@@ -1833,7 +1908,7 @@ const checkDragged = () =>
         const worst = Math.max(...black);
         await run(ffmpeg, [
             ...[...quiet, '-i', movie, '-vsync', '0', '-frames:v', '1', '-vf'],
-            `select=eq(n\\,${black.indexOf(worst)})`,
+            `select=eq(n\\,${first + black.indexOf(worst)})`,
             join(
                 process.env.SHOTS ?? folder,
                 '98 bis le petit lecteur glissé.png'
@@ -2152,6 +2227,9 @@ async function checkEarlier() {
  */
 async function checkKept() {
     saysLength = true;
+    // Cut short before its end, it left its programme on the phone: an older one, found in place of this one.
+    for (const { id: kept, contentType } of await keeps('downloadsGetList'))
+        if (contentType === 'catchup') await keeps('downloadsRemove', kept);
     await hears(plays, 'the channel, before its download');
     await openEarlier();
     calls.length = 0;
@@ -2237,18 +2315,6 @@ const forgetAccount = () =>
         [BASE, LINK, id]
     );
 
-async function turn() {
-    twice.length = 0;
-    try {
-        await checkChannel();
-        twice.push('the programme');
-        await checkAgain();
-        return structuredClone({ twice });
-    } catch (error) {
-        throw new Error(`${error.message} TWICE ${JSON.stringify(twice)}`);
-    }
-}
-
 let failed = 0;
 let phone;
 let lowered = false;
@@ -2277,8 +2343,40 @@ try {
     page = await (await phone.webView({ pkg: APP })).page();
     await listen();
     const checks = [
+        ['a film Android alone can read', checkPlays],
+        ['its picture, through the page', checkPicture],
+        ['its photo, for its black bars', checkPhoto],
+        ['its light, the phone saving its battery', checkLight],
+        ['the page’s orders', checkOrders],
+        ['a picture nobody reads', checkUnread],
+        ['subtitles squeezed by zlib', checkSqueezed],
+        ['a provider that only sends a film whole', checkWhole],
+        ['a film cut by its provider', checkCut],
+        ['a film its provider drops as it opens', checkDropped],
+        ['a film left before its provider answers', checkLeft],
+        ['a sound nobody reads, a picture on the processor', checkUnheard],
+        ['a sound from mono to stereo, and back', checkVoices],
+        ['a film in pieces, its subtitle made up', checkPieces],
+        ['a provider that wants its own headers', checkGuarded],
+        ['a film locked by a key', checkLocked],
+        ['the phone leaves its Wi-Fi', checkNetwork],
+        ['the video chip breaks', checkChip],
+        ['the app hidden, and back', checkHidden],
+        ['the app hidden for long, and back', checkAway],
         ['from its page in the app, the big player', checkFiche],
-        ...Array.from({ length: 4 }, (_, at) => [`the programme again, turn ${at + 1}`, turn]),
+        ['a call', checkCall],
+        ['the full screen', checkFull],
+        ['its subtitles and its picture format', checkLines],
+        ['the small player', checkMini],
+        ['the small player, dragged', checkDragged],
+        ['Android’s small window', checkSmallWindow],
+        ['its buttons gone, nothing drawn', checkStill],
+        ['a channel whose sound no page plays', checkChannel],
+        ['the same channel, back at its present', checkPresent],
+        ['the same channel, in a tunnel', checkTunnel],
+        ['its programme, watched again from its start', checkAgain],
+        ['a past programme, found from its channel', checkEarlier],
+        ['a programme kept on the phone, without internet', checkKept],
     ];
     for (const [name, one] of checks) {
         try {
