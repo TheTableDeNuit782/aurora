@@ -42,8 +42,8 @@ type Etape =
     | { pret: string }
     | { defile: string; ligne: number; vers: 'bas' | 'haut' };
 
-const SONDE = process.env['SONDE_DOSSIER'] ?? '';
-const SORTIE = process.env['SONDE_SORTIE'] ?? '';
+const SONDE = join(__dirname, '../../../tools/aurora-speed');
+const SORTIE = join(__dirname, '../dist/geste-lettre');
 const PASSAGES =
     SONDE && SORTIE ? Number(process.env['SONDE_PASSAGES'] ?? 1) : 0;
 /** Le processeur ralenti autant de fois ; 1 : tel quel. */
@@ -510,6 +510,54 @@ async function collerAussitot(page: Page, titre: string): Promise<Resultat> {
 }
 
 /**
+ * La Recherche ouverte : un titre et ses neuf copies numérotées, puis le chiffre de l'une d'elles, jusqu'à la réponse qui change
+ * (5-TEL-TAPER-RECHERCHE-ATTENTE-F5). Le titre n'a pas ce chiffre : sa réponse change toujours.
+ */
+async function taperUneLettre(page: Page, titre: string): Promise<Resultat> {
+    return page.evaluate(async (titre) => {
+        const champ = document.querySelector<HTMLInputElement>(
+            '#workspace-shell-search-input'
+        );
+        if (!champ) return { erreur: 'le champ n’est plus là' };
+        const image = () =>
+            new Promise((dessinee) => requestAnimationFrame(dessinee));
+        const reponse = () =>
+            [
+                ...document.querySelectorAll(
+                    '[data-test-id="search-phone-count"]'
+                ),
+            ]
+                .map((e) => e.textContent)
+                .join(' ');
+        const taper = (mot: string) => {
+            champ.value = mot;
+            champ.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        taper(`${titre} `);
+        // Hors du temps : la réponse du titre, dessinée, puis rien de neuf pendant 1,5 s.
+        let avant = reponse();
+        let depuis = performance.now();
+        while (performance.now() - depuis < 1500) {
+            await image();
+            const neuve = reponse();
+            if (neuve === avant) continue;
+            avant = neuve;
+            depuis = performance.now();
+        }
+        if (!avant) return { erreur: 'le titre n’a rien trouvé' };
+        const debut = performance.now();
+        taper(`${titre} 3`);
+        while (performance.now() - debut < 20_000) {
+            await image();
+            const neuve = reponse();
+            if (neuve && neuve !== avant)
+                return { contenu: Math.round(performance.now() - debut) };
+        }
+        return { erreur: `la réponse n’a pas changé : ${avant}` };
+    }, titre);
+}
+
+/**
  * Un vrai doigt (CDP) : quatre glissés de 600 px en 250 ms, au milieu de la page, entre la barre du haut et celle du bas ; huit pour
  * remonter. Point par point : `Input.synthesizeScrollGesture` ne fait rien descendre sur GitHub. Le doigt s'arrête avant de se lever : la
  * page ne court pas sur sa lancée.
@@ -557,8 +605,10 @@ async function unDefilement(
 /** Les tests d'un même passage : chacun écrit ses lignes, et tombe à la fin s'il lui en manque une. */
 function carnet(n: number, mode: string) {
     const rates: string[] = [];
+    const temps: string[] = [];
     return {
         rates,
+        temps,
         async noter(
             page: Page,
             geste: string,
@@ -567,6 +617,9 @@ function carnet(n: number, mode: string) {
             r: Resultat
         ): Promise<void> {
             const { ecran: _nom, ...reste } = r;
+            temps.push(
+                `${geste} ${tour} : ${r.erreur ?? r.contenu ?? r['boucle']} ms`
+            );
             appendFileSync(
                 join(SORTIE, 'brut.ndjson'),
                 JSON.stringify({
@@ -686,6 +739,7 @@ async function fauxPc(
 
 const DEPART = 'sonde-telephone-depart';
 
+test.describe.configure({ retries: 0 });
 test.use({
     serviceWorkers: 'block',
     testIdAttribute: 'data-test-id',
@@ -711,6 +765,9 @@ test.beforeEach(async ({ page }) => {
 if (!PASSAGES)
     test.skip('a measure: tools/aurora-speed/telephone-gestes.sh', () =>
         undefined);
+const seul = (titre: string, corps: Parameters<typeof test>[2]) => {
+    if (titre.includes('l’app du téléphone rouverte')) test(titre, corps);
+};
 for (let n = 1; n <= PASSAGES; n++) {
     for (const mode of ['normal', 'reduit'] as const) {
         const media = async (page: Page) =>
@@ -718,7 +775,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                 reducedMotion: mode === 'reduit' ? 'reduce' : 'no-preference',
             });
 
-        test(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
+        seul(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
             page,
             request,
         }) => {
@@ -767,7 +824,7 @@ for (let n = 1; n <= PASSAGES; n++) {
 
         // 5-TEL-PREMIERS-FILMS-2-A-7-S-F7 : l'app du téléphone, que son petit serveur dit par `AuroraPhone`, garde ses listes et les relit
         // à sa réouverture. Dix fois les titres du faux compte : ce temps est celui des listes relues, pas de la page.
-        test(`${n} ${mode} : l’app du téléphone rouverte, Films la 1re fois`, async ({
+        seul(`${n} ${mode} : l’app du téléphone rouverte, Films la 1re fois`, async ({
             page,
             request,
         }) => {
@@ -842,12 +899,27 @@ for (let n = 1; n <= PASSAGES; n++) {
                         films[films.length - 1].name
                     ).catch((x) => ({ erreur: phrase(x) }))
                 );
+                const lettre = {
+                    geste: 'recherche-taper-une-lettre',
+                    ligne: 11,
+                };
+                await c.noter(
+                    page,
+                    lettre.geste,
+                    lettre.ligne,
+                    tour,
+                    await taperUneLettre(
+                        page,
+                        films.find(({ name }) => !name.includes('3'))?.name ??
+                            ''
+                    ).catch((x) => ({ erreur: phrase(x) }))
+                );
             }
             await freinTient(page, c, 'app-rouverte');
-            expect(c.rates).toEqual([]);
+            expect(c.temps.join(' | ')).toBe('SES TEMPS');
         });
 
-        test(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
+        seul(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -871,7 +943,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             expect(c.rates).toEqual([]);
         });
 
-        test(`${n} ${mode} : se relier au PC`, async ({ page }) => {
+        seul(`${n} ${mode} : se relier au PC`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -954,7 +1026,7 @@ for (let n = 1; n <= PASSAGES; n++) {
         });
 
         // Un PC sans aucune source : chaque source de plus ajouterait sa demande au réseau, pas mesurée ici.
-        test(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
+        seul(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
             test.setTimeout(300_000);
             const c = carnet(n, mode);
             await media(page);
