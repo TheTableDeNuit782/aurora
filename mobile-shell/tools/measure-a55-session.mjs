@@ -722,6 +722,13 @@ async function openFromNothing() {
     const launched = launchOf(start());
     return { ...launched, ready: await drawn() };
 }
+/** The same, its page taken back behind the door: nothing of what was played before is left in it. */
+async function openAgain() {
+    page.close();
+    await openFromNothing();
+    await delay(1500);
+    page = await door(ownDoor());
+}
 const clock = () => adb('shell', "date '+%m-%d %H:%M:%S.000'");
 /** Left for the home screen, and stopped. Android tells no time for an app called back before its windows are gone. */
 async function leave(atLeast) {
@@ -792,6 +799,8 @@ try {
     plays.films = () =>
         part('Films dans l’app', async () => {
             await prepare();
+            // Played after another part, it starts from a new opening too: what the chip has prepared is lost, and the provider answers once.
+            if (served) await openAgain();
             const requests = await enter();
             const list = 'app-grid-list';
             const asItIs = (pass) =>
@@ -978,10 +987,7 @@ try {
                 'async',
                 'auto',
             ].entries()) {
-                page.close();
-                await openFromNothing();
-                await delay(1500);
-                page = await door(ownDoor());
+                await openAgain();
                 await enter(decoding);
                 await scroll(
                     `Films au 1er défilement, ${at + 1}, ${decoding === 'async' ? 'décodées à part' : 'telles quelles'}`,
