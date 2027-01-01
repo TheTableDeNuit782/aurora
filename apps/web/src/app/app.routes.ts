@@ -12,7 +12,6 @@ import {
     WORKSPACE_KEEP_SCROLL_ON_BACK,
     WorkspaceStartupPreferencesService,
 } from '@iptvnator/workspace/shell/util';
-import { KEPT_TAB } from '@iptvnator/shared/interfaces';
 import { settingsUnsavedChangesGuard } from './settings/settings-unsaved-changes.guard';
 import { inPhoneApp } from './on-phone';
 
@@ -123,12 +122,8 @@ export const routes: Routes = [
             {
                 path: 'dashboard',
                 // Back from a detail: the page and its rails where they were
-                // left (Hugo, 18 Nov 2026 at 02:13). On a phone, the page
-                // itself is kept (`KeptTabPages`).
-                data: {
-                    [WORKSPACE_KEEP_SCROLL_ON_BACK]: true,
-                    [KEPT_TAB]: true,
-                },
+                // left (Hugo, 18 Nov 2026 at 02:13).
+                data: { [WORKSPACE_KEEP_SCROLL_ON_BACK]: true },
                 loadComponent: () =>
                     import('@iptvnator/workspace/dashboard/feature').then(
                         (c) => c.WorkspaceDashboardRailsComponent

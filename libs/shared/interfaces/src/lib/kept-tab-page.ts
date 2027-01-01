@@ -1,8 +1,7 @@
 /**
  * Route data flag: a page a phone keeps aside as it is left, and shows again as
- * it was (`KeptTabPages`): a tab's (the home page, Direct, Films, Series), and
- * the account's gate around the last three. Here, for the portals' own routes
- * to say it too.
+ * it was (`KeptTabPages`): a tab's (Direct, Films, Series), and the account's
+ * gate around the three. Here, for the portals' own routes to say it.
  */
 export const KEPT_TAB = 'keptTab';
 

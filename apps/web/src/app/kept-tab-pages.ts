@@ -19,13 +19,13 @@ const pageOf = (handle: DetachedRouteHandle) =>
         .instance as KeptTabPage;
 
 /**
- * 5-TEL-ONGLETS-LENTS-F5, 5-TEL-RETOUR-DE-FICHE-LENT-F5 — on a phone, each tab
- * and each way back from a sheet built its page again, whole, in one frame of
- * 150 to 430 ms. The page left is kept instead, one per route, and shown again
- * as it was.
+ * 5-TEL-ONGLETS-LENTS-F5, 5-TEL-RETOUR-DE-FICHE-LENT-F5 — on a phone, Direct,
+ * Films, Series and each way back from a sheet built their page again, whole,
+ * in one frame of 150 to 430 ms. The page left is kept instead, one per route,
+ * and shown again as it was. The home page is not: measured, it gains nothing.
  *
  * One per route: a list left on another category takes the place of the one
- * kept before. Five at most, the gate included.
+ * kept before. Four at most, the gate included.
  *
  * A page lives on what the gate around it provides: a gate that goes takes the
  * pages kept under its address with it, or they would come back, in the next

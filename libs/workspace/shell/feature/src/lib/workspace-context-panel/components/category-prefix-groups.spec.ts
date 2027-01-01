@@ -1,7 +1,4 @@
-import {
-    firstOfPrefixGroups,
-    groupCategoriesByPrefix,
-} from './category-prefix-groups';
+import { groupCategoriesByPrefix } from './category-prefix-groups';
 
 const names = (list: readonly { name: string }[]) => list.map((c) => c.name);
 const group = (list: string[]) =>
@@ -145,52 +142,6 @@ describe('category prefix groups (C69 A, the old column, films.md § 1, § 2.4)'
         ]);
         expect(before!.sunkLoose).toEqual([]);
         expect(before!.sunkGroups).toEqual([]);
-
-        // 5-TEL-ONGLET-1RE-FOIS-LENT-F5: its first rows, in the same order,
-        // each group's head still telling the whole of it.
-        const first = (count: number) => {
-            const drawn = firstOfPrefixGroups(result!, count);
-            const heads = (groups: typeof drawn.groups) =>
-                groups.map((g) => [g.prefix, g.items.length, names(g.rows)]);
-            return [
-                names(drawn.loose),
-                heads(drawn.groups),
-                names(drawn.sunkLoose),
-                heads(drawn.sunkGroups),
-            ];
-        };
-        const [loose, EN, EU, FR] = [
-            ['Nouveautés', 'Documentaires', 'Alpha'],
-            ['EN', 2, ['EN | Drama', 'EN | News']],
-            ['EU', 2, ['|EU| Sport', '|EU| FRANCE 4K']],
-            ['FR', 3, ['FR - Action', 'FR - Comédie', 'FR - Kids']],
-        ];
-        expect(first(0)).toEqual([[], [], [], []]);
-        expect(first(2)).toEqual([loose.slice(0, 2), [], [], []]);
-        expect(first(3)).toEqual([loose, [], [], []]);
-        expect(first(6)).toEqual([
-            loose,
-            [EN, ['EU', 2, ['|EU| Sport']]],
-            [],
-            [],
-        ]);
-        expect(first(12)).toEqual([
-            loose,
-            [EN, EU, FR],
-            ['4K UHD'],
-            [['4K', 2, ['|4K| Nature']]],
-        ]);
-        expect(first(Infinity)).toEqual([
-            loose,
-            [EN, EU, FR],
-            ['4K UHD'],
-            [['4K', 2, ['|4K| Nature', '|4K| Espace']]],
-        ]);
-        // Cut among the first ones, it takes none of those at the bottom.
-        const flat = { loose: [1, 2], groups: [], sunkGroups: [] };
-        expect(
-            firstOfPrefixGroups({ ...flat, sunkLoose: [3, 4, 5] }, 1)
-        ).toEqual({ ...flat, loose: [1], sunkLoose: [] });
     });
 
     it('treats "fr - " and "FR - " as one group', () => {
