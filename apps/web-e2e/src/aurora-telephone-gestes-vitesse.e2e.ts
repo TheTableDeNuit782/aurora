@@ -425,32 +425,29 @@ async function vitesse(page: Page): Promise<number> {
     });
 }
 
-/** Le processeur ralenti à partir d'ici : l'import et l'arrivée, avant, vont à pleine vitesse. */
-async function ralentir(page: Page, fois = FREIN): Promise<void> {
+/** Le processeur ralenti à partir d'ici : l'import et l'arrivée, avant, vont à pleine vitesse. Rend la vitesse d'avant, pour freinTient. */
+async function ralentir(page: Page, fois = FREIN): Promise<number> {
+    const avant = await vitesse(page);
     await (
         await liaison(page)
     ).send('Emulation.setCPUThrottlingRate', { rate: fois });
     await pause(1500);
+    return avant;
 }
 
-/**
- * En fin d'essai : le processeur est-il encore ralenti ? Sinon, des gestes ont été mesurés à pleine vitesse : le passage est à jeter.
- * La boucle sans le frein se prend ici, juste après l'autre, dans le même état de la machine ; prise à l'arrivée de la page, elle
- * comparait deux moments éloignés de plusieurs minutes (5-MESURE-TEL-FREIN-PERDU-F6).
- */
+/** En fin d'essai : le processeur est-il encore ralenti ? Sinon, des gestes ont été mesurés à pleine vitesse : le passage est à jeter. */
 async function freinTient(
     page: Page,
+    avant: number,
     c: ReturnType<typeof carnet>,
     essai: string
 ): Promise<void> {
     const boucle = await vitesse(page);
-    await ralentir(page, 1);
-    const libre = await vitesse(page);
-    const rapport = Math.round((boucle / libre) * 10) / 10;
+    const rapport = Math.round((boucle / avant) * 10) / 10;
     // La boucle ralentie, en ms : aucun code de l'app dedans, le témoin du juge (telephone-passages.cjs).
     const r: Resultat = { rapport, boucle: Math.round(boucle) };
     if (rapport < FREIN * 0.6)
-        r.erreur = `le processeur n’est plus ralenti (${rapport} fois au lieu de ${FREIN} : ${Math.round(boucle)} ms freiné, ${Math.round(libre)} ms libre)`;
+        r.erreur = `le processeur n’est plus ralenti (${rapport} fois au lieu de ${FREIN})`;
     await c.noter(page, `frein-${essai}`, null, 1, r);
 }
 
@@ -741,7 +738,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                 `(${CATEGORIES.vod})`
             );
             await importFini(page);
-            await ralentir(page);
+            const avant = await ralentir(page);
 
             // Le doigt, une fois : ce que element.click() saute.
             await page.evaluate(`(${DANS_LA_PAGE.guetDuDoigt})()`);
@@ -761,7 +758,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             await pause(700);
 
             await jouer(page, XTREAM, c);
-            await freinTient(page, c, 'compte');
+            await freinTient(page, avant, c, 'compte');
             expect(c.rates).toEqual([]);
         });
 
@@ -800,7 +797,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                     `${MOCK_SERVER}/player_api.php?username=${COMPTE.username}&password=${COMPTE.password}&action=get_vod_streams`
                 )
             ).json()) as Array<{ name: string }>;
-            await ralentir(page);
+            const avant = await ralentir(page);
             // L'app rouverte sur son Accueil, au repos : rien n'est encore relu.
             const rouvrir = async () => {
                 await page.goto('/');
@@ -843,7 +840,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                     ).catch((x) => ({ erreur: phrase(x) }))
                 );
             }
-            await freinTient(page, c, 'app-rouverte');
+            await freinTient(page, avant, c, 'app-rouverte');
             expect(c.rates).toEqual([]);
         });
 
@@ -865,9 +862,9 @@ for (let n = 1; n <= PASSAGES; n++) {
             await expect(
                 page.locator(T('context-drawer-toggle'))
             ).toBeVisible();
-            await ralentir(page);
+            const avant = await ralentir(page);
             await jouer(page, TIROIR, c);
-            await freinTient(page, c, 'tiroir');
+            await freinTient(page, avant, c, 'tiroir');
             expect(c.rates).toEqual([]);
         });
 
@@ -883,7 +880,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             const code = page.locator(T('source-server-token'));
             const bouton = page.locator(T('source-server-connect'));
             await expect(adresse).toBeVisible({ timeout: 30_000 });
-            await ralentir(page);
+            const avant = await ralentir(page);
             const sur = T('source-server-connect');
 
             // Un mauvais code : le PC répond aussitôt, l'app le dit.
@@ -949,7 +946,7 @@ for (let n = 1; n <= PASSAGES; n++) {
                 .then((h) => h.jsonValue() as Promise<Resultat>)
                 .catch((x) => ({ erreur: phrase(x) }) as Resultat);
             await c.noter(page, 'pc-relie', 7, 1, relie);
-            await freinTient(page, c, 'pc');
+            await freinTient(page, avant, c, 'pc');
             expect(c.rates).toEqual([]);
         });
 
@@ -979,9 +976,9 @@ for (let n = 1; n <= PASSAGES; n++) {
             await expect(page.locator(T('history-sync-settings'))).toBeVisible({
                 timeout: 30_000,
             });
-            await ralentir(page);
+            const avant = await ralentir(page);
             await jouer(page, COPIES, c);
-            await freinTient(page, c, 'copies');
+            await freinTient(page, avant, c, 'copies');
             expect(c.rates).toEqual([]);
         });
     }

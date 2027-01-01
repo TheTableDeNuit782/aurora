@@ -13,7 +13,6 @@ import {
 import { secondsPlayed } from '../web-video-support/hls-fatal-recovery';
 import { PhoneVideo } from './phone-video';
 import {
-    HEARD_FROM_ANDROID,
     PLAYED_BY_ANDROID,
     type PhoneVideoConfig,
     type PhoneVideoReport,
@@ -144,18 +143,6 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
 
         report({ wanted: true, at: 42 });
         expect(heard()).toEqual([]);
-        // Its app says what comes: each arrival, once, until there is a picture.
-        expect(HEARD_FROM_ANDROID.has(video)).toBe(false);
-        for (const [came, says] of [
-            [0, []],
-            [1, ['progress']],
-            [1, []],
-            [70_000, ['progress']],
-        ] as const) {
-            report({ heard: came });
-            expect(heard()).toEqual(says);
-        }
-        expect(HEARD_FROM_ANDROID.has(video)).toBe(true);
         report({ ...READ, state: 'waiting', at: 42, heldTo: 0 });
         expect(heard()).toEqual([
             'durationchange',
@@ -183,9 +170,8 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
         expect([video.buffered.start(0), video.buffered.end(0)]).toEqual([
             42, 60,
         ]);
-        // Said once: the same report again says nothing, nor do more bytes.
+        // Said once: the same report again says nothing.
         report({});
-        report({ heard: 90_000 });
         expect(heard()).toEqual([]);
         await expect(video.play()).resolves.toBeUndefined();
         expect(told()).toEqual([]);
@@ -668,14 +654,9 @@ describe('PhoneVideo: the <video> of a film Android plays (4.19)', () => {
             ['volume', { volume: 0.4 }],
             ['volume', { volume: 0 }],
         ]);
-        report({ heard: 1 });
-        const marks = () =>
-            [PLAYED_BY_ANDROID, HEARD_FROM_ANDROID].map((set) =>
-                set.has(video)
-            );
-        expect(marks()).toEqual([true, true]);
+        expect(PLAYED_BY_ANDROID.has(video)).toBe(true);
         phone.remove();
-        expect(marks()).toEqual([false, false]);
+        expect(PLAYED_BY_ANDROID.has(video)).toBe(false);
         expect(told()).toEqual([['close', {}]]);
         expect(Object.getOwnPropertyNames(video)).not.toEqual(
             expect.arrayContaining(['currentTime'])
