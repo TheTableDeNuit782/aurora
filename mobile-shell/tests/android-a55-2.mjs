@@ -1,6 +1,6 @@
 /** The rehearsal of the A55's session (3.34), window 8, 1 Jan 2027: never committed to master. Takes up to 999 s. */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,8 @@ animate(SCALES.map(() => '1'));
 try {
     const session = fileURLToPath(new URL('../tools/measure-a55-session.mjs', import.meta.url));
     const played = spawnSync(process.execPath, [session, serial, openings, parts], { encoding: 'utf8', timeout: 959000, maxBuffer: 1 << 26 });
+    // GitHub keeps 3800 characters of it: whole, it goes by pieces (paquets.cjs).
+    appendFileSync(join(tmpdir(), 'aurora-a55-entier.txt'), `=== android-a55-${which} (${parts}), ${played.status ?? played.signal}\n${played.stdout}\n${played.stderr}\n`);
     console.log(played.stdout);
     if (played.stderr) console.log(`SEEN stderr : ${played.stderr.trim().replace(/\s*\n\s*/g, ' | ').slice(0, 900)}`);
     const failed = played.stdout.split('\n').filter((line) => /RATÉ|ARRÊTÉE|PAS JOUÉE/.test(line)).join('\n');
