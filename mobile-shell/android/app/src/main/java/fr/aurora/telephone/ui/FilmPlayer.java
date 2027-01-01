@@ -158,11 +158,12 @@ final class FilmPlayer extends PhonePart {
     /** Only under a finger does the hole leave before its picture: at rest, nothing of the film is drawn but the film. */
     private void finger(MotionEvent touch) {
         int what = touch.getActionMasked();
-        if (what == MotionEvent.ACTION_DOWN) {
-            held = edges != null && !small && mini(place) && onPlayer(touch);
+        // Any finger of the hand: a thumb may already rest on the page.
+        if (what == MotionEvent.ACTION_DOWN || (what == MotionEvent.ACTION_POINTER_DOWN && !held)) {
+            heldX = touch.getX(touch.getActionIndex());
+            heldY = touch.getY(touch.getActionIndex());
+            held = edges != null && !small && mini(place) && onPlayer(heldX, heldY);
             if (!held) return;
-            heldX = touch.getX();
-            heldY = touch.getY();
             edges.removeCallbacks(settled);
             edges.ready();
         } else if (!held) {
@@ -180,12 +181,12 @@ final class FilmPlayer extends PhonePart {
     }
 
     /** By its black bars or its corner too: 16 by 9 whatever the film (mini-player-box.ts), the player is wider than its picture, or higher. */
-    private boolean onPlayer(MotionEvent touch) {
+    private boolean onPlayer(float x, float y) {
         float scale = app.getResources().getDisplayMetrics().density;
         double wide = Math.max(number(place, "w"), number(place, "h") * 16 / 9);
-        double aside = touch.getX() / scale - number(place, "x") - number(place, "w") / 2;
-        double below = touch.getY() / scale - number(place, "y") - number(place, "h") / 2;
-        return Math.abs(aside) <= wide / 2 && Math.abs(below) <= number(place, "h") / 2;
+        double aside = x / scale - number(place, "x") - number(place, "w") / 2;
+        double below = y / scale - number(place, "y") - number(place, "h") / 2;
+        return Math.abs(aside) <= wide / 2 && Math.abs(below) <= wide * 9 / 32;
     }
 
     private void settle() {
