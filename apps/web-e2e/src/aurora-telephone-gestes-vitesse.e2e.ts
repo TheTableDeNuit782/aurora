@@ -10,7 +10,7 @@ import {
     addStalkerPortal,
     interceptStalkerRequests,
 } from './stalker-portal.fixture';
-import { filmsGardes, importFini } from './telephone-import.fixture';
+import { importFini } from './telephone-import.fixture';
 import {
     addXtreamPortal,
     interceptXtreamRequests,
@@ -42,8 +42,8 @@ type Etape =
     | { pret: string }
     | { defile: string; ligne: number; vers: 'bas' | 'haut' };
 
-const SONDE = join(__dirname, '../../../tools/aurora-speed');
-const SORTIE = join(__dirname, '../dist/geste-refaite');
+const SONDE = process.env['SONDE_DOSSIER'] ?? '';
+const SORTIE = process.env['SONDE_SORTIE'] ?? '';
 const PASSAGES =
     SONDE && SORTIE ? Number(process.env['SONDE_PASSAGES'] ?? 1) : 0;
 /** Le processeur ralenti autant de fois ; 1 : tel quel. */
@@ -272,11 +272,8 @@ const phrase = (e: unknown) =>
         .split('\n')[0]
         .slice(0, 200);
 
-/**
- * Le faux fournisseur rendu comme le sien : autant de catégories, les titres répartis dedans, un résumé long. Après interceptXtreamRequests.
- * `fois` : chaque titre autant de fois, sous un autre numéro et un autre nom.
- */
-async function commeSonCompte(page: Page, fois = 1): Promise<void> {
+/** Le faux fournisseur rendu comme le sien : autant de catégories, les titres répartis dedans, un résumé long. Après interceptXtreamRequests. */
+async function commeSonCompte(page: Page): Promise<void> {
     await page.route('**/localhost:3000/xtream**', async (route) => {
         const demande = new URL(route.request().url());
         const action = demande.searchParams.get('action') ?? '';
@@ -309,19 +306,7 @@ async function commeSonCompte(page: Page, fois = 1): Promise<void> {
             }));
         } else {
             const voulue = demande.searchParams.get('category_id');
-            const titres = corps.payload as Array<Record<string, unknown>>;
-            const numero = sorte === 'series' ? 'series_id' : 'stream_id';
-            const tous = Array.from({ length: fois }, (_, tour) =>
-                tour
-                    ? titres.map((titre) => ({
-                          ...titre,
-                          [numero]: Number(titre[numero]) + tour * 10_000_000,
-                          name: `${titre['name']} ${tour + 1}`,
-                      }))
-                    : titres
-            );
-            corps.payload = ([] as typeof titres)
-                .concat(...tous)
+            corps.payload = (corps.payload as Array<Record<string, unknown>>)
                 .map((titre, i) => ({
                     ...titre,
                     category_id: String(premier + (i % combien)),
@@ -481,29 +466,6 @@ async function unGeste(page: Page, e: Geste): Promise<Resultat> {
         }
         return r;
     }, e) as Promise<Resultat>;
-}
-
-/** La loupe touchée, un titre collé dès que son champ est là : jusqu'au premier groupe de résultats, compté. */
-async function collerAussitot(page: Page, titre: string): Promise<Resultat> {
-    return page.evaluate(async (titre) => {
-        const debut = performance.now();
-        document.querySelector<HTMLElement>('.app-rail .search-loupe')?.click();
-        let colle = false;
-        while (performance.now() - debut < 60_000) {
-            const champ = document.querySelector<HTMLInputElement>(
-                '#workspace-shell-search-input'
-            );
-            if (!colle && champ?.getClientRects().length) {
-                champ.value = titre;
-                champ.dispatchEvent(new Event('input', { bubbles: true }));
-                colle = true;
-            }
-            if (document.querySelector('[data-test-id="search-phone-count"]'))
-                return { contenu: Math.round(performance.now() - debut) };
-            await new Promise((dessinee) => requestAnimationFrame(dessinee));
-        }
-        return { erreur: colle ? 'rien de trouvé' : 'le champ n’est pas venu' };
-    }, titre);
 }
 
 /**
@@ -683,7 +645,6 @@ async function fauxPc(
 
 const DEPART = 'sonde-telephone-depart';
 
-test.describe.configure({ retries: 0 });
 test.use({
     serviceWorkers: 'block',
     testIdAttribute: 'data-test-id',
@@ -709,17 +670,14 @@ test.beforeEach(async ({ page }) => {
 if (!PASSAGES)
     test.skip('a measure: tools/aurora-speed/telephone-gestes.sh', () =>
         undefined);
-const seul = (titre: string, corps: Parameters<typeof test>[2]) => {
-    if (titre.includes('l’app du téléphone rouverte')) test(titre, corps);
-};
 for (let n = 1; n <= PASSAGES; n++) {
     for (const mode of ['normal', 'reduit'] as const) {
         const media = async (page: Page) =>
             page.emulateMedia({
-                reducedMotion: 'reduce',
+                reducedMotion: mode === 'reduit' ? 'reduce' : 'no-preference',
             });
 
-        seul(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
+        test(`${n} ${mode} : un compte comme le sien — les catégories, défiler, le résumé`, async ({
             page,
             request,
         }) => {
@@ -766,72 +724,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             expect(c.rates).toEqual([]);
         });
 
-        // 5-TEL-PREMIERS-FILMS-2-A-7-S-F7 : l'app du téléphone, que son petit serveur dit par `AuroraPhone`, garde ses listes et les relit
-        // à sa réouverture. Dix fois les titres du faux compte : ce temps est celui des listes relues, pas de la page.
-        seul(`${n} ${mode} : l’app du téléphone rouverte, Films la 1re fois`, async ({
-            page,
-            request,
-        }) => {
-            test.setTimeout(900_000);
-            const c = carnet(n, mode);
-            await media(page);
-            await request.post(
-                `${MOCK_SERVER}/reset?username=${COMPTE.username}&password=${COMPTE.password}`
-            );
-            await page.addInitScript(() => {
-                Object.assign(window, {
-                    AuroraPhone: { tell: () => undefined },
-                });
-            });
-            await page.goto('/');
-            await interceptXtreamRequests(page);
-            await commeSonCompte(page, 10);
-            await addXtreamPortal(page, COMPTE);
-            await importFini(page);
-            for (const liste of ['movie', 'series', 'live'] as const)
-                await expect
-                    .poll(() => filmsGardes(page, liste), { timeout: 60_000 })
-                    .toBe(1);
-            await semerAccueil(page, request);
-            await enFrancais(page);
-            await page.locator(T('bottom-tab-home')).tap();
-            await expect(page.locator('.rails-page')).toBeVisible();
-            const films = (await (
-                await request.get(
-                    `${MOCK_SERVER}/player_api.php?username=${COMPTE.username}&password=${COMPTE.password}&action=get_vod_streams`
-                )
-            ).json()) as Array<{ name: string }>;
-            const avant = await ralentir(page, mode === 'normal' ? 4 : 8);
-            // L'app rouverte sur son Accueil, au repos : rien n'est encore relu.
-            const rouvrir = async () => {
-                await page.goto('/');
-                await expect(page.locator('.rails-page')).toBeVisible({
-                    timeout: 60_000,
-                });
-                await pause(5000);
-            };
-            const temps: string[] = [];
-            for (const tour of [1, 2, 3, 4, 5, 6, 7, 8]) {
-                await rouvrir();
-                const ancienne = tour % 2 === 1;
-                await page.evaluate((x) => {
-                    Object.assign(window, { __avant: x });
-                }, ancienne);
-                const r = await collerAussitot(
-                    page,
-                    films[films.length - 1].name
-                ).catch((x) => ({ erreur: phrase(x) }) as Resultat);
-                temps.push(
-                    `${ancienne ? 'avant' : 'après'} ${r.erreur ?? r.contenu}`
-                );
-            }
-            await freinTient(page, avant, c, 'app-rouverte');
-            expect(
-                `${mode === 'normal' ? 4 : 8} fois ralenti : ${temps.join(' | ')} | ${c.rates.join(' ')}`
-            ).toBe('SES TEMPS');
-        });
-
-        seul(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
+        test(`${n} ${mode} : le tiroir d’un portail`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -855,7 +748,7 @@ for (let n = 1; n <= PASSAGES; n++) {
             expect(c.rates).toEqual([]);
         });
 
-        seul(`${n} ${mode} : se relier au PC`, async ({ page }) => {
+        test(`${n} ${mode} : se relier au PC`, async ({ page }) => {
             test.setTimeout(180_000);
             const c = carnet(n, mode);
             await media(page);
@@ -938,7 +831,7 @@ for (let n = 1; n <= PASSAGES; n++) {
         });
 
         // Un PC sans aucune source : chaque source de plus ajouterait sa demande au réseau, pas mesurée ici.
-        seul(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
+        test(`${n} ${mode} : copier entre appareils`, async ({ page }) => {
             test.setTimeout(300_000);
             const c = carnet(n, mode);
             await media(page);

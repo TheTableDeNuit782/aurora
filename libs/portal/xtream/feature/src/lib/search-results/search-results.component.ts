@@ -613,7 +613,7 @@ export class SearchResultsComponent implements AfterViewInit {
                     }
                 });
             }
-            if (listsIn > 0 && !termChanged && this.xtreamStore.isSearching() && !(ready && (globalThis as { __avant?: boolean }).__avant)) {
+            if (listsIn > 0 && !termChanged && this.xtreamStore.isSearching()) {
                 wasCatalogReady = wasCatalogReady && ready;
                 return;
             }
