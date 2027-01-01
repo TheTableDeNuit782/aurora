@@ -1,12 +1,14 @@
 /** Never committed (TESTS.md, the six boxes a window can try, 1 Jan 2027): the categories, the small player over « Enregistrer », and the films kept on the phone
  * (their card, its « Pause », without internet, on the Wi-Fi alone), each by a real finger. What is seen is said, and photographed. Takes up to 900 s. */
 import {
-    API, CARD, adb, assert, byId, check, closeApp, delay, film, filmSize, filmsAsked, forgetShots, go, imported, inAccount, inFront, moves, nodes, openApp, pace,
-    phone, playFilm, reverseOff, reverseOn, shell, shot, swipeAway, tapAt, touch, until, withAccount, withControls,
+    API, CARD, adb, assert, byId, check, closeApp, delay, film, filmSize, filmsAsked, footColours, forgetShots, go, imported, inAccount, inFront, moves, nodes,
+    openApp, pace, phone, playFilm, reverseOff, reverseOn, shell, shot, swipeAway, tapAt, touch, until, withAccount, withControls,
 } from './cases-kit.mjs';
 
 const began = Date.now();
 const LONGEST = 800000;
+/** The second time (1 Jan 2027, 03:45): A, C and D were right on both phones. */
+const PLAYED = ['E', 'F', 'B'];
 const said = (text) => console.log(`SEEN ${text}`);
 const flat = (text) => String(text ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim();
 const tried = (what) => {
@@ -42,6 +44,7 @@ async function finger(locator, what) {
     }
     assert.ok(spot.free, `${what} is under ${spot.over}`);
     await tapAt(spot.x, spot.y);
+    return [Math.round(spot.x), Math.round(spot.y)];
 }
 
 // ------------------------------------------------------------------ the films
@@ -91,6 +94,66 @@ const tab = async (which) => {
     await delay(900);
 };
 const line = (one) => byId(`download-queue-item-${one.id}`).first();
+/** Android asks once, at the first « Télécharger » since the app opened. */
+const allowed = async () => {
+    if (API < 33) return;
+    await until(() => written().find(({ text }) => /^(Autoriser|Allow)$/i.test(text)), Boolean, 'Android must ask about the notifications.', 30);
+    await touch('Autoriser|Allow');
+};
+
+/** From now on: what each finger lands on, where the buttons of the lines are then, and each time the page moves by itself. */
+const watchFingers = () =>
+    phone.page.evaluate(() => {
+        window.syntheticFingers = [];
+        if (window.syntheticWatched) return;
+        window.syntheticWatched = true;
+        const place = (box) => [box.x, box.y, box.width, box.height].map(Math.round).join(',');
+        const buttons = () =>
+            [...document.querySelectorAll('[data-test-id^="download-queue-item-"] :is([data-test-action="resume"],[data-test-action="pause"])')].map(
+                (one) => `${one.dataset.testAction}${one.disabled ? ' off' : ''} ${place(one.getBoundingClientRect())}`
+            );
+        for (const kind of ['pointerdown', 'pointercancel', 'click'])
+            addEventListener(
+                kind,
+                ({ target, timeStamp, clientX, clientY }) =>
+                    window.syntheticFingers.push({
+                        kind,
+                        at: Math.round(timeStamp),
+                        to: [clientX, clientY].map(Math.round),
+                        on: target?.closest?.('[data-test-action]')?.dataset.testAction ?? `${target?.nodeName}.${String(target?.className ?? '').slice(0, 40)}`,
+                        buttons: buttons(),
+                    }),
+                { capture: true }
+            );
+        new PerformanceObserver((entries) => {
+            for (const { startTime, sources } of entries.getEntries())
+                window.syntheticFingers.push({
+                    kind: 'moved',
+                    at: Math.round(startTime),
+                    what: sources.slice(0, 2).map(({ node, previousRect, currentRect }) => `${node?.nodeName}.${String(node?.className ?? '').slice(0, 30)} ${place(previousRect)} > ${place(currentRect)}`),
+                    slow: !!document.querySelector('[data-test-id="downloads-throughput-slow"]'),
+                });
+        }).observe({ type: 'layout-shift' });
+    });
+const fingers = (size) => phone.page.evaluate(() => window.syntheticFingers.splice(0)).then((all) => JSON.stringify(all).slice(0, size));
+/** A finger on this button of its line, and again if nothing came of it in 5 s: how many were needed. What a missed one landed on is said, and seen. */
+async function press(one, action, right) {
+    for (let turn = 1; turn <= 3; turn++) {
+        if (turn > 1 && right(await row(one.id))) {
+            said(`B « ${action} » came, but after 5 s`);
+            return turn - 1;
+        }
+        await fingers(0);
+        const aimed = await finger(line(one).locator(`[data-test-action="${action}"]:visible`), `« ${action} »`);
+        for (let wait = 0; wait < 20; wait++) {
+            if (right(await row(one.id))) return turn;
+            await delay(250);
+        }
+        said(`B MISSED « ${action} », finger ${turn} aimed at ${aimed}: ${await fingers(1400)}`);
+        await shot(`B ${action} missed ${turn} ${Date.now() % 100000}`);
+    }
+    return assert.fail(`« ${action} » did nothing, three times.`);
+}
 
 // ------------------------------------------------------------------- its card
 const written = () =>
@@ -211,6 +274,8 @@ const CASES = {
         await look({ open: { css: open } });
         await finger(byId('context-drawer-toggle'), '« Catégories »');
         await until(() => phone.page.locator(open).count(), (count) => count > 0, 'The categories must open.');
+        // A simulated phone draws later than its page changes.
+        await delay(800);
         await shot('E1 the categories of Live');
         await delay(1500);
         const live = await looked();
@@ -222,13 +287,21 @@ const CASES = {
         await delay(1500);
         const pills = await byId('catalog-category-pill').evaluateAll((all) => all.map((one) => ({ id: one.dataset.categoryId, chosen: one.classList.contains('is-chosen'), text: one.innerText.trim() })));
         said(`E pills ${JSON.stringify(pills)}`);
-        const other = pills.find(({ id, chosen }) => id && !chosen);
+        // The last one: the first film of « Tout » is the first of « FR | Action » too.
+        const other = pills.filter(({ id, chosen }) => id && !chosen).at(-1);
         assert.ok(other, 'Another category must be there.');
         const pill = `${both('catalog-category-pill')}[data-category-id="${other.id}"]`;
+        // Its films in sight, under the pills.
+        await phone.page.locator(pill).first().evaluate((node) => {
+            node.style.scrollMarginTop = '190px';
+            node.scrollIntoView({ block: 'start', inline: 'center' });
+        });
+        await delay(1200);
         await shot('E2 before');
         await look({ lit: { css: `${pill}.is-chosen` }, films: { css: CARD, text: true } });
         await finger(phone.page.locator(pill), other.text);
         await until(() => phone.page.locator(`${pill}.is-chosen`).count(), (count) => count > 0, 'It must light up.');
+        await delay(800);
         await shot('E3 just after');
         await delay(2000);
         const films = await looked();
@@ -242,10 +315,13 @@ const CASES = {
         await phone.page.locator('[data-testid="inline-player-phone-back"]').first().evaluate((one) => one.click());
         await phone.page.locator('app-inline-player-mini').first().waitFor({ state: 'attached', timeout: 15000 });
         await go('/workspace/settings/playback');
-        const toggle = byId('subtitles-when-muted-toggle').locator('button');
+        // « Les sous-titres quand le son est coupé » is not on a phone (settings-playback-section.component.html).
+        const toggle = byId('show-captions-toggle').locator('button');
         await toggle.first().waitFor({ state: 'visible', timeout: 30000 });
         await delay(1500);
         const before = await boxes();
+        said(`F the foot of the screen, at rest: ${await footColours()}`);
+        await shot('F0 the small player at rest');
         await finger(toggle, 'a setting');
         await until(boxes, ({ bar }) => bar, 'The bar must come.');
         await delay(1200);
@@ -262,6 +338,7 @@ const CASES = {
         await delay(1500);
         const after = await boxes();
         said(`F saved ${JSON.stringify(after)}`);
+        said(`F the foot of the screen, saved: ${await footColours()}`);
         await shot('F2 saved');
         assert.ok(after.mini && Math.abs(after.mini.y - before.mini.y) < 3 && Math.abs(after.mini.x - before.mini.x) < 3, 'It must be back at its place.');
         await moves('The film must still play.');
@@ -306,10 +383,11 @@ const CASES = {
     }],
     B: ['l. 31, « Pause » on its card', async () => {
         pace.all = slow();
-        const first = await ask(2);
+        const first = await ask(2, allowed);
         const second = await ask(3);
         await until(() => far(first), (bytes) => bytes > filmSize() * 0.03, 'The first film must come.', 200);
         await tab('active');
+        await watchFingers();
         const { texts, pause } = await card(first);
         await shot('B1 its card');
         said(`B card ${texts.join(' / ').slice(0, 400)}`);
@@ -323,18 +401,32 @@ const CASES = {
         await until(async () => flat(await line(first).innerText()), (text) => text.includes('En pause'), 'The page must say it.');
         await delay(1000);
         await shot('B2 paused, the other comes');
-        await finger(line(first).locator('[data-test-action="resume"]:visible'), '« Reprendre »');
+        said(`B since its card: ${await fingers(900)}`);
+        let missed = (await press(first, 'resume', ({ status }) => status !== 'paused')) - 1;
         pace.of[number(second)] = 0;
         const again = await until(() => asks(first)[asked], Boolean, 'It must be asked again.', 240);
         await delay(1500);
         await shot('B3 it comes again');
+        // In the page alone, six times: a finger missed is counted.
+        const rounds = [];
+        for (let round = 1; round <= 6; round++) {
+            const stops = await press(first, 'pause', ({ status }) => status === 'paused');
+            await delay(700);
+            const comes = await press(first, 'resume', ({ status }) => status !== 'paused');
+            await until(() => row(first.id), ({ status }) => status === 'downloading', 'It must come again.', 80);
+            await delay(1500);
+            rounds.push(`${stops}+${comes}`);
+            missed += stops + comes - 2;
+        }
+        said(`B fingers by round ${rounds.join(' ')}, ${missed} missed in all ; the last ones: ${await fingers(700)}`);
         pace.all = 0;
         await until(() => row(first.id), (one) => one.status === 'completed', 'It must come whole.', 200);
         const whole = (await row(first.id)).bytesDownloaded;
         said(`B asked, first ${told(first)} ; second ${told(second)}`);
         assert.ok(again.from > 0 && Math.abs(again.from - stopped) < filmSize() * 0.02, `It must go on from ${stopped}, not ${again.from}.`);
         assert.equal(whole, filmSize(), 'Whole.');
-        return `stopped at ${stopped}, asked again from ${again.from}, whole at ${whole}`;
+        assert.equal(missed, 0, 'No finger may miss.');
+        return `stopped at ${stopped}, asked again from ${again.from}, whole at ${whole}, 13 fingers, none missed`;
     }],
     C: ['l. 33, a film without internet', async () => {
         if (!(await list()).some(({ status }) => status === 'completed')) {
@@ -438,7 +530,8 @@ shell('svc', 'data', 'enable');
 await withAccount(async () => {
     forgetShots();
     said(`Android ${API}, a film of ${filmSize()} bytes, the app open at ${Math.round((Date.now() - began) / 1000)} s`);
-    for (const [id, [title, body, after]] of Object.entries(CASES)) {
+    for (const id of PLAYED) {
+        const [title, body, after] = CASES[id];
         if (Date.now() - began > LONGEST) {
             said(`case ${id} not played: ${Math.round((Date.now() - began) / 1000)} s already`);
             continue;

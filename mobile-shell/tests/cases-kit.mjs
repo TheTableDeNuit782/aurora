@@ -73,6 +73,23 @@ export async function colours(points) {
         ])
     );
 }
+/** The rows at the foot of the screen where bright colours show, and how many dots: the tab bar is dark there, Android's own line has no colour. */
+export async function footColours(rows = 80) {
+    const png = run(['exec-out', 'screencap', '-p']);
+    const { width, height } = await sharp(png).metadata();
+    const { data, info } = await sharp(png).extract({ left: 0, top: height - rows, width, height: rows }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const lit = [];
+    for (let y = 0; y < info.height; y++) {
+        let dots = 0;
+        for (let x = 0; x < info.width; x++) {
+            const from = (y * info.width + x) * info.channels;
+            const [red, green, blue] = [data[from], data[from + 1], data[from + 2]];
+            if (Math.max(red, green, blue) - Math.min(red, green, blue) > 60) dots++;
+        }
+        if (dots) lit.push([height - rows + y, dots]);
+    }
+    return lit.length ? `${lit.length} rows, from ${lit[0]} to ${lit.at(-1)}, of ${width}x${height}` : 'none';
+}
 /** The pictures of the opening are known: the sheet is kept for the cases. */
 export function forgetShots() {
     if (!process.env.SHOTS || !process.env.CI) return;
