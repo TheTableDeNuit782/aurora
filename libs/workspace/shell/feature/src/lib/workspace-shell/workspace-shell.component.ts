@@ -27,7 +27,6 @@ import {
     PlaylistDropZoneDirective,
 } from '../playlist-drop-overlay';
 import { categoryPageAhead } from './category-page-ahead';
-import { phoneSearchAhead } from './phone-search-ahead';
 import { keptCatalogColumnWidth } from './components/workspace-shell-context-sidebar/catalog-column';
 import { WorkspaceShellContextSidebarComponent } from './components/workspace-shell-context-sidebar/workspace-shell-context-sidebar.component';
 import { WorkspaceShellHeaderComponent } from './components/workspace-shell-header/workspace-shell-header.component';
@@ -44,7 +43,7 @@ import { markScrollingBoxes } from './services/helpers/scrolling-boxes';
 import { WorkspaceShellFacade } from './services/workspace-shell.facade';
 import { WorkspaceShellXtreamImportService } from './services/workspace-shell-xtream-import.service';
 import { WorkspaceShellHeaderService } from './services/workspace-shell-header.service';
-import { loadColumnLines } from '../workspace-context-panel/context-column-lines';
+import { ColumnLinesFiles } from '../workspace-context-panel/context-column-lines';
 import {
     afterPhoneRests,
     warmBarPages,
@@ -125,16 +124,6 @@ import { NetworkStatusService } from '@iptvnator/services';
 export class WorkspaceShellComponent {
     readonly facade = inject(WorkspaceShellFacade);
     readonly bar = inject(WorkspaceBarService);
-    /** The phone's magnifier: its page's bar, drawn before that page. */
-    readonly searchAhead = phoneSearchAhead({
-        ask: () => this.facade.onSearchEnter(''),
-        isOpen: this.bar.phoneSearchScreen,
-        type: (value) => this.facade.onSearchInput(value),
-    });
-    /** The bar is the search page's: Back and the open field, alone. */
-    readonly searchScreen = computed(
-        () => this.searchAhead.ahead() || this.bar.phoneSearchScreen()
-    );
     /** Created with the shell: it listens to the keyboard by itself. */
     private readonly keyboardShortcuts = inject(
         WorkspaceKeyboardShortcutsService
@@ -322,6 +311,8 @@ export class WorkspaceShellComponent {
             warmPlayerChunk(router, showcase);
         }
         // The lines of its column too: there from the list's first image.
+        const columnLines = inject(ColumnLinesFiles);
+        const loadColumnLines = () => columnLines.load();
         warmPlayerChunk(router, loadColumnLines);
         warmBarPages(router, inject(Injector));
 
