@@ -870,7 +870,11 @@ describe('MiniPlayerRouteReuseStrategy on a phone: its tabs (5-TEL-ONGLETS-LENTS
         expect(document.querySelector('.mini-parking video')).toBe(video);
 
         // « Remettre en grand »: the same page, in the same gate.
-        expect(await go('/xtreams/1/played')).toEqual(['aside /home']);
+        told.length = 0;
+        mini.expand();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        TestBed.tick();
+        expect(told).toEqual(['aside /home']);
         expect(page.querySelector('app-sheet-stub video')).toBe(video);
         expect(mini.state()).toBe('full');
 
