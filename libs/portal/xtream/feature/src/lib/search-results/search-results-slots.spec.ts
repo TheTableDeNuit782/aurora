@@ -89,6 +89,7 @@ class MockXtreamStore {
     readonly isLoadingContent = signal(false);
     readonly isLoadingCategories = signal(false);
     readonly isImporting = signal(false);
+    readonly isContentInitialized = signal(true);
 
     setSearchTerm = jest.fn((term: string) => this.searchTerm.set(term));
     updateSearchFilter = jest.fn();
@@ -96,6 +97,7 @@ class MockXtreamStore {
     forgetSearchAnswer = jest.fn();
     searchContent = jest.fn();
     prepareSearch = jest.fn();
+    followsTyping = jest.fn(() => true);
     setSelectedContentType = jest.fn();
 }
 
@@ -111,7 +113,10 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
         epgOffset.set(0);
     });
 
-    function render(foundBefore: string | null = null): HTMLElement {
+    function render(
+        foundBefore: string | null = null,
+        onPc = true
+    ): HTMLElement {
         const params = convertToParamMap({ q: TERM });
         TestBed.configureTestingModule({
             imports: [TranslateModule.forRoot(), MatIconTestingModule],
@@ -139,7 +144,7 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
                 },
                 {
                     provide: RuntimeCapabilitiesService,
-                    useValue: { supportsXtreamSqliteDataSource: true },
+                    useValue: { supportsXtreamSqliteDataSource: onPc },
                 },
                 {
                     provide: SettingsStore,
@@ -339,6 +344,29 @@ describe('SearchResultsComponent — where the layout puts each part', () => {
             jest.advanceTimersByTime(1);
             fixture.detectChanges();
             expect(shown(page)).toBe('spinner for « amelie p »');
+        });
+
+        // 5-TEL-TAPER-RECHERCHE-ATTENTE-F5: each letter stops the search
+        // before it there. Counted from the first one, the spinner would
+        // come in the middle of a name.
+        it('off the PC, waits from the last letter, and its spinner stays until the answer', () => {
+            const page = render(null, false);
+            type(page, 'ame');
+            answer(page, ['Amélie']);
+            for (const typed of ['amel', 'ameli']) {
+                type(page, typed);
+                jest.advanceTimersByTime(SEARCH_HOLD_MS - 1);
+                fixture.detectChanges();
+                expect(shown(page)).toBe('1 cards for « ame »');
+            }
+            jest.advanceTimersByTime(1);
+            fixture.detectChanges();
+            expect(shown(page)).toBe('spinner for « ameli »');
+            expect(type(page, 'amelie')).toBe('spinner for « amelie »');
+
+            // The next search holds again.
+            answer(page, ['Amélie']);
+            expect(type(page, 'amelie p')).toBe('1 cards for « amelie »');
         });
 
         // Idea 116: « tu tapes « Jason Statham » : sa photo sort en haut des
