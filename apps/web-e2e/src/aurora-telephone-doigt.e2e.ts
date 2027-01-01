@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
+import { pictureForCase } from './case-picture.helpers';
 import { expect, test } from './fixtures';
 import { chainesQuiJouent } from './live-channels-playing.fixture';
 import { configureMockProviderBackend } from './provider-target-route';
@@ -567,9 +568,14 @@ test.describe('@telephone chaque bouton se touche sur 48 points, chaque texte ti
                 'Direct, ses catégories',
                 async () => {
                     await page.getByTestId('context-drawer-toggle').tap();
-                    await expect(
-                        page.locator('app-workspace-shell-context-sidebar')
-                    ).not.toHaveAttribute('inert');
+                    const colonne = page.locator(
+                        'app-workspace-shell-context-sidebar'
+                    );
+                    await expect(colonne).not.toHaveAttribute('inert');
+                    await expect
+                        .poll(async () => (await colonne.boundingBox())?.x)
+                        .toBe(0);
+                    await pictureForCase(page, 'tel-categories-direct');
                 },
             ],
             ['Recherche, avant', () => ouvrir(page, `${base}/search`, 'input')],
